@@ -329,8 +329,18 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
      ** original offset and size (never removing or reordering it, which would
      ** shift every field after it for out-of-tree readers): either give it a
      ** new meaning of the same width, as stream_socket_path above did, or leave
-     ** it reserved like this. Free for a future 64-byte field. */
-    char reserved_path2[64]; /* +744 */
+     ** it reserved like this. Its first 16 bytes now carry the camera's
+     ** actual image format, below; the rest stays reserved. */
+    /* The size and format zmc captures at, published once the camera is open
+     * and before the image buffers are laid out, so readers (zms, zma, web,
+     * Perl) take them from here rather than from the Monitors row, whose
+     * Width and Height are 0 when the size is taken from the camera.
+     * imagePixFormat is an AVPixelFormat (signed; AV_PIX_FMT_NONE is -1). */
+    SharedValue<uint32_t> width;               /* +744 */
+    SharedValue<uint32_t> height;              /* +748 */
+    SharedValue<int32_t> imagePixFormat;       /* +752 */
+    uint32_t reserved3;                        /* +756 */
+    char reserved_path2[48]; /* +760 */
     char janus_pin[64]; /* +808 */
     /* Analysis image ring: the annotated/analysis image is published into a
      * ring of image_buffer_count slots (reusing the alarm_images SHM region).
@@ -376,6 +386,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   static_assert(offsetof(SharedData, control_state) == 168, "control_state offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, audio_level_until) == 880, "audio_level_until offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, onvif_status) == 884, "onvif_status offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, width) == 744, "width offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, janus_pin) == 808, "janus_pin offset changed; update Memory.pm and Monitor.php");
 
   enum TriggerState : uint32 {
     TRIGGER_CANCEL,

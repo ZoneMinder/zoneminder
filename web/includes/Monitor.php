@@ -67,7 +67,12 @@ class Monitor extends ZM_Object {
     'control_state'    => [ 'type'=>'uint8[256]', 'offset'=>168, 'size'=>256 ],
     'alarm_cause'      => [ 'type'=>'int8[256]', 'offset'=>424, 'size'=>256 ],
     'stream_socket_path' => [ 'type'=>'int8[64]', 'offset'=>680, 'size'=>64 ], // was video_fifo; now the media stream socket path
-    'reserved_path2'   => [ 'type'=>'int8[64]', 'offset'=>744, 'size'=>64 ], // retired audio_fifo; kept reserved at this offset/size, free for future reuse
+    // The camera's actual size and format, in the first 16 bytes of the retired audio_fifo slot
+    'width'            => [ 'type'=>'uint32', 'offset'=>744, 'size'=>4 ],
+    'height'           => [ 'type'=>'uint32', 'offset'=>748, 'size'=>4 ],
+    'imagePixFormat'   => [ 'type'=>'int32', 'offset'=>752, 'size'=>4 ],
+    'reserved3'        => [ 'type'=>'uint32', 'offset'=>756, 'size'=>4 ],
+    'reserved_path2'   => [ 'type'=>'int8[48]', 'offset'=>760, 'size'=>48 ],
     'janus_pin'        => [ 'type'=>'int8[64]', 'offset'=>808, 'size'=>64 ],
     // Analysis image ring counters, appended at the end of SharedData followed
     // by 8 bytes of padding (kept for the 16-byte-multiple layout invariant),

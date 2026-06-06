@@ -1363,6 +1363,31 @@ bool Monitor::connect() {
   } else if (!shared_data->valid) {
     Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
     return false;
+  } else {
+    // Phase 2 reader-side sync: adopt the dims/format zmc published.
+    // For deployments where DB Width/Height/Colours are set the values
+    // should already match; this catches the auto-detect case where
+    // the DB stored sentinels but zmc resolved real dims from the
+    // camera. The size-validation check above still fires when the
+    // overall mem_size disagrees — that's a separate failure mode
+    // (stale SHM from a previous configuration) and will be tightened
+    // in a follow-up that recomputes the SHM layout from shared_data
+    // rather than from DB-loaded Monitor fields.
+    if (shared_data->width != 0 && shared_data->height != 0
+        && shared_data->imagePixFormat != AV_PIX_FMT_NONE) {
+      if (shared_data->width != width
+          || shared_data->height != height
+          || shared_data->imagePixFormat != imagePixFormat) {
+        Debug(1, "Reader adopting SHM-published dims %ux%u %s "
+              "(local was %ux%u %s)",
+              shared_data->width, shared_data->height,
+              zm_get_pix_fmt_name(static_cast<AVPixelFormat>(shared_data->imagePixFormat)),
+              width, height, zm_get_pix_fmt_name(imagePixFormat));
+        width = shared_data->width;
+        height = shared_data->height;
+        imagePixFormat = static_cast<AVPixelFormat>(shared_data->imagePixFormat);
+      }
+    }
   }
   // image_buffer[] is constructed above with a hardcoded YUV420P placeholder
   // format because we don't yet know which AVPixelFormat zmc has written into

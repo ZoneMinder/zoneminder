@@ -1025,6 +1025,26 @@ bool Monitor::connect() {
     Warning("Already connected. Please call disconnect first.");
   }
   if (!camera) LoadCamera();
+  // Phase 2: camera is opened before connect() runs for CAPTURE, so
+  // camera->Width()/Height()/PixelFormat() reflect the actual capture
+  // format. For readers (purpose != CAPTURE) the camera object may not
+  // be open and shouldn't be — they read the published dims/format from
+  // SharedData below after the mmap is attached.
+  //
+  // If Monitor's width/height/imagePixFormat weren't pinned by the DB
+  // (Phase 2 sentinel: 0 dims / AV_PIX_FMT_NONE), adopt the camera's
+  // post-open values now so the SHM layout math (zones, alarm image
+  // buffer sizing) is consistent with the format zmc will publish.
+  if (purpose == CAPTURE) {
+    if (width == 0 || height == 0 || imagePixFormat == AV_PIX_FMT_NONE) {
+      width = camera->Width();
+      height = camera->Height();
+      imagePixFormat = camera->PixelFormat();
+      Debug(1, "Adopting camera dims/format: %ux%u %s",
+            width, height, zm_get_pix_fmt_name(imagePixFormat));
+    }
+  }
+
   // SHM slot size must be an upper bound across every AVPixelFormat the
   // no-conversion pipeline can transport, not just the monitor's configured
   // colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
@@ -1250,6 +1270,13 @@ bool Monitor::connect() {
     shared_data->alarm_y = -1;
     shared_data->format = camera->SubpixelOrder();
     shared_data->imagesize = camera->ImageSize();
+    // Phase 2: publish the actual camera-side dims/format so readers
+    // (zms/zma/web/Perl) don't have to trust the DB Width/Height/Colours
+    // columns (which are now optional targets, not facts about the wire).
+    shared_data->width = width;
+    shared_data->height = height;
+    shared_data->imagePixFormat = imagePixFormat;
+    shared_data->reserved3 = 0;
     // memset zeroed image_pixelformats/alarm_image_pixelformat above; 0 is
     // AV_PIX_FMT_YUV420P, not the AV_PIX_FMT_NONE sentinel readers expect
     // for "format not yet published". Initialise explicitly.
@@ -5341,8 +5368,15 @@ int Monitor::PrimeCapture() {
   audio_detector.Close();
   audio_detector.TakePeak();
 
-  int ret = camera->PrimeCapture();
-  if (ret <= 0) return ret;
+  // Phase 2: camera open is normally driven from zmc.cpp before
+  // connect() so SHM gets sized from the camera's actual dims/format.
+  // If the camera isn't yet primed (legacy callers, Monitor::Play
+  // resume-after-pause path, reconnect after Close), open it here.
+  int ret = 1;
+  if (!camera->isPrimed()) {
+    ret = camera->PrimeCapture();
+    if (ret <= 0) return ret;
+  }
 
   // After the camera, which is what produces the stream to decode from.
   if (OpenDecoder() < 0) return -1;
@@ -5515,6 +5549,8 @@ int Monitor::Pause() {
 } // end int Monitor::Pause()
 
 int Monitor::Play() {
+  // Pause -> Play needs to actually re-open the camera (Pause Closed it),
+  // so don't gate on isPrimed here.
   int ret = camera->PrimeCapture();
   if (ret <= 0) return ret;
 

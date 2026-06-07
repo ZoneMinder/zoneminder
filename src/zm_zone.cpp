@@ -972,6 +972,15 @@ bool Zone::ParsePolygonString(const char *poly_string, Polygon &polygon) {
 }  // end bool Zone::ParsePolygonString(const char *poly_string, Polygon &polygon)
 
 bool Zone::ParsePercentagePolygon(const char *poly_string, unsigned int width, unsigned int height, Polygon &polygon) {
+  if (width == 0 || height == 0) {
+    // Phase 2 auto-detect monitors carry width=0/height=0 until the camera
+    // is open. std::clamp(0, width-1) below underflows the unsigned subtract
+    // into -1 and trips the lo > hi precondition (abort). Bail out cleanly
+    // — Zone::Load will retry on the next reload after dims are populated.
+    Error("ParsePercentagePolygon: refusing to parse with width=%u height=%u; "
+          "monitor dims not yet known", width, height);
+    return false;
+  }
   double mon_w = static_cast<double>(width);
   double mon_h = static_cast<double>(height);
   std::vector<Vector2> vertices;

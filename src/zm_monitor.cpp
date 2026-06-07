@@ -1010,17 +1010,6 @@ int Monitor::SanitiseImageBufferCount(int count) {
 }
 
 bool Monitor::connect() {
-  size_t n_zones;
-  if (zones_loaded) {
-    ReloadZones();
-    n_zones = zones.size();
-  } else {
-    n_zones = Zone::Count(shared_from_this());
-  }
-  if (n_zones != zone_count) {
-    Warning("Monitor %d has incorrect zone_count %d != %zu", id, zone_count, n_zones);
-    zone_count = n_zones;
-  }
   if (mem_ptr != nullptr) {
     Warning("Already connected. Please call disconnect first.");
   }
@@ -1035,6 +1024,11 @@ bool Monitor::connect() {
   // (Phase 2 sentinel: 0 dims / AV_PIX_FMT_NONE), adopt the camera's
   // post-open values now so the SHM layout math (zones, alarm image
   // buffer sizing) is consistent with the format zmc will publish.
+  //
+  // This adoption MUST run before ReloadZones() — Zone::Load reads
+  // monitor->Width()/Height() for percentage-coord polygon parsing,
+  // and Zone::ParsePercentagePolygon's std::clamp(0, width-1) aborts
+  // when width=0 (underflow makes lo > hi, violating clamp's contract).
   if (purpose == CAPTURE) {
     if (width == 0 || height == 0 || imagePixFormat == AV_PIX_FMT_NONE) {
       width = camera->Width();
@@ -1043,6 +1037,18 @@ bool Monitor::connect() {
       Debug(1, "Adopting camera dims/format: %ux%u %s",
             width, height, zm_get_pix_fmt_name(imagePixFormat));
     }
+  }
+
+  size_t n_zones;
+  if (zones_loaded) {
+    ReloadZones();
+    n_zones = zones.size();
+  } else {
+    n_zones = Zone::Count(shared_from_this());
+  }
+  if (n_zones != zone_count) {
+    Warning("Monitor %d has incorrect zone_count %d != %zu", id, zone_count, n_zones);
+    zone_count = n_zones;
   }
 
   // SHM slot size must be an upper bound across every AVPixelFormat the

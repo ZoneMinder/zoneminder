@@ -274,7 +274,19 @@ echo getNavBarHTML();
         <input type="hidden" name="newZone[ObjectCoords]" value="<?php echo isset($zone['ObjectCoords']) ? validHtmlStr($zone['ObjectCoords']) : '' ?>"/>
 
 				  <div id="imageAndPoints">
+<?php
+            // Pin the imageFeed's aspect ratio so the SVG overlay aligns
+            // with the underlying image. Skip when we don't know the
+            // monitor's dims (auto-detect mode): `aspect-ratio: 0/0` is
+            // invalid CSS and triggers browsers to stretch the container
+            // to absurd height, producing a giant white gap between the
+            // editor inputs and the point coordinates below.
+            if ($monitor->ViewWidth() and $monitor->ViewHeight()) {
+?>
             <style>#imageFeed<?php echo $monitor->Id() ?> { aspect-ratio: <?php echo $monitor->ViewWidth() ?> / <?php echo $monitor->ViewHeight() ?>; }</style>
+<?php
+            }
+?>
             <div id="imageFrame">
               <?php echo
 $monitor->getStreamHTML(array('mode'=>'single', 'zones'=>false, 'state'=>true, 'analysis'=>true));

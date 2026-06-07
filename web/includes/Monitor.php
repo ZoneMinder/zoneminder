@@ -1383,10 +1383,14 @@ class Monitor extends ZM_Object {
             <div
               id="imageFeed'. $this->Id() .'"
               class="monitorStream imageFeed"
-              data-monitor-id="'. $this->Id() .'"
-              data-width="'. $this->ViewWidth() .'"
-              data-not-display-video="'. $dataNotDisplayVideo .'"
-              data-height="'.$this->ViewHeight() .'" style="'.
+              data-monitor-id="'. $this->Id() .'"'.
+              // Auto-detect monitors (DB Width/Height=0): omit these
+              // data-* attrs entirely rather than emit `data-width="0"`,
+              // which the JS player would multiply against scale and end
+              // up sizing the image element to 0x0.
+              ($this->ViewWidth() ? ' data-width="'.$this->ViewWidth().'"' : '').
+              ($this->ViewHeight() ? ' data-height="'.$this->ViewHeight().'"' : '').'
+              data-not-display-video="'. $dataNotDisplayVideo .'" style="'.
 #(($options['width'] and ($options['width'] != '0px')) ? 'width: '.$options['width'].';' : '').
 #(($options['height'] and ($options['height'] != '0px')) ? 'height: '.$options['height'].';' : '').
             '">';

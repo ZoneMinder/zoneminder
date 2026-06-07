@@ -1059,60 +1059,63 @@ bool Monitor::connect() {
     zone_count = n_zones;
   }
 
+  // Readers don't know the slot size yet: their camera isn't open, and the
+  // Monitors row may hold 0 for a size taken from the camera. They work out
+  // the layout after mapping, from what zmc published in shared_data.
   // SHM slot size must be an upper bound across every AVPixelFormat the
   // no-conversion pipeline can transport, not just the monitor's configured
   // colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
   // decoder hands us YUV422P (2 bytes/pixel) or RGBA (4 bytes/pixel), the
   // capture-side Assign would fail with "Held buffer is undersized". Size
   // the slot for the largest supported format (RGBA at 4 bytes/pixel with
-  // 32-byte alignment) and fall back to camera->ImageSize() if that probe
-  // fails, so we never shrink the slot.
-  size_t image_size = camera->ImageSize();
-  int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
-  if (upper_bound > 0 && static_cast<size_t>(upper_bound) > image_size) {
-    Debug(1, "SHM slot sized for upper bound %d (was camera->ImageSize()=%zu)",
-          upper_bound, image_size);
-    image_size = static_cast<size_t>(upper_bound);
-  }
+  // 32-byte alignment) and fall back to the camera's image size if that probe
+  // fails, so we never shrink the slot. Readers repeat this with the values
+  // zmc published, so both sides lay out the images the same way.
+  auto slot_size = [this](size_t camera_image_size) -> size_t {
+    int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
+    if (upper_bound > 0 && static_cast<size_t>(upper_bound) > camera_image_size) {
+      Debug(1, "SHM slot sized for upper bound %d (camera image size %zu)", upper_bound, camera_image_size);
+      return static_cast<size_t>(upper_bound);
+    }
+    return camera_image_size;
+  };
+  size_t image_size = (purpose == CAPTURE) ? slot_size(camera->ImageSize()) : 0;
   shm_slot_size = image_size;
-  mem_size = sizeof(SharedData)
-             + sizeof(TriggerData)
-             + (zone_count * sizeof(int)) // Per zone scores
-             + sizeof(VideoStoreData) //Information to pass back to the capture process
-             + (image_buffer_count*sizeof(struct timeval))
-             + (image_buffer_count*image_size)
-             + (image_buffer_count*image_size) // analysis image ring (alarm_images)
-             + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot capture pix fmt
-             + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot analysis pix fmt (cross-process sync)
-             // Padding covers two independent alignment adjustments:
-             //   * up to 63 bytes to push shared_images to a 64-byte boundary
-             //   * up to alignof(AVPixelFormat)-1 bytes to push
-             //     image_pixelformats to its required alignment after the
-             //     image_size-stride run of bytes.
-             // Reserve the worst case so neither adjustment can run past the
-             // mapped region.
-             + 63 + (alignof(AVPixelFormat) - 1);
 
-  Debug(1,
-        "SharedData=%zu "
-        "TriggerData=%zu "
-        "zone_count %d * sizeof int %zu "
-        "VideoStoreData=%zu "
-        "timestamps=%zu "
-        "images=%dx%zu = %zu "
-        "analysis images=%dx%zu = %zu "
-        "image_format = %dx%zu = %zu "
-        "total=%jd",
-        sizeof(SharedData),
-        sizeof(TriggerData),
-        zone_count,
-        sizeof(int),
-        sizeof(VideoStoreData),
-        (image_buffer_count * sizeof(struct timeval)),
-        image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
-        image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
-        image_buffer_count, sizeof(AVPixelFormat), static_cast<size_t>(image_buffer_count * sizeof(AVPixelFormat)),
-        static_cast<intmax_t>(mem_size));
+  auto compute_mem_size = [&](size_t img_sz) -> size_t {
+    return sizeof(SharedData)
+         + sizeof(TriggerData)
+         + (zone_count * sizeof(int)) // Per zone scores
+         + sizeof(VideoStoreData) //Information to pass back to the capture process
+         + (image_buffer_count*sizeof(struct timeval))
+         + (image_buffer_count*img_sz)
+         + (image_buffer_count*img_sz) // analysis image ring (alarm_images)
+         + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot capture pix fmt
+         + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot analysis pix fmt (cross-process sync)
+         // Padding covers two independent alignment adjustments:
+         //   * up to 63 bytes to push shared_images to a 64-byte boundary
+         //   * up to alignof(AVPixelFormat)-1 bytes to push
+         //     image_pixelformats to its required alignment after the
+         //     image_size-stride run of bytes.
+         + 63 + (alignof(AVPixelFormat) - 1);
+  };
+
+  if (purpose == CAPTURE) {
+    mem_size = compute_mem_size(image_size);
+    Debug(1,
+          "SharedData=%zu TriggerData=%zu "
+          "zone_count %d * sizeof int %zu VideoStoreData=%zu "
+          "timestamps=%zu images=%dx%zu = %zu analysis images=%dx%zu = %zu "
+          "image_format = %dx%zu = %zu total=%jd",
+          sizeof(SharedData), sizeof(TriggerData),
+          zone_count, sizeof(int), sizeof(VideoStoreData),
+          (image_buffer_count * sizeof(struct timeval)),
+          image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
+          image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
+          image_buffer_count, sizeof(AVPixelFormat), static_cast<size_t>(image_buffer_count * sizeof(AVPixelFormat)),
+          static_cast<intmax_t>(mem_size));
+  }
+
 #if ZM_MEM_MAPPED
   mem_file = stringtf("%s/zm.mmap.%u", staticConfig.PATH_MAP.c_str(), id);
   map_fd = OpenMonitorMapFile(mem_file.c_str(), purpose == CAPTURE);
@@ -1132,27 +1135,38 @@ bool Monitor::connect() {
     return false;
   }
 
-  if (map_stat.st_size != mem_size) {
-    if (purpose == CAPTURE) {
-      // Allocate the size
-      if (ftruncate(map_fd, mem_size) < 0) {
-        Error("Can't extend memory map file %s to %jd bytes: %s", mem_file.c_str(), static_cast<intmax_t>(mem_size), strerror(errno));
-        close(map_fd);
-        map_fd = -1;
-        return false;
-      }
-    } else if (map_stat.st_size == 0) {
-      Error("Got empty memory map file size %jd, is the zmc process for this monitor running?", static_cast<intmax_t>(map_stat.st_size));
-      close(map_fd);
-      map_fd = -1;
-      return false;
-    } else {
-      Error("Got unexpected memory map file size %jd, expected %jd", static_cast<intmax_t>(map_stat.st_size), static_cast<intmax_t>(mem_size));
+  if (purpose != CAPTURE) {
+    // Phase 2: readers trust whatever zmc allocated. We can't compute
+    // mem_size from local state because Monitor's DB Width/Height may
+    // be sentinels and camera->ImageSize() is 0 (camera unopened).
+    // Adopt the file's actual size for mmap; image_size/width/height/
+    // imagePixFormat are read from shared_data below.
+    if (map_stat.st_size == 0) {
+      Error("Got empty memory map file size %jd, is the zmc process for this monitor running?",
+            static_cast<intmax_t>(map_stat.st_size));
       close(map_fd);
       map_fd = -1;
       return false;
     }
-  }  // end if map_stat.st_size != mem_size
+    if (map_stat.st_size < static_cast<off_t>(sizeof(SharedData))) {
+      Error("Memory map file size %jd is smaller than SharedData header (%zu); zmc likely partially initialised",
+            static_cast<intmax_t>(map_stat.st_size), sizeof(SharedData));
+      close(map_fd);
+      map_fd = -1;
+      return false;
+    }
+    mem_size = static_cast<size_t>(map_stat.st_size);
+  } else if (map_stat.st_size != static_cast<off_t>(mem_size)) {
+    // CAPTURE: extend the file to the expected size (first-time start
+    // or after a configuration change that grew the layout).
+    if (ftruncate(map_fd, mem_size) < 0) {
+      Error("Can't extend memory map file %s to %jd bytes: %s",
+            mem_file.c_str(), static_cast<intmax_t>(mem_size), strerror(errno));
+      close(map_fd);
+      map_fd = -1;
+      return false;
+    }
+  }
 
   Debug(3, "MMap file size is %jd", static_cast<intmax_t>(map_stat.st_size));
 #ifdef MAP_LOCKED
@@ -1190,6 +1204,43 @@ bool Monitor::connect() {
 #endif // ZM_MEM_MAPPED
 
   shared_data = (SharedData *)mem_ptr;
+
+  // Phase 2: readers learn the canonical image_size / width / height /
+  // imagePixFormat from shared_data now that it's mapped. zmc populates
+  // these in the CAPTURE branch below; reader processes that attached
+  // to an existing SHM (purpose != CAPTURE) need them BEFORE setting
+  // up image_buffer slots so the slot allocation uses the same layout
+  // zmc used.
+  if (purpose != CAPTURE) {
+    if (!shared_data->valid) {
+      Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
+      return false;
+    }
+    if (shared_data->width != 0 && shared_data->height != 0
+        && shared_data->imagePixFormat != AV_PIX_FMT_NONE) {
+      if (shared_data->width != width
+          || shared_data->height != height
+          || shared_data->imagePixFormat != imagePixFormat) {
+        Debug(1, "Reader adopting SHM-published dims %ux%u %s "
+              "(local was %ux%u %s)",
+              shared_data->width, shared_data->height,
+              zm_get_pix_fmt_name(static_cast<AVPixelFormat>(shared_data->imagePixFormat)),
+              width, height, zm_get_pix_fmt_name(imagePixFormat));
+        width = shared_data->width;
+        height = shared_data->height;
+        imagePixFormat = static_cast<AVPixelFormat>(shared_data->imagePixFormat);
+      }
+    }
+    image_size = slot_size(shared_data->imagesize);
+    shm_slot_size = image_size;
+    if (!image_size or compute_mem_size(image_size) > mem_size) {
+      Error("Memory map file %s is %zu bytes, too small for %d images of %zu bytes; has zmc resized it?",
+            mem_file.c_str(), mem_size, image_buffer_count, image_size);
+      disconnect();
+      return false;
+    }
+  }
+
   trigger_data = (TriggerData *)((char *)shared_data + sizeof(SharedData));
   zone_scores = (int *)((unsigned long)trigger_data + sizeof(TriggerData));
   video_store_data = (VideoStoreData *)((unsigned long)zone_scores + (zone_count*sizeof(int)));
@@ -1374,35 +1425,10 @@ bool Monitor::connect() {
       }
     }
 #endif
-  } else if (!shared_data->valid) {
-    Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
-    return false;
-  } else {
-    // Phase 2 reader-side sync: adopt the dims/format zmc published.
-    // For deployments where DB Width/Height/Colours are set the values
-    // should already match; this catches the auto-detect case where
-    // the DB stored sentinels but zmc resolved real dims from the
-    // camera. The size-validation check above still fires when the
-    // overall mem_size disagrees — that's a separate failure mode
-    // (stale SHM from a previous configuration) and will be tightened
-    // in a follow-up that recomputes the SHM layout from shared_data
-    // rather than from DB-loaded Monitor fields.
-    if (shared_data->width != 0 && shared_data->height != 0
-        && shared_data->imagePixFormat != AV_PIX_FMT_NONE) {
-      if (shared_data->width != width
-          || shared_data->height != height
-          || shared_data->imagePixFormat != imagePixFormat) {
-        Debug(1, "Reader adopting SHM-published dims %ux%u %s "
-              "(local was %ux%u %s)",
-              shared_data->width, shared_data->height,
-              zm_get_pix_fmt_name(static_cast<AVPixelFormat>(shared_data->imagePixFormat)),
-              width, height, zm_get_pix_fmt_name(imagePixFormat));
-        width = shared_data->width;
-        height = shared_data->height;
-        imagePixFormat = static_cast<AVPixelFormat>(shared_data->imagePixFormat);
-      }
-    }
   }
+  // Reader-side shared_data sync now happens earlier (right after mmap)
+  // so the image_buffer slot setup uses the SHM-published image_size
+  // rather than a stale local copy. The validity check moved with it.
   // image_buffer[] is constructed above with a hardcoded YUV420P placeholder
   // format because we don't yet know which AVPixelFormat zmc has written into
   // each SHM slot. Readers (zms, zma, etc.) MUST call ReadShmFrame() before

@@ -1031,11 +1031,19 @@ bool Monitor::connect() {
   // when width=0 (underflow makes lo > hi, violating clamp's contract).
   if (purpose == CAPTURE) {
     if (width == 0 || height == 0 || imagePixFormat == AV_PIX_FMT_NONE) {
-      width = camera->Width();
-      height = camera->Height();
+      // Adopt both camera_width/height (raw device dims) AND width/height
+      // (post-rotation Image dims) so all downstream consumers see a
+      // consistent set. Skipping camera_width/height leaves
+      // y_image->Scale(camera_width, camera_height) calling Scale(0, 0).
+      camera_width = static_cast<int>(camera->Width());
+      camera_height = static_cast<int>(camera->Height());
+      const bool rotated = (orientation == ROTATE_90 || orientation == ROTATE_270);
+      width = rotated ? camera_height : camera_width;
+      height = rotated ? camera_width : camera_height;
       imagePixFormat = camera->PixelFormat();
-      Debug(1, "Adopting camera dims/format: %ux%u %s",
-            width, height, zm_get_pix_fmt_name(imagePixFormat));
+      Debug(1, "Adopting camera dims/format: camera=%dx%d post-rotation=%ux%u %s",
+            camera_width, camera_height, width, height,
+            zm_get_pix_fmt_name(imagePixFormat));
     }
   }
 

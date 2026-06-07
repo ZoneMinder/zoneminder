@@ -75,7 +75,16 @@ Camera::Camera(
   // returns a negative size — assigning those to unsigned would wrap to a
   // huge value and break SHM sizing and downstream allocations.
   pixels = width * height;
-  if (pixelFormat == AV_PIX_FMT_NONE) {
+  // Phase 2: width/height may legitimately be 0 at ctor time when the
+  // monitor is in auto-detect mode — Camera::FinalizeFormat will fill
+  // them in once the device is opened. Skip the av_image_get_* call
+  // in that case; it returns EINVAL for 0 dims and the Error log was
+  // noisy / misleading.
+  if (width == 0 || height == 0) {
+    linesize = 0;
+    imagesize = 0;
+    Debug(2, "Camera: deferred dims; will be set by FinalizeFormat after device open");
+  } else if (pixelFormat == AV_PIX_FMT_NONE) {
     Error("Camera: unknown pixel format from colours=%u subpixelorder=%u; falling back to width*colours stride",
           p_colours, p_subpixelorder);
     linesize = width * colours;

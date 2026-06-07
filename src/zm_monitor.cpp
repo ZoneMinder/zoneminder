@@ -1047,21 +1047,23 @@ bool Monitor::connect() {
     }
   }
 
-  size_t n_zones;
-  if (zones_loaded) {
-    ReloadZones();
-    n_zones = zones.size();
-  } else {
-    n_zones = Zone::Count(shared_from_this());
-  }
-  if (n_zones != zone_count) {
-    Warning("Monitor %d has incorrect zone_count %d != %zu", id, zone_count, n_zones);
-    zone_count = n_zones;
-  }
+  // Zones are parsed against the size: zmc knows it now, readers only after
+  // mapping shared memory, below.
+  auto load_zones = [this]() {
+    size_t n_zones;
+    if (zones_loaded) {
+      ReloadZones();
+      n_zones = zones.size();
+    } else {
+      n_zones = Zone::Count(shared_from_this());
+    }
+    if (n_zones != zone_count) {
+      Warning("Monitor %d has incorrect zone_count %d != %zu", id, zone_count, n_zones);
+      zone_count = n_zones;
+    }
+  };
+  if (purpose == CAPTURE) load_zones();
 
-  // Readers don't know the slot size yet: their camera isn't open, and the
-  // Monitors row may hold 0 for a size taken from the camera. They work out
-  // the layout after mapping, from what zmc published in shared_data.
   // SHM slot size must be an upper bound across every AVPixelFormat the
   // no-conversion pipeline can transport, not just the monitor's configured
   // colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
@@ -1070,7 +1072,9 @@ bool Monitor::connect() {
   // the slot for the largest supported format (RGBA at 4 bytes/pixel with
   // 32-byte alignment) and fall back to the camera's image size if that probe
   // fails, so we never shrink the slot. Readers repeat this with the values
-  // zmc published, so both sides lay out the images the same way.
+  // zmc published, so both sides lay out the images the same way: a reader's
+  // camera isn't open, and the Monitors row may hold 0 for a size taken from
+  // the camera, so it works it out after mapping.
   auto slot_size = [this](size_t camera_image_size) -> size_t {
     int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
     if (upper_bound > 0 && static_cast<size_t>(upper_bound) > camera_image_size) {
@@ -1231,6 +1235,8 @@ bool Monitor::connect() {
         imagePixFormat = static_cast<AVPixelFormat>(shared_data->imagePixFormat);
       }
     }
+    // Zones need the size, which a reader only has from shared_data.
+    load_zones();
     image_size = slot_size(shared_data->imagesize);
     shm_slot_size = image_size;
     if (!image_size or compute_mem_size(image_size) > mem_size) {

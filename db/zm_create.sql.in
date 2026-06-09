@@ -852,6 +852,12 @@ CREATE TABLE `Monitor_Status` (
   `CaptureFPS`  DECIMAL(10,2) NOT NULL default 0,
   `AnalysisFPS`  DECIMAL(5,2) NOT NULL default 0,
   `CaptureBandwidth`  INT NOT NULL default 0,
+  -- Capture-side dims populated by zmc after the camera opens. With
+  -- Phase 2 auto-detect the Monitors.Width/Height columns can stay 0
+  -- and these are the live fact about what the camera is producing.
+  -- NULL until zmc reports.
+  `CaptureWidth`   int(10) unsigned default NULL,
+  `CaptureHeight`  int(10) unsigned default NULL,
   `UpdatedOn`     TIMESTAMP NOT NULL default CURRENT_TIMESTAMP,
   PRIMARY KEY (`MonitorId`)
 ) ENGINE=@ZM_MYSQL_ENGINE@;

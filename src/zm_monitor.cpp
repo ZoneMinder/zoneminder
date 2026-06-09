@@ -1045,6 +1045,11 @@ bool Monitor::connect() {
             camera_width, camera_height, width, height,
             zm_get_pix_fmt_name(imagePixFormat));
     }
+    // The size the camera is sending, for the web interface, which would
+    // otherwise have to map shared memory to find it. zmc created the row
+    // before opening the camera.
+    dbQueue.push(stringtf("UPDATE Monitor_Status SET CaptureWidth=%u, CaptureHeight=%u WHERE MonitorId=%u",
+                          width, height, id));
   }
 
   // Zones are parsed against the size: zmc knows it now, readers only after

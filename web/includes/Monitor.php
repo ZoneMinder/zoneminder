@@ -369,6 +369,8 @@ class Monitor extends ZM_Object {
     'AnalysisFPS' => null,
     'CaptureFPS' => null,
     'CaptureBandwidth' => null,
+    'CaptureWidth' => null,
+    'CaptureHeight' => null,
     'Capturing' => 0,
     'Analysing' => 0,
     'State'     => 0,

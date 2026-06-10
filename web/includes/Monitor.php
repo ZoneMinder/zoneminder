@@ -651,20 +651,29 @@ class Monitor extends ZM_Object {
       $this->{'Width'} = $new;
 
     $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ? 'Height' : 'Width';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Width
+    $val = property_exists($this, $field) ? $this->{$field} : $this->defaults[$field];
+    if ($val) return $val;
+    // Phase 2 auto-detect: Monitors.Width/Height are 0. Fall back to
+    // what zmc published into Monitor_Status.CaptureWidth/Height after
+    // the camera opened. Those values are already post-rotation (zmc
+    // applied the orientation swap before writing) so we return them
+    // straight without the swap above.
+    $status = $this->Monitor_Status();
+    if ($status && !empty($status['CaptureWidth'])) return intval($status['CaptureWidth']);
+    return 0;
+  } // end function ViewWidth
 
   public function ViewHeight($new=null) {
     if ($new)
       $this->{'Height'} = $new;
 
     $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ?  'Width' : 'Height';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Height
+    $val = property_exists($this, $field) ? $this->{$field} : $this->defaults[$field];
+    if ($val) return $val;
+    $status = $this->Monitor_Status();
+    if ($status && !empty($status['CaptureHeight'])) return intval($status['CaptureHeight']);
+    return 0;
+  } // end function ViewHeight
 
   public function SignalCheckColour($new=null) {
     $field = 'SignalCheckColour';

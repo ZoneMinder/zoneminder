@@ -31,6 +31,12 @@ class ConfigsController extends AppController {
   }
 
 /**
+ * Names whose value the API never answers, whatever the caller's permission
+ * (see redactSecret()).
+ */
+  const SECRET_NAMES = array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE');
+
+/**
  * Values that must never leave the API, whatever the caller's permission.
  *
  * The Private flag marks the secrets that live in the Config table, such as
@@ -48,17 +54,35 @@ class ConfigsController extends AppController {
  * @return array the same array, with any secret Value emptied
  */
   private function redactSecret($config, $name = null) {
-    $secret_names = array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE');
     if ($name === null) $name = isset($config['Name']) ? $config['Name'] : '';
 
     global $zm_config;
     $private = !empty($config['Private'])
       || (isset($zm_config[$name]) && !empty($zm_config[$name]['Private']));
 
-    if ($private or in_array($name, $secret_names, true)) {
+    if ($private or in_array($name, self::SECRET_NAMES, true)) {
       $config['Value'] = '';
     }
     return $config;
+  }
+
+/**
+ * Whether find() conditions, as FilterComponent::buildFilter() writes them,
+ * test the Value column (Value, Config.Value, any case, any operator).
+ *
+ * @param array $conditions
+ * @return bool
+ */
+  private static function conditionsTestValue($conditions) {
+    foreach ($conditions as $key => $value) {
+      if (is_string($key)) {
+        $field = strtolower(strtok(trim($key), ' '));
+        $dot = strrpos($field, '.');
+        if ((($dot === false) ? $field : substr($field, $dot + 1)) === 'value') return true;
+      }
+      if (is_array($value) and self::conditionsTestValue($value)) return true;
+    }
+    return false;
   }
 
 /**
@@ -76,6 +100,14 @@ class ConfigsController extends AppController {
     if ( $this->request->params['named'] ) {
       $this->FilterComponent = $this->Components->load('Filter');
       $conditions = $this->FilterComponent->buildFilter($this->request->params['named']);
+      # A secret's Value is answered empty, so it must not be matched either:
+      # Name:ZM_AUTH_HASH_SECRET/Value LIKE:a% answered a row for a right guess
+      # and none for a wrong one, which reads the secret a character at a time.
+      # A filter on Value only ever matches options that are not secret.
+      if (self::conditionsTestValue($conditions)) {
+        $conditions[] = array('Config.Private' => 0);
+        $conditions[] = array('Config.Name NOT' => self::SECRET_NAMES);
+      }
     }
 
     $configs = $this->Config->find('all', ['conditions' => &$conditions]);

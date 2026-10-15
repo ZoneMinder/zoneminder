@@ -230,6 +230,9 @@ if (!empty($_REQUEST['proxy'])) {
         $opts['http']['header'] = array($host_header, $request);
         $context = stream_context_create($opts);
         $fp = @fopen($fetch_url, 'r', false, $context);
+        // The camera can refuse the authenticated request (out of sessions,
+        // rebooting). Answer with the Authentication Failed image below.
+        if (!$fp) break;
         $meta_data = stream_get_meta_data($fp);
         ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
       } # end if have auth
@@ -237,7 +240,7 @@ if (!empty($_REQUEST['proxy'])) {
 
     # Read in until we either stop reading or have a second Content-Length
     $r = '';
-    while (substr_count($r, 'Content-Length') != 2) {
+    while ($fp and substr_count($r, 'Content-Length') != 2) {
       $new = fread($fp, 512);
       if (!$new) break;
       $r .= $new;
@@ -272,7 +275,7 @@ if (!empty($_REQUEST['proxy'])) {
       imagejpeg($img);
     }
 
-    fclose($fp);
+    if ($fp) fclose($fp);
   } else {
     ZM\Debug('Failed to open '.ZM\urlForLog($url));
     $img = imagecreate(320, 200);

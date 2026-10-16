@@ -943,6 +943,18 @@ if (count($localMethods)>1) {
           <li>
 <?php
       }
+      if ( $monitor->Type() == 'Ffmpeg' or $monitor->Type() == 'Remote' ) {
+?>
+          <li class="VerifyTLS">
+            <label><?php echo translate('VerifyTLS'); echo makeHelpLink('OPTIONS_VERIFYTLS') ?></label>
+            <input type="checkbox" name="newMonitor[VerifyTLS]" value="1"<?php echo $monitor->VerifyTLS() ? ' checked="checked"' : '' ?>/>
+          </li>
+<?php
+      } else {
+?>
+          <input type="hidden" name="newMonitor[VerifyTLS]" value="<?php echo $monitor->VerifyTLS() ? 1 : 0 ?>"/>
+<?php
+      }
 ?>
           <li class="Decoding">
             <label><?php echo translate('Decoding'); echo makeHelpLink('FUNCTION_DECODING');?></label>

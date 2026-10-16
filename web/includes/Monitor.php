@@ -275,6 +275,7 @@ class Monitor extends ZM_Object {
     'Options' =>  null,
     'User'  =>  null,
     'Pass'  =>  null,
+    'VerifyTLS' => array('type'=>'boolean', 'default'=>0),
     // These are NOT NULL default 0 in the db, but 0 is not a valid value. FIXME
     'Width' => null,
     'Height' => null,

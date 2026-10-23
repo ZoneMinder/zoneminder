@@ -78,7 +78,12 @@ class FilterTerm {
         # tablename is concatenated raw into SQL by sql_attr(), so it must be
         # restricted to the known table aliases used in the filter queries.
         # Anything else is rejected to prevent SQL injection.
-        $valid_tablenames = array('E', 'M', 'S', 'F', 'T', 'ET', 'Snapshots');
+        # M (Monitors) is left out: an attr the switch in sql_attr() doesn't
+        # know is used as a column name, so M.Path or M.Pass in a term let a
+        # user with Events=View test camera credentials character by character
+        # through the event counts. The monitor columns filters need have
+        # their own attrs (MonitorName, MonitorServerId).
+        $valid_tablenames = array('E', 'S', 'F', 'T', 'ET', 'Snapshots');
         if ( in_array($term['tablename'], $valid_tablenames, true) ) {
           $this->tablename = $term['tablename'];
         } else {

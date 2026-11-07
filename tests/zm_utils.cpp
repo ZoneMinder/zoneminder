@@ -173,6 +173,9 @@ TEST_CASE("QueryString") {
     REQUIRE(p != nullptr);
     REQUIRE(p->name() == "name1");
     REQUIRE(p->size() == 0);
+    // ?token= in an RTSP URL: has() is true, so the RTSP authenticator reads
+    // firstValue(), which indexed an empty vector.
+    REQUIRE(p->firstValue().empty());
   }
 
   SECTION("no value and ampersand") {

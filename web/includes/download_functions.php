@@ -18,6 +18,18 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
+# Exports are named by the user who asked for them, so every export name starts
+# with that user's id. download.php, archive.php and the existence check serve
+# only names that carry the prefix of the requesting user.
+function exportOwnerPrefix() {
+  global $user;
+  return 'u'.($user ? intval($user->Id()) : 0).'_';
+}
+
+function exportNameBelongsToUser($name) {
+  return strpos((string)$name, exportOwnerPrefix()) === 0;
+}
+
 function downloadEvents(
   $eids,
   $export_root,
@@ -54,6 +66,8 @@ function downloadEvents(
   // DIR_EXPORTS_DOWNLOAD. Refuse a traversal component. refs GHSA-72h2-rvhv-wr5g
   $export_root = safeExportComponent($export_root);
   if ($export_root === '') $export_root = 'Export';
+  # Name the export after its owner so another user cannot reuse or fetch it.
+  $export_root = exportOwnerPrefix().$export_root;
 
   $export_dir = DIR_EXPORTS_DOWNLOAD.'/'.$export_root;
   define('DOWNLOAD_DIR_EXPORTS', $export_dir);

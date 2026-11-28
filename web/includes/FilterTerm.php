@@ -27,6 +27,10 @@ class FilterTerm {
     WHEN E.Length > 0 THEN DATE_ADD(E.StartDateTime, INTERVAL FLOOR(E.Length) SECOND)
     ELSE E.StartDateTime END)';
 
+  // The value a term gets when what the request gave for it cannot be read as a value.
+  // A term with it matches no event, whatever its operator is.
+  const NO_MATCH_VAL = 'ZM_NO_MATCH';
+
   public $filter;
   public $index;
   public $attr;
@@ -413,7 +417,7 @@ class FilterTerm {
 
   /* Some terms don't have related SQL */
   public function sql() {
-    if (!$this->attr) {
+    if (!$this->attr and !$this->no_match()) {
       return '';
     }
 
@@ -427,8 +431,8 @@ class FilterTerm {
     $sql .= ' ';
 
     // An unparsable date would become 1970-01-01 and match every event, so match none instead.
-    $this->sql_values();
-    if ($this->unparsable_date) {
+    if (!$this->no_match()) $this->sql_values();
+    if ($this->no_match() or $this->unparsable_date) {
       $sql .= '1=0';
       if ( isset($this->cbr) ) $sql .= ' '.str_repeat(')', $this->cbr);
       return $sql.PHP_EOL;
@@ -634,7 +638,12 @@ class FilterTerm {
     return $html;
   } # end public function hiddens_fields
 
+  public function no_match() {
+    return $this->val === self::NO_MATCH_VAL;
+  }
+
   public function test($event=null) {
+    if ($this->no_match()) return false;
     if ( !isset($event) ) {
       # Is a Pre Condition
       if ( $this->attr == 'DiskPercent' ) {
@@ -773,6 +782,8 @@ class FilterTerm {
   }
 
   public function valid() {
+    // Dropping it would leave the filter with one condition fewer, so it matches more.
+    if ($this->no_match()) return true;
     switch ($this->attr) {
     case 'AlarmFrames' :
       if (!(is_integer($this->val) or ctype_digit($this->val))) 

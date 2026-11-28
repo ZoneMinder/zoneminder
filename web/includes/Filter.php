@@ -288,7 +288,8 @@ class Filter extends ZM_Object {
 
   public function Query_json() {
     if ( func_num_args( ) ) {
-      $this->{'Query_json'} = func_get_arg(0);
+      $json = func_get_arg(0);
+      $this->{'Query_json'} = is_string($json) ? $json : '';
       $this->{'Query'} = empty($this->{'Query_json'}) ? [] : jsonDecode($this->{'Query_json'});
     }
     return $this->{'Query_json'};
@@ -300,7 +301,7 @@ class Filter extends ZM_Object {
       if ( is_array($Query) and isset($Query['terms']) and is_array($Query['terms']) ) {
         foreach ( $Query['terms'] as $k => $term ) {
           if ( is_array($term) and isset($term['val']) and is_array($term['val']) ) {
-            $Query['terms'][$k]['val'] = implode(',', $term['val']);
+            $Query['terms'][$k]['val'] = self::list_val($term['val']);
           }
         }
       }
@@ -343,6 +344,34 @@ class Filter extends ZM_Object {
     return ZM_Object::_find_one(self::class, $parameters, $options);
   }
 
+  // A val given as a list is its scalar members joined by commas. A list of only lists
+  // is a malformed selection, so it becomes a value that matches nothing, not an empty
+  // value, which is not a condition at all and would widen the filter.
+  private static function list_val($list) {
+    $scalars = array_filter($list, 'is_scalar');
+    if (!count($scalars) and count(array_filter($list, 'is_array'))) return FilterTerm::NO_MATCH_VAL;
+    return implode(',', $scalars);
+  }
+
+  // True when a term cannot match anything, such as a val made only of lists.
+  public function has_no_match_term() {
+    foreach ($this->terms() as $term) {
+      if (isset($term['val']) and $term['val'] === FilterTerm::NO_MATCH_VAL) return true;
+    }
+    return false;
+  }
+
+  // zmfilter.pl compares the stored value as text, where a term that matches nothing here
+  // can match everything (a not-equal term), so such a filter is not stored.
+  public function save($new_values = null) {
+    if ($new_values) $this->set($new_values);
+    if ($this->has_no_match_term()) {
+      $this->_last_error = 'A filter term has a value that cannot be read.';
+      return false;
+    }
+    return parent::save();
+  }
+
   public function terms() {
     if ( func_num_args() ) {
       $Query = $this->Query();
@@ -353,7 +382,21 @@ class Filter extends ZM_Object {
     if ( !is_array($terms) ) {
       return array();
     }
-    return array_values(array_filter($terms, 'is_array'));
+    $terms = array_values(array_filter($terms, 'is_array'));
+    // A list given for a single-valued field (term[cnj][]=and) is not a value any reader of a term can use.
+    foreach ($terms as &$term) {
+      if (isset($term['val']) and is_array($term['val'])) $term['val'] = self::list_val($term['val']);
+      if (isset($term['attr']) and !is_scalar($term['attr'])) {
+        $term['attr'] = '';
+        $term['val'] = FilterTerm::NO_MATCH_VAL;
+      }
+      if (isset($term['op']) and !is_scalar($term['op'])) $term['op'] = '=';
+      foreach (array('cnj', 'obr', 'cbr', 'tablename', 'collate') as $field) {
+        if (isset($term[$field]) and !is_scalar($term[$field])) unset($term[$field]);
+      }
+    }
+    unset($term);
+    return $terms;
   }
 
   /**
@@ -391,7 +434,7 @@ class Filter extends ZM_Object {
       if (self::isValidSortExpression($sf)) {
         return $sf;
       }
-      Warning('Ignoring malformed Filter sort_field "'.$sf.'"');
+      Warning('Ignoring malformed Filter sort_field "'.(is_scalar($sf) ? $sf : gettype($sf)).'"');
     }
     return ZM_WEB_EVENT_SORT_FIELD;
     #return $this->defaults{'sort_field'};
@@ -403,7 +446,7 @@ class Filter extends ZM_Object {
       $Query['sort_asc'] = func_get_arg(0);
       $this->Query($Query);
     }
-    if (isset($this->Query()['sort_asc'])) {
+    if (isset($this->Query()['sort_asc']) and is_scalar($this->Query()['sort_asc'])) {
       return $this->{'Query'}['sort_asc'];
     }
     return ZM_WEB_EVENT_SORT_ORDER == 'asc' ? 1 : 0;
@@ -416,7 +459,7 @@ class Filter extends ZM_Object {
       $Query['skip_locked'] = func_get_arg(0);
       $this->Query($Query);
     }
-    if (isset($this->Query()['skip_locked']))
+    if (isset($this->Query()['skip_locked']) and is_scalar($this->Query()['skip_locked']))
       return $this->{'Query'}['skip_locked'];
     return false;
   }
@@ -779,6 +822,10 @@ class Filter extends ZM_Object {
         $valueList = array();
         foreach ( preg_split('/["\'\s]*?,["\'\s]*?/', preg_replace('/^["\']+?(.+)["\']+?$/', '$1', $term['val'])) as $value ) {
           $value_upper = strtoupper($value);
+          if ($value === FilterTerm::NO_MATCH_VAL) {
+            $valueList[] = dbEscape($value);
+            continue;
+          }
           switch ( $term['attr'] ) {
           case 'Group':
             $value = Group::get_group_sql($value);

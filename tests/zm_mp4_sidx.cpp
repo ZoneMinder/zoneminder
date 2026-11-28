@@ -989,7 +989,7 @@ TEST_CASE("VideoStoreFragmentsFromFileCheck") {
     REQUIRE(idx == res.size());
     REQUIRE(VideoStore::m3u8TargetDuration(res) >= 2);
     if (std::string(fn) == "sidx-moof.mp4") {
-      REQUIRE(total == Approx(3.023).margin(0.01));
+      REQUIRE(total == Catch::Approx(3.023).margin(0.01));
     }
   }
   std::vector<VideoStore::Fragment> keep = {{100, 200, 1.5}};

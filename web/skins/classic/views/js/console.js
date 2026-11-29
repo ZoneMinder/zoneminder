@@ -638,8 +638,14 @@ function applySort(event, ui) {
   if (options.sortName == 'Sequence' && options.sortOrder == 'desc') monitor_ids.reverse();
   var data = {monitor_ids: monitor_ids, action: 'sort'};
 
-  $j.post(thisUrl + '?request=console', data)
-      .fail(logAjaxFail);
+  // The server saves nothing and answers 200 with result=Error when it cannot
+  // store the order; a saved order answers with an empty body.
+  $j.post(thisUrl + '?request=console', data, function(response) {
+    if (response && response.result == 'Error') {
+      alert(response.message);
+      table.bootstrapTable('refresh');
+    }
+  }).fail(logAjaxFail);
 } // end function applySort(event,ui)
 
 $j(document).ready(initPage);

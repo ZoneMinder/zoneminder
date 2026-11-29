@@ -3,7 +3,8 @@
 // the monitors the user may view placed in that WHERE can be stepped around by
 // the filter's own terms: an "or" term, or a closing bracket followed by "or (".
 // So the restriction goes in the Monitors join condition of all three queries
-// (range, events, event ids), where no WHERE term reaches it.
+// (range, events, event ids), where no WHERE term reaches it. The export
+// view builds its events query the same way and gets the same check.
 //
 // Run: php tests/php/test_timeline_monitor_limit_join.php [root]
 namespace ZM {
@@ -37,6 +38,17 @@ foreach (array('rangeSql', 'eventsSql', 'eventIdsSql') as $var) {
     $ok && strpos($m[1], "INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.\$monJoinSql.')") !== false,
     $ok ? preg_replace('/\s+/', ' ', $m[1]) : '');
 }
+// The export view builds its events query the same way.
+foreach (array(
+  'export.php' => "INNER JOIN Events AS E on (M.Id = E.MonitorId'.\$monJoinSql.')",
+) as $view => $join) {
+  $vsrc = file_get_contents($root.'/web/skins/classic/views/'.$view);
+  check("$view restricts monitors in its join condition", $vsrc !== false && strpos($vsrc, stripslashes($join)) !== false);
+  check("$view appends no monitor restriction to the WHERE", $vsrc !== false
+    && preg_match('/eventsSql\s*\.=\s*\'\s*AND\s+E\.MonitorId\s+IN\s*\(\'\s*\.\s*\(count\(\$viewableMonitorIds/', $vsrc) === 0
+    && preg_match('/eventsWhere\[\]\s*=\s*\'M\.Id IN/', $vsrc) === 0);
+}
+
 // ... and nothing appends a monitor restriction to the WHERE, where the filter can undo it.
 check('no monitor restriction appended to a WHERE',
   preg_match('/Sql\s*\.=\s*\$mon\w*Sql/', $src) === 0

@@ -46,6 +46,8 @@ function restartMonitors($monitor_ids) {
       $error_message .= 'You do not have permission to restart monitor '.validHtmlStr($monitor->Name()).'.<br/>';
       continue;
     }
+    // A WebSite monitor has no capture daemon: zmc would start and die on the monitor type.
+    if ($monitor->Type() == 'WebSite') continue;
     $monitor->zmcControl('restart');
     ZM\AuditAction('restart', 'monitor', $monitor->Id(), 'Name: '.$monitor->Name());
   }

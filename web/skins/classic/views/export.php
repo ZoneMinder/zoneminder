@@ -76,7 +76,16 @@ echo getNavBarHTML();
         <input type="hidden" name="connkey" value="<?php echo $connkey; ?>"/>
 <?php
 
-$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId) WHERE';
+// The monitors the user may view go in the join condition, not the WHERE: the
+// request filter's SQL goes in the WHERE, and its own brackets (a ")" then
+// "or (") could step around a restriction placed there.
+$monJoinSql = '';
+if (count($user->unviewableMonitorIds())) {
+  // IN () is a syntax error, so a user who can view no monitor matches nothing
+  $viewableMonitorIds = $user->viewableMonitorIds();
+  $monJoinSql = ' AND M.Id IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
+}
+$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId'.$monJoinSql.') WHERE';
 $eventsValues = array();
 if (isset($_REQUEST['filter']) and !is_array($_REQUEST['filter'])) unset($_REQUEST['filter']);
 $filterQuery = '';
@@ -87,11 +96,6 @@ $limitQuery = '';
 $eventsWhere = array();
 $selectionQuery = '';
 $eventsLimit = '';
-if (count($user->unviewableMonitorIds())) {
-  // IN () is a syntax error, so a user who can view no monitor matches nothing
-  $viewableMonitorIds = $user->viewableMonitorIds();
-  $eventsWhere[] = 'M.Id IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
-}
 
 parseSort();
 if ( isset($_REQUEST['eid']) and $_REQUEST['eid'] ) {

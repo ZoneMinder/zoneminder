@@ -261,8 +261,9 @@ if ( count($selected_monitor_ids) ) {
 }
 
 $fitMode = 1;
-if (isset($_REQUEST['fit']))
-  $fitMode = validCardinal($_REQUEST['fit']);
+$fit = isset($_REQUEST['fit']) ? validCardinal($_REQUEST['fit']) : '';
+if ($fit !== '')
+  $fitMode = $fit;
 
 if (isset($_REQUEST['scale'])) {
   $defaultScale = (float)validNum($_REQUEST['scale']);
@@ -290,8 +291,10 @@ for ( $i = 0; $i < count($speeds); $i++ ) {
 }
 
 $initialDisplayInterval = 100;
-if (isset($_REQUEST['displayinterval']))
-  $initialDisplayInterval = validCardinal($_REQUEST['displayinterval']);
+// The page adapts its interval in tenths of a millisecond and sends it back as it is
+$displayInterval = isset($_REQUEST['displayinterval']) ? validNum($_REQUEST['displayinterval']) : '';
+if (is_numeric($displayInterval) and $displayInterval >= 0)
+  $initialDisplayInterval = (float)$displayInterval;
 
 $minTimeSecs = $maxTimeSecs = 0;
 if (isset($minTime) && isset($maxTime)) {

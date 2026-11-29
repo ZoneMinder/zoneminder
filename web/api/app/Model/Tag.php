@@ -83,7 +83,7 @@ class Tag extends AppModel {
       'joinTable' => 'Events_Tags',
 			'foreignKey' => 'TagId',
 			'associationForeignKey' => 'EventId',
-      'unique'=>true,
+      'unique'=>'keepExisting',
 			'dependent' => false,
 			'conditions' => '',
 			'fields' => '',

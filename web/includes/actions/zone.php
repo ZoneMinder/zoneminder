@@ -87,6 +87,9 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
     }
 
     unset($_REQUEST['newZone']['Points']);
+    // The zone's monitor and id come from mid and zid, which were checked
+    // above; taken from the form they would move or renumber the row.
+    unset($_REQUEST['newZone']['MonitorId'], $_REQUEST['newZone']['Id']);
 
     # convert these fields to integer e.g. NULL -> 0
     $types = array(

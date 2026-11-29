@@ -684,20 +684,23 @@ function queryRequest() {
     $data['footer'][$period.'Events'] = $footer_totals['event_totals'][$period]['events'];
     $data['footer'][$period.'EventDiskSpace'] = human_filesize($footer_totals['event_totals'][$period]['diskspace']);
 
-    // Generate filter querystring for footer (include monitor filter if monitors are filtered)
-    $filter = $eventCountsFooter[$period]['filter'];
-    if (count($all_filtered_monitors) > 0) {
-      $filter = addFilterTerm(
-        $filter,
-        count($filter['Query']['terms']),
-        array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => implode(',', array_column($all_filtered_monitors, 'Id')))
-      );
-    }
-    parseFilter($filter);
-    $data['footer'][$period.'FilterQuery'] = $filter['querystring'];
+    $data['footer'][$period.'FilterQuery'] = consoleFooterFilterQuery($eventCountsFooter[$period]['filter'], $all_filtered_monitors);
   }
   
   return $data;
+}
+
+// The querystring a footer event total links to: the period's filter limited to the monitors
+// the console is listing. With none listed the term would have no value and drop out, and the
+// link would show every event, so it names monitor 0, which no event has.
+function consoleFooterFilterQuery($filter, $monitors) {
+  $filter = addFilterTerm(
+    $filter,
+    count($filter['Query']['terms']),
+    array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => count($monitors) ? implode(',', array_column($monitors, 'Id')) : '0')
+  );
+  parseFilter($filter);
+  return $filter['querystring'];
 }
 
 // Remove camera credentials from an exported monitor for users who cannot edit it.

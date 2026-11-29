@@ -103,7 +103,7 @@ std::string load_monitor_sql =
   "`Latitude`, `Longitude`, "
   "`RTSPServer`, `RTSPStreamName`, `SOAP_wsa_compl`, `ONVIF_Alarm_Text`,"
   "`ONVIF_URL`, `ONVIF_EVENTS_PATH`, `ONVIF_Username`, `ONVIF_Password`, `ONVIF_Options`, "
-  "`ONVIF_Event_Listener`, `use_Amcrest_API`,"
+  "`ONVIF_Event_Listener`, `ONVIF_Event_Tags`, `use_Amcrest_API`,"
   "`SignalCheckPoints`, `SignalCheckColour`, `Importance`-1, ZoneCount "
 #if MOSQUITTOPP_FOUND
   ", `MQTT_Enabled`, `MQTT_Subscriptions`"
@@ -204,6 +204,7 @@ Monitor::Monitor() :
   pass(),
   //path
   onvif_event_listener(false),
+  onvif_event_tags(false),
   use_Amcrest_API(false),
   //device
   palette(0),
@@ -691,7 +692,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   onvif_alarm_txt = std::string(dbrow[col] ? dbrow[col] : "");
   col++;
 
-  /* "`ONVIF_URL`, `ONVIF_Username`, `ONVIF_Password`, `ONVIF_Options`, `ONVIF_Event_Listener`, `use_Amcrest_API`, " */
+  /* "`ONVIF_URL`, `ONVIF_Username`, `ONVIF_Password`, `ONVIF_Options`, `ONVIF_Event_Listener`, `ONVIF_Event_Tags`, `use_Amcrest_API`, " */
   onvif_url = std::string(dbrow[col] ? dbrow[col] : "");
   col++;
   if (onvif_url.empty()) {
@@ -710,6 +711,8 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   onvif_options = std::string(dbrow[col] ? dbrow[col] : "");
   col++;
   onvif_event_listener = (*dbrow[col] != '0');
+  col++;
+  onvif_event_tags = dbrow[col] && (*dbrow[col] != '0');
   col++;
   use_Amcrest_API = (*dbrow[col] != '0');
   col++;
@@ -2018,8 +2021,15 @@ bool Monitor::TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t sect
   return (cur_sec / section_length_sec) != (prev_sec / section_length_sec);
 }
 
+std::string Monitor::EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state) {
+  if (!cause.empty()) return cause;
+  if (state == ALARM and !alarm_cause.empty()) return alarm_cause;
+  return "Continuous";
+}
+
 void Monitor::ClearAlarmTracking() {
   EmptyPreAlarmFrames();
+  alarm_cause_.clear();
   alert_to_alarm_frame_count = alarm_frame_count;
 }
 
@@ -2255,6 +2265,7 @@ bool Monitor::Analyse() {
 
       std::string cause;
       Event::StringSetMap noteSetMap;
+      Event::StringSet onvif_tags;
       SystemTimePoint counting_boundary;
 
 #ifdef WITH_GSOAP
@@ -2263,7 +2274,13 @@ bool Monitor::Analyse() {
         Debug(4, "Triggered on ONVIF");
         Event::StringSet noteSet;
         noteSet.insert("ONVIF");
-        onvif->setNotes(noteSet);
+        // What the camera detected goes in the tags when they are on, so the
+        // note does not repeat it.
+        if (onvif_event_tags) {
+          onvif->setTags(onvif_tags);
+        } else {
+          onvif->setNotes(noteSet);
+        }
         noteSetMap[MOTION_CAUSE] = noteSet;
         if (!cause.empty()) cause += ", ";
         cause += "ONVIF";
@@ -2650,6 +2667,8 @@ bool Monitor::Analyse() {
         const bool time_section_crossed = TimeSectionCrossed(last_section_sec_, this_section_sec, Seconds(section_length).count());
         last_section_sec_ = this_section_sec;
 
+        if (state == ALARM and !cause.empty()) alarm_cause_ = cause;
+
         if (event) {
           Debug(1, "Event %" PRIu64 ", alarm frames %d <? alarm_frame_count %d duration:%.2f close mode %d",
                 event->Id(), event->AlarmFrames(), alarm_frame_count,
@@ -2802,13 +2821,17 @@ bool Monitor::Analyse() {
                  static_cast<int64>(std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch()).count()),
                  static_cast<int64>(std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch() % section_length).count())
                 );
-            if ((event = openEvent(&packet_lock, cause.empty() ? "Continuous" : cause, noteSetMap, counting_boundary)) != nullptr) {
-              Info("Opened new event %" PRIu64 " %s", event->Id(), cause.empty() ? "Continuous" : cause.c_str());
+            const std::string open_cause = EventCauseForOpen(cause, alarm_cause_, state);
+            if ((event = openEvent(&packet_lock, open_cause, noteSetMap, counting_boundary)) != nullptr) {
+              Info("Opened new event %" PRIu64 " %s", event->Id(), open_cause.c_str());
             }
           }
         } else if (noteSetMap.size() > 0) {
           event->updateNotes(noteSetMap);
         } // end if ! event
+        if (event) {
+          for (const std::string &tag : onvif_tags) event->AddTag(tag, packet->timestamp);
+        }
       } // end if signal
 
       packet->score = score;
@@ -4360,6 +4383,10 @@ void Monitor::closeEvent() {
     Debug(1, "close_event_thread: event %" PRId64 " deleted", event_id);
 
     if (!command.empty()) {
+      // The event's frame and stats rows are inserted through dbQueue; wait for
+      // them so the command finds every record of the finished event.
+      if (!dbQueue.drain(std::chrono::seconds(30)))
+        Warning("Event %" PRId64 ": database writes still pending, running EventEndCommand anyway", event_id);
       fflush(nullptr);
       if (fork() == 0) {
         Logger *log = Logger::fetch();

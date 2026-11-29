@@ -2009,7 +2009,8 @@ function monitorFormUncheckedDefaults() {
       'MQTT_Enabled'  =>  0,
       'RTSPServer' => 0,
       'SectionLengthWarn' => 0,
-      'SOAP_wsa_compl' => 0
+      'SOAP_wsa_compl' => 0,
+      'ONVIF_Event_Tags' => 0
       );
 
   # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on
@@ -2046,7 +2047,7 @@ function validDevicePath($input) {
 
 // For general strings
 function validStr($input) {
-  if (is_null($input)) return '';
+  if (is_null($input) or is_array($input)) return '';
   return strip_tags($input);
 }
 
@@ -2270,6 +2271,15 @@ function format_duration($time, $separator=':') {
   return sprintf('%02d%s%02d%s%02d', floor($time/3600), $separator, ($time/60)%60, $separator, $time%60);
 }
 
+function scalar_values_differ($old, $new) {
+  if (is_array($old) or is_array($new)) {
+    return $old != $new;
+  }
+  if (is_bool($old)) $old = (int)$old;
+  if (is_bool($new)) $new = (int)$new;
+  return (string)($old === null ? '' : $old) !== (string)($new === null ? '' : $new);
+}
+
 function array_recursive_diff($aArray1, $aArray2) {
   $aReturn = array();
   if ( ! (is_array($aArray1) and is_array($aArray2) ) ) {
@@ -2290,7 +2300,7 @@ function array_recursive_diff($aArray1, $aArray2) {
           $aReturn[$mKey] = $mValue;
         }
       } else {
-        if ( $mValue != $aArray2[$mKey] ) {
+        if ( scalar_values_differ($mValue, $aArray2[$mKey]) ) {
           $aReturn[$mKey] = $mValue;
         }
       }
@@ -2485,7 +2495,7 @@ function get_subnets($interface) {
   return $subnets;
 } # end function get_subnets($interface)
 
-function extract_auth_values_from_url($url) {
+function extract_auth_values_from_url($url, &$authEnd = null) {
   $protocolPrefixPos = strpos($url, '://');
   if ($protocolPrefixPos === false)
     return array();
@@ -2528,6 +2538,7 @@ function extract_auth_values_from_url($url) {
   $username = rawurldecode($username);
   $password = rawurldecode($password);
 
+  $authEnd = $authSeparatorPos;
   return array( $username, $password );
 }
 

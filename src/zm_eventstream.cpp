@@ -721,10 +721,14 @@ void EventStream::processCommand(const CmdMsg *msg) {
     break;
   case CMD_SEEK : {
     time_to_event = Seconds(0);
-    double int_part = ((unsigned char) msg->msg_data[1] << 24) | ((unsigned char) msg->msg_data[2] << 16)
-                      | ((unsigned char) msg->msg_data[3] << 8) | (unsigned char) msg->msg_data[4];
-    double dec_part = ((unsigned char) msg->msg_data[5] << 24) | ((unsigned char) msg->msg_data[6] << 16)
-                      | ((unsigned char) msg->msg_data[7] << 8) | (unsigned char) msg->msg_data[8];
+    uint32_t int_part = (static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[1])) << 24)
+                        | (static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[2])) << 16)
+                        | (static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[3])) << 8)
+                        | static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[4]));
+    uint32_t dec_part = (static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[5])) << 24)
+                        | (static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[6])) << 16)
+                        | (static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[7])) << 8)
+                        | static_cast<uint32_t>(static_cast<unsigned char>(msg->msg_data[8]));
 
     FPSeconds offset = FPSeconds(int_part + dec_part / 1000000.0);
     if (offset < Seconds(0)) {
@@ -1214,13 +1218,16 @@ bool EventStream::sendFrame(Microseconds delta_us) {
       switch ( type ) {
       case STREAM_SINGLE :
       case STREAM_JPEG :
-        send_image->EncodeJpeg(img_buffer, &img_buffer_size);
+        encodeJpeg(*send_image, img_buffer, &img_buffer_size);
         fputs("Content-Type: image/jpeg\r\n", stdout);
         break;
       case STREAM_ZIP :
-        unsigned long zip_buffer_size;
-        send_image->Zip(img_buffer, &zip_buffer_size);
-        img_buffer_size = zip_buffer_size;
+        img_buffer_size = zipImageToTempBuffer(*send_image);
+        img_buffer = temp_img_buffer;
+        if (!img_buffer_size) {
+          Error("Unable to compress the image");
+          return false;
+        }
         fputs("Content-Type: image/x-rgbz\r\n", stdout);
         break;
       case STREAM_RAW :

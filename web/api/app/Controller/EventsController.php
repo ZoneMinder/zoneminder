@@ -282,6 +282,7 @@ class EventsController extends AppController {
 
     $this->Paginator->settings = $settings;
     if ($this->request->query('limit') or $this->request->query('page')) {
+      $this->requireScalarSort();
       $events = $this->Paginator->paginate('Event');
     } else {
       $events = $this->Event->find('all', $settings);
@@ -332,6 +333,7 @@ class EventsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
     $EventObj = new ZM\Event($event['Event']);
+    if (isset($event['Storage'])) $event['Storage'] = $this->hideStorageSecrets($event['Storage']);
     if (!$EventObj->canView()) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -534,7 +536,7 @@ class EventsController extends AppController {
 
     foreach ($this->params['named'] as $param_name => $value) {
       // Transform params into conditions
-      if ( preg_match('/^\s?interval\s?/i', $value) ) {
+      if ( is_string($value) and preg_match('/^\s?interval\s?/i', $value) ) {
         if (preg_match('/^[a-z0-9]+$/i', $param_name) !== 1) {
           throw new BadRequestException('Invalid field name: ' . $param_name);
         }

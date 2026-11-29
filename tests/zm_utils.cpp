@@ -33,6 +33,17 @@ TEST_CASE("Trim") {
   REQUIRE(Trim("\"te\"st\"", "\"") == "te\"st");
 }
 
+TEST_CASE("Utf8Truncate") {
+  REQUIRE(Utf8Truncate("", 2) == "");
+  REQUIRE(Utf8Truncate("abc", 3) == "abc");
+  REQUIRE(Utf8Truncate("abcd", 3) == "abc");
+  REQUIRE(Utf8Truncate("abc", 0) == "");
+  // \xc3\xa9 is one character (e acute), \xe4\xba\xba another (person)
+  REQUIRE(Utf8Truncate("\xc3\xa9\xc3\xa9\xc3\xa9", 2) == "\xc3\xa9\xc3\xa9");
+  REQUIRE(Utf8Truncate("a\xe4\xba\xba", 2) == "a\xe4\xba\xba");
+  REQUIRE(Utf8Truncate("a\xe4\xba\xba" "b", 2) == "a\xe4\xba\xba");
+}
+
 TEST_CASE("TrimSpaces") {
   REQUIRE(TrimSpaces(" ") == "");
 
@@ -553,6 +564,33 @@ TEST_CASE("request_for_log") {
     std::string req = "GET /video.mjpg HTTP/1.1\r\nHost: cam\r\n\r\n";
     REQUIRE(request_for_log(req) == req);
     REQUIRE(request_for_log("") == "");
+  }
+}
+
+TEST_CASE("options_for_log") {
+  SECTION("a headers value is removed") {
+    REQUIRE(options_for_log("headers=Authorization: Basic dXNlcjpwYXNz") == "headers=<not logged>");
+  }
+  SECTION("the separators around a removed value are kept") {
+    REQUIRE(options_for_log("tls_verify=0,headers=Authorization: Bearer abc,timeout=5")
+            == "tls_verify=0,headers=<not logged>,timeout=5");
+  }
+  SECTION("a newline separated options string") {
+    REQUIRE(options_for_log("cookies=sid=abc\ntimeout=5000000")
+            == "cookies=<not logged>\ntimeout=5000000");
+  }
+  SECTION("a proxy url carrying credentials is removed") {
+    REQUIRE(options_for_log("http_proxy=http://u:p@host:3128") == "http_proxy=<not logged>");
+  }
+  SECTION("a command-line style authorization value without '=' is removed") {
+    REQUIRE(options_for_log("-headers Authorization: Basic xyz") == "<not logged>");
+  }
+  SECTION("options without credentials are unchanged") {
+    std::string opts = "tls_verify=0,rw_timeout=5000000";
+    REQUIRE(options_for_log(opts) == opts);
+  }
+  SECTION("the empty string") {
+    REQUIRE(options_for_log("") == "");
   }
 }
 

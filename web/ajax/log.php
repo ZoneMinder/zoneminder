@@ -28,10 +28,15 @@ if (!isset($_REQUEST['task'])) {
     $message = 'Insufficient permissions to delete log entries for user '.validHtmlStr($user->Username());
   } else {
     if (!empty($_REQUEST['ids'])) {
-      $ids = array_map('intval', (array)$_REQUEST['ids']);
-      $placeholders = implode(',', array_fill(0, count($ids), '?'));
-      if (dbQuery('DELETE FROM Logs WHERE Id IN (' . $placeholders . ')', $ids) === null) {
-        $message = 'Failed to delete the selected log entries';
+      // intval() of a nested list is 1, which would delete log row 1.
+      $ids = array_map('intval', array_filter((array)$_REQUEST['ids'], 'is_scalar'));
+      if (!count($ids)) {
+        $message = 'No valid log entry ids were given';
+      } else {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        if (dbQuery('DELETE FROM Logs WHERE Id IN (' . $placeholders . ')', array_values($ids)) === null) {
+          $message = 'Failed to delete the selected log entries';
+        }
       }
     } else if (!empty($_REQUEST['all'])) {
       // Deleting by id needs one request per 100 rows, which is unusable at the
@@ -257,7 +262,7 @@ function logFilter() {
     }
   }
 
-  if (!empty($_REQUEST['ServerId'])) {
+  if (!empty($_REQUEST['ServerId']) && is_scalar($_REQUEST['ServerId'])) {
     $requested = true;
     if ($where) $where .= ' AND ';
     $where .= 'ServerId = ?';
@@ -349,8 +354,8 @@ function queryRequest() {
   // Offset specifies the starting row to return, used for pagination
   $offset = 0;
   if (isset($_REQUEST['offset'])) {
-    if ((!is_int($_REQUEST['offset']) and !ctype_digit($_REQUEST['offset']))) {
-      ZM\Error('Invalid value for offset: ' . $_REQUEST['offset']);
+    if (!is_scalar($_REQUEST['offset']) or (!is_int($_REQUEST['offset']) and !ctype_digit((string)$_REQUEST['offset']))) {
+      ZM\Error('Invalid value for offset: ' . (is_scalar($_REQUEST['offset']) ? $_REQUEST['offset'] : gettype($_REQUEST['offset'])));
     } else {
       $offset = (int)$_REQUEST['offset'];
     }
@@ -359,8 +364,8 @@ function queryRequest() {
   // Limit specifies the number of rows to return
   $limit = 100;
   if (isset($_REQUEST['limit'])) {
-    if ((!is_int($_REQUEST['limit']) and !ctype_digit($_REQUEST['limit']))) {
-      ZM\Error('Invalid value for limit: ' . $_REQUEST['limit']);
+    if (!is_scalar($_REQUEST['limit']) or (!is_int($_REQUEST['limit']) and !ctype_digit((string)$_REQUEST['limit']))) {
+      ZM\Error('Invalid value for limit: ' . (is_scalar($_REQUEST['limit']) ? $_REQUEST['limit'] : gettype($_REQUEST['limit'])));
     } else {
       $limit = (int)$_REQUEST['limit'];
     }

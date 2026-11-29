@@ -450,6 +450,10 @@ class MonitorsController extends AppController {
     if ( !$this->Monitor->exists($id) ) {
       throw new NotFoundException(__('Invalid monitor'));
     }
+    require_once __DIR__ .'/../../../includes/Monitor.php';
+    if ( (new ZM\Monitor($id))->Deleted() ) {
+      throw new NotFoundException(__('Invalid monitor'));
+    }
 
     $cmd = strtolower($this->request->params['named']['command']);
     switch ($cmd) {
@@ -549,6 +553,9 @@ class MonitorsController extends AppController {
     $monitor = $this->Monitor->find('first', array(
       'conditions' => array('Monitor.'.$this->Monitor->primaryKey => $id)
     ));
+    if (!empty($monitor['Monitor']['Deleted'])) {
+      throw new NotFoundException(__('Invalid monitor'));
+    }
     $zm_monitor = new ZM\Monitor($monitor['Monitor']);
     # Reporting state needs view; starting or stopping capture is a change to
     # the monitor, so it needs edit, the same as any other mutation here.
@@ -586,7 +593,7 @@ class MonitorsController extends AppController {
     }
 
     $monitor = $this->Monitor->find('first', array(
-      'fields' => array('Id', 'Type', 'Device', 'Capturing'),
+      'fields' => array('Id', 'Type', 'Device', 'Capturing', 'ServerId'),
       'conditions' => array('Id' => $id)
     ));
 
@@ -596,6 +603,14 @@ class MonitorsController extends AppController {
       $this->set(array(
         'status' => false,
         'statustext' => 'Monitor capturing is set to None',
+        '_serialize' => array('status','statustext'),
+      ));
+      return;
+    }
+    if (defined('ZM_SERVER_ID') and ($monitor[0]['ServerId'] != ZM_SERVER_ID)) {
+      $this->set(array(
+        'status' => false,
+        'statustext' => 'Monitor is assigned to a different server',
         '_serialize' => array('status','statustext'),
       ));
       return;

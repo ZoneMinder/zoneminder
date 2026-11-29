@@ -91,6 +91,16 @@ std::string Trim(const std::string &str, const std::string &char_set) {
   return str.substr(start_pos, end_pos - start_pos + 1);
 }
 
+std::string Utf8Truncate(const std::string &str, size_t max_chars) {
+  size_t chars = 0;
+  for (size_t i = 0; i < str.size(); i++) {
+    // Count lead bytes; continuation bytes are 10xxxxxx
+    if ((static_cast<unsigned char>(str[i]) & 0xC0) != 0x80 && ++chars > max_chars)
+      return str.substr(0, i);
+  }
+  return str;
+}
+
 std::string ReplaceAll(std::string str, const std::string &old_value, const std::string &new_value) {
   if (old_value.empty())
     return str;
@@ -690,6 +700,30 @@ std::string request_for_log(const std::string &request) {
     }
     out += line + request.substr(end, next - end);
     start = next;
+  }
+  return out;
+}
+
+std::string options_for_log(const std::string &options) {
+  std::string out;
+  out.reserve(options.size());
+  std::size_t start = 0;
+  while (start < options.size()) {
+    std::size_t sep = options.find_first_of(kOptionSeparators, start);
+    std::size_t end = (sep == std::string::npos) ? options.size() : sep;
+    std::string entry = options.substr(start, end - start);
+    std::size_t eq = entry.find('=');
+    std::string key = (eq == std::string::npos) ? "" : StringToLower(TrimSpaces(entry.substr(0, eq)));
+    if (key == "headers" or key == "cookies" or key == "http_proxy") {
+      out += entry.substr(0, eq + 1) + "<not logged>";
+    } else if (StringToLower(entry).find("authorization") != std::string::npos) {
+      out += "<not logged>";
+    } else {
+      out += entry;
+    }
+    if (sep == std::string::npos) break;
+    out += options[sep];
+    start = sep + 1;
   }
   return out;
 }

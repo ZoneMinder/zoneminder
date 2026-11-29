@@ -20,7 +20,7 @@ if (empty($_REQUEST['ids'])) {
   if (isset($_REQUEST['task']) && $_REQUEST['task'] != 'query')
     $message = 'No id(s) supplied<br/>';
 } else {
-  $ids = $_REQUEST['ids'];
+  $ids = (array)$_REQUEST['ids'];
 }
 
 if ($message) {
@@ -105,6 +105,10 @@ ajaxResponse($data);
 
 function deleteRequest($id) {
   $message = array();
+  $id = validCardinal($id);
+  if ($id === '') {
+    return array('Report not found.');
+  }
   $report = new ZM\Report($id);
   if ( !$report->Id() ) {
     $message[] = 'Report not found.';
@@ -163,7 +167,8 @@ function queryRequest($search, $advsearch, $sort, $offset, $order, $limit) {
   ZM\Debug('Calling the following sql query: ' .$sql);
   $query = dbQuery($sql, $values);
   if (!$query) {
-    ajaxError(dbError($sql));
+    ZM\Error(dbError($sql));
+    ajaxError('Database query failed');
     return;
   }
   while ($row = dbFetchNext($query)) {

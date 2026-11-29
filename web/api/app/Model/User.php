@@ -34,8 +34,24 @@ class User extends AppModel {
             'acceptable' => array(
                 'rule' => array('acceptablePassword')
             )
+        ),
+        'RoleId' => array(
+            'exists' => array(
+                'rule' => array('roleExists'),
+                'message' => 'RoleId does not match a role'
+            )
         )
     );
+
+    # Users.RoleId is a foreign key to User_Roles, so a role that does not exist is refused here
+    # instead of by MySQL as a 500. Empty and null mean no role.
+    public function roleExists($check) {
+      $value = reset($check);
+      if ($value === null or $value === '') return true;
+      // AppModel::beforeValidate() already refuses a non-empty array.
+      if (!is_scalar($value)) return true;
+      return (bool)$this->Role->find('first', array('conditions' => array('Role.Id' => $value), 'recursive' => -1));
+    }
 
     # The same check as the web interface (passwordProblem() in includes/auth.php):
     # true, or the reason as the validation message.

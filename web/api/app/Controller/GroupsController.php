@@ -27,9 +27,16 @@ class GroupsController extends AppController {
   }
 
   # Group membership decides per-monitor access, so require edit on every monitor moved.
+  # Groups_Monitors has a foreign key to Monitors, so a monitor id that matches no row is
+  # refused here instead of by MySQL as a 500.
   private function requireMembershipEdit($monitorIds) {
-    if (!ZM\Group::canEditMembership(array_map('intval', $monitorIds))) {
+    $monitorIds = array_unique(array_map('intval', $monitorIds));
+    if (!ZM\Group::canEditMembership($monitorIds)) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
+    }
+    if ($monitorIds and $this->Group->Monitor->find('count', array(
+        'conditions' => array('Monitor.Id' => $monitorIds), 'recursive' => -1)) != count($monitorIds)) {
+      throw new NotFoundException(__('Invalid monitor'));
     }
   }
 

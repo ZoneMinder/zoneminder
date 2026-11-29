@@ -62,7 +62,9 @@
 ?></p>
 <p>
 <?php
-  $match_count = dbFetchOne($count_sql, 'Total');
+  // The count is answered to the requester, so it only counts events on
+  // monitors they can view; the SQL above stays what zmfilter runs.
+  $match_count = dbFetchOne($count_sql.' WHERE 1'.monitorLimitSql(), 'Total');
   if ($match_count === false) {
     echo 'Matching events: unavailable';
   } else {

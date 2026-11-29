@@ -24,6 +24,12 @@ if ( isset($_REQUEST['object']) ) {
     $Layout = null;
 
     if ($action == 'Save') {
+      # The positions are a JSON string; a list would be saved as the text "Array".
+      if ( isset($_REQUEST['Positions']) and !is_string($_REQUEST['Positions']) ) {
+        $error_message = 'The layout positions must be text';
+        ZM\Warning($error_message);
+        return;
+      }
       # Name is only populated when creating a new layout
       if ( $_REQUEST['Name'] != '' ) {
         # Saving under a name the user already has overwrites that layout, but

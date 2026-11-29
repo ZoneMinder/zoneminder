@@ -130,7 +130,7 @@ class Event extends AppModel {
       'joinTable' =>  'Events_Tags',
       'foreignKey' => 'EventId',
       'associationForeignKey' => 'TagId',
-      'unique'      =>  true,
+      'unique'      =>  'keepExisting',
       'dependent' => false,
       'conditions' => '',
       'fields' => '',

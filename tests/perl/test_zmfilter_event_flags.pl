@@ -42,6 +42,7 @@ sub check {
 # The Events table, by Id, and the bytes the event's files take on disk
 our %rows;
 our $files_size;
+our $event_path;
 
 package ZoneMinder::Event;
 sub new { my ($class, $id, $row) = @_; return bless { %$row }, 'FakeEvent'; }
@@ -70,8 +71,9 @@ sub save {
   }
   return '';
 }
+sub delete { delete $main::rows{$_[0]{Id}}; return; }
 sub Monitor { return bless { Name => 'Cam', DefaultRate => 100, DefaultScale => 100 }, 'FakeMonitor'; }
-sub Path { return '/nonexistent/1'; }
+sub Path { return $main::event_path; }
 # As ZoneMinder::Event::DiskSpace: undef asks for the size on disk
 # A user archives the event in the web ui while its files are copied
 sub CopyTo { my $self = shift; $main::rows{$$self{Id}}{Archived} = 1 if $main::rows{$$self{Id}}; return ''; }
@@ -95,6 +97,12 @@ sub errstr { '' }
 package main;
 
 my $tmp = tempdir(CLEANUP => 1);
+# The event directory uploadArchFile archives
+$event_path = "$tmp/events/1";
+mkdir "$tmp/events" or die "Can't create $tmp/events: $!";
+mkdir $event_path or die "Can't create $event_path: $!";
+open(my $capture, '>', "$event_path/00001-capture.jpg") or die "Can't create capture: $!";
+close($capture);
 our %Config = (
   ZM_PATH_BIN => '/usr/bin', ZM_FFMPEG_FORMATS => 'mp4*', ZM_OPT_FFMPEG => 1,
   ZM_OPT_EMAIL => 1, ZM_OPT_MESSAGE => 1, ZM_OPT_UPLOAD => 1, ZM_FROM_EMAIL => 'zm@example.com',
@@ -208,6 +216,16 @@ check('message then disk space update: Messaged is still set', $rows{1}{Messaged
 run_filter(AutoUpload => 1, UpdateDiskSpace => 1);
 check('upload then disk space update: DiskSpace is saved', $rows{1}{DiskSpace}, 10);
 check('upload then disk space update: Uploaded is still set', $rows{1}{Uploaded}, 1);
+
+run_filter(AutoUpload => 1, AutoDelete => 1);
+check('upload then delete: the event is deleted', join(',', sort keys %rows), '');
+
+mkdir "$tmp/events/empty" or die "Can't create $tmp/events/empty: $!";
+$event_path = "$tmp/events/empty";
+run_filter(AutoUpload => 1, AutoDelete => 1);
+check('upload of an event with no files then delete: the event is kept', join(',', sort keys %rows), '1');
+check('upload of an event with no files then delete: Uploaded is not set', $rows{1}{Uploaded}, 0);
+$event_path = "$tmp/events/1";
 
 run_filter(AutoVideo => 1, UpdateDiskSpace => 1, video_exists => 1);
 check('video already made then disk space update: DiskSpace is saved', $rows{1}{DiskSpace}, 5000);

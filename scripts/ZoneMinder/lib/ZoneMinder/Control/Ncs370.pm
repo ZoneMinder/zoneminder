@@ -156,6 +156,14 @@ sub moveConDownLeft
     $self->moveConLeft();
 }
 
+# The web ui sends moveStop when a move button is released. Each move above is
+# one step the camera finishes by itself, so there is nothing to stop.
+sub moveStop
+{
+    my $self = shift;
+    Debug( "Move Stop: not needed" );
+}
+
 sub presetHome
 {
     my $self = shift;

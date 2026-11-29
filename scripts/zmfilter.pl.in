@@ -607,7 +607,13 @@ sub uploadArchFile {
   # Not glob(): it splits its pattern on whitespace, so a storage path with a
   # space in it matches none of the event's files.
   require File::Glob;
-  my @archImageFiles = File::Glob::bsd_glob($archImagePath);
+  # A pattern with no wildcard comes back as itself when nothing matches, so
+  # keep only the files that exist.
+  my @archImageFiles = grep { -e $_ } File::Glob::bsd_glob($archImagePath);
+  if ( !@archImageFiles ) {
+    Error("No files to upload for event $Event->{Id} in ".$Event->Path());
+    return 0;
+  }
   my $archLocPath;
 
   my $archError = 0;

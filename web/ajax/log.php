@@ -45,7 +45,11 @@ if (!isset($_REQUEST['task'])) {
       // statement. It is a separate parameter rather than "no ids given" so a
       // malformed request that lost its ids cannot empty the table by accident.
       $filter = logFilter();
-      if ($filter['where'] !== '') {
+      if ($filter['invalid']) {
+        // Part of the filter could not be read, so the view is showing nothing
+        // and there is no telling which rows were meant.
+        $message = 'Cannot clear logs: the filter could not be interpreted. Check the date fields.';
+      } else if ($filter['where'] !== '') {
         // A filter is applied, so clear what the view is showing rather than the
         // whole table. Same builder as the query, so the rows deleted are the
         // rows that were on screen.
@@ -160,6 +164,9 @@ function logFilter() {
   // delete task must not read the resulting empty clause as "nothing was
   // filtered" and empty the whole table. See #4727.
   $requested = false;
+  // Whether part of the filter was asked for but cannot be read. Dropping it
+  // would list every row, so it matches none instead, as a malformed MonitorId does.
+  $invalid = false;
    // There are two search bars in the log view, normal and advanced
   // Making an exuctive decision to ignore the normal search, when advanced search is in use
   // Alternatively we could try to do both
@@ -221,11 +228,15 @@ function logFilter() {
   // Component is a multi-select: accept a scalar (legacy) or an array of
   // component names and match any of them.
   $requestComponents = array();
+  $unreadableComponent = false;
   if (isset($_REQUEST['Component'])) {
     foreach ((array)$_REQUEST['Component'] as $component) {
       if (is_scalar($component) && (string)$component !== '') $requestComponents[] = (string)$component;
+      else if (!is_scalar($component)) $unreadableComponent = true;
     }
   }
+  // Only a selection that was all unreadable lists everything; the rest narrows it.
+  if (!count($requestComponents) && $unreadableComponent) $invalid = true;
   if (count($requestComponents)) {
     $requested = true;
     if ($where) $where .= ' AND ';
@@ -262,11 +273,15 @@ function logFilter() {
     }
   }
 
-  if (!empty($_REQUEST['ServerId']) && is_scalar($_REQUEST['ServerId'])) {
-    $requested = true;
-    if ($where) $where .= ' AND ';
-    $where .= 'ServerId = ?';
-    $query['values'][] = $_REQUEST['ServerId'];
+  if (!empty($_REQUEST['ServerId'])) {
+    if (is_scalar($_REQUEST['ServerId'])) {
+      $requested = true;
+      if ($where) $where .= ' AND ';
+      $where .= 'ServerId = ?';
+      $query['values'][] = $_REQUEST['ServerId'];
+    } else {
+      $invalid = true;
+    }
   }
 /* We have an indexed 'Level', not 'Code'.
   if (!empty($_REQUEST['level'])) {
@@ -279,9 +294,12 @@ function logFilter() {
   // ('DBG', 'INF', ...). Keep only recognized codes and match any of them.
   $level_codes = array_flip(ZM\Logger::$codes);
   $requestLevels = array();
+  $requestedLevel = false;
   if (isset($_REQUEST['level'])) {
     foreach ((array)$_REQUEST['level'] as $level) {
-      if (!is_scalar($level) or (string)$level === '') continue;
+      if (is_scalar($level) and (string)$level === '') continue;
+      $requestedLevel = true;
+      if (!is_scalar($level)) continue;
       // Asked for, whether or not we recognise it.
       $requested = true;
       if (isset($level_codes[(string)$level])) {
@@ -289,6 +307,7 @@ function logFilter() {
       }
     }
   }
+  if ($requestedLevel and !count($requestLevels)) $invalid = true;
   if (count($requestLevels)) {
     if ($where) $where .= ' AND ';
     // Daemons log debug levels 1 to 9 as DB1 to DB9.
@@ -317,33 +336,37 @@ function logFilter() {
   if (!empty($_REQUEST['StartDateTime'])) {
     $requested = true;
     $start_time = is_string($_REQUEST['StartDateTime']) ? strtotime($_REQUEST['StartDateTime']) : false;
-    if ($start_time) {
+    if ($start_time !== false) {
       if ($where) $where .= ' AND ';
       $where .= 'TimeKey >= ?';
       $query['values'][] = $start_time;
     } else {
+      $invalid = true;
       ZM\Warning("Unable to parse StartDateTime ".print_r($_REQUEST['StartDateTime'], true). " into a timestamp");
     }
   }
   if (!empty($_REQUEST['EndDateTime'])) {
     $requested = true;
     $end_time = is_string($_REQUEST['EndDateTime']) ? strtotime($_REQUEST['EndDateTime']) : false;
-    if ($end_time) {
+    if ($end_time !== false) {
       if ($where) $where .= ' AND ';
       // TimeKey carries fractions of a second but the view shows whole seconds,
       // so the End time covers its whole second.
       $where .= 'TimeKey < ?';
       $query['values'][] = $end_time + 1;
     } else {
+      $invalid = true;
       ZM\Warning("Unable to parse EndDateTime ".print_r($_REQUEST['EndDateTime'], true). " into a timestamp");
     }
   }
 
+  if ($invalid) $where .= ($where ? ' AND ' : '').'1=0';
 
   return array(
     'where' => $where,
     'values' => $query['values'],
     'requested' => $requested,
+    'invalid' => $invalid,
     'components' => $requestComponents,
     'levels' => $requestLevels,
     'monitorId' => $requestMonitorId,

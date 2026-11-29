@@ -42,9 +42,11 @@ class RolesController extends AppController {
     $this->requireScalarSort();
     $roles = $this->Paginator->paginate('Role');
 
+    # The list is paged, 20 to a page, so say so as the users and logs lists do.
     $this->set(array(
       'roles' => $roles,
-      '_serialize' => array('roles')
+      'pagination' => $this->request->params['paging']['Role'],
+      '_serialize' => array('roles', 'pagination')
     ));
   }
 

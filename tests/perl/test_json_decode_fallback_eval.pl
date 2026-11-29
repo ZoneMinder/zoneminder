@@ -76,5 +76,19 @@ check('string concatenation outside strings is refused', $@ ? 'died' : 'no error
 $result = eval { TestGeneral::jsonDecode('{"a":1.5e3,"b":-1.5e3,"c":[0,-2,3E+2,4.25e-1]}') };
 check('numbers with fraction and exponent decode', $@ ? "died: $@" : join(',', $result->{a}, $result->{b}, @{$result->{c}}), '1500,-1500,0,-2,300,0.425');
 
+# Perl reads \c\ as one character, which would unguard the @ or $ after it.
+# The payload calls a sub, as the decoder escapes any $ inside it.
+my $marked = 0;
+sub mark { $marked++; return '' }
+$result = eval { TestGeneral::jsonDecode('{"a":"\\c@{[ main::mark() ]}"}') };
+check('backslash-c before an at sign does not run code', $marked, 0);
+
+$marked = 0;
+$result = eval { TestGeneral::jsonDecode('{"a":"\\c${\\ main::mark()}"}') };
+check('backslash-c before a dollar sign does not run code', $marked, 0);
+
+$result = eval { TestGeneral::jsonDecode('{"a":"caf\\u00e9 \\"q\\" a\\/b \\\\ \\t"}') };
+check('JSON escapes decode', $@ ? "died: $@" : $result->{a}, "caf\x{e9} \"q\" a/b \\ \t");
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

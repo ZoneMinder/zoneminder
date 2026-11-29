@@ -156,7 +156,7 @@ class Event extends ZM_Object {
   }
 
   public function EndDateTimeSecs() {
-    return strtotime($this->{'EndDateTime'});
+    return empty($this->{'EndDateTime'}) ? false : strtotime($this->{'EndDateTime'});
   }
 
   public function Duration() {

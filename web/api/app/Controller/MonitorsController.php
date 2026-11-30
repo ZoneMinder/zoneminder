@@ -224,12 +224,8 @@ class MonitorsController extends AppController {
       $message = 'Saved';
       $id = $this->Monitor->id;
     } else {
-      $message = 'Error';
+      $message = $this->Monitor->validationErrors ? $this->Monitor->validationErrors : 'Error';
       $this->response->statusCode(400);
-      // if there is a validation message, use it
-      if (!$this->Monitor->validates()) {
-        $message = $this->Monitor->validationErrors;
-     }
     }
     $this->set(array(
       'message' => $message,
@@ -298,7 +294,7 @@ class MonitorsController extends AppController {
         }
       } else {
         $this->response->statusCode(400);
-        $message = 'Error ' . print_r($this->Monitor->invalidFields(), true);
+        $message = 'Error ' . print_r($this->Monitor->validationErrors, true);
       }
     } else {
       throw new BadRequestException(__('Invalid method. Should be post or put'));

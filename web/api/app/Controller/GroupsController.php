@@ -241,12 +241,8 @@ class GroupsController extends AppController {
 			if ( $this->Group->save($this->request->data) ) {
         $message = 'Saved';
       } else {
-        $message = 'Error';
+        $message = $this->Group->validationErrors ? $this->Group->validationErrors : 'Error';
         $this->response->statusCode(400);
-        // if there is a validation message, use it
-        if ( !$this->Group->validates() ) {
-          $message = $this->Group->validationErrors;
-        }
 			}
 		} # end if post/put
 

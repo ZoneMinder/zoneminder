@@ -103,11 +103,7 @@ class UsersController extends AppController {
         $message = 'Saved';
         $id = $this->User->id;
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if (!$this->User->validates()) {
-          $message = $this->User->validationErrors;
-        }
+        $message = $this->User->validationErrors ? $this->User->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
@@ -169,10 +165,7 @@ class UsersController extends AppController {
 			} else if ( $this->User->save($data, true, $fieldList) ) {
 				$message = 'Saved';
 			} else {
-				$message = 'Error';
-      if (!$this->User->validates()) {
-        $message = $this->User->validationErrors;
-      }
+				$message = $this->User->validationErrors ? $this->User->validationErrors : 'Error';
 			}
     if ($message != 'Saved') $this->response->statusCode(400);
 

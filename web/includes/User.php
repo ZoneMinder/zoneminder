@@ -30,7 +30,7 @@ class User extends ZM_Object {
   protected $MaxBandwidth = '';
   protected $TokenMinExpiry = 0;
   protected $APIEnabled = 1;
-  protected $HomeView = 'console';
+  protected $HomeView = '';
   protected $RoleId = null;
 
 

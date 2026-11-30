@@ -158,7 +158,8 @@ function queryRequest($search, $advsearch, $sort, $offset, $order, $limit) {
   }
 
   $col_str = '*';
-  $sql = 'SELECT ' .$col_str. ' FROM `Reports` '.$where.($sort?' ORDER BY '.$sort.' '.$order:'');
+  // Reports sharing a value in the sorted column are ordered by Id, or paging can repeat or skip them.
+  $sql = 'SELECT ' .$col_str. ' FROM `Reports` '.$where.($sort?' ORDER BY '.$sort.' '.$order.($sort != '`Id`' ? ', Id' : ''):'');
   if ($limit) $sql .= ' LIMIT '.$offset.','.$limit;
 
   $unfiltered_rows = array();

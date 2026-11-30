@@ -504,7 +504,7 @@ sub saveDefaultVideo {
   my $event = shift;
   my $before = $event->DefaultVideo() // '';
   $event->fix_DefaultVideo();
-  if ( ($event->DefaultVideo() // '') ne $before ) {
+  if ( !$report and ($event->DefaultVideo() // '') ne $before ) {
     my $error = $event->save();
     Error("Failed to save default video for event $$event{Id}: $error") if $error;
   }

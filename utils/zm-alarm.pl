@@ -46,9 +46,15 @@ while (1) {
 sub printState {
         my ($monitor_id, $monitor_name, $state) = @_;
         my $time = localtime();
-        my @state_names = ( 'Idle', 'Prealarm', 'Alarm', 'Alert' );
+        my %state_names = (
+                STATE_UNKNOWN() => 'Unknown',
+                STATE_IDLE() => 'Idle',
+                STATE_PREALARM() => 'Prealarm',
+                STATE_ALARM() => 'Alarm',
+                STATE_ALERT() => 'Alert',
+        );
 
-        if ( defined($state) and defined($state_names[$state]) ) {
-                print "$time - $monitor_name:\t $state_names[$state]!\n";
+        if ( defined($state) and exists($state_names{$state}) ) {
+                print "$time - $monitor_name:\t $state_names{$state}!\n";
         }
 }

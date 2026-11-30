@@ -308,6 +308,8 @@ sub save {
   # zmc reads an empty or NULL ONVIF_Alarm_Text as "match every ONVIF event".
   # set() would put the default back, so an existing row is saved as it is.
   delete local $defaults{ONVIF_Alarm_Text} if $$self{Id};
+  # Likewise an empty EventPrefix, which the web UI accepts.
+  delete local $defaults{EventPrefix} if $$self{Id} and defined $$self{EventPrefix};
 
   my $manufacturer = $self->Manufacturer();
   my $model = $self->Model();

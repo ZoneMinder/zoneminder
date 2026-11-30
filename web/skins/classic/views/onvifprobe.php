@@ -238,7 +238,7 @@ if (!isset($_REQUEST['step']) || ($_REQUEST['step'] == '1')) {
         <p><label for="interface"><?php echo translate('Interface') ?></label>
 <?php
   $interfaces = get_networks();
-  $default_interface = $interfaces['default'];
+  $default_interface = isset($interfaces['default']) ? $interfaces['default'] : '';
   unset($interfaces['default']);
 
   echo htmlSelect('interface', $interfaces,

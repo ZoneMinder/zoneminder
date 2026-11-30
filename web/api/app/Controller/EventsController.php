@@ -431,13 +431,9 @@ class EventsController extends AppController {
         $message = 'Saved';
         $id = $this->Event->id;
       } else {
-        $message = 'Error';
+        $message = $this->Event->validationErrors ? $this->Event->validationErrors : 'Error';
         $this->response->statusCode(400);
         $id = null;
-        // if there is a validation message, use it
-        if (!$this->Event->validates()) {
-          $message = $this->Event->validationErrors;
-        }
       }
       $this->set(array(
         'message' => $message,

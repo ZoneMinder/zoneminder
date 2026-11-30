@@ -4,6 +4,8 @@
 // Run: php tests/php/test_i18n_user_language.php <web root>
 $root = $argv[1] ?? dirname(__DIR__, 2).'/web';
 $src = file_get_contents($root.'/includes/functions.php');
+// i18n() calls langLocale() for the codes that are not locales; load it with i18n().
+if (preg_match('/^function langLocale\(\$lang\) \{.*?^\}/ms', $src, $m)) eval($m[0]);
 if (!preg_match('/^function i18n\(\) \{.*?^\}/ms', $src, $m)) {
   fwrite(STDERR, "FAIL: cannot find i18n()\n");
   exit(1);

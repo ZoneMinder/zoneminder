@@ -1533,13 +1533,34 @@ function scalePoints(&$points, $scale) {
   }
 }
 
+// The locale of a web/lang file. Some are named for the country rather than the
+// language (dk_dk, se_se, ba_ba), which ICU and bootstrap-table read as another one.
+function langLocale($lang) {
+  $locales = array(
+    'ba_ba' => 'bs_BA',
+    'big5_big5' => 'zh_TW',
+    'dk_dk' => 'da_DK',
+    'es_la' => 'es_419',
+    'no_nb' => 'nb_NO',
+    'se_se' => 'sv_SE',
+  );
+  return isset($locales[$lang]) ? $locales[$lang] : $lang;
+}
+
 function getLanguages() {
   $langs = array();
   $getNameLanguage = class_exists('Locale');
   foreach ( glob('lang/*_*.php') as $file ) {
     preg_match('/([^\/]+_.+)\.php/', $file, $matches);
     $lang = $matches[1];
-    $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($lang, $lang) ?: $lang) : translate($lang);
+    $locale = langLocale($lang);
+    $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($locale, $locale) ?: $lang) : translate($lang);
+  }
+  // big5_big5 shares the locale of zh_tw: tell the two apart by the code.
+  foreach ( array_keys(array_filter(array_count_values($langs), function($n) { return $n > 1; })) as $name ) {
+    foreach ( array_keys($langs, $name, true) as $lang ) {
+      if ( langLocale($lang) !== $lang ) $langs[$lang] .= ' ('.$lang.')';
+    }
   }
   return $langs;
 }
@@ -2401,7 +2422,7 @@ function i18n() {
     $userLang = preg_replace('/[^[:alnum:]_]+/', '', $user->Language());
     if (file_exists('lang/'.$userLang.'.php')) $lang = $userLang;
   }
-  $string = explode('_', $lang, 2);
+  $string = explode('_', langLocale($lang), 2);
   $string[1] = isset($string[1]) ? strtoupper($string[1]) : '';
 
   return implode('-', array_filter($string));

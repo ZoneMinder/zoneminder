@@ -617,6 +617,13 @@ sub uploadArchFile {
     Error("No files to upload for event $Event->{Id} in ".$Event->Path());
     return 0;
   }
+  # zmc writes a recording to incomplete.<codec>.mp4 and renames it when the event ends, so
+  # while there is no EndDateTime the file is unfinished: leave Uploaded at 0 and try again on
+  # the next run. A finished event can still keep that name as its video.
+  if ( !$Event->{EndDateTime} and grep { basename($_) =~ /^incomplete\.(?:\w+\.)?mp4\z/ } @archImageFiles ) {
+    Debug("Not uploading event $Event->{Id}, its video is still being recorded");
+    return 0;
+  }
   my $archLocPath;
 
   my $archError = 0;

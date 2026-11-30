@@ -143,6 +143,11 @@ namespace {
     }
   }
 
+  class FakeResponse {
+    public $code = null;
+    public function statusCode($code = null) { if ($code !== null) $this->code = $code; return $this->code; }
+  }
+
   class FakeSnapshotModel {
     public $id = null;
     public $validationErrors = array();
@@ -169,6 +174,7 @@ namespace {
 
   eval('class SnapshotControllerHarness {
     public $request;
+    public $response;
     public $Snapshot;
     public $vars = array();
     public function set($v, $value = null) {
@@ -221,6 +227,7 @@ namespace {
     $h = new SnapshotControllerHarness();
     $h->request = new FakeRequest('POST', $data);
     $h->Snapshot = new FakeSnapshotModel();
+    $h->response = new FakeResponse();
     try {
       $h->add();
     } catch (Throwable $e) {
@@ -249,6 +256,7 @@ namespace {
     return strpos($d, 'archive ') === 0;
   })), array('archive 101', 'archive 102'));
   check('MonitorIds: archives in a transaction', array($GLOBALS['dbConn']->begins, $GLOBALS['dbConn']->commits), array(1, 1));
+  check('MonitorIds: success keeps the default status', $h->response->code, null);
 
   // (2) A monitor the user may not view is not triggered, and nothing is created
   // when no monitor is left.
@@ -258,6 +266,17 @@ namespace {
   check('unviewable monitor: not triggered', $GLOBALS['done'], array());
   check('unviewable monitor: no id', isset($h->vars['id']) ? $h->vars['id'] : null, null);
   check('unviewable monitor: answers Error', isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
+  check('unviewable monitor: answers 400', $h->response->code, 400);
+
+  // The other ways the helper refuses to create a snapshot answer 400 as well.
+  reset_state(new FakeUser(), array(1), array(1), array(1), array(1 => 101));
+  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => '')));
+  check('empty MonitorIds: answers Error', isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
+  check('empty MonitorIds: answers 400', $h->response->code, 400);
+  reset_state(new FakeUser(), array(1), array(1), array(1), array(1 => 101));
+  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => 'abc')));
+  check('invalid MonitorIds: answers 400', $h->response->code, 400);
+  check('invalid MonitorIds: no snapshot row', $GLOBALS['snapshot_saves'], array());
 
   // A monitor the user may view but not edit is skipped, the editable one is used.
   reset_state(new FakeUser(), array(1, 2), array(1), array(1, 2), array(1 => 101, 2 => 102));

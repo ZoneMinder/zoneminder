@@ -37,6 +37,7 @@ class State extends AppModel {
 		'Name' => array(
 			'notBlank' => array(
 				'rule' => array('notBlank'),
+				'required' => 'create',
 				'message' => 'A state needs a name',
 			),
 			'isUnique' => array(

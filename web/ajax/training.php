@@ -203,8 +203,12 @@ function writeDataYaml($labels) {
   foreach ($labels as $i => $label) {
     $yaml .= "  $i: $label\n";
   }
-  file_put_contents($base.'/data.yaml', $yaml, LOCK_EX);
+  if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
+    ZM\Error('Training: failed to write '.$base.'/data.yaml');
+    return false;
+  }
   ZM\Debug('Training: wrote data.yaml with '.count($labels).' classes: '.implode(', ', $labels));
+  return true;
 }
 
 /**
@@ -647,11 +651,16 @@ switch ($action) {
       $h  = max(0.0, min(1.0, ($y2 - $y1) / $imgHeight));
       $labelLines[] = sprintf('%d %.6f %.6f %.6f %.6f', $classId, $cx, $cy, $w, $h);
     }
-    file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX);
+    if (file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX) === false) {
+      ZM\Error('Training: failed to write '.$paths['lbl']);
+      ajaxError('Failed to write label file');
+      break;
+    }
 
     // Write data.yaml with the current label list (only if we have labels)
-    if (!empty($labels)) {
-      writeDataYaml($labels);
+    if (!empty($labels) && !writeDataYaml($labels)) {
+      ajaxError('Failed to write data.yaml');
+      break;
     }
 
     $savedType = empty($annotations) ? 'background' : count($annotations).' annotation(s)';

@@ -1518,11 +1518,22 @@ echo htmlSelect('newMonitor[DefaultPlayer]', $players, $monitor->DefaultPlayer()
             </li>
             <li>
               <label><?php echo translate('DefaultRate') ?></label>
-              <?php echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $monitor->DefaultRate()); ?>
+<?php
+  // A saved value the list does not offer, or none, is shown as the default, so a save stores that and not the first entry.
+  $defaultRate = $monitor->DefaultRate();
+  if (!is_scalar($defaultRate) or !isset($rates[(string)$defaultRate]) or $defaultRate < 0)
+    $defaultRate = $monitor->getDefaults()['DefaultRate'];
+  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
+?>
             </li>
             <li>
               <label><?php echo translate('DefaultScale') ?></label>
-              <?php echo htmlSelect('newMonitor[DefaultScale]', $scales, $monitor->DefaultScale()); ?>
+<?php
+  $defaultScale = $monitor->DefaultScale();
+  if (!is_scalar($defaultScale) or !isset($scales[(string)$defaultScale]))
+    $defaultScale = $monitor->getDefaults()['DefaultScale'];
+  echo htmlSelect('newMonitor[DefaultScale]', $scales, $defaultScale);
+?>
             </li>
             <li>
               <label><?php echo translate('DefaultCodec') ?></label>

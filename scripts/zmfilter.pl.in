@@ -596,12 +596,15 @@ sub uploadArchFile {
   }
 
   my $archFile = basename($Event->Monitor()->Name()).'-'.$Event->{Id};
-  my $archImagePath = $Event->Path()
+  # The storage path is a literal prefix, so its glob characters are escaped
+  # and only the file pattern after it is a pattern.
+  (my $eventPath = $Event->Path()) =~ s/([\\\[\]{}*?~])/\\$1/g;
+  my $archImagePath = $eventPath
     .'/'
     .(
         ( $Config{ZM_UPLOAD_ARCH_ANALYSE} )
-        ? '{*analyse.jpg,*capture.jpg,snapshot.jpg,*.mp4}'
-        : '{*capture.jpg,snapshot.jpg,*.mp4}'
+        ? '{*analyse.jpg,*capture.jpg,snapshot.jpg,*.mp4,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
+        : '{*capture.jpg,snapshot.jpg,*.mp4,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
      )
     ;
   # Not glob(): it splits its pattern on whitespace, so a storage path with a

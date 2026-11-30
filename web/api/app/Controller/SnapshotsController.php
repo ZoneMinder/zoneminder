@@ -111,6 +111,7 @@ class SnapshotsController extends AppController {
           ));
         } else {
           ZM\Error('Failed to create Snapshot from monitors');
+          $this->response->statusCode(400);
           $this->set(array(
             'message' => 'Error',
             'id' => null,

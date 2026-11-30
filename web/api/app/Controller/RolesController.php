@@ -99,11 +99,7 @@ class RolesController extends AppController {
         $message = 'Saved';
         $id = $this->Role->id;
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if (!$this->Role->validates()) {
-          $message = $this->Role->validationErrors;
-        }
+        $message = $this->Role->validationErrors ? $this->Role->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
@@ -143,10 +139,7 @@ class RolesController extends AppController {
       if ($this->Role->save($this->request->data)) {
         $message = 'Saved';
       } else {
-        $message = 'Error';
-        if (!$this->Role->validates()) {
-          $message = $this->Role->validationErrors;
-        }
+        $message = $this->Role->validationErrors ? $this->Role->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {

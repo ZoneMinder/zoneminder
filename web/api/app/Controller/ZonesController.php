@@ -159,12 +159,8 @@ class ZonesController extends AppController {
       $message = 'Saved';
       //$zone = $this->Zone->find('first', array('conditions' => array( array('Zone.' . $this->Zone->primaryKey => $this->Zone),
     } else {
-      $message = 'Error: ';
+      $message = $this->Zone->validationErrors ? $this->Zone->validationErrors : 'Error: ';
       $this->response->statusCode(400);
-      // if there is a validation message, use it
-      if ( !$this->Zone->validates() ) {
-        $message = $this->Zone->validationErrors;
-      }
     }
 
     $this->set(array(
@@ -210,7 +206,7 @@ class ZonesController extends AppController {
         }
       } else {
         $this->response->statusCode(400);
-        $message = 'Error ' . print_r($this->Zone->invalidFields(), true);
+        $message = 'Error ' . print_r($this->Zone->validationErrors, true);
       }
     } else {
       throw new BadRequestException(__('Invalid method. Should be post or put'));

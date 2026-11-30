@@ -69,8 +69,13 @@ check('State Definition: a nested array is not a TypeError', verdict($state, 'De
 check('State Definition: text over 65535 characters is refused', verdict($state, 'Definition', str_repeat('a', 65536)), false);
 check('State Definition: text of 65535 characters is accepted', verdict($state, 'Definition', str_repeat('a', 65535)), true);
 
+// CameraModel looks its manufacturer up through the Manufacturer association; manufacturer 3 exists.
+class FakeManufacturers {
+  public function find($type, $options) { return $options['conditions']['Manufacturer.Id'] == 3 ? array('Manufacturer' => array('Id' => 3)) : array(); }
+}
 $model = new CameraModel();
 $model->alias = 'CameraModel';
+$model->Manufacturer = new FakeManufacturers();
 $model->data['CameraModel'] = array('Name' => 'X1', 'ManufacturerId' => 3);
 check('CameraModel: a name and manufacturer are checked', verdict($model, 'ManufacturerId', 3), true);
 check('CameraModel: a nested ManufacturerId is not a SQL error', verdict($model, 'ManufacturerId', $nested), true);

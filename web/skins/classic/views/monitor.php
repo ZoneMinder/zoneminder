@@ -1518,11 +1518,22 @@ echo htmlSelect('newMonitor[DefaultPlayer]', $players, $monitor->DefaultPlayer()
             </li>
             <li>
               <label><?php echo translate('DefaultRate') ?></label>
-              <?php echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $monitor->DefaultRate()); ?>
+<?php
+  // A saved value the list does not offer, or none, is shown as the default, so a save stores that and not the first entry.
+  $defaultRate = $monitor->DefaultRate();
+  if (!is_scalar($defaultRate) or !isset($rates[(string)$defaultRate]) or $defaultRate < 0)
+    $defaultRate = $monitor->getDefaults()['DefaultRate'];
+  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
+?>
             </li>
             <li>
               <label><?php echo translate('DefaultScale') ?></label>
-              <?php echo htmlSelect('newMonitor[DefaultScale]', $scales, $monitor->DefaultScale()); ?>
+<?php
+  $defaultScale = $monitor->DefaultScale();
+  if (!is_scalar($defaultScale) or !isset($scales[(string)$defaultScale]))
+    $defaultScale = $monitor->getDefaults()['DefaultScale'];
+  echo htmlSelect('newMonitor[DefaultScale]', $scales, $defaultScale);
+?>
             </li>
             <li>
               <label><?php echo translate('DefaultCodec') ?></label>
@@ -1556,7 +1567,7 @@ $codecs = array(
   $imgHTML .= $stream_available ? ' href="?view=watch&amp;mid='.$monitor->Id().'">' : '>';
   $imgHTML .= '<img id="thumbnail' .$monitor->Id(). '" src="' .$stillSrc. '" style="'
     .$thmbWidth.$thmbHeight. '" stream_src="' .$streamSrc. '" still_src="' .$stillSrc. '"'.
-    ' data-monitor-width="'.$monitor->ViewWidth().'" data-monitor-height="'.$monitor->ViewHeight().'"'.
+    ' data-monitor-width="'.validHtmlStr($monitor->ViewWidth()).'" data-monitor-height="'.validHtmlStr($monitor->ViewHeight()).'"'.
     ($options['width'] ? ' width="'.$options['width'].'"' : '' ).
     ($options['height'] ? ' height="'.$options['height'].'"' : '' ).
     ' loading="lazy" /></a></div>';
@@ -1951,12 +1962,12 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
 ?>
         <li class="Latitude">
           <label class="Latitude"><?php echo translate('Latitude') ?></label>
-          <input type="number" id="newMonitor[Latitude]" name="newMonitor[Latitude]" step="any" value="<?php echo $monitor->Latitude() ?>" min="-90" max="90" data-on-input-this="ll2dms" placeholder="degrees"/>
+          <input type="number" id="newMonitor[Latitude]" name="newMonitor[Latitude]" step="any" value="<?php echo validHtmlStr($monitor->Latitude()) ?>" min="-90" max="90" data-on-input-this="ll2dms" placeholder="degrees"/>
           <input type="text" id="LatitudeDMS" data-on-input-this="dms2ll" placeholder="Degrees Minutes Seconds" />
         </li>
         <li class="Longitude">
           <label class="Longitude"><?php echo translate('Longitude') ?></label>
-          <input type="number" id="newMonitor[Longitude]" name="newMonitor[Longitude]" step="any" value="<?php echo $monitor->Longitude() ?>" min="-180" max="180" data-on-input-this="ll2dms" placeholder="degrees"/>
+          <input type="number" id="newMonitor[Longitude]" name="newMonitor[Longitude]" step="any" value="<?php echo validHtmlStr($monitor->Longitude()) ?>" min="-180" max="180" data-on-input-this="ll2dms" placeholder="degrees"/>
           <input type="text" id="LongitudeDMS" data-on-input-this="dms2ll" placeholder="Degrees Minutes Seconds"/>
         </li>
         <li class="DMS">

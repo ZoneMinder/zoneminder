@@ -93,7 +93,8 @@ class FramesController extends AppController {
     $columns = array();
     foreach (array_keys($this->Frame->schema()) as $field) {
       if (in_array($field, $exclude) or !array_key_exists($field, $data)) continue;
-      $columns[$field] = $data[$field];
+      # These values are written without Model::save(), so a JSON false is turned into 0 here.
+      $columns[$field] = $this->Frame->booleanAsNumber($field, $data[$field]);
     }
     return $columns;
   }

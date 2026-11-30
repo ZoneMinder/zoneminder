@@ -7,9 +7,13 @@ use Test::More;
 # than in every script that loads the config.
 
 eval { require ZoneMinder::Config; 1 } or plan skip_all => "cannot load ZoneMinder::Config: $@";
-plan tests => 9;
+plan tests => 10;
 
 ok(!$INC{'ZoneMinder/ConfigData.pm'}, 'loading the config does not load ConfigData');
+
+# ConfigData is now compiled at run time, after Perl's INIT phase.
+my @warnings;
+local $SIG{__WARN__} = sub { push @warnings, $_[0] };
 
 # Records what would go to the database.
 my (@executed, @done);
@@ -45,6 +49,7 @@ ok($INC{'ZoneMinder/ConfigData.pm'}, 'and loads ConfigData');
 is($ZoneMinder::ConfigData::options_hash{ZM_OPT_USE_AUTH}{value}, '0', 'an empty boolean is read as 0');
 is($ZoneMinder::ConfigData::options_hash{ZM_LANG_DEFAULT}{value}, 'de_de', 'a string is read as is');
 ok(defined $ZoneMinder::ConfigData::options[0]{id}, 'the options were initialised');
+is_deeply([ grep { /Too late to run INIT block/ } @warnings ], [], 'loading ConfigData at run time does not warn');
 
 @executed = ();
 is(ZoneMinder::Config::syncConfigFlags(), 1, 'syncConfigFlags updates the flags that differ');

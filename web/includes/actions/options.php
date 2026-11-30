@@ -150,6 +150,11 @@ if ( $action == 'delete' ) {
     // System rows (paths the daemons execute, such as ZM_PATH_FFMPEG) are only changed in
     // the config files, as the Options page already shows them.
     if (!empty($config['System'])) continue;
+    // A list is not a value for an option; saved, it would become the text "Array".
+    if (isset($_REQUEST['newConfig'][$config['Name']]) and !is_scalar($_REQUEST['newConfig'][$config['Name']])) {
+      $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': a list is not a valid value.<br/>';
+      continue;
+    }
     if ( ($config['Type'] == 'boolean') and empty($_REQUEST['newConfig'][$config['Name']]) ) {
       // A checkbox disabled for unmet requirements isn't sent: not the user turning it off.
       if (!empty($config['Requires']) and !configRequirementsMet($config['Requires'], $effective)) continue;
@@ -311,8 +316,14 @@ if ( $action == 'delete' ) {
     // Insert any new menu entries added via the "Add" button.
     if (isset($_REQUEST['newItems']) && is_array($_REQUEST['newItems'])) {
       foreach ($_REQUEST['newItems'] as $new) {
-        $menuKey = isset($new['MenuKey']) ? trim($new['MenuKey']) : '';
+        $menuKey = isset($new['MenuKey']) && is_string($new['MenuKey']) ? trim($new['MenuKey']) : '';
         if ($menuKey === '') continue;
+        foreach (array('Label', 'Icon', 'Link') as $field) {
+          if (isset($new[$field]) && !is_string($new[$field])) {
+            $error_message .= 'Menu entry ' . htmlspecialchars($menuKey) . ' not added: ' . $field . ' must be text.<br/>';
+            continue 2;
+          }
+        }
 
         $enabled = isset($new['Enabled']) ? 1 : 0;
         $label = isset($new['Label']) ? trim($new['Label']) : null;

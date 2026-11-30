@@ -50,12 +50,15 @@ namespace {
     public $id;
     public $name;
     public $editable;
-    public function __construct($id, $name, $editable) {
+    public $type;
+    public function __construct($id, $name, $editable, $type = 'Ffmpeg') {
       $this->id = $id;
       $this->name = $name;
       $this->editable = $editable;
+      $this->type = $type;
     }
     public function Id() { return $this->id; }
+    public function Type() { return $this->type; }
     public function Name() { return $this->name; }
     public function canEdit() { return $this->editable; }
     public function zmcControl($mode) { $GLOBALS['restarted'][] = array($this->id, $mode); }
@@ -79,6 +82,7 @@ namespace {
       1 => new FakeMonitor(1, 'Front Door', true),
       2 => new FakeMonitor(2, 'Garage', false),
       3 => new FakeMonitor(3, 'Porch', true),
+      4 => new FakeMonitor(4, 'Status page', true, 'WebSite'),
     );
   }
 
@@ -92,6 +96,17 @@ namespace {
     array('restart', 'monitor', 1),
     array('restart', 'monitor', 3),
   ));
+
+  echo "\na WebSite monitor has no capture daemon to restart\n";
+  reset_state('POST');
+  restartMonitors(array('1', '4', '3'));
+  check('WebSite monitor skipped, the others restarted', $GLOBALS['restarted'],
+    array(array(1, 'restart'), array(3, 'restart')));
+  check('no audit entry for the skipped monitor', $GLOBALS['audits'], array(
+    array('restart', 'monitor', 1),
+    array('restart', 'monitor', 3),
+  ));
+  check('skipping it is not an error', $GLOBALS['error_message'], '');
 
   echo "\nnon-POST requests are refused\n";
   reset_state('GET');

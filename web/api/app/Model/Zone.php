@@ -62,6 +62,7 @@ class Zone extends AppModel {
     'Name' => array(
        'required' => array(
          'rule'       => 'notBlank',
+         'required'   => 'create',
          'message'    => 'Zone Name must be specified for creation',
        ),
      )

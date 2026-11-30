@@ -175,13 +175,13 @@ function addMenuItem() {
         '<input type="checkbox" name="newItems[' + idx + '][Enabled]" value="1" checked/>' +
       '</td>' +
       '<td class="text-left">' +
-        '<input type="text" name="newItems[' + idx + '][MenuKey]" class="menuKeyInput" placeholder="' + escapeHTML(menuItemStrings.menuKey) + '" required/>' +
+        '<input type="text" name="newItems[' + idx + '][MenuKey]" class="menuKeyInput" maxlength="32" placeholder="' + escapeHTML(menuItemStrings.menuKey) + '" required/>' +
       '</td>' +
       '<td>' +
-        '<input type="text" name="newItems[' + idx + '][Label]" placeholder="' + escapeHTML(menuItemStrings.label) + '"/>' +
+        '<input type="text" name="newItems[' + idx + '][Label]" maxlength="64" placeholder="' + escapeHTML(menuItemStrings.label) + '"/>' +
       '</td>' +
       '<td class="text-left">' +
-        '<input type="text" name="newItems[' + idx + '][Link]" class="linkInput" placeholder="?view=... or https://..." style="width:220px;"/>' +
+        '<input type="text" name="newItems[' + idx + '][Link]" class="linkInput" maxlength="255" placeholder="?view=... or https://..." style="width:220px;"/>' +
       '</td>' +
       '<td class="text-left">' +
         '<div class="d-flex align-items-center" style="gap:6px;">' +
@@ -192,7 +192,7 @@ function addMenuItem() {
             '<option value="image">Image</option>' +
             '<option value="none">None</option>' +
           '</select>' +
-          '<input type="text" name="newItems[' + idx + '][Icon]" class="form-control form-control-sm iconNameInput" id="iconName-' + rowId + '" placeholder="" style="width:140px;"/>' +
+          '<input type="text" name="newItems[' + idx + '][Icon]" class="form-control form-control-sm iconNameInput" id="iconName-' + rowId + '" maxlength="128" placeholder="" style="width:140px;"/>' +
         '</div>' +
       '</td>' +
       '<td class="text-right">' +

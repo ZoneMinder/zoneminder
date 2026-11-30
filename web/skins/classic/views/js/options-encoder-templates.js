@@ -16,7 +16,8 @@
     });
   }
 
-  function showModal(id) {
+  // onLoaded runs after the modal is inserted and asked to show, and not at all if it could not be loaded.
+  function showModal(id, onLoaded) {
     const url = thisUrl + '?view=request&request=modal&modal=encoderTemplate' + (id ? '&id=' + id : '');
     $j.getJSON(url).done(function(resp) {
       if (!resp || !resp.html) return;
@@ -24,7 +25,8 @@
       const $modal = $j('#EncoderTemplateModal');
       $modal.modal('show');
       bindModal(id);
-    });
+      if (onLoaded) onLoaded();
+    }).fail(logAjaxFail);
   }
 
   function bindModal(editingId) {
@@ -108,8 +110,7 @@
     });
     $j('#contentTable').on('click', '.btn-copy', function() {
       const id = parseInt($j(this).data('tid'), 10);
-      showModal(id);
-      $j('#encoderTemplateModalContainer').one('shown.bs.modal', '#EncoderTemplateModal', function() {
+      showModal(id, function() {
         $j('#EtId').val('');
         $j('#EtName').val($j('#EtName').val() + ' Copy');
         $j('#EtEncoder').prop('disabled', false);

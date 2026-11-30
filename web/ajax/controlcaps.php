@@ -22,11 +22,10 @@ if ( isset($_REQUEST['cids']) ) {
 if ( $action == 'delete' ) {
   $failed = false;
   foreach ( $cids as $cid ) {
-    if ( !is_scalar($cid) || !is_numeric($cid) )
+    // validCardinal() would turn '-3', '1.5' or '1e1' into another capability's id.
+    if ( !(is_string($cid) || is_int($cid)) || !ctype_digit((string)$cid) )
       continue;
-    $cid = validCardinal($cid);
-    if ( $cid === '' )
-      continue;
+    $cid = (string)$cid;
     if ( dbQuery('UPDATE Monitors SET Controllable = 0, ControlId = 0 WHERE ControlId = ?', array($cid)) === null )
       $failed = true;
     if ( dbQuery('DELETE FROM Controls WHERE Id = ?', array($cid)) === null )

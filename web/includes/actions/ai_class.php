@@ -29,6 +29,14 @@ global $error_message;
 if ($action == 'save') {
   if (!empty($_REQUEST['id'])) {
     $dbClass = dbFetchOne('SELECT * FROM AI_Object_Classes WHERE Id=?', NULL, [$_REQUEST['id']]);
+    // A row deleted in another tab matches nothing, so the UPDATE would report a save that never happened.
+    if (!$dbClass) {
+      ZM\Warning('AI object class not found for save');
+      $error_message .= 'AI object class not found<br/>';
+      $view = 'options';
+      $_REQUEST['tab'] = 'ai_classes';
+      return;
+    }
   } else {
     $dbClass = array();
     // A new class left without an index gets the next one in its dataset.

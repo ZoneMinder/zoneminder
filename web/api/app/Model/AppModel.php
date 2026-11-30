@@ -34,13 +34,25 @@ class AppModel extends Model {
   // Columns the model's beforeSave() sets itself, so a null or empty list sent for one is not refused.
   public $serverSetColumns = array();
 
+  // A JSON true counted as 1 for a number column, but false became an empty string, which is not a number.
+  // Returns $value, with a boolean written as 1 or 0 when $field is a number column.
+  public function booleanAsNumber($field, $value) {
+    if (!is_bool($value)) return $value;
+    $schema = $this->schema();
+    if (isset($schema[$field]) and in_array($schema[$field]['type'], array('integer', 'biginteger', 'tinyinteger', 'smallinteger', 'float', 'decimal'))) {
+      return (int)$value;
+    }
+    return $value;
+  }
+
   // Check numbers, dates, enums and string lengths against the schema so bad input is a validation error, not a 500.
   public function beforeValidate($options = array()) {
     if (empty($this->data[$this->alias])) return true;
     $bits = array('tinyinteger' => 8, 'smallinteger' => 16, 'integer' => 32);
     foreach ($this->schema() as $field => $column) {
       if (!is_array($this->data[$this->alias]) or !array_key_exists($field, $this->data[$this->alias])) continue;
-      $value = $this->data[$this->alias][$field];
+      $value = $this->booleanAsNumber($field, $this->data[$this->alias][$field]);
+      $this->data[$this->alias][$field] = $value;
       if (is_array($value) and $value) {
         // Cake would put the word Array in the insert and MySQL would answer with an unknown column.
         $this->invalidate($field, $field.' must be a single value');

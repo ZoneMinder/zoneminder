@@ -1,5 +1,6 @@
 <?php
 App::uses('Component', 'Controller');
+App::uses('ConnectionManager', 'Model');
 
 class FilterComponent extends Component {
 
@@ -223,6 +224,9 @@ class FilterComponent extends Component {
             }
           }
         }
+        if (in_array($operator, array('REGEXP', 'NOT REGEXP', 'RLIKE')) and is_string($value)) {
+          $this->requireValidRegexp($value);
+        }
         if (($operator == 'LIKE') and (false === strpos($value, '%'))) {
           $value = '%'.$value.'%';
         } else if ($operator == 'IN') {
@@ -274,6 +278,20 @@ class FilterComponent extends Component {
 		}  // end if namedparams
 
 		return $conditions;
+	}
+
+	// MySQL refuses a pattern it cannot compile, which came back as a PDOException and a 500. The
+	// database that will run the filter is asked first, since the dialects differ.
+	protected function requireValidRegexp($pattern) {
+		try {
+			ConnectionManager::getDataSource('default')->fetchAll('SELECT ? REGEXP ?', array('', $pattern));
+		} catch (PDOException $e) {
+			$code = isset($e->errorInfo[1]) ? (int)$e->errorInfo[1] : 0;
+			if ($code == 1139 or ($code >= 3685 and $code <= 3702) or preg_match('/regexp?|regular expression/i', $e->getMessage())) {
+				throw new BadRequestException('Invalid regular expression: ' . $pattern);
+			}
+			throw $e;
+		}
 	}
 }
 ?>

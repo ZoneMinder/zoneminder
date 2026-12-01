@@ -140,15 +140,23 @@ $bandwidth_prefix = $bandwidth_prefixes[$bandwidth_profile] ?? 'L';
 
 // Settings with a smallest usable value. The Options page accepts 0, and a
 // status refresh of 0 seconds turns into a setInterval of 0 ms in watch,
-// montage, zone, zones, cycle and event, so each open page polled as fast as the
-// browser allows.
+// montage, zone, zones, cycle and event (and in MonitorStream.js and
+// EventStream.js, which those pages use), so each open page polled as fast as
+// the browser allows.
 $bandwidth_minimums = array(
     'REFRESH_STATUS' => 1,
 );
 foreach ( $bandwidth_settings as $setting ) {
   $value = constant('ZM_WEB_'.$bandwidth_prefix.'_'.$setting);
   if (isset($bandwidth_minimums[$setting]) and intval($value) < $bandwidth_minimums[$setting]) {
-    ZM\Warning('ZM_WEB_'.$bandwidth_prefix.'_'.$setting." is $value, using ".$bandwidth_minimums[$setting]);
+    $message = 'ZM_WEB_'.$bandwidth_prefix.'_'.$setting." is $value, using ".$bandwidth_minimums[$setting];
+    // Every request loads this file, including the status polls the setting
+    // drives, so only a page view logs the warning; ajax requests log at Debug.
+    if (empty($request)) {
+      ZM\Warning($message);
+    } else {
+      ZM\Debug($message);
+    }
     $value = $bandwidth_minimums[$setting];
   }
   define('ZM_WEB_'.$setting, $value);

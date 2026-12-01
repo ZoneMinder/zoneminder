@@ -276,7 +276,9 @@ class AppController extends Controller {
   # else $assoc, and replaces all links with it. $alias[EventIds]-style fields are not saved
   # (add() copies them to $assoc first). The entry is rewritten to the plain list returned, so a
   # row given as a join record, which save() would store as given, can only link the id checked.
-  protected function requestAssociatedIds($alias, $assoc) {
+  # An entry that is no id, such as a name, is skipped; with $refuseNonIds it is a 400 instead, so
+  # an edit does not answer Saved after replacing every link with an empty list.
+  protected function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) {
     if (!isset($this->request->data[$assoc])) return null;
     $rows = $this->request->data[$assoc];
     if (!is_array($rows)) {
@@ -289,6 +291,9 @@ class AppController extends Controller {
     foreach ((array)$rows as $row) {
       if (is_array($row)) $row = isset($row[$key]) ? $row[$key] : null;
       if (is_numeric($row)) $ids[] = intval($row);
+      else if ($refuseNonIds and is_scalar($row) and $row !== '') {
+        throw new BadRequestException(__('%s must be a list of ids', $assoc));
+      }
     }
     $this->request->data[$assoc] = array($assoc => $ids);
     return $ids;

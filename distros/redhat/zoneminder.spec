@@ -114,7 +114,7 @@ ZoneMinder user base.
 Summary: Common files for ZoneMinder, not tied to a specific web server
 
 Requires: php-mysqli
-Requires: php-common
+Requires: php-common >= 8.0
 Requires: php-gd
 Requires: php-intl
 Requires: php-mbstring
@@ -225,8 +225,8 @@ rm -rf ./dep/CxxUrl
 mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
 
 # Change the following default values
-./utils/zmeditconfigdata.sh ZM_OPT_CONTROL yes
-./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES no
+./utils/zmeditconfigdata.sh ZM_OPT_CONTROL 1
+./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES 0
 
 %build
 # Disable LTO due to top level asm

@@ -1178,12 +1178,16 @@ void ONVIF::cleanup_subscription() {
 //   max_retries=10 - Maximum retry attempts (default: 10)
 //   timestamp_validity=60 - WS-Security timestamp validity in seconds (default: 60, range: 10-600)
 //                          Increase if getting auth errors due to clock drift between ZM and camera
-//   soap_log=/path/to/logfile - Enable SOAP message logging
+//   soap_log[=false] - Log SOAP messages to ZM_PATH_LOGS/zmc_m<MonitorId>_soap.log
 //   renewal_enabled=false - Disable subscription renewal
 //   closes_event[=false] - Treat the camera as sending explicit alarm-off notifications
 //   expire_alarms=false - Disable per-topic alarm expiry
 //   max_alarm_duration=300 - Clear an alarm active longer than this many seconds, for cameras
 //                          that never send the alarm-off notification (default: 0, no limit)
+std::string soap_log_path(const std::string &log_dir, unsigned int monitor_id) {
+  return log_dir + "/zmc_m" + std::to_string(monitor_id) + "_soap.log";
+}
+
 void ONVIF::parse_onvif_options() {
   if (parent->onvif_options.empty()) {
     Info("ONVIF: Using pull_timeout=%ds, subscription_timeout=%ds, timestamp_validity=%ds, renewal_enabled=%s, expire_alarms=%s",
@@ -1198,6 +1202,7 @@ void ONVIF::parse_onvif_options() {
   for (const std::string &option : Split(parent->onvif_options, ',')) {
     // Bare flag has no '=' so PairSplit would drop it; handle it before splitting.
     if (option == "closes_event") { closes_event = true; continue; }
+    if (option == "soap_log") { soap_log_file = soap_log_path(staticConfig.PATH_LOGS, parent->Id()); continue; }
     auto [key, value] = PairSplit(option, '=');
     // "pull_timeout=5, subscription_timeout=120" must not lose the second option
     key = TrimSpaces(key);
@@ -1248,14 +1253,16 @@ void ONVIF::parse_onvif_options() {
         Error("ONVIF: Invalid max_retries value '%s': %s", value.c_str(), e.what());
       }
     } else if (key == "soap_log") {
-      // The option comes from the monitor form and the log holds the camera credentials' WS-Security
-      // headers, so it is only written inside the ZoneMinder log directory.
-      const std::string log_dir = staticConfig.PATH_LOGS + "/";
-      if (staticConfig.PATH_LOGS.empty() || !StartsWith(value, log_dir) || value.size() == log_dir.size()
-          || value.find("/../") != std::string::npos || (value.size() >= 3 && value.compare(value.size() - 3, 3, "/..") == 0)) {
-        Warning("ONVIF: soap_log '%s' is not a file inside %s, ignoring it", value.c_str(), staticConfig.PATH_LOGS.c_str());
+      // A switch: the log holds the WS-Security headers, so the file name is
+      // fixed per monitor rather than taken from the monitor form.
+      if (value == "false" || value == "0" || value == "no") {
+        soap_log_file.clear();
       } else {
-        soap_log_file = value;
+        soap_log_file = soap_log_path(staticConfig.PATH_LOGS, parent->Id());
+        if (!value.empty() && value != "true" && value != "1" && value != "yes") {
+          Warning("ONVIF: soap_log now only turns SOAP logging on or off, the path '%s' is ignored and the log is written to %s",
+                  value.c_str(), soap_log_file.c_str());
+        }
         Debug(2, "ONVIF: Will enable SOAP logging to %s", soap_log_file.c_str());
       }
     } else if (key == "closes_event") {

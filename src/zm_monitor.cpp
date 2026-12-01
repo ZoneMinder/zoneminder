@@ -1037,6 +1037,10 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
         Warning("Monitor %u: object detection backend %s failed; setting it up again in 30s",
                 id, detector_->Name());
         detector_.reset();
+        // Hold off the rebuild for 30s; otherwise, when the failure comes more
+        // than 30s after setup, detector_retry_at_ is already in the past and
+        // every analysed frame builds a new backend and blocks on it.
+        detector_retry_at_ = now + Seconds(30);
         last_detections_.clear();
         last_detections_frames_ = 0;
         return 0;

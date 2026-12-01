@@ -71,6 +71,9 @@ class DetectingMonitor : public Monitor {
   void SetSkip(int skip) { motion_frame_skip = skip; }
   void SetFrame(int count) { analysis_image_count = count; }
   bool HasDetector() const { return detector_ != nullptr; }
+  bool RetryPending() const {
+    return detector_retry_at_ > std::chrono::system_clock::now();
+  }
   void TurnOff() {
     std::lock_guard<std::mutex> lock(ai_config_mutex_);
     ai_config_ = AIConfig();
@@ -172,10 +175,16 @@ TEST_CASE("Monitor::DetectObjects skips inference while behind and drops a faile
     CHECK(fake->calls == 0);
   }
 
-  SECTION("a failed backend is dropped, to be set up again later") {
+  SECTION("a failed backend is dropped and held off, not rebuilt on the next frame") {
     fake->status = DetectStatus::Failed;
     auto packet = TestFrame();
     CHECK(monitor.DetectObjects(packet, cause, notes) == 0);
+    CHECK_FALSE(monitor.HasDetector());
+    // The retry is scheduled for later, so the next analysed frame returns
+    // without building (and blocking on) a fresh backend.
+    CHECK(monitor.RetryPending());
+    auto next = TestFrame();
+    CHECK(monitor.DetectObjects(next, cause, notes) == 0);
     CHECK_FALSE(monitor.HasDetector());
   }
 

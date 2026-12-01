@@ -27,10 +27,34 @@ class GroupsController extends AppController {
   }
 
   # Group membership decides per-monitor access, so require edit on every monitor moved.
+  # Groups_Monitors has a foreign key to Monitors, so a monitor id that matches no row is
+  # refused here instead of by MySQL as a 500.
   private function requireMembershipEdit($monitorIds) {
-    if (!ZM\Group::canEditMembership(array_map('intval', $monitorIds))) {
+    $monitorIds = array_unique(array_map('intval', $monitorIds));
+    if (!ZM\Group::canEditMembership($monitorIds)) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
+    if ($monitorIds and $this->Group->Monitor->find('count', array(
+        'conditions' => array('Monitor.Id' => $monitorIds), 'recursive' => -1)) != count($monitorIds)) {
+      throw new NotFoundException(__('Invalid monitor'));
+    }
+  }
+
+  # The web UI hides a group none of whose monitors the user may view
+  # (ZM\Group::canView); the API does the same.
+  private function canViewGroup($groupId) {
+    global $user;
+    if (!$user) return true;
+    $group = new ZM\Group($groupId);
+    return $group->canView($user);
+  }
+
+  private function viewableGroups($groups) {
+    $viewable = array();
+    foreach ($groups as $group) {
+      if ($this->canViewGroup($group['Group']['Id'])) $viewable[] = $group;
+    }
+    return $viewable;
   }
 
   # Drop monitors the user may not view from each group's Monitor list.
@@ -46,6 +70,9 @@ class GroupsController extends AppController {
       $group['Monitor'] = array_values(array_filter($group['Monitor'], function($m) use ($allowed, $deleted) {
         return !isset($deleted[$m['Id']]) and ($allowed === null or in_array($m['Id'], $allowed));
       }));
+      foreach ($group['Monitor'] as $key => $m) {
+        $group['Monitor'][$key] = $this->hideRowCredentials($m);
+      }
     }
     return $groups;
   }
@@ -82,7 +109,7 @@ class GroupsController extends AppController {
       'group' => '`Group`.`Id`',
     );
 
-		$groups = $this->filterGroupMonitors($this->Group->find('all', $find_array));
+		$groups = $this->filterGroupMonitors($this->viewableGroups($this->Group->find('all', $find_array)));
 		$this->set(array(
 			'groups' => $groups,
 			'_serialize' => array('groups')
@@ -103,6 +130,9 @@ class GroupsController extends AppController {
 		}
 		$options = array('conditions' => array('Group.' . $this->Group->primaryKey => $id));
 		$group = $this->Group->find('first', $options);
+		if (!$this->canViewGroup($id)) {
+			throw new NotFoundException(__('Invalid group'));
+		}
 		$this->set(array(
 			'group' => $group,
 			'_serialize' => array('group')
@@ -131,6 +161,7 @@ class GroupsController extends AppController {
       }
 
       $monitorIds = $this->requestField('Group', 'MonitorIds');
+      if ( is_array($monitorIds) ) $monitorIds = implode(',', array_filter($monitorIds, 'is_numeric'));
       if ( is_string($monitorIds) and $monitorIds !== '' and ! isset($this->request->data['Monitor']) ) {
         $this->request->data['Monitor'] = explode(',', $monitorIds);
         unset($this->request->data['MonitorIds']);
@@ -150,6 +181,7 @@ class GroupsController extends AppController {
         return;
       } else {
         ZM\Error("Failed to save Group");
+        $this->response->statusCode(400);
         $this->set(array(
           'message' => $this->Group->validationErrors ? $this->Group->validationErrors : 'Error',
           'id' => null,
@@ -185,6 +217,12 @@ class GroupsController extends AppController {
       $this->pinRequestId($this->Group, $id);
       $group = new ZM\Group($id);
       $moved = array();
+      $monitorIds = $this->requestField('Group', 'MonitorIds');
+      if ( (is_array($monitorIds) or (is_string($monitorIds) and $monitorIds !== '')) and !isset($this->request->data['Monitor']) ) {
+        $this->request->data['Monitor'] = is_array($monitorIds) ? $monitorIds : explode(',', $monitorIds);
+        unset($this->request->data['MonitorIds']);
+        if ( isset($this->request->data['Group']) and is_array($this->request->data['Group']) ) unset($this->request->data['Group']['MonitorIds']);
+      }
       $newIds = $this->requestAssociatedIds('Group', 'Monitor');
       if ($newIds !== null) {
         $oldIds = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($id));
@@ -206,11 +244,8 @@ class GroupsController extends AppController {
 			if ( $this->Group->save($this->request->data) ) {
         $message = 'Saved';
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if ( !$this->Group->validates() ) {
-          $message = $this->Group->validationErrors;
-        }
+        $message = $this->Group->validationErrors ? $this->Group->validationErrors : 'Error';
+        $this->response->statusCode(400);
 			}
 		} # end if post/put
 
@@ -248,15 +283,19 @@ class GroupsController extends AppController {
     $group = new ZM\Group($id);
     $this->requireMembershipEdit($group->MonitorIds());
     # Children move up to this group's parent, as deleting one in the web ui does.
-    dbQuery('UPDATE `Groups` SET `ParentId`=? WHERE `ParentId`=?', array($group->ParentId(), $id));
+    $ds = $this->Group->getDataSource();
+    $ds->begin();
+    $this->Group->query('UPDATE `Groups` SET `ParentId`=? WHERE `ParentId`=?', array($group->ParentId(), $id));
 
 		if ( $this->Group->delete() ) {
+      $ds->commit();
       $this->set(array(
         'message' => 'Deleted',
         '_serialize' => array('message'),
       ));
       return;
 		} else {
+      $ds->rollback();
       throw new InternalErrorException(__('The group could not be deleted.'));
 		}
   } // end function delete
@@ -272,7 +311,7 @@ class GroupsController extends AppController {
                                         )
                                       )
                                 );
-            $groups = $this->filterGroupMonitors($groups);
+            $groups = $this->filterGroupMonitors($this->viewableGroups($groups));
             $this->set(array(
                     'groups' => $groups,
                     '_serialize' => array('groups')

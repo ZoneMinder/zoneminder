@@ -1093,7 +1093,11 @@ function manageGo2RTCDisableBackChannel(setDefaultGo2RTCDisableBackChannel = fal
   }
 }
 
+// Counts model list requests so a reply for a manufacturer that is no longer chosen is dropped.
+var modelsRequestId = 0;
+
 function populate_models(ManufacturerId) {
+  const requestId = ++modelsRequestId;
   const dropdown = $j('[name="newMonitor[ModelId]"]');
   if (!dropdown.length) {
     console.log("No element found for ModelId");
@@ -1103,10 +1107,13 @@ function populate_models(ManufacturerId) {
   dropdown.empty();
   dropdown.append('<option value="" selected="true">Unknown</option>');
   dropdown.prop('selectedIndex', 0);
+  // With the model back at Unknown, the name box is how one is entered.
+  $j('[name="newMonitor[Model]"]').show().prop('disabled', false);
 
   if (ManufacturerId) {
     // Populate dropdown with list of provinces
     $j.getJSON(thisUrl+'?request=models&ManufacturerId='+ManufacturerId, function(data) {
+      if (requestId !== modelsRequestId) return;
       if (data.result == 'Ok') {
         $j.each(data.models, function(key, entry) {
           dropdown.append($j('<option></option>').attr('value', entry.Id).text(entry.Name));
@@ -1128,6 +1135,7 @@ function ManufacturerId_onchange(ManufacturerId_select) {
     ManufacturerId_select.form.elements['newMonitor[Manufacturer]'].disabled = true;
     populate_models(ManufacturerId_select.value);
   } else {
+    modelsRequestId++;
     ManufacturerId_select.form.elements['newMonitor[Manufacturer]'].style['display'] = '';
     ManufacturerId_select.form.elements['newMonitor[Manufacturer]'].disabled = false;
     // Set models dropdown to Unknown, text area visible

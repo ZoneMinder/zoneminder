@@ -108,4 +108,7 @@ bool isDefaultPassword(const std::string &password);
 // rather than verify one string and check another.
 bool hasEmbeddedNul(const std::string &s);
 
+// False for an empty ZM_AUTH_HASH_SECRET or the public shipped default, which prove nothing.
+bool isUsableAuthHashSecret(const char *secret);
+
 #endif // ZM_USER_H

@@ -55,7 +55,7 @@ HttpDetector::~HttpDetector() {
 bool HttpDetector::Setup(const DetectorConfig &config) {
   if (!IsHttpUrl(config.model)) {
     Error("Object detection http backend: the model for monitor %u must be an http:// or https:// URL, not '%s'",
-          config.monitor_id, config.model.c_str());
+          config.monitor_id, url_for_log(config.model).c_str());
     return false;
   }
   static std::once_flag curl_initialised;
@@ -122,17 +122,17 @@ DetectStatus HttpDetector::Detect(ZMPacket &packet, std::vector<Detection> &out)
 
   if (result != CURLE_OK) {
     Warning("Object detection http backend: request to %s failed: %s",
-            config_.model.c_str(), curl_easy_strerror(result));
+            url_for_log(config_.model).c_str(), curl_easy_strerror(result));
     return DetectStatus::Failed;
   }
   if (status < 200 or status > 299) {
-    Warning("Object detection http backend: %s answered with status %ld", config_.model.c_str(), status);
+    Warning("Object detection http backend: %s answered with status %ld", url_for_log(config_.model).c_str(), status);
     return DetectStatus::Failed;
   }
 
   const nlohmann::json doc = nlohmann::json::parse(response, nullptr, false);
   if (doc.is_discarded()) {
-    Warning("Object detection http backend: %s did not answer with JSON", config_.model.c_str());
+    Warning("Object detection http backend: %s did not answer with JSON", url_for_log(config_.model).c_str());
     return DetectStatus::Failed;
   }
   out = DetectionsFromJson(doc, 1.0f, 1.0f);

@@ -42,7 +42,8 @@ class StubUser {
 }
 
 $source = file_get_contents($root.'/web/skins/classic/views/export.php');
-$start = strpos($source, '$eventsSql = ');
+// The block starts at the monitor restriction, which the events SQL's join uses.
+$start = strpos($source, '$monJoinSql = ');
 $end = strpos($source, '$results = dbQuery(');
 if ($start === false or $end === false) {
   echo "FAIL - could not find the events SQL block in export.php\n";
@@ -97,9 +98,9 @@ check('filter: where is wrapped', strpos($sql, 'WHERE ( Name = 1)') !== false, t
 list($sql) = run($block, $headerCode, array('view'=>'export'), $all);
 check('no restriction: everything', strpos($sql, 'WHERE 1 ORDER BY') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $restricted, ' Name = 1');
-check('restricted + filter joined with AND', strpos($sql, 'WHERE M.Id IN (1,2) AND ( Name = 1) ORDER BY') !== false, true);
+check('restricted + filter: restriction in the join, filter in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE ( Name = 1) ORDER BY') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5')), $restricted);
-check('restricted + eids joined with AND', strpos($sql, 'WHERE M.Id IN (1,2) AND E.Id IN (?)') !== false, true);
+check('restricted + eids: restriction in the join, eids in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE E.Id IN (?)') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export'), $none);
 check('no viewable monitor matches nothing', strpos($sql, 'M.Id IN (0)') !== false and !preg_match('/IN\s*\(\s*\)/', $sql), true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $all, '');

@@ -69,11 +69,13 @@ $serial = $primary_key = 'Id';
 
 sub CpuLoad {
   my $output = qx(uptime);
-  my @sysloads = split ', ', (split ': ', $output)[-1];
-  # returned value is 1min, 5min, 15min load
-  tr/,/./ foreach @sysloads;
-
-  if (join(', ', @sysloads) =~ /(\d+\.\d+)\s*,\s+(\d+\.\d+)\s*,\s+(\d+\.\d+)\s*$/) {
+  my $loads = (split ': ', $output)[-1];
+  # returned value is 1min, 5min, 15min load. Linux separates them with ", ",
+  # macOS with a space, and a locale may write the decimal point as a comma.
+  my $load = qr/\d+[.,]\d+/;
+  if ($loads =~ /($load)(?:,\s+|\s+)($load)(?:,\s+|\s+)($load)\s*$/) {
+    my @sysloads = ($1, $2, $3);
+    tr/,/./ foreach @sysloads;
     return @sysloads;
   }
 

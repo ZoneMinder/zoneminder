@@ -341,7 +341,7 @@ ONVIF::ONVIF(Monitor *parent_) :
     url = Url(parent->path);
     url.scheme("http");
     url.path("/onvif/device_service");
-    Debug(1, "ONVIF defaulting url to %s", url.str().c_str());
+    Debug(1, "ONVIF defaulting url to %s", url_for_log(url.str()).c_str());
   }
   event_endpoint_url_ = url.str() + parent->onvif_events_path;
 
@@ -543,7 +543,8 @@ void ONVIF::Subscribe() {
     return;
   }
 
-  Debug(1, "ONVIF: Creating PullPoint subscription at endpoint: %s", proxyEvent.soap_endpoint);
+  Debug(1, "ONVIF: Creating PullPoint subscription at endpoint: %s",
+        proxyEvent.soap_endpoint ? url_for_log(std::string(proxyEvent.soap_endpoint)).c_str() : "(null)");
   rc = proxyEvent.CreatePullPointSubscription(&request, response);
 
   if (rc != SOAP_OK) {
@@ -558,7 +559,7 @@ void ONVIF::Subscribe() {
 
     logPrintf(Logger::ERROR + parent->Importance(), 
         "ONVIF: Couldn't create subscription at %s! %d %s, fault:%s, detail:%s",
-        event_endpoint_url_.c_str(),
+        url_for_log(event_endpoint_url_).c_str(),
         rc, soap_error_name(rc),
         fault_string, detail ? detail : "null");
 
@@ -629,7 +630,7 @@ void ONVIF::Subscribe() {
   // A response without a SubscriptionReference Address leaves nothing to pull
   // from, and a null char* cannot be assigned to a std::string.
   if (!response.SubscriptionReference.Address || !response.SubscriptionReference.Address[0]) {
-    Error("ONVIF: Subscription response from %s has no address to pull from", event_endpoint_url_.c_str());
+    Error("ONVIF: Subscription response from %s has no address to pull from", url_for_log(event_endpoint_url_).c_str());
     retry_count++;
     soap_destroy(soap);
     soap_end(soap);
@@ -656,7 +657,7 @@ void ONVIF::Subscribe() {
 
   // Cache the subscription address before any soap_end() calls free the response memory
   subscription_address_ = response.SubscriptionReference.Address;
-  Debug(2, "ONVIF: Cached subscription address: %s", subscription_address_.c_str());
+  Debug(2, "ONVIF: Cached subscription address: %s", url_for_log(subscription_address_).c_str());
 
   // Update renewal tracking times from initial subscription response
   if (response.wsnt__TerminationTime != 0) {
@@ -682,7 +683,7 @@ void ONVIF::Subscribe() {
   tev__PullMessages.MessageLimit = 10;
 
   Debug(2, "ONVIF: Using pull_timeout=%ds, subscription_timeout=%ds at %s",
-      pull_timeout_seconds, subscription_timeout_seconds, subscription_address_.c_str());
+      pull_timeout_seconds, subscription_timeout_seconds, url_for_log(subscription_address_).c_str());
   int pull_rc = proxyEvent.PullMessages(subscription_address_.c_str(), nullptr, &tev__PullMessages, tev__PullMessagesResponse);
   if ((pull_rc != SOAP_OK) &&
       (soap->error != SOAP_EOF)
@@ -1568,7 +1569,7 @@ bool ONVIF::do_wsa_request(const char* address, const char* action) {
   const char* RequestMessageID = soap_wsa_rand_uuid(soap);
   if (soap_wsa_request(soap, RequestMessageID, address, action) != SOAP_OK) {
     Error("ONVIF: Couldn't set WS-Addressing headers. RequestMessageID=%s; TO=%s; Request=%s. Error %i %s, %s",
-        RequestMessageID, address, action, soap->error, soap_fault_string(soap), soap_fault_detail(soap) ? soap_fault_detail(soap) : "null");
+        RequestMessageID, address ? url_for_log(address).c_str() : "(null)", action, soap->error, soap_fault_string(soap), soap_fault_detail(soap) ? soap_fault_detail(soap) : "null");
     return false;
   }
 

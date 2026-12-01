@@ -2605,10 +2605,7 @@ AnnotationEditor.prototype._loadEventData = function(eid, preferredFrame) {
 
         const startFrame = preferredFrame || resp.defaultFrameId || 'alarm';
         self._loadFrameImage(startFrame);
-
-        if (preferredFrame) {
-          self._loadSavedAnnotations(self.eventId, preferredFrame);
-        }
+        self._loadSavedAnnotations(self.eventId, startFrame);
       })
       .fail(function(jqxhr) {
         self._setStatus(self.translations.TrainingFailedToLoadEvent || 'Failed to load event data', 'error');

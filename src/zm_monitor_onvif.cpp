@@ -630,7 +630,7 @@ void ONVIF::Subscribe() {
   // A response without a SubscriptionReference Address leaves nothing to pull
   // from, and a null char* cannot be assigned to a std::string.
   if (!response.SubscriptionReference.Address || !response.SubscriptionReference.Address[0]) {
-    Error("ONVIF: Subscription response from %s has no address to pull from", event_endpoint_url_.c_str());
+    Error("ONVIF: Subscription response from %s has no address to pull from", url_for_log(event_endpoint_url_).c_str());
     retry_count++;
     soap_destroy(soap);
     soap_end(soap);

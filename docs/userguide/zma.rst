@@ -47,6 +47,22 @@ Options
    that triggered motion. The images are written to the event's directory
    using the standard analysis file naming convention.
 
+``-n, --dry-run``
+   Change no events or scores and create none. Cannot be combined with
+   ``--create-events`` or ``--save-analysis``.
+
+``-j, --json``
+   Print the zone thresholds and the per-frame zone statistics as JSON lines.
+
+``-z, --zone <zone_id>``
+   Analyse only this zone, as an Active zone. Used together with ``--set``.
+
+``-s, --set <Column>=<value>``
+   Replace a detection setting of the zone chosen with ``--zone`` for this run
+   only, without saving it. The Id, Name, Type and Units columns cannot be
+   replaced. Can be given more than once. ``--set`` and ``--zone`` must be used
+   together.
+
 ``-v, --verbose``
    Increase debug verbosity. Can be specified multiple times for higher
    verbosity levels.

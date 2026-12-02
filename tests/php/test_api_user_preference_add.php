@@ -28,6 +28,8 @@ class FakeRequest {
   public $data;
   function __construct($d) { $this->data = $d; }
   function is($t) { return true; }
+  // add() refuses a non-POST with this first; the harness requests are POSTs.
+  function allowMethod() { return true; }
   function input($f, $a) { return null; }
 }
 class FakeHandler { function requestedWith($t) { return false; } }

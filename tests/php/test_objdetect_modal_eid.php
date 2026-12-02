@@ -6,12 +6,30 @@
 
 namespace ZM {
   function Error($m) { $GLOBALS['logged'] = $m; }
+
+  // The modal looks the event up and shows the image only when the event's
+  // path holds objdetect.jpg or .gif; any id finds a viewable event whose path
+  // has one.
+  class Event {
+    public static $path;
+    public static function find_one(array $criteria) { return new Event(); }
+    public function canView() { return true; }
+    public function Path() { return self::$path; }
+  }
 }
 
 namespace {
 function validInt($v) { return is_scalar($v) ? preg_replace('/[^\-\d]/', '', $v) : ''; }
 function validCardinal($v) { return is_scalar($v) ? preg_replace('/\D/', '', $v) : ''; }
 function translate($s) { return $s; }
+
+\ZM\Event::$path = sys_get_temp_dir().'/zm_objdetect_modal_eid_'.getmypid();
+@mkdir(\ZM\Event::$path, 0700, true);
+file_put_contents(\ZM\Event::$path.'/objdetect.jpg', 'jpg');
+register_shutdown_function(function () {
+  @unlink(\ZM\Event::$path.'/objdetect.jpg');
+  @rmdir(\ZM\Event::$path);
+});
 
 function render($eid) {
   $_REQUEST = array('eid' => $eid);

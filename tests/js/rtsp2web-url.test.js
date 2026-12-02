@@ -57,6 +57,13 @@ test('drops credentials from the base', () => {
       api('http://u:p@h:8083', '/stream/5/channel/0/webrtc'),
       'http://h:8083/stream/5/channel/0/webrtc');
 });
+test('drops credentials whose password holds #, ? or /', () => {
+  ['p#ss', 'p?ss', 'p/ss', 'p@ss'].forEach((pw) => {
+    assert.strictEqual(
+        api('http://u:' + pw + '@h:8083/rtsp2web', '/stream/5/channel/0/webrtc'),
+        'http://h:8083/rtsp2web/stream/5/channel/0/webrtc');
+  });
+});
 test('a caller can still set the websocket scheme and query', () => {
   const url = sandbox.rtsp2webUrl('https://h/rtsp2web',
       '/stream/5/channel/1/mse');

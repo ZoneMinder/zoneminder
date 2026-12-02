@@ -13,6 +13,13 @@ function translate($s) { return $s; }
 function getStatsTableHTML($eid, $fid, $row) { $GLOBALS['ids'] = array($eid, $fid); return 'table'.$row; }
 function validCardinal($v) { return preg_replace('/\D/', '', $v); }
 function dbFetchAll($sql, $col = null, $args = array()) { return array(); }
+// stats.php checks the event is viewable with require_once('includes/Event.php');
+// a stub on the include path stands in for it: every event exists and may be viewed.
+$stubdir = sys_get_temp_dir().'/zm_stats_row_stubs_'.getmypid();
+@mkdir($stubdir.'/includes', 0700, true);
+file_put_contents($stubdir.'/includes/Event.php', "<?php\nnamespace ZM; class Event { public function __construct(\$id) {} public function Id() { return 5; } public function canView() { return true; } }\n");
+set_include_path($stubdir.PATH_SEPARATOR.get_include_path());
+register_shutdown_function(function() use ($stubdir) { @unlink($stubdir.'/includes/Event.php'); @rmdir($stubdir.'/includes'); @rmdir($stubdir); });
 
 $root = isset($argv[1]) ? rtrim($argv[1], '/') : __DIR__.'/../..';
 

@@ -49,6 +49,19 @@ TEST_CASE("zmc short -r takes the protocol", "[zmcmain]") {
   REQUIRE(parse({"-r", "http", "-H", "cam"}) == "r=httpH");
 }
 
+TEST_CASE("zmc -m takes a positive whole number only", "[zmcmain]") {
+  REQUIRE(ParseMonitorId("3") == 3);
+  REQUIRE(ParseMonitorId("2147483647") == 2147483647);
+  // atoi() read these as 12, 0 and 0, and the first one started monitor 12
+  REQUIRE(ParseMonitorId("12abc") == -1);
+  REQUIRE(ParseMonitorId("abc") == -1);
+  REQUIRE(ParseMonitorId("0") == -1);
+  REQUIRE(ParseMonitorId("-3") == -1);
+  REQUIRE(ParseMonitorId("") == -1);
+  REQUIRE(ParseMonitorId(nullptr) == -1);
+  REQUIRE(ParseMonitorId("99999999999") == -1);
+}
+
 TEST_CASE("zmc -h is a flag and does not eat the next argument", "[zmcmain]") {
   REQUIRE(parse({"-h", "-m", "3"}) == "hm");
 }

@@ -1635,6 +1635,8 @@ function go2rtcApiUrl(path) {
   // A password may hold characters that end a URL's authority (#, ?, / or \), which
   // new URL() rejects or reads as the start of the path, query or fragment. Credentials
   // come before the last "@", so split them off and let the URL setters encode them.
+  // Trade-off: an "@" after the authority (in a path or query) is read as the end of
+  // the credentials, which is unlikely for an API base and ambiguous with a "/" in a password.
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(path);
   let credentials = null;
   if (scheme) {

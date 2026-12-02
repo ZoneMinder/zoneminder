@@ -41,7 +41,7 @@ class FakeModel {
 }
 class FakeResponse { public $status = 200; function statusCode($c = null) { if ($c) $this->status = $c; return $this->status; } }
 class FakeRequest {
-  public $data = array('UserId' => 1, 'Name' => 'x'), $method;
+  public $data = array('UserId' => 1, 'Name' => 'x', 'Value' => 'v'), $method;
   function __construct($m) { $this->method = $m; }
   function is($t) { foreach ((array)$t as $m) if (strtolower($m) == strtolower($this->method)) return true; return false; }
   function allowMethod() { return true; }
@@ -58,6 +58,12 @@ class HarnessBase {
   function __get($n) { if (!isset($this->models[$n])) { $this->models[$n] = new FakeModel; $this->models[$n]->ok = $this->ok; } return $this->models[$n]; }
   function __call($n, $a) { return $n == 'requestColumns' ? array('Type' => 'x') : null; }
   function pinRequestId($m, $id) { $m->id = $id; }
+  // As AppController::requestField(); Configs::edit() reads the Value with it.
+  function requestField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) $data = is_array($data[$alias]) ? $data[$alias] : array();
+    return isset($data[$field]) ? $data[$field] : null;
+  }
   function set($a) { $this->set = $a; }
   function currentUserId() { return 1; }
   function assertOwned($id) {}

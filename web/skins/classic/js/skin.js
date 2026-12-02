@@ -1632,7 +1632,27 @@ function formatDateTime(date) {
 // the /ws websocket under it, at /api, but the natural thing to enter is the server
 // address, so "http://host:1984" and "http://host:1984/api" both work.
 function go2rtcApiUrl(path) {
+  // A password may hold characters that end a URL's authority (#, ?, / or \), which
+  // new URL() rejects or reads as the start of the path, query or fragment. Credentials
+  // come before the last "@", so split them off and let the URL setters encode them.
+  // Trade-off: an "@" after the authority (in a path or query) is read as the end of
+  // the credentials, which is unlikely for an API base and ambiguous with a "/" in a password.
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(path);
+  let credentials = null;
+  if (scheme) {
+    const rest = path.slice(scheme[0].length);
+    const at = rest.lastIndexOf('@');
+    if (at !== -1) {
+      credentials = rest.slice(0, at);
+      path = scheme[0] + rest.slice(at + 1);
+    }
+  }
   const url = new URL(path);
+  if (credentials !== null) {
+    const colon = credentials.indexOf(':');
+    url.username = colon === -1 ? credentials : credentials.slice(0, colon);
+    url.password = colon === -1 ? '' : credentials.slice(colon + 1);
+  }
   // Build the path in one go: a URL's pathname is never empty, so stripping the
   // slash from "/" and appending to it would give "//api".
   let pathname = url.pathname.replace(/\/+$/, '');

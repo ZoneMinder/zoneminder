@@ -219,7 +219,7 @@ function probeHikvision($ip) {
   $camera = array(
     'model' => 'Unknown Hikvision Camera',
     'monitor' =>  array(
-      'Type'  =>  'FFmpeg',
+      'Type'  =>  'Ffmpeg',
       'Path' => $url,
       'Colours' =>  4,
       'Width'   =>  1920,
@@ -233,7 +233,7 @@ function probeUbiquiti($ip) {
   $camera = [
     'model' => 'Unknown Ubiquiti Camera',
     'monitor' => [
-      'Type' => 'FFmpeg',
+      'Type' => 'Ffmpeg',
       'Path' => 'rtsp://ubnt:ubnt@'.$ip.':554/s0',
       'Colours' => 4,
       'Width'   => 1920,

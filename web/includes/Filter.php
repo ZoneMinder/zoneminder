@@ -1641,10 +1641,18 @@ class Filter extends ZM_Object {
   public function sort_terms($sort) {
     $new_terms = [];
     $old_terms = $this->terms();
+    // Moving a term past an "or" or a bracket changes which events match
+    foreach ($old_terms as $i => $term) {
+      if (!empty($term['obr']) or !empty($term['cbr'])
+        or ($i > 0 and !empty($term['cnj']) and $term['cnj'] !== 'and')) {
+        $this->terms($old_terms);
+        return;
+      }
+    }
     foreach ($sort as $attr) {
       for ($i=0; $i < count($old_terms); $i++) {
         if ($old_terms[$i]['attr'] == $attr) {
-          if (!isset($old_terms[$i]['cnj'])) {
+          if (empty($old_terms[$i]['cnj'])) {
             $old_terms[$i]['cnj'] = 'and';
           }
           $new_terms[] = $old_terms[$i];
@@ -1655,6 +1663,10 @@ class Filter extends ZM_Object {
     }
     if (count($old_terms)) {
       $new_terms = array_merge($new_terms, $old_terms);
+    }
+    // The first term's cnj is not used, so a term that was first joins the others with and
+    for ($i = 1; $i < count($new_terms); $i++) {
+      $new_terms[$i]['cnj'] = 'and';
     }
     $this->terms($new_terms);
   }

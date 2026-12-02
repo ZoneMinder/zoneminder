@@ -103,7 +103,7 @@ std::string load_monitor_sql =
   "`Latitude`, `Longitude`, "
   "`RTSPServer`, `RTSPStreamName`, `SOAP_wsa_compl`, `ONVIF_Alarm_Text`,"
   "`ONVIF_URL`, `ONVIF_EVENTS_PATH`, `ONVIF_Username`, `ONVIF_Password`, `ONVIF_Options`, "
-  "`ONVIF_Event_Listener`, `use_Amcrest_API`,"
+  "`ONVIF_Event_Listener`, `ONVIF_Event_Tags`, `use_Amcrest_API`,"
   "`SignalCheckPoints`, `SignalCheckColour`, `Importance`-1, ZoneCount "
 #if MOSQUITTOPP_FOUND
   ", `MQTT_Enabled`, `MQTT_Subscriptions`"
@@ -204,6 +204,7 @@ Monitor::Monitor() :
   pass(),
   //path
   onvif_event_listener(false),
+  onvif_event_tags(false),
   use_Amcrest_API(false),
   //device
   palette(0),
@@ -387,6 +388,16 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   delete storage;
   storage = new Storage(storage_id);
+  if (p != QUERY && Storage::NeedsFallback(storage_id, storage->Id())) {
+    // The configured storage area is gone, use another real one instead of the built-in events path.
+    // Only the processes that write events need this, query loads (zms, zmu, web) leave it alone.
+    zmDbRow storage_row;
+    if (storage_row.fetch(Storage::FallbackSql(storage_id, server_id))) {
+      delete storage;
+      storage = new Storage(static_cast<unsigned int>(atoi(storage_row[0])));
+      Warning("Storage area %u not found for monitor %u, using storage area %u", storage_id, id, storage->Id());
+    }
+  }
 
   if (!strcmp(dbrow[col], "Local")) {
     type = LOCAL;
@@ -581,7 +592,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
 
   /* "ImageBufferCount, `MaxImageBufferCount`, WarmupCount, PreEventCount, PostEventCount, StreamReplayBuffer, AlarmFrameCount, " */
-  image_buffer_count = atoi(dbrow[col]);
+  image_buffer_count = SanitiseImageBufferCount(atoi(dbrow[col]));
   col++;
   max_image_buffer_count = atoi(dbrow[col]);
   col++;
@@ -681,7 +692,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   onvif_alarm_txt = std::string(dbrow[col] ? dbrow[col] : "");
   col++;
 
-  /* "`ONVIF_URL`, `ONVIF_Username`, `ONVIF_Password`, `ONVIF_Options`, `ONVIF_Event_Listener`, `use_Amcrest_API`, " */
+  /* "`ONVIF_URL`, `ONVIF_Username`, `ONVIF_Password`, `ONVIF_Options`, `ONVIF_Event_Listener`, `ONVIF_Event_Tags`, `use_Amcrest_API`, " */
   onvif_url = std::string(dbrow[col] ? dbrow[col] : "");
   col++;
   if (onvif_url.empty()) {
@@ -700,6 +711,8 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   onvif_options = std::string(dbrow[col] ? dbrow[col] : "");
   col++;
   onvif_event_listener = (*dbrow[col] != '0');
+  col++;
+  onvif_event_tags = dbrow[col] && (*dbrow[col] != '0');
   col++;
   use_Amcrest_API = (*dbrow[col] != '0');
   col++;
@@ -785,6 +798,14 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   }  // end if purpose
 
 } // Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY)
+
+int OpenMonitorMapFile(const char *path, bool create) {
+  if (!create) return open(path, O_RDWR);
+  mode_t old_umask = umask(0);
+  int fd = open(path, O_RDWR|O_CREAT, (mode_t)0660);
+  umask(old_umask);
+  return fd;
+}
 
 void Monitor::LoadCamera() {
   if (camera)
@@ -894,8 +915,8 @@ void Monitor::LoadCamera() {
                                         port.c_str(),
                                         user.c_str(),
                                         pass.c_str(),
-                                        width,
-                                        height,
+                                        camera_width,
+                                        camera_height,
                                         colours,
                                         brightness,
                                         contrast,
@@ -929,6 +950,16 @@ std::shared_ptr<Monitor> Monitor::Load(unsigned int p_id, bool load_zones, Purpo
   monitor->Load(dbrow.mysql_row(), load_zones, purpose);
 
   return monitor;
+}
+
+// ImageBufferCount comes straight from the database and the API accepts 0 or negative values. Zero makes
+// Capture() take image_count % 0 and connect() index analysis_image_buffer[-1], so keep to the smallest value the web UI accepts.
+int Monitor::SanitiseImageBufferCount(int count) {
+  if (count < 1) {
+    Warning("ImageBufferCount %d is invalid, using 2", count);
+    return 2;
+  }
+  return count;
 }
 
 bool Monitor::connect() {
@@ -1003,12 +1034,7 @@ bool Monitor::connect() {
         static_cast<intmax_t>(mem_size));
 #if ZM_MEM_MAPPED
   mem_file = stringtf("%s/zm.mmap.%u", staticConfig.PATH_MAP.c_str(), id);
-  if (purpose != CAPTURE) {
-    map_fd = open(mem_file.c_str(), O_RDWR);
-  } else {
-    umask(0);
-    map_fd = open(mem_file.c_str(), O_RDWR|O_CREAT, (mode_t)0660);
-  }
+  map_fd = OpenMonitorMapFile(mem_file.c_str(), purpose == CAPTURE);
 
   if (map_fd < 0) {
     Info("Can't open memory map file %s: %s", mem_file.c_str(), strerror(errno));
@@ -1337,6 +1363,15 @@ bool Monitor::disconnect() {
   }
 #endif // ZM_MEM_MAPPED
 
+  // These pointed into the mapping that is gone.
+  trigger_data = nullptr;
+  zone_scores = nullptr;
+  video_store_data = nullptr;
+  shared_timestamps = nullptr;
+  shared_images = nullptr;
+  image_pixelformats = nullptr;
+  analysis_image_pixelformats = nullptr;
+
   for (int32_t i = 0; i < image_buffer_count; i++) {
     // We delete the image because it is an object pointing to space that won't be free'd.
     delete image_buffer[i];
@@ -1397,7 +1432,8 @@ void Monitor::AddPrivacyBitmask() {
   for (const Zone &zone : zones) {
     if (zone.IsPrivacy()) {
       if (!privacy_image) {
-        privacy_image = zm::make_unique<Image>(width, height, 1, ZM_SUBPIX_ORDER_NONE);
+        // MaskPrivacy indexes the bitmask as y*width+x, so the rows must not be padded.
+        privacy_image = zm::make_unique<Image>(width, width, height, 1, ZM_SUBPIX_ORDER_NONE);
         privacy_image->Clear();
       }
       privacy_image->Fill(0xff, zone.GetPolygon());
@@ -1988,8 +2024,15 @@ bool Monitor::TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t sect
   return (cur_sec / section_length_sec) != (prev_sec / section_length_sec);
 }
 
+std::string Monitor::EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state) {
+  if (!cause.empty()) return cause;
+  if (state == ALARM and !alarm_cause.empty()) return alarm_cause;
+  return "Continuous";
+}
+
 void Monitor::ClearAlarmTracking() {
   EmptyPreAlarmFrames();
+  alarm_cause_.clear();
   alert_to_alarm_frame_count = alarm_frame_count;
 }
 
@@ -2225,6 +2268,7 @@ bool Monitor::Analyse() {
 
       std::string cause;
       Event::StringSetMap noteSetMap;
+      Event::StringSet onvif_tags;
       SystemTimePoint counting_boundary;
 
 #ifdef WITH_GSOAP
@@ -2233,7 +2277,13 @@ bool Monitor::Analyse() {
         Debug(4, "Triggered on ONVIF");
         Event::StringSet noteSet;
         noteSet.insert("ONVIF");
-        onvif->setNotes(noteSet);
+        // What the camera detected goes in the tags when they are on, so the
+        // note does not repeat it.
+        if (onvif_event_tags) {
+          onvif->setTags(onvif_tags);
+        } else {
+          onvif->setNotes(noteSet);
+        }
         noteSetMap[MOTION_CAUSE] = noteSet;
         if (!cause.empty()) cause += ", ";
         cause += "ONVIF";
@@ -2299,14 +2349,16 @@ bool Monitor::Analyse() {
             Info("%s: %03d - Closing event %" PRIu64 ", signal loss", name.c_str(), analysis_image_count, event->Id());
             closeEvent();
           }
-        } else if (shared_data->recording == RECORDING_ALWAYS) {
-          if (!event) {
-            if (!cause.empty()) cause += ", ";
-            cause += SIGNAL_CAUSE + std::string(": Reacquired");
-          } else {
-            event->addNote(SIGNAL_CAUSE, "Reacquired");
+        } else {
+          if (shared_data->recording == RECORDING_ALWAYS) {
+            if (!event) {
+              if (!cause.empty()) cause += ", ";
+              cause += SIGNAL_CAUSE + std::string(": Reacquired");
+            } else {
+              event->addNote(SIGNAL_CAUSE, "Reacquired");
+            }
           }
-          if (shared_data->analysing != ANALYSING_NONE) {
+          if (ReacquireNeedsRefReset(shared_data->analysing)) {
             if  (analysis_image == ANALYSISIMAGE_YCHANNEL) {
               Image *y_image = packet->get_y_image();
               if (y_image) {
@@ -2453,8 +2505,10 @@ bool Monitor::Analyse() {
                   // Instead of showing a greyscale image, let's use the full colour
                   // Only allocate it when this frame actually has motion score,
                   // so that Event::AddFrame doesn't save analysis jpegs for
-                  // every analysed frame (refs #4996).
-                  if (motion_score and !packet->analysis_image)
+                  // every analysed frame (refs #4996). Only Event::AddFrame
+                  // (SaveJPEGs analysis images) and WriteAlarmImage (analysis
+                  // viewers) read it, so skip the full-frame copy otherwise.
+                  if (motion_score and !packet->analysis_image and ((savejpegs & 2) or hasAnalysisViewers()))
                     packet->analysis_image = new Image(*(packet->image));
 
                   // lets construct alarm cause. It will contain cause + names of zones alarmed
@@ -2616,6 +2670,8 @@ bool Monitor::Analyse() {
         const bool time_section_crossed = TimeSectionCrossed(last_section_sec_, this_section_sec, Seconds(section_length).count());
         last_section_sec_ = this_section_sec;
 
+        if (state == ALARM and !cause.empty()) alarm_cause_ = cause;
+
         if (event) {
           Debug(1, "Event %" PRIu64 ", alarm frames %d <? alarm_frame_count %d duration:%.2f close mode %d",
                 event->Id(), event->AlarmFrames(), alarm_frame_count,
@@ -2768,13 +2824,17 @@ bool Monitor::Analyse() {
                  static_cast<int64>(std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch()).count()),
                  static_cast<int64>(std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch() % section_length).count())
                 );
-            if ((event = openEvent(&packet_lock, cause.empty() ? "Continuous" : cause, noteSetMap, counting_boundary)) != nullptr) {
-              Info("Opened new event %" PRIu64 " %s", event->Id(), cause.empty() ? "Continuous" : cause.c_str());
+            const std::string open_cause = EventCauseForOpen(cause, alarm_cause_, state);
+            if ((event = openEvent(&packet_lock, open_cause, noteSetMap, counting_boundary)) != nullptr) {
+              Info("Opened new event %" PRIu64 " %s", event->Id(), open_cause.c_str());
             }
           }
         } else if (noteSetMap.size() > 0) {
           event->updateNotes(noteSetMap);
         } // end if ! event
+        if (event) {
+          for (const std::string &tag : onvif_tags) event->AddTag(tag, packet->timestamp);
+        }
       } // end if signal
 
       packet->score = score;
@@ -2989,7 +3049,7 @@ std::string Monitor::RtspUrlFromRemote(
     if (!pass.empty()) url += ":" + UriEncode(pass);
     url += "@";
   }
-  url += host;
+  url += UrlHost(host);
   // The stored port is kept even when it is the default, so the operator can
   // paste the result without having to know what the default is.
   if (!port.empty()) url += ":" + port;
@@ -3470,7 +3530,10 @@ bool Monitor::setupConvertContext(const AVFrame *input_frame, const Image *image
   AVPixelFormat origPixFormat = (AVPixelFormat)input_frame->format;
   AVPixelFormat inputPixFormat = fix_deprecated_pix_fmt(origPixFormat);
 
-  convert_context = sws_getContext(
+  // Called for every decoded frame: keeps the context while the frame's size and
+  // format are unchanged and rebuilds it when the stream changes them.
+  convert_context = sws_getCachedContext(
+                      convert_context,
                       input_frame->width,
                       input_frame->height,
                       inputPixFormat,
@@ -3483,7 +3546,7 @@ bool Monitor::setupConvertContext(const AVFrame *input_frame, const Image *image
           av_get_pix_fmt_name(imagePixFormat)
          );
   } else {
-    Debug(1, "Setup conversion context for %dx%d %s to %dx%d %s",
+    Debug(3, "Setup conversion context for %dx%d %s to %dx%d %s",
           input_frame->width, input_frame->height,
           av_get_pix_fmt_name(inputPixFormat),
           image->Width(), image->Height(),
@@ -3908,9 +3971,22 @@ bool Monitor::Decode() {
         Debug(2, "send_packet returned EAGAIN, waiting before retry");
         return false;
       } else if (ret < 0) {
-        // Error
-        Debug(1, "send_packet failed: %d", ret);
+        // Warn at the start of a run of rejected packets; a corrupt stream can
+        // fail on every packet, so the rest of the run stays at Debug.
+        if (decode_send_failures++ == 0) {
+          Warning("Monitor %u %s: decoder rejected packet %d: %s (%d)",
+              id, name.c_str(), packet->image_index, av_make_error_string(ret).c_str(), ret);
+        } else {
+          Debug(1, "Monitor %u: decoder rejected packet %d: %s (%d)",
+              id, packet->image_index, av_make_error_string(ret).c_str(), ret);
+        }
         return false;
+      }
+
+      if (decode_send_failures) {
+        Info("Monitor %u %s: decoder accepting packets again after %u rejected",
+            id, name.c_str(), decode_send_failures);
+        decode_send_failures = 0;
       }
 
       // Success - packet sent to decoder, queue it for receive later
@@ -3978,7 +4054,7 @@ bool Monitor::Decode() {
 
       packet->image = new Image(camera_width, camera_height, native_colours, native_subpixelorder);
 
-      bool have_converter = convert_context || setupConvertContext(packet->in_frame.get(), packet->image);
+      bool have_converter = setupConvertContext(packet->in_frame.get(), packet->image);
       if (have_converter) {
         if (!packet->image->Assign(packet->in_frame.get(), convert_context)) {
           delete packet->image;
@@ -4090,13 +4166,13 @@ std::string Monitor::Substitute(const std::string &format, SystemTimePoint ts_ti
 
   // Expand our own codes (%N, %Q, %f) before strftime. strftime copies unknown
   // conversions through on glibc but drops the % on BSD/macOS, so they have to
-  // be gone before it runs. When the code character is %, a literal % in an
-  // inserted value is doubled so strftime prints it as is.
+  // be gone before it runs. A literal % in an inserted value is doubled so
+  // strftime prints it as is, whichever character marks the codes.
   const char code_char = config.timestamp_code_char[0];
   const bool escape = (code_char == '%');
   auto append_value = [&](std::string &out, const std::string &value) {
     for (char c : value) {
-      if (escape && c == '%') out.push_back('%');
+      if (c == '%') out.push_back('%');
       out.push_back(c);
     }
   };
@@ -4310,6 +4386,10 @@ void Monitor::closeEvent() {
     Debug(1, "close_event_thread: event %" PRId64 " deleted", event_id);
 
     if (!command.empty()) {
+      // The event's frame and stats rows are inserted through dbQueue; wait for
+      // them so the command finds every record of the finished event.
+      if (!dbQueue.drain(std::chrono::seconds(30)))
+        Warning("Event %" PRId64 ": database writes still pending, running EventEndCommand anyway", event_id);
       fflush(nullptr);
       if (fork() == 0) {
         Logger *log = Logger::fetch();
@@ -4839,6 +4919,8 @@ int Monitor::PrimeCapture() {
     packetqueue.addStream();
     shared_data->audio_frequency = camera->getFrequency();
     shared_data->audio_channels = camera->getChannels();
+  } else {
+    audio_stream_id = -1;
   }
 
   Debug(2, "Video stream id is %d, audio is %d, minimum_packets to keep in buffer %d",
@@ -5012,6 +5094,8 @@ int Monitor::Play() {
     packetqueue.addStream();
     shared_data->audio_frequency = camera->getFrequency();
     shared_data->audio_channels = camera->getChannels();
+  } else {
+    audio_stream_id = -1;
   }
 
   Debug(2, "Video stream id is %d, audio is %d, minimum_packets to keep in buffer %d",

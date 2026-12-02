@@ -14,6 +14,7 @@ class Filter extends ZM_Object {
   protected static $is_isnot_opTypes = null;
   protected static $archiveTypes = null;
   protected static $booleanValues = null;
+  protected static $stateTypes = null;
 
   protected $Query;
   protected $Terms;
@@ -44,6 +45,8 @@ class Filter extends ZM_Object {
     'AutoMoveTo'      =>  0,
     'AutoCopy'        =>  0,
     'AutoCopyTo'      =>  0,
+    'AutoTag'         =>  0,
+    'AutoTagId'       =>  0,
     'UpdateDiskSpace' =>  0,
     'Background'      =>  0,
     'Concurrent'      =>  0,
@@ -245,6 +248,10 @@ class Filter extends ZM_Object {
     ) as $field => $term) {
       if ($this->$field()) $auto_terms[] = $term;
     }
+    // As ZoneMinder::Filter::Sql: the tag id only goes into the SQL as digits
+    $tag_id = $this->AutoTagId();
+    if ($this->AutoTag() and is_scalar($tag_id) and preg_match('/^\s*([1-9][0-9]*)\s*$/', (string)$tag_id, $m))
+      $auto_terms[] = 'NOT EXISTS (SELECT 1 FROM Events_Tags AS ET WHERE ET.EventId=E.Id AND ET.TagId='.$m[1].')';
     if (count($auto_terms)) $conditions[] = '( '.implode(' or ', $auto_terms).' )';
 
     if ($this->LockRows() and $this->skip_locked())
@@ -281,7 +288,8 @@ class Filter extends ZM_Object {
 
   public function Query_json() {
     if ( func_num_args( ) ) {
-      $this->{'Query_json'} = func_get_arg(0);
+      $json = func_get_arg(0);
+      $this->{'Query_json'} = is_string($json) ? $json : '';
       $this->{'Query'} = empty($this->{'Query_json'}) ? [] : jsonDecode($this->{'Query_json'});
     }
     return $this->{'Query_json'};
@@ -289,7 +297,15 @@ class Filter extends ZM_Object {
 
   public function Query() {
     if ( func_num_args( ) ) {
-      $this->{'Query'} = func_get_arg(0);
+      $Query = func_get_arg(0);
+      if ( is_array($Query) and isset($Query['terms']) and is_array($Query['terms']) ) {
+        foreach ( $Query['terms'] as $k => $term ) {
+          if ( is_array($term) and isset($term['val']) and is_array($term['val']) ) {
+            $Query['terms'][$k]['val'] = self::list_val($term['val']);
+          }
+        }
+      }
+      $this->{'Query'} = $Query;
       $this->{'Query_json'} = empty($this->{'Query'}) ? '{}' : jsonEncode($this->{'Query'});
       # We have altered the query so need to reset all the calculated results.
       unset($this->_querystring);
@@ -328,6 +344,34 @@ class Filter extends ZM_Object {
     return ZM_Object::_find_one(self::class, $parameters, $options);
   }
 
+  // A val given as a list is its scalar members joined by commas. A list of only lists
+  // is a malformed selection, so it becomes a value that matches nothing, not an empty
+  // value, which is not a condition at all and would widen the filter.
+  private static function list_val($list) {
+    $scalars = array_filter($list, 'is_scalar');
+    if (!count($scalars) and count(array_filter($list, 'is_array'))) return FilterTerm::NO_MATCH_VAL;
+    return implode(',', $scalars);
+  }
+
+  // True when a term cannot match anything, such as a val made only of lists.
+  public function has_no_match_term() {
+    foreach ($this->terms() as $term) {
+      if (isset($term['val']) and $term['val'] === FilterTerm::NO_MATCH_VAL) return true;
+    }
+    return false;
+  }
+
+  // zmfilter.pl compares the stored value as text, where a term that matches nothing here
+  // can match everything (a not-equal term), so such a filter is not stored.
+  public function save($new_values = null) {
+    if ($new_values) $this->set($new_values);
+    if ($this->has_no_match_term()) {
+      $this->_last_error = 'A filter term has a value that cannot be read.';
+      return false;
+    }
+    return parent::save();
+  }
+
   public function terms() {
     if ( func_num_args() ) {
       $Query = $this->Query();
@@ -338,7 +382,21 @@ class Filter extends ZM_Object {
     if ( !is_array($terms) ) {
       return array();
     }
-    return array_values(array_filter($terms, 'is_array'));
+    $terms = array_values(array_filter($terms, 'is_array'));
+    // A list given for a single-valued field (term[cnj][]=and) is not a value any reader of a term can use.
+    foreach ($terms as &$term) {
+      if (isset($term['val']) and is_array($term['val'])) $term['val'] = self::list_val($term['val']);
+      if (isset($term['attr']) and !is_scalar($term['attr'])) {
+        $term['attr'] = '';
+        $term['val'] = FilterTerm::NO_MATCH_VAL;
+      }
+      if (isset($term['op']) and !is_scalar($term['op'])) $term['op'] = '=';
+      foreach (array('cnj', 'obr', 'cbr', 'tablename', 'collate') as $field) {
+        if (isset($term[$field]) and !is_scalar($term[$field])) unset($term[$field]);
+      }
+    }
+    unset($term);
+    return $terms;
   }
 
   /**
@@ -376,7 +434,7 @@ class Filter extends ZM_Object {
       if (self::isValidSortExpression($sf)) {
         return $sf;
       }
-      Warning('Ignoring malformed Filter sort_field "'.$sf.'"');
+      Warning('Ignoring malformed Filter sort_field "'.(is_scalar($sf) ? $sf : gettype($sf)).'"');
     }
     return ZM_WEB_EVENT_SORT_FIELD;
     #return $this->defaults{'sort_field'};
@@ -388,7 +446,7 @@ class Filter extends ZM_Object {
       $Query['sort_asc'] = func_get_arg(0);
       $this->Query($Query);
     }
-    if (isset($this->Query()['sort_asc'])) {
+    if (isset($this->Query()['sort_asc']) and is_scalar($this->Query()['sort_asc'])) {
       return $this->{'Query'}['sort_asc'];
     }
     return ZM_WEB_EVENT_SORT_ORDER == 'asc' ? 1 : 0;
@@ -401,7 +459,7 @@ class Filter extends ZM_Object {
       $Query['skip_locked'] = func_get_arg(0);
       $this->Query($Query);
     }
-    if (isset($this->Query()['skip_locked']))
+    if (isset($this->Query()['skip_locked']) and is_scalar($this->Query()['skip_locked']))
       return $this->{'Query'}['skip_locked'];
     return false;
   }
@@ -764,6 +822,10 @@ class Filter extends ZM_Object {
         $valueList = array();
         foreach ( preg_split('/["\'\s]*?,["\'\s]*?/', preg_replace('/^["\']+?(.+)["\']+?$/', '$1', $term['val'])) as $value ) {
           $value_upper = strtoupper($value);
+          if ($value === FilterTerm::NO_MATCH_VAL) {
+            $valueList[] = dbEscape($value);
+            continue;
+          }
           switch ( $term['attr'] ) {
           case 'Group':
             $value = Group::get_group_sql($value);
@@ -888,6 +950,41 @@ class Filter extends ZM_Object {
     return $this;
   } # end function addTerm
 
+  // Add a term that must hold whatever the filter's own terms say, such as the
+  // monitors the user may view. The existing terms are bracketed first: with an
+  // OR among them, "A or B and X" would still match every A.
+  // A request whose brackets are not balanced loses its terms; only the required term applies.
+  function addRequiredTerm($term) {
+    $terms = $this->terms();
+    if (count($terms)) {
+      // The request's own brackets must balance: a term that closes the added bracket early,
+      // or a negative count, would leave terms outside the limit. Drop the request's terms
+      // in that case so only the required term applies.
+      $depth = 0;
+      $valid = true;
+      foreach ($terms as $t) {
+        foreach (array('obr', 'cbr') as $k) {
+          if (isset($t[$k]) and $t[$k] !== '' and $t[$k] !== null and (!is_numeric($t[$k]) or (string)(int)$t[$k] !== (string)$t[$k] or (int)$t[$k] < 0)) $valid = false;
+        }
+        $depth += (int)($t['obr'] ?? 0);
+        $depth -= (int)($t['cbr'] ?? 0);
+        if ($depth < 0) $valid = false;
+      }
+      if ($depth != 0) $valid = false;
+      if (!$valid) {
+        Warning('Unbalanced brackets in filter terms, dropping them before adding the required term');
+        $terms = array();
+        $this->terms($terms);
+      } else {
+        $last = count($terms) - 1;
+        $terms[0]['obr'] = (int)($terms[0]['obr'] ?? 0) + 1;
+        $terms[$last]['cbr'] = (int)($terms[$last]['cbr'] ?? 0) + 1;
+        $this->terms($terms);
+      }
+    }
+    return $this->addTerm($term);
+  }
+
   function addTerms($terms, $options=null) {
     foreach ( $terms as $term ) {
       $this->addTerm($term);
@@ -983,6 +1080,11 @@ class Filter extends ZM_Object {
         'DiskPercent' => translate('AttrDiskPercent'),
         #'StorageDiskSpace'   => translate('AttrStorageDiskSpace'),
         'DiskSpace'   => translate('AttrEventDiskSpace'),
+        'Emailed'     => translate('AttrEmailed'),
+        'Executed'    => translate('AttrExecuted'),
+        'Messaged'    => translate('AttrMessaged'),
+        'Uploaded'    => translate('AttrUploaded'),
+        'Videoed'     => translate('AttrVideoed'),
         'CurrentDateTime' => translate('Current DateTime'),
         'CurrentDate' => translate('Current Date'),
         'CurrentTime' => translate('Current Time'),
@@ -1030,6 +1132,22 @@ class Filter extends ZM_Object {
       );
     }
     return self::$booleanValues;
+  }
+
+  // The Events table's per-event action flags. They are tinyint(3) unsigned,
+  // so the value widget offers False (0) and True (1).
+  public static function stateAttrs() {
+    return array('Videoed', 'Uploaded', 'Emailed', 'Messaged', 'Executed');
+  }
+
+  public static function stateTypes() {
+    if (!self::$stateTypes) {
+      self::$stateTypes = array(
+        '0' => translate('False'),
+        '1' => translate('True')
+      );
+    }
+    return self::$stateTypes;
   }
 
   public static function is_isnot_opTypes() {
@@ -1105,6 +1223,7 @@ class Filter extends ZM_Object {
 
     $is_isnot_opTypes = $this->is_isnot_opTypes();
     $booleanValues = $this->booleanValues();
+    $stateTypes = $this->stateTypes();
 
     $conjunctionTypes = getFilterQueryConjunctionTypes();
     $storageareas = null;
@@ -1171,8 +1290,8 @@ class Filter extends ZM_Object {
           // Error($term['attr']);
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
           $options = ['class'=>'chosen chosen-full-width', 'multiple'=>'multiple'];
-          $selected = isset($term['val']) ? json_decode($term['val']) : [];
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $availableTags, $selected, $options).'</td>'.PHP_EOL;
+          $selected = self::decode_multi($term['val']);
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val][]", $availableTags, $selected, $options).'</td>'.PHP_EOL;
           // These echo statements print these variables at the top of the view for debugging.
           // echo '<div style="background-color:orange"><pre>availableTags: '; print_r($availableTags); echo '</pre></div>';
           // echo '<div style="background-color:lightblue"><pre>selected: '; print_r($selected); echo '</pre></div>';
@@ -1187,9 +1306,10 @@ class Filter extends ZM_Object {
         } else if ( $term['attr'] == 'StartTime' || $term['attr'] == 'EndTime' ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
           $html .= '<td><input type="text" name="filter[Query][terms]['.$i.'][val]" id="filter[Query][terms]['.$i.'][val]" value="'.(isset($term['val'])?validHtmlStr(preg_replace('/(\d)T(\d)/', '$1 $2', $term['val'])):'' ).'"/></td>'.PHP_EOL;
-        } else if ( $term['attr'] == 'ExistsInFileSystem' ) {
+        } else if ( $term['attr'] == 'ExistsInFileSystem' or in_array($term['attr'], self::stateAttrs()) ) {
+          $values = ($term['attr'] == 'ExistsInFileSystem') ? $booleanValues : $stateTypes;
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $is_isnot_opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $booleanValues, $term['val'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $values, $term['val'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
         } else if ( $term['attr'] == 'Group') {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", Group::get_dropdown_options(), $term['val'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
@@ -1201,18 +1321,15 @@ class Filter extends ZM_Object {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $weekdays, $term['val'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
         } else if ( $term['attr'] == 'Monitor' ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-          $selected = explode(',', $term['val']);
-          if (count($selected) == 1 and !$selected[0]) {
-            $selected = null;
-          }
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $monitors, $selected, ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
+          $selected = self::decode_multi($term['val']);
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val][]", $monitors, $selected, ['class'=>'chosen chosen-full-width', 'multiple'=>'multiple']).'</td>'.PHP_EOL;
         } else if ( $term['attr'] == 'MonitorName' ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", array_combine($monitor_names,$monitor_names), $term['val'],
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val][]", array_combine($monitor_names,$monitor_names), self::decode_multi($term['val']),
           ['class'=>'chosen chosen-full-width', 'multiple'=>'multiple']).'</td>'.PHP_EOL;
         } else if ( $term['attr'] == 'ServerId' || $term['attr'] == 'MonitorServerId' || $term['attr'] == 'StorageServerId' || $term['attr'] == 'FilterServerId' ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $servers, $term['val'],
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val][]", $servers, self::decode_multi($term['val']),
           ['class'=>'chosen chosen-full-width', 'multiple'=>'multiple']).'</td>'.PHP_EOL;
         } else if ( ($term['attr'] == 'StorageId') || ($term['attr'] == 'SecondaryStorageId') ) {
           if (!$storageareas) {
@@ -1220,11 +1337,11 @@ class Filter extends ZM_Object {
           }
 
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $storageareas, $term['val'],
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val][]", $storageareas, self::decode_multi($term['val']),
           ['class'=>'chosen chosen-full-width', 'multiple'=>'multiple']).'</td>'.PHP_EOL;
         } elseif ( $term['attr'] == 'AlarmedZoneId' ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $zones, $term['val'],
+          $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val][]", $zones, self::decode_multi($term['val']),
           ['class'=>'chosen chosen-full-width', 'multiple'=>'multiple']).'</td>'.PHP_EOL;
         } else {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
@@ -1274,7 +1391,9 @@ class Filter extends ZM_Object {
     $archiveTypes = $this->archiveTypes();
     $is_isnot_opTypes = $this->is_isnot_opTypes();
     $booleanValues = $this->booleanValues();
+    $stateTypes = $this->stateTypes();
     $storageareas= null;
+    $zones = null;
     $states = array();
     foreach ( dbFetchAll('SELECT `Id`, `Name` FROM `States` ORDER BY lower(`Name`) ASC') as $state_row ) {
       $states[$state_row['Id']] = validHtmlStr($state_row['Name']);
@@ -1316,10 +1435,10 @@ class Filter extends ZM_Object {
         if (($term['attr'] == 'Tags') and (count($availableTags)<=1)) {
           continue;
         }
-        $html .= '<span class="term '.$term['attr'].'"><span class="term-label-wrapper"><label>'.$attrTypes[$term['attr']].'</label>';
+        $html .= '<span class="term '.validHtmlStr($term['attr']).'"><span class="term-label-wrapper"><label>'.$attrTypes[$term['attr']].'</label>';
         $html .= html_input("filter[Query][terms][$i][attr]", 'hidden', $term['attr']);
         $html .= html_input("filter[Query][terms][$i][op]", 'hidden', $term['op']).PHP_EOL;
-        $html .= '<span>'. $term['op'].'</span></span>'.PHP_EOL;
+        $html .= '<span>'.validHtmlStr($term['op']).'</span></span>'.PHP_EOL;
         #$html .= '<span>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op']).'</span>'.PHP_EOL;
 
         if ( $term['attr'] == 'Archived' ) {
@@ -1356,7 +1475,7 @@ class Filter extends ZM_Object {
           $html .= '<span class="term-value-wrapper">';
           $html .= '<input type="text" class="term-value datetimepicker" name="filter[Query][terms]['.$i.'][val]"';
           if (isset($term['id'])) {
-            $html .= ' id="'.$term['id'].'"';
+            $html .= ' id="'.validHtmlStr($term['id']).'"';
           } else {
             $html .= ' id="filter[Query][terms]['.$i.'][val]"';
           }
@@ -1366,13 +1485,13 @@ class Filter extends ZM_Object {
           $html .= ' value="'.(isset($term['val'])?validHtmlStr(preg_replace('/(\d)T(\d)/', '$1 $2', $term['val'])):'').'"';
 
           if (!isset($term['placeholder'])) $term['placeholder'] = translate('Attr'.$term['attr']);
-          $html .= ' placeholder="'.$term['placeholder'].'"/>'.PHP_EOL;
+          $html .= ' placeholder="'.validHtmlStr($term['placeholder']).'"/>'.PHP_EOL;
           $html .= '</span>';
         } else if ( $term['attr'] == 'Date' || $term['attr'] == 'StartDate' || $term['attr'] == 'EndDate' ) {
           $html .= '<span class="term-value-wrapper">';
           $html .= '<input type="text" class="term-value datepicker" name="filter[Query][terms]['.$i.'][val]" id="filter[Query][terms]['.$i.'][val]"';
           if (isset($term['cookie'])) {
-            $html .= ' data-cookie="'.$term['cookie'].'"';
+            $html .= ' data-cookie="'.validHtmlStr($term['cookie']).'"';
           }
           $html .= ' value="'.(isset($term['val'])?validHtmlStr($term['val']):'').'" placeholder="'.translate('Attr'.$term['attr']).'"';
           $html .= '/></span>'.PHP_EOL;
@@ -1380,9 +1499,10 @@ class Filter extends ZM_Object {
           $html .= '<span class="term-value-wrapper">';
           $html .= '<input type="text" name="filter[Query][terms]['.$i.'][val]" id="filter[Query][terms]['.$i.'][val]" value="'.(isset($term['val'])?validHtmlStr(preg_replace('/(\d)T(\d)/', '$1 $2', $term['val'])):'' ).'"/>'.PHP_EOL;
           $html .= '</span>';
-        } else if ( $term['attr'] == 'ExistsInFileSystem' ) {
+        } else if ( $term['attr'] == 'ExistsInFileSystem' or in_array($term['attr'], self::stateAttrs()) ) {
+          $values = ($term['attr'] == 'ExistsInFileSystem') ? $booleanValues : $stateTypes;
           $html .= '<span class="term-value-wrapper">';
-          $html .= htmlSelect("filter[Query][terms][$i][val]", $booleanValues, $term['val'], ['class'=>'chosen chosen-auto-width']).PHP_EOL;
+          $html .= htmlSelect("filter[Query][terms][$i][val]", $values, $term['val'], ['class'=>'chosen chosen-auto-width']).PHP_EOL;
           $html .= $this->addButtonForFilterSelect("filter[Query][terms][$i][val]");
           $html .= '</span>';
         } else if ( $term['attr'] == 'Group') {
@@ -1456,6 +1576,14 @@ class Filter extends ZM_Object {
           $html .= $this->addButtonForFilterSelect("filter[Query][terms][$i][val]");
           $html .= '</span>';
         } else if ( $term['attr'] == 'AlarmedZoneId' ) {
+          if (!$zones) {
+            $zones = array();
+            foreach ( dbFetchAll('SELECT Zones.Id, Zones.Name, Zones.MonitorId, Monitors.Name AS MonitorName FROM Zones INNER JOIN Monitors ON Monitors.Id=Zones.MonitorId WHERE Monitors.Deleted=false ORDER BY lower(Monitors.Name), lower(Zones.Name) ASC') as $zone ) {
+              if ( visibleMonitor($zone['MonitorId']) ) {
+                $zones[$zone['Id']] = validHtmlStr($zone['MonitorName'].': '.$zone['Name']);
+              }
+            }
+          }
           $html .= '<span class="term-value-wrapper">';
           $html .= htmlSelect("filter[Query][terms][$i][val]", $zones, $term['val'],
             ['class'=>'term-value chosen chosen-auto-width', 'multiple'=>'multiple']).PHP_EOL;
@@ -1559,6 +1687,48 @@ class Filter extends ZM_Object {
     return false;
   }
 
+  public function hasAutoAction() {
+    return ($this->AutoDelete() or $this->AutoUnarchive() or $this->AutoArchive() or
+      $this->AutoMove() or $this->AutoCopy() or $this->AutoVideo() or
+      $this->AutoUpload() or $this->AutoEmail() or $this->AutoMessage());
+  }
+
+  // True when every monitor the user may not view is excluded by the terms: an
+  // AND-ed Monitor term naming only monitors the user can view. Event::canEdit()
+  // asks for monitor view plus Events edit, so view is the matching bar.
+  public function limitedToViewableMonitors($u=null) {
+    global $user;
+    if (!$u) $u = $user;
+    $restricted = false;
+    foreach (Monitor::find(['Deleted'=>false]) as $m) {
+      if (!$m->canView($u)) {
+        $restricted = true;
+        break;
+      }
+    }
+    if (!$restricted) return true;
+
+    $limited = false;
+    foreach ($this->terms() as $i => $term) {
+      if ($i and isset($term['cnj']) and strtolower($term['cnj']) == 'or') return false;
+      if (!isset($term['attr']) or $term['attr'] != 'Monitor') continue;
+      $op = empty($term['op']) ? '=' : $term['op'];
+      if (!in_array($op, ['=', '=[]', 'IN'])) continue;
+      $ids = array_filter(self::decode_multi($term['val'] ?? ''), function($v) { return $v !== '' and $v !== null; });
+      if (!count($ids)) continue;
+      $ok = true;
+      foreach ($ids as $id) {
+        $m = Monitor::find_one(['Id'=>$id]);
+        if (!$m or !$m->canView($u)) {
+          $ok = false;
+          break;
+        }
+      }
+      if ($ok) $limited = true;
+    }
+    return $limited;
+  }
+
   public function canEdit($u=null) {
     global $user;
     if (!$u) $u=$user;
@@ -1573,6 +1743,10 @@ class Filter extends ZM_Object {
     // who were already granted access above.
     if ($this->AutoExecute()) return false;
 
+    // zmfilter.pl runs a filter on every monitor, whatever its owner may edit, so
+    // a filter with an action must itself be limited to monitors the owner can edit.
+    if ($this->hasAutoAction() and !$this->limitedToViewableMonitors($u)) return false;
+
     // Users who can edit Events may run filters that change events
     // (move/copy/delete/archive/etc).
     if ($u->canEdit('Events')) return true;
@@ -1586,6 +1760,7 @@ class Filter extends ZM_Object {
         $this->AutoArchive() or
         $this->AutoMove() or
         $this->AutoCopy() or
+        $this->AutoTag() or
         $this->AutoVideo() or
         $this->AutoUpload() or
         $this->AutoEmail() or

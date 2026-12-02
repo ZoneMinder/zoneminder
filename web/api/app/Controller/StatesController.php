@@ -86,6 +86,7 @@ public function add() {
     $id = $this->State->id;
   } else {
     $message = $this->State->validationErrors ? $this->State->validationErrors : 'Error';
+    $this->response->statusCode(400);
   }
   $this->set(array(
     'message' => $message,
@@ -120,6 +121,7 @@ public function edit($id = null) {
     $message = 'Saved';
   } else {
     $message = $this->State->validationErrors ? $this->State->validationErrors : 'Error';
+    $this->response->statusCode(400);
   }
   $this->set(array(
     'message' => $message,
@@ -170,6 +172,12 @@ public function change() {
     throw new BadRequestException(__('A state name is required'));
   }
   $newState = $this->request->params['pass'][0];
+  // zmpkg.pl runs the commands it knows and the run states in the table. For any other name it prints
+  // its usage and exits with a non-zero status, which is not checked here.
+  if ( !in_array($newState, array('start', 'stop', 'restart', 'status', 'logrot', 'version'), true)
+      and !$this->State->find('first', array('conditions' => array('State.Name' => $newState), 'recursive' => -1)) ) {
+    throw new NotFoundException(__('Invalid state'));
+  }
   $blah = $this->packageControl($newState);
 
   $this->set(array(

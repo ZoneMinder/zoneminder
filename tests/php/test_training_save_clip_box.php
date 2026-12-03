@@ -12,6 +12,8 @@ namespace ZM {
     function Width() { return 100; }
     function Height() { return 100; }
     function MonitorId() { return 1; }
+    // training.php refuses events of monitors the user cannot view (#7431).
+    function canView() { return true; }
   }
   function Debug($m) {}
   function Warning($m) {}

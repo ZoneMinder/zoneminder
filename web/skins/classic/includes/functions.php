@@ -288,11 +288,22 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
   }
 
    /* Highlighting the active menu section */
+  $isActive = ($view == $viewItemName);
+  if ($view == 'watch') {
+    $isCycle = (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == 'true');
+    $hasCustomWatch = (bool)array_filter(getMenuItems(), function($menuItem) {
+      if (!$menuItem->Enabled()) return false;
+      $link = menuItemEffectiveLink($menuItem);
+      return (strpos($link, 'view=watch') !== false && strpos($link, 'cycle=true') === false);
+    });
   if ($viewItemName == 'watch') {
-    $activeClass = ($view == $viewItemName && (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == "true")) ? ' active' : '';
-  } else {
-    $activeClass = $view == $viewItemName ? ' active' : '';
+      $isActive = ($isCycle || !$hasCustomWatch);
+    } else if (strpos($viewItemName, 'customMenu-') === 0) {
+      $isActive = (!$isCycle && strpos($href, 'view=watch') !== false && strpos($href, 'cycle=true') === false);
+    }
   }
+  $activeClass = $isActive ? ' active' : '';
+
   if (!$skipTranslate) $itemName = translate($itemName);
   // Escape the attribute values here rather than trust every caller to. An
   // entity a caller already wrote (&amp;) is kept as it is, so a pre-escaped

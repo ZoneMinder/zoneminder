@@ -1,7 +1,8 @@
 <?php
 // The camera probes in monitorprobe.php hand a monitor description to the monitor
 // form. Its Type has to be one the form offers: the form compares it with the
-// source types case-sensitively.
+// source types case-sensitively. A Vivotek camera's Path has to be a full rtsp URL,
+// because saving an Ffmpeg monitor refuses a Path with no protocol.
 //
 // Run as: php tests/php/test_monitorprobe_results.php
 
@@ -58,6 +59,22 @@ namespace {
     $camera = call_user_func('probe'.$name, '10.0.0.5');
     check("probe$name gives a Type the monitor form offers", in_array($camera['monitor']['Type'], $sourceTypes, true), true);
   }
+
+  // A camera with no password (the Vivotek default) answers getparam.cgi with quoted values.
+  FakeCamera::$body = "system_info_modelname='FD8166A'\nnetwork_rtsp_port='8554'\nnetwork_rtsp_s0_accessname='live.sdp'\n";
+  $camera = probeVivotek('10.0.0.5');
+  check('Vivotek Path is the full rtsp URL', $camera['monitor']['Path'], 'rtsp://10.0.0.5:8554/live.sdp');
+  check('Vivotek model is read', $camera['model'], 'Vivotek FD8166A');
+  check('Vivotek reports no Port key', array_key_exists('Port', $camera['monitor']), false);
+
+  FakeCamera::$body = "network_rtsp_s0_accessname='/live.sdp'\n";
+  check('Vivotek default port and a leading slash', probeVivotek('10.0.0.5')['monitor']['Path'], 'rtsp://10.0.0.5:554/live.sdp');
+
+  FakeCamera::$body = "network_rtsp_port='abc'\nnetwork_rtsp_s0_accessname='live.sdp'\n";
+  check('Vivotek port that is not digits is ignored', probeVivotek('10.0.0.5')['monitor']['Path'], 'rtsp://10.0.0.5:554/live.sdp');
+
+  FakeCamera::$body = '';
+  check('Vivotek without a reply keeps the default Path', probeVivotek('10.0.0.5')['monitor']['Path'], 'rtsp://10.0.0.5:554');
 
   exit($failures ? 1 : 0);
 }

@@ -79,11 +79,15 @@ foreach ( $ffmpegFormats as $ffmpegFormat ) {
 }
 
 $videoFiles = array();
+// The event's own recording is listed too: its container comes from the monitor,
+// and ZM_FFMPEG_FORMATS, which is for generated videos, need not name it.
+$recordingPattern = '/^(?:incomplete|'.preg_quote($event->Id(), '/').'-video)\..*\.(?:mkv|webm)$/';
 if ($dir = opendir($event_path)) {
   while (($file = readdir($dir)) !== false) {
     $file = $event_path.'/'.$file;
     if (is_file($file)) {
-      if (preg_match('/\.(?:'.join('|', $videoFormats).')$/', $file)) {
+      if (preg_match('/\.(?:'.join('|', $videoFormats).')$/', $file)
+        || preg_match($recordingPattern, basename($file))) {
         $videoFiles[] = $file;
       }
     }

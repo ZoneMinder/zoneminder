@@ -49,7 +49,8 @@ Options
 
 ``-n, --dry-run``
    Change no events or scores and create none. Cannot be combined with
-   ``--create-events`` or ``--save-analysis``.
+   ``--create-events`` or ``--save-analysis``. Exits with 1 if no frame could
+   be analysed.
 
 ``-j, --json``
    Print the zone thresholds and the per-frame zone statistics as JSON lines.

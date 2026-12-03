@@ -1353,23 +1353,10 @@ function watchAllEvents() {
 }
 
 function toggleAnalyseFrames() {
+  if (!monitorStream) return;
   // Read current state from MonitorStream (server may have changed it)
-  if (monitorStream) {
-    analyse_frames = monitorStream.analyse_frames;
-  }
-  analyse_frames = !analyse_frames;
-  if (analyse_frames) {
-    analyseBtn.addClass('btn-primary');
-    analyseBtn.removeClass('btn-secondary');
-    analyseBtn.attr('title', translate['Showing Analysis']);
-  } else {
-    analyseBtn.removeClass('btn-primary');
-    analyseBtn.addClass('btn-secondary');
-    analyseBtn.attr('title', translate['Show Analysis']);
-  }
-  if (monitorStream) {
-    monitorStream.show_analyse_frames(analyse_frames);
-  }
+  analyse_frames = !monitorStream.analyse_frames;
+  monitorStream.show_analyse_frames(analyse_frames);
 }
 
 var cycleIntervalId;

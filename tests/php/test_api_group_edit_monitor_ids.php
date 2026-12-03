@@ -96,7 +96,7 @@ function run_edit($class, $data, $method = 'PUT', $id = 7) {
   $h = new $class();
   $h->request = new FakeRequest($method, $data);
   $h->Group = new FakeModel('Group');
-  $h->Group->hasAndBelongsToMany = array('Monitor' => array('associationForeignKey' => 'MonitorId'));
+  $h->Group->hasAndBelongsToMany = array('Monitor' => array('foreignKey' => 'GroupId', 'associationForeignKey' => 'MonitorId'));
   try {
     $h->edit($id);
   } catch (Throwable $e) {
@@ -150,7 +150,8 @@ check('an empty list still empties the group', outcome(array('Monitor' => array(
 check('an empty string entry still empties the group', outcome(array('Monitor' => array(''))), $saved(array()));
 check('null entries are skipped', outcome(array('Monitor' => array(null, 3))), $saved(array(3)));
 check('a join row links its MonitorId', outcome(array('Monitor' => array(array('Id' => 100, 'MonitorId' => 4)))), $saved(array(4)));
-check('a row without MonitorId links nothing', outcome(array('Monitor' => array(array('Id' => 7)))), $saved(array()));
+check('a monitor row read back from GET links its Id', outcome(array('Monitor' => array(array('Id' => 7, 'Name' => 'Front')))), $saved(array(7)));
+check('a row with an owner key and no MonitorId links nothing', outcome(array('Monitor' => array(array('Id' => 7, 'GroupId' => 1)))), $saved(array()));
 check('no Monitor key leaves the links alone', outcome(array('Group' => array('Name' => 'g'))), array('ok', null, 'Saved', array()));
 check('null leaves the links alone', outcome(array('Monitor' => null)), array('ok', null, 'Saved', array()));
 
@@ -158,7 +159,7 @@ check('null leaves the links alone', outcome(array('Monitor' => null)), array('o
 $h = new $class();
 $h->request = new FakeRequest('PUT', array('Monitor' => array('abc', 3)));
 $h->Group = new FakeModel('Group');
-$h->Group->hasAndBelongsToMany = array('Monitor' => array('associationForeignKey' => 'MonitorId'));
+$h->Group->hasAndBelongsToMany = array('Monitor' => array('foreignKey' => 'GroupId', 'associationForeignKey' => 'MonitorId'));
 check('the default still skips a name', (function() { return $this->requestAssociatedIds('Group', 'Monitor'); })->call($h), array(3));
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

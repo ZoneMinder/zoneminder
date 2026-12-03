@@ -286,10 +286,17 @@ class AppController extends Controller {
       return null;
     }
     if (isset($rows[$assoc])) $rows = $rows[$assoc];
-    $key = $this->{$alias}->hasAndBelongsToMany[$assoc]['associationForeignKey'];
+    $habtm = $this->{$alias}->hasAndBelongsToMany[$assoc];
+    $key = $habtm['associationForeignKey'];
+    $foreignKey = isset($habtm['foreignKey']) ? $habtm['foreignKey'] : null;
     $ids = array();
     foreach ((array)$rows as $row) {
-      if (is_array($row)) $row = isset($row[$key]) ? $row[$key] : null;
+      if (is_array($row)) {
+        # A record read back from the API is the associated record itself (Id), not a join row.
+        if (isset($row[$key])) $row = $row[$key];
+        else if (isset($row['Id']) && !isset($row[$foreignKey])) $row = $row['Id'];
+        else $row = null;
+      }
       if (is_numeric($row)) $ids[] = intval($row);
       else if ($refuseNonIds and is_scalar($row) and $row !== '') {
         throw new BadRequestException(__('%s must be a list of ids', $assoc));

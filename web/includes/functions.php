@@ -2499,7 +2499,7 @@ function get_subnets($interface) {
       ZM\Error("Unable to list network interfaces, status is '$status'. Output was:<br/><br/>$html_output");
     } else {
       foreach ($output as $line) {
-        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev ([[:alnum:]]+)/', $line, $matches)) {
+        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev (\S+)/', $line, $matches)) {
           if ($matches[1] == '169.254.0.0/16') {
             # Ignore mdns
           } else if ($matches[2] == $interface) {

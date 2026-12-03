@@ -1001,7 +1001,10 @@ sub substituteTags {
     if ( $attachments_ref ) {
       if ( $text =~ s/%EV%//g ) {
         if ( $$Event{DefaultVideo} ) {
-          push @$attachments_ref, { type=>'video/mp4', path=>join('/', $Event->Path(), basename($Event->DefaultVideo())) };
+          # The recording keeps the monitor's container, which need not be mp4
+          my $video = basename($Event->DefaultVideo());
+          my $type = $video =~ /\.webm$/i ? 'video/webm' : $video =~ /\.mkv$/i ? 'video/x-matroska' : 'video/mp4';
+          push @$attachments_ref, { type=>$type, path=>join('/', $Event->Path(), $video) };
         } elsif ( $Config{ZM_OPT_FFMPEG} ) {
           my ( $format, $path ) = generateVideo($filter, $Event);
           if ( !$format ) {

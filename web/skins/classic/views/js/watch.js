@@ -4,6 +4,7 @@ var enableAlmBtn = $j('#enableAlmBtn');
 var forceAlmBtn = $j('#forceAlmBtn');
 var analyseBtn = $j('#analyseBtn');
 var eventListTable = $j('#eventList');
+var eventListAjax = null;
 var sidebarView = $j('#sidebar');
 var sidebarControls = $j('#ptzControls');
 var wrapperMonitor = $j('#wrapperMonitor');
@@ -62,6 +63,8 @@ var params =
 // Called by bootstrap-table to retrieve zm event data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(eventListTable)) return;
+  // A late reply to an older request must not replace the newest rows.
+  if (eventListAjax) eventListAjax.abort();
   // Maintain legacy behavior by statically setting these parameters
   const data = params.data;
   data.order = 'desc';
@@ -72,8 +75,9 @@ function ajaxRequest(params) {
   data.mid = monitorId;
   if (zmAuth.hash) data.auth = zmAuth.hash;
 
-  $j.getJSON(thisUrl, data)
+  eventListAjax = $j.getJSON(thisUrl, data)
       .done(function(data) {
+        eventListAjax = null;
         if (data.result == 'Error') {
           // ajaxError() answers 200 with result=Error, so params.success()
           // would never run and the table would load for ever.
@@ -85,6 +89,9 @@ function ajaxRequest(params) {
         params.success(rows);
       })
       .fail(function(jqXHR, textStatus, errorThrown) {
+        // A superseded request is aborted; a newer request owns the loading overlay.
+        if (jqXHR.statusText == 'abort') return;
+        eventListAjax = null;
         // Without this the table stays on "Loading, please wait" for good.
         eventListTable.bootstrapTable('hideLoading');
         logAjaxFail(jqXHR, textStatus, errorThrown);

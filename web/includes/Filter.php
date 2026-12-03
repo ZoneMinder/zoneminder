@@ -1022,7 +1022,9 @@ class Filter extends ZM_Object {
     $where = $this->sql() ? ' WHERE ('.$this->sql().')' : '';
     // $where = ' WHERE ( T.Name = "Bird" )';
     $sort_sql = self::events_sort_sql($this->sort_field());
-    $sort = $sort_sql ? $sort_sql.' '.($this->sort_asc() ? 'ASC' : 'DESC') : '';
+    $sort = $sort_sql;
+    // The direction applies to the last part; a part that names its own keeps it.
+    if ($sort and !preg_match('/\s(?:ASC|DESC)$/i', $sort)) $sort .= ' '.($this->sort_asc() ? 'ASC' : 'DESC');
 
     // DISTINCT: the tag joins give one row per tag, and LIMIT must count events, not tags.
     $col_str = '

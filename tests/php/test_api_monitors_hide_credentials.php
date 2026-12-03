@@ -6,6 +6,7 @@
 // Run as: php tests/php/test_api_monitors_hide_credentials.php [root]
 
 $failures = 0;
+require_once __DIR__.'/../../web/includes/log_redact.php';
 function check($name, $got, $want) {
   global $failures;
   if ($got === $want) echo "ok - $name\n";
@@ -97,5 +98,18 @@ foreach (array(false, true) as $canEdit) {
   check("$who still gets the name", $m['Name'], 'Porch');
 }
 check('credential columns include ControlAddress', in_array('ControlAddress', (new FakeCtlColumns())->credentialColumns(), true), true);
+
+// A raw / or # in a password does not leave it in the row
+ZM\Monitor::$canEdit = false;
+$c = new FakeCtl();
+$c->Monitor = new FakeModel();
+$c->Monitor->row = array_merge($row, array('Path' => 'rtsp://admin:hun/ter2@10.0.0.9:554/live',
+  'SecondPath' => 'rtsp://u:p#w@10.0.0.9/sub', 'ControlAddress' => 'user:p/w@192.168.1.5:80', 'Host' => 'root@cam.example'));
+$c->view(7);
+$m = $c->out['monitor']['Monitor'];
+check('a / in the Path password is hidden', $m['Path'], 'rtsp://10.0.0.9:554/live');
+check('a # in the SecondPath password is hidden', $m['SecondPath'], 'rtsp://10.0.0.9/sub');
+check('a / in the ControlAddress password is hidden', $m['ControlAddress'], '192.168.1.5:80');
+check('a user name alone is still hidden', $m['Host'], 'cam.example');
 unlink($empty);
 exit($failures ? 1 : 0);

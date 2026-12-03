@@ -724,8 +724,11 @@ function changeControl(e) {
 }
 
 function getSettingsModal() {
-  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=settings&mid=' + monitorId))
+  const mid = monitorId;
+  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=settings&mid=' + mid))
       .done(function(data) {
+        // The page switched monitors while loading; its Save would change the old one
+        if (mid != monitorId) return;
         let modal = $j('#settingsModal');
         if (modal.length) modal.remove();
         insertModalHtml('settingsModal', data.html);

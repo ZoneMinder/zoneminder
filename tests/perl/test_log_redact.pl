@@ -47,6 +47,21 @@ check('userinfo removed, host and path kept', urlForLog('rtsp://admin:hunter2@ca
   'rtsp://cam-1:554/Streaming/Channels/101');
 check('password with a raw @', urlForLog('http://admin:p@ss@cam-1/x'), 'http://cam-1/x');
 check('ControlAddress without a scheme', urlForLog('admin:hunter2@cam-1:8080'), 'cam-1:8080');
+
+# A password with a raw /, ? or # in it
+check('raw delimiter: rtsp://admin:pa/ss@cam:554/live', redactCredentials('rtsp://admin:pa/ss@cam:554/live'), 'rtsp://cam:554/live');
+check('raw delimiter: rtsp://admin:pa#ss@cam/live', redactCredentials('rtsp://admin:pa#ss@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: rtsp://admin:pa?ss@cam/live', redactCredentials('rtsp://admin:pa?ss@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: s3fs://AKIAID:ab/cd+ef@host/bucket', redactCredentials('s3fs://AKIAID:ab/cd+ef@host/bucket'), 's3fs://host/bucket');
+check('raw delimiter: s3fs://AKIAID:ab/cd@https://s3.example.com/zm', redactCredentials('s3fs://AKIAID:ab/cd@https://s3.example.com/zm'), 's3fs://https://s3.example.com/zm');
+check('raw delimiter: admin:pa/ss@cam:80', redactCredentials('admin:pa/ss@cam:80'), 'cam:80');
+check('raw delimiter: rtsp://admin:/ss@cam/live', redactCredentials('rtsp://admin:/ss@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: rtsp://admin:p/a@s@cam/live', redactCredentials('rtsp://admin:p/a@s@cam/live'), 'rtsp://cam/live');
+check('not userinfo: http://cam:80/a@b', redactCredentials('http://cam:80/a@b'), 'http://cam:80/a@b');
+check('not userinfo: http://cam/a:b@c', redactCredentials('http://cam/a:b@c'), 'http://cam/a:b@c');
+check('not userinfo: http://[fe80::1]/x@y', redactCredentials('http://[fe80::1]/x@y'), 'http://[fe80::1]/x@y');
+check('not userinfo: cam:80/path@x', redactCredentials('cam:80/path@x'), 'cam:80/path@x');
+check('not userinfo: file:/a@b', redactCredentials('file:/tmp/a@b'), 'file:/tmp/a@b');
 check('pwd= replaced, other parameters kept',
   urlForLog('http://cam/decoder_control.cgi?command=0&user=admin&pwd=hunter2'),
   'http://cam/decoder_control.cgi?command=0&user=admin&pwd=[redacted]');

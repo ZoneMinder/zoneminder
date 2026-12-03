@@ -1666,6 +1666,13 @@ function go2rtcApiUrl(path) {
 // RTSP2Web is behind a reverse proxy, so the suffix is appended to the base path
 // rather than replacing it, the way zmc talks to RTSP2Web.
 function rtsp2webUrl(base, suffix) {
+  // The credentials are dropped below. A password may hold characters (#, ? or /) that
+  // new URL() rejects, so cut them off before parsing. They end at the last "@".
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(base);
+  if (scheme) {
+    const rest = base.slice(scheme[0].length);
+    base = scheme[0] + rest.slice(rest.lastIndexOf('@') + 1);
+  }
   const url = new URL(base);
   // Build the path in one go: a URL's pathname is never empty, so stripping the
   // slash from "/" and appending to it would give "//stream".

@@ -2106,7 +2106,7 @@ function MonitorStream(monitorData) {
       stream.setAttribute("autoplay", "");
       stream.setAttribute("muted", this.muted);
       stream.setAttribute("playsinline", "");
-      const url = new URL(ZM_RTSP2WEB_PATH);
+      const url = rtsp2webUrl(ZM_RTSP2WEB_PATH, '/');
       const useSSL = (url.protocol == 'https:');
 
       const video_el = this.getAVStream();

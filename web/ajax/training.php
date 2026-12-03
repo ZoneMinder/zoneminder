@@ -77,7 +77,9 @@ function getClassLabels() {
     }
     if ($inNames) {
       if (preg_match('/^\s+(\d+):\s*(.+)$/', $line, $m)) {
-        $labels[intval($m[1])] = trim($m[2]);
+        // Labels are written double-quoted so YAML keeps `on`, `no`, `null` and `123` as strings.
+        // A file written before that has them bare.
+        $labels[intval($m[1])] = trim(trim($m[2]), '"\'');
       } else {
         break; // End of names block
       }
@@ -201,7 +203,7 @@ function writeDataYaml($labels) {
   $yaml .= "val: images/all\n";
   $yaml .= "names:\n";
   foreach ($labels as $i => $label) {
-    $yaml .= "  $i: $label\n";
+    $yaml .= "  $i: \"$label\"\n";
   }
   if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
     ZM\Error('Training: failed to write '.$base.'/data.yaml');

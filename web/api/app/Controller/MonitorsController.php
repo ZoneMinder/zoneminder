@@ -285,6 +285,9 @@ class MonitorsController extends AppController {
     $message = '';
     if ($this->request->is(array('post', 'put'))) {
       $this->pinRequestId($this->Monitor, $id);
+      # A Group list read back from the API is the associated rows (Id), which save() cannot
+      # read as a join; leave it unchanged rather than clearing every Groups_Monitors row.
+      $this->requestAssociatedIds('Monitor', 'Group', true);
       if ($this->Monitor->save($this->request->data)) {
         $message = 'Saved';
 

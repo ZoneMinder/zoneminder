@@ -489,6 +489,10 @@ class EventsController extends AppController {
       $this->requireMonitorView($monitorId);
     }
 
+    # An event's groups come from its monitor (Event->Group joins Groups_Monitors through
+    # MonitorId), so an edit does not save them. The Group list view() returns has no join
+    # key, which save() reads as "link nothing" and uses to clear the monitor's groups.
+    unset($this->request->data['Group']);
     if ( $this->Event->save($this->request->data) ) {
       $message = 'Saved';
     } else {

@@ -64,8 +64,8 @@ if ( $action == 'delete' ) {
         foreach ( $_REQUEST['markIds'] as $Id ) {
           $Storage = ZM\Storage::find_one(array('Id'=>validCardinal($Id)));
           if ( !$Storage ) continue;
-          if ( $Storage->EventCount() or $Storage->MonitorCount() ) {
-            $error_message .= 'Storage area '.validHtmlStr($Storage->Name()).' is in use by events or monitors and cannot be deleted.<br/>';
+          if ( $Storage->EventCount() or $Storage->MonitorCount() or $Storage->SecondaryEventCount() or $Storage->FilterCount() ) {
+            $error_message .= 'Storage area '.validHtmlStr($Storage->Name()).' is in use by events, monitors or filters and cannot be deleted.<br/>';
             continue;
           }
           if ( dbQuery('DELETE FROM Storage WHERE Id=?', array($Storage->Id())) === null ) {

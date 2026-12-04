@@ -367,6 +367,11 @@ class TagsController extends AppController {
 
     # Events_Tags has no Id column, so Cake cannot clear the links itself.
     $this->Tag->unbindModel(array('hasAndBelongsToMany' => array('Event')), false);
+    # Filters.AutoTagId has no foreign key, so a filter using the tag would be left
+    # pointing at a row that no longer exists.
+    if ( dbFetchOne('SELECT Id FROM Filters WHERE AutoTagId = ? LIMIT 1', 'Id', array($id)) ) {
+      throw new BadRequestException(__('The tag is used by a filter and cannot be deleted'));
+    }
 		if ( $this->Tag->delete() ) {
       dbQuery('DELETE FROM `Events_Tags` WHERE `TagId`=?', array($id));
       $this->set(array(

@@ -180,6 +180,26 @@ sub runServer {
   # A client may hang up before our reply is written; a failed write must not kill the daemon
   $SIG{PIPE} = 'IGNORE';
 
+  # Only one server may own the socket. Two web requests can both find no
+  # server and fork one each, and the second would unlink the first's live
+  # socket and bind its own, leaving the first listening on an unlinked inode
+  # while both held the X10 device open. Take a lock before touching the socket
+  # so a duplicate exits instead.
+  my $lock_file = main::SOCK_FILE.'.lock';
+  my ($lock_fh, $lock_status, $lock_pid) = acquireExclusiveLock($lock_file);
+  if (!$lock_fh) {
+    if ($lock_status eq 'held') {
+      Error("Another X10 server is already running"
+        .(defined($lock_pid) ? " (pid $lock_pid)" : '').', not starting');
+    } else {
+      Error("Can't take the X10 server lock at $lock_file, so not starting."
+        .' It has to be writable by the user zmx10.pl runs as, so check its'
+        .' ownership if it was created by a hand run as another user.');
+    }
+    # Non-zero so zmdc backs off if a web-started server holds the lock.
+    exit(1);
+  }
+
   socket(SERVER, PF_UNIX, SOCK_STREAM, 0) or Fatal("Can't open socket: $!");
   unlink(main::SOCK_FILE);
   my $saddr = sockaddr_un(main::SOCK_FILE);

@@ -4,6 +4,17 @@ function getServerModal(sid) {
       .done(function(data) {
         insertModalHtml('ServerModal', data.html);
         $j('#ServerModal').modal('show');
+        // The modal saves with a native submit, so two clicks inserted two
+        // servers. Hold the button and refuse a second submit; action also
+        // travels in a hidden field so disabling Save cannot drop it.
+        $j('#serverModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+          $j('#serverSubmitBtn').prop('disabled', true);
+        });
       })
       .fail(logAjaxFail);
 }

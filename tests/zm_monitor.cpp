@@ -79,6 +79,17 @@ class DetectingMonitor : public Monitor {
     ai_config_ = AIConfig();
     ai_config_changed_ = true;
   }
+  AIConfig Config(std::string backend, std::string model, float obj, float nms,
+                  zm::ai::ClassSettings classes = {}) const {
+    AIConfig c;
+    c.backend = std::move(backend);
+    c.model = std::move(model);
+    c.object_threshold = obj;
+    c.nms_threshold = nms;
+    c.classes = std::move(classes);
+    return c;
+  }
+  static bool Differ(const AIConfig &a, const AIConfig &b) { return a != b; }
 };
 
 std::shared_ptr<ZMPacket> TestFrame(double age_seconds = 0) {
@@ -194,4 +205,22 @@ TEST_CASE("Monitor::DetectObjects skips inference while behind and drops a faile
     CHECK(monitor.DetectObjects(packet, cause, notes) == 0);
     CHECK_FALSE(monitor.HasDetector());
   }
+}
+
+TEST_CASE("Monitor AIConfig equality flags only real detection changes", "[Monitor][detector]") {
+  DetectingMonitor m;
+  const auto base = m.Config("http", "http://gpu/detect", 0.4f, 0.25f);
+
+  CHECK_FALSE(DetectingMonitor::Differ(base, m.Config("http", "http://gpu/detect", 0.4f, 0.25f)));
+  CHECK(DetectingMonitor::Differ(base, m.Config("none", "http://gpu/detect", 0.4f, 0.25f)));
+  CHECK(DetectingMonitor::Differ(base, m.Config("http", "http://other/detect", 0.4f, 0.25f)));
+  CHECK(DetectingMonitor::Differ(base, m.Config("http", "http://gpu/detect", 0.5f, 0.25f)));
+  CHECK(DetectingMonitor::Differ(base, m.Config("http", "http://gpu/detect", 0.4f, 0.30f)));
+
+  zm::ai::ClassSettings classes;
+  classes["person"].confidence_threshold = 70;
+  CHECK(DetectingMonitor::Differ(base, m.Config("http", "http://gpu/detect", 0.4f, 0.25f, classes)));
+  // Same class settings compare equal.
+  CHECK_FALSE(DetectingMonitor::Differ(m.Config("http", "u", 0.4f, 0.25f, classes),
+                                       m.Config("http", "u", 0.4f, 0.25f, classes)));
 }

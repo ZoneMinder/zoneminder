@@ -652,6 +652,15 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     float object_threshold = 0.4f;
     float nms_threshold = 0.25f;
     zm::ai::ClassSettings classes;
+
+    // Thresholds compare exactly: loading the same stored value gives the same
+    // float, so a reload that changed nothing reads as unchanged.
+    bool operator==(const AIConfig &o) const {
+      return backend == o.backend and model == o.model
+         and object_threshold == o.object_threshold and nms_threshold == o.nms_threshold
+         and classes == o.classes;
+    }
+    bool operator!=(const AIConfig &o) const { return !(*this == o); }
   };
   std::mutex ai_config_mutex_;
   AIConfig ai_config_;

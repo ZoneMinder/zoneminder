@@ -107,6 +107,12 @@ struct ClassSetting {
   int confidence_threshold = 50;  // percent
   bool report = true;             // ReportDetection: the class raises alarms
   Rgb box_color = kRGBRed;
+
+  bool operator==(const ClassSetting &o) const {
+    return enabled == o.enabled and confidence_threshold == o.confidence_threshold
+       and report == o.report and box_color == o.box_color;
+  }
+  bool operator!=(const ClassSetting &o) const { return !(*this == o); }
 };
 using ClassSettings = std::map<std::string, ClassSetting>;  // by class name
 

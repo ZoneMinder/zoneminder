@@ -777,8 +777,13 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
     if (ai.backend != "none" and purpose == CAPTURE)
       ai.classes = LoadAIDetectionSettings(id);
     std::lock_guard<std::mutex> lock(ai_config_mutex_);
-    ai_config_ = std::move(ai);
-    ai_config_changed_ = true;
+    // Only signal a change when detection config actually changed, so a reload
+    // for some other setting doesn't make the analysis thread rebuild the
+    // detector (and, for model backends, reload the model) needlessly.
+    if (ai != ai_config_) {
+      ai_config_ = std::move(ai);
+      ai_config_changed_ = true;
+    }
   }
 
   // How many frames we need to have before we start analysing.

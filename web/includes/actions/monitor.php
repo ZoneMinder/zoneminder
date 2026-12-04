@@ -61,6 +61,24 @@ if ($action == 'save') {
   # For convenience
   $newMonitor = $_REQUEST['newMonitor'];
 
+  # A clone copies the source monitor, but the clone form does not render every
+  # per-monitor field: image settings are changed from Watch -> settings and
+  # Enabled from the console, so neither is posted. Take their stored values
+  # from the source instead of letting the insert fall back to the class defaults.
+  if (empty($_REQUEST['mid']) and !empty($_REQUEST['dupId'])) {
+    $cloneId = validCardinal($_REQUEST['dupId']);
+    if ($cloneId and canEdit('Monitors', $cloneId)) {
+      $cloneMonitor = new ZM\Monitor($cloneId);
+      if ($cloneMonitor->Id()) {
+        foreach (array('Brightness', 'Contrast', 'Hue', 'Colour', 'Enabled') as $field) {
+          if (!array_key_exists($field, $newMonitor)) {
+            $newMonitor[$field] = $cloneMonitor->$field();
+          }
+        }
+      }
+    }
+  }
+
   # Validate Device path to prevent command injection (CVE-worthy).
   # Only Local monitors pass Device to a shell; for other Types the field
   # is unused and may legitimately hold legacy values (e.g. an RTSP URL).

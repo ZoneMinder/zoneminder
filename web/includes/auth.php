@@ -115,6 +115,8 @@ function isDefaultPasswordChangePost() {
 function passwordProblem($password) {
   if (!is_string($password) or ($password === '')) return 'NewPasswordRequired';
   if (isDefaultPassword($password)) return 'NewPasswordIsDefault';
+  // password_hash() throws on a NUL byte
+  if (strpos($password, "\0") !== false) return 'PasswordHasNull';
   if (mb_strlen($password, 'UTF-8') < passwordMinLength()) return 'PasswordTooShort';
   return null;
 }
@@ -146,6 +148,7 @@ function passwordProblemText($problem) {
   $english = array(
     'NewPasswordRequired' => 'Enter a new password.',
     'NewPasswordIsDefault' => 'The new password must not be admin.',
+    'PasswordHasNull' => 'The new password must not contain a null character.',
     'PasswordTooShort' => 'The new password must have at least %d characters.',
   );
   if (function_exists('translate')) {

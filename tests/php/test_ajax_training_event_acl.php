@@ -93,6 +93,7 @@ namespace {
     'load_saved' => array('action' => 'load_saved', 'fid' => 'alarm'),
     'save' => $save,
     'detect' => array('action' => 'detect', 'fid' => 'alarm'),
+    'delete' => array('action' => 'delete', 'fid' => 'alarm'),
   ) as $name => $r) {
     $got = req($root, $work, $r + array('eid' => 2));
     check("$name on an event of a denied monitor is refused", strpos($got, 'error:Insufficient permissions') === 0, true);
@@ -101,6 +102,40 @@ namespace {
   check('load on a viewable event works', req($root, $work, array('action' => 'load', 'eid' => 1)), 'ok');
   check('load_saved on a viewable event works', req($root, $work, array('action' => 'load_saved', 'eid' => 1, 'fid' => 'alarm')), 'ok');
   check('save on a viewable event works', req($root, $work, $save + array('eid' => 1)), 'ok');
+
+  // browse_file and browse_delete must apply the same per-event check as load/save/detect.
+  @mkdir($work.'/training/images/all', 0777, true);
+  file_put_contents($work.'/training/images/all/event_1_frame_alarm.jpg', 'one');
+  file_put_contents($work.'/training/images/all/event_2_frame_alarm.jpg', 'two');
+  file_put_contents($work.'/training/labels/all/event_1_frame_alarm.txt', "0 0.5 0.5 0.2 0.2\n");
+  file_put_contents($work.'/training/labels/all/event_2_frame_alarm.txt', "0 0.5 0.5 0.2 0.2\n");
+
+  $deniedLabel = req($root, $work, array('action' => 'browse_file', 'path' => 'labels/all/event_2_frame_alarm.txt'));
+  check('browse_file of a denied event label is refused', strpos($deniedLabel, 'error:Insufficient permissions') === 0, true);
+  $deniedImage = req($root, $work, array('action' => 'browse_file', 'path' => 'images/all/event_2_frame_alarm.jpg'));
+  check('browse_file of a denied event image is refused', strpos($deniedImage, 'error:Insufficient permissions') === 0, true);
+  check('browse_file of a viewable event label works',
+    req($root, $work, array('action' => 'browse_file', 'path' => 'labels/all/event_1_frame_alarm.txt')), 'ok');
+  check('browse_file of shared data.yaml works',
+    req($root, $work, array('action' => 'browse_file', 'path' => 'data.yaml')), 'ok');
+
+  $deniedDelete = req($root, $work, array('action' => 'browse_delete', 'path' => 'images/all/event_2_frame_alarm.jpg'));
+  check('browse_delete of a denied event is refused', strpos($deniedDelete, 'error:Insufficient permissions') === 0, true);
+  check('browse_delete kept the denied event files',
+    file_exists($work.'/training/images/all/event_2_frame_alarm.jpg') && file_exists($work.'/training/labels/all/event_2_frame_alarm.txt'), true);
+  check('browse_delete of a viewable event works',
+    req($root, $work, array('action' => 'browse_delete', 'path' => 'images/all/event_1_frame_alarm.jpg')), 'ok');
+  check('browse_delete removed the viewable event files',
+    !file_exists($work.'/training/images/all/event_1_frame_alarm.jpg') && !file_exists($work.'/training/labels/all/event_1_frame_alarm.txt'), true);
+
+  // delete_all must not delete samples of events the caller cannot view.
+  file_put_contents($work.'/training/images/all/event_1_frame_alarm.jpg', 'one');
+  file_put_contents($work.'/training/labels/all/event_1_frame_alarm.txt', "0 0.5 0.5 0.2 0.2\n");
+  check('delete_all succeeds', req($root, $work, array('action' => 'delete_all')), 'ok');
+  check('delete_all removed the viewable event files',
+    !file_exists($work.'/training/images/all/event_1_frame_alarm.jpg') && !file_exists($work.'/training/labels/all/event_1_frame_alarm.txt'), true);
+  check('delete_all kept the denied event files',
+    file_exists($work.'/training/images/all/event_2_frame_alarm.jpg') && file_exists($work.'/training/labels/all/event_2_frame_alarm.txt'), true);
 
   shell_exec('rm -rf '.escapeshellarg($work));
   echo $failures ? "\n$failures failed\n" : "\nall passed\n";

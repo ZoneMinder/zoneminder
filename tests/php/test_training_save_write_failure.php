@@ -99,10 +99,16 @@ check('and no data.yaml', data('data.yaml'), false);
 reset_data();
 mkdir(ZM_TRAINING_DATA_DIR.'/labels/all/event_7_frame_alarm.txt', 0700, true);
 check('a label file that cannot be written is an error', save(array(box('a'))), 'error');
+check('a failed label write leaves no image behind',
+  file_exists(ZM_TRAINING_DATA_DIR.'/images/all/event_7_frame_alarm.jpg'), false);
 
 reset_data();
 mkdir(ZM_TRAINING_DATA_DIR.'/data.yaml', 0700, true);
 check('a data.yaml that cannot be written is an error', save(array(box('a'))), 'error');
+check('a failed data.yaml write leaves no image behind',
+  file_exists(ZM_TRAINING_DATA_DIR.'/images/all/event_7_frame_alarm.jpg'), false);
+check('a failed data.yaml write leaves no label behind',
+  file_exists(ZM_TRAINING_DATA_DIR.'/labels/all/event_7_frame_alarm.txt'), false);
 
 exec('rm -rf '.escapeshellarg($tmp));
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

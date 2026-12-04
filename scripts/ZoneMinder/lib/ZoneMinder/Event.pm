@@ -33,6 +33,7 @@ require ZoneMinder::Object;
 require ZoneMinder::Storage;
 require ZoneMinder::Frame;
 require ZoneMinder::Monitor;
+require ZoneMinder::General;
 require ZoneMinder::Event_Tag;
 require ZoneMinder::Tag;
 require Date::Manip;
@@ -1315,7 +1316,10 @@ FROM `Frames` WHERE `EventId`=?';
   # Like zmc's own close (~Event: Name = IF(Name='New Event', ...)), keep a name
   # the user gave the event; only the placeholder gets the recovered name.
   if (($self->{Name} // 'New Event') eq 'New Event') {
-    $changes{Name} = sprintf('%s%d%s', $self->Monitor()->EventPrefix(), $self->{Id}, $tag);
+    my $monitor = $self->Monitor();
+    my $prefix = ZoneMinder::General::substituteFormat(
+        $monitor->EventPrefix(), $monitor->{Name}, undef, $start);
+    $changes{Name} = sprintf('%s%d%s', $prefix, $self->{Id}, $tag);
   }
   return $self->save(\%changes);
 } # end sub Close

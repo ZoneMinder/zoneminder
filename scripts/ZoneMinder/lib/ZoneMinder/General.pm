@@ -281,6 +281,32 @@ sub runCommand {
   return $output;
 } # end sub runCommand
 
+# Expand a monitor format the way zmc's Monitor::Substitute does: %N is the
+# monitor name, %Q the trigger show text, %f hundredths of a second, and the
+# rest goes to strftime. Date::Format drops the percent from a conversion it
+# does not know, so our own codes have to be gone before it runs.
+sub substituteFormat {
+  my ($format, $name, $showtext, $time) = @_;
+  return '' if !defined $format;
+  $time = time() if !defined $time;
+  $name = '' if !defined $name;
+  $showtext = '' if !defined $showtext;
+  # A percent in the inserted text must reach strftime as a literal percent.
+  $name =~ s/%/%%/g;
+  $showtext =~ s/%/%%/g;
+  my $hundredths = sprintf('%02d', int(($time - int($time)) * 100));
+  $format =~ s/%(.)|%$/
+    !defined $1 ? '%%' :
+    $1 eq '%' ? '%%' :
+    $1 eq 'N' ? $name :
+    $1 eq 'Q' ? $showtext :
+    $1 eq 'f' ? $hundredths :
+    '%'.$1
+  /gex;
+  require Date::Format;
+  return Date::Format::time2str($format, $time);
+} # end sub substituteFormat
+
 sub createEventPath {
   my $event = shift;
   my $eventPath = $event->Path();
@@ -421,8 +447,10 @@ sub createEvent {
   Info( "Created event ".$event->{Id} );
 
   if ( $event->{EndDateTime} ) {
-    $event->{Name} = $event->{monitor}->{EventPrefix}.$event->{Id}
-    if ( $event->{Name} eq 'New Event' );
+    $event->{Name} = substituteFormat(
+        $event->{monitor}->{EventPrefix}, $event->{monitor}->{Name},
+        undef, $event->{StartDateTime}).$event->{Id}
+      if ( $event->{Name} eq 'New Event' );
     my $sql = "update Events set Name = ? where Id = ?";
     my $sth = $dbh->prepare_cached( $sql )
       or Fatal( "Can't prepare sql '$sql': ".$dbh->errstr() );
@@ -502,8 +530,10 @@ sub updateEvent {
 
   my $dbh = zmDbConnect();
 
-  $event->{Name} = $event->{monitor}->{EventPrefix}.$event->{Id}
-  if ( $event->{Name} eq 'New Event' );
+  $event->{Name} = substituteFormat(
+      $event->{monitor}->{EventPrefix}, $event->{monitor}->{Name},
+      undef, $event->{StartDateTime}).$event->{Id}
+    if ( $event->{Name} eq 'New Event' );
 
   my %formats = (
       StartDateTime => 'from_unixtime(?)',

@@ -60,6 +60,19 @@ class User extends AppModel {
       return ($problem === null) ? true : passwordProblemText($problem);
     }
 
+    # beforeSave() stores a hash, which fits the column whatever the length of the password, so the
+    # password is left out of AppModel's check of the column length.
+    public function beforeValidate($options = array()) {
+      if (!isset($this->data[$this->alias]['Password']) or !is_string($this->data[$this->alias]['Password'])) {
+        return parent::beforeValidate($options);
+      }
+      $password = $this->data[$this->alias]['Password'];
+      $this->data[$this->alias]['Password'] = '';
+      $result = parent::beforeValidate($options);
+      $this->data[$this->alias]['Password'] = $password;
+      return $result;
+    }
+
     function beforeFind($query) {
       if ( empty($query['fields']) ) {
         $schema = $this->schema();

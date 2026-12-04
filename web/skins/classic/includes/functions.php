@@ -287,19 +287,31 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
     $iconType = $menuIconOverride['iconType'];
   }
 
-   /* Highlighting the active menu section */
+  /* Highlighting the active menu section */
   $isActive = ($view == $viewItemName);
-  if ($view == 'watch') {
-    $isCycle = (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == 'true');
-    $hasCustomWatch = (bool)array_filter(getMenuItems(), function($menuItem) {
-      if (!$menuItem->Enabled()) return false;
-      $link = menuItemEffectiveLink($menuItem);
-      return (strpos($link, 'view=watch') !== false && strpos($link, 'cycle=true') === false);
-    });
-  if ($viewItemName == 'watch') {
-      $isActive = ($isCycle || !$hasCustomWatch);
-    } else if (strpos($viewItemName, 'customMenu-') === 0) {
-      $isActive = (!$isCycle && strpos($href, 'view=watch') !== false && strpos($href, 'cycle=true') === false);
+  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
+    $isLinkActive = function($url) use ($view) {
+      $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+      if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
+      if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
+      parse_str($parts['query'], $params);
+      if (!isset($params['view']) || $params['view'] !== $view) return false;
+      unset($params['view']);
+      foreach ($params as $key => $val) {
+        if (!isset($_REQUEST[$key]) || $_REQUEST[$key] !== $val) return false;
+      }
+      return true;
+    };
+    if (strpos($viewItemName, 'customMenu-') === 0) {
+      $isActive = $isLinkActive($href);
+    } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
+      $funcMap = getMenuItemFunctions();
+      foreach (getMenuItems() as $menuItem) {
+        if ($menuItem->Enabled() && !isset($funcMap[$menuItem->MenuKey()]) && $isLinkActive(menuItemEffectiveLink($menuItem))) {
+          $isActive = false;
+          break;
+        }
+      }
     }
   }
   $activeClass = $isActive ? ' active' : '';

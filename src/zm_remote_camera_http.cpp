@@ -369,6 +369,20 @@ bool RemoteCameraHttp::IsBoundaryLine(const char *line, const char *boundary, si
   return dashes >= 2 && strncasecmp(line + dashes, boundary, len) == 0;
 }
 
+const char *RemoteCameraHttp::FindPartEnd(const char *data, size_t size, const char *boundary, size_t len) {
+  for (size_t i = 0; i + 4 <= size; i++) {
+    if (data[i] != '\r' || data[i+1] != '\n') continue;
+    const size_t line = i + 2;
+    size_t dashes = 0;
+    while (line + dashes < size && data[line + dashes] == '-') dashes++;
+    if (dashes < 2) continue;
+    const size_t text = line + dashes;
+    const size_t available = std::min(len, size - text);
+    if (strncasecmp(data + text, boundary, available) == 0) return data + i;
+  }
+  return nullptr;
+}
+
 std::string RemoteCameraHttp::QuoteRegex(const std::string &text) {
   std::string quoted;
   for (const char c : text) {
@@ -1139,7 +1153,7 @@ int RemoteCameraHttp::GetResponse() {
 
               if (mode == MULTI_IMAGE) {
                 // Look for the boundary marker, determine content length using it's position
-                if (const char *start_ptr = (char *)memstr( (char *)buffer, "\r\n--", buffer_size)) {
+                if (const char *start_ptr = FindPartEnd((char *)buffer, buffer_size, content_boundary + 2, content_boundary_len - 2)) {
                   content_length = start_ptr - (char *)buffer;
                   Debug(2, "Got end of image by pattern (crlf--), content-length = %d", content_length);
                 } else {

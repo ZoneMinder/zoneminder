@@ -77,7 +77,13 @@ function getClassLabels() {
     }
     if ($inNames) {
       if (preg_match('/^\s+(\d+):\s*(.+)$/', $line, $m)) {
-        $labels[intval($m[1])] = trim($m[2]);
+        $label = trim($m[2]);
+        // Names are written as JSON strings (valid YAML); older files may be unquoted
+        if (strlen($label) >= 2 && $label[0] === '"') {
+          $decoded = json_decode($label);
+          if (is_string($decoded)) $label = $decoded;
+        }
+        $labels[intval($m[1])] = $label;
       } else {
         break; // End of names block
       }
@@ -201,7 +207,8 @@ function writeDataYaml($labels) {
   $yaml .= "val: images/all\n";
   $yaml .= "names:\n";
   foreach ($labels as $i => $label) {
-    $yaml .= "  $i: $label\n";
+    // Quote names so YAML keeps them as strings (e.g. "no", "on", "null", "123", "-")
+    $yaml .= "  $i: ".json_encode((string)$label, JSON_UNESCAPED_UNICODE)."\n";
   }
   if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
     ZM\Error('Training: failed to write '.$base.'/data.yaml');
@@ -668,6 +675,8 @@ switch ($action) {
       ajaxError('Failed to write data.yaml');
       break;
     }
+    // Drop classes no longer used by any label file (e.g. after re-saving a frame with a different label)
+    rebuildDataYaml();
 
     $savedType = empty($annotations) ? 'background' : count($annotations).' annotation(s)';
     ZM\Debug('Training: saved '.$savedType.' for event '.$eid.' frame '.$fid);

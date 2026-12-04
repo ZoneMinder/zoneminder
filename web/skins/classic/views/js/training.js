@@ -332,6 +332,7 @@ AnnotationEditor.prototype._loadDetectionData = function(data) {
  */
 AnnotationEditor.prototype._loadFrameImage = function(frameId) {
   const self = this;
+  const eid = this.eventId;
   this.currentFrameId = frameId;
   this._updateFrameInfo();
 
@@ -351,8 +352,8 @@ AnnotationEditor.prototype._loadFrameImage = function(frameId) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = function() {
-    // A newer frame was requested while this one loaded; let that one win.
-    if (self.currentFrameId !== frameId) return;
+    // A newer frame or event was requested while this one loaded; let that one win.
+    if (String(eid) !== String(self.eventId) || self.currentFrameId !== frameId) return;
     self.image = img;
     self.imageNaturalW = img.naturalWidth;
     self.imageNaturalH = img.naturalHeight;
@@ -368,7 +369,7 @@ AnnotationEditor.prototype._loadFrameImage = function(frameId) {
     self._render();
   };
   img.onerror = function() {
-    if (self.currentFrameId !== frameId) return;
+    if (String(eid) !== String(self.eventId) || self.currentFrameId !== frameId) return;
     if (self.canvas) {
       self.canvas.style.filter = '';
       self.canvas.style.opacity = '';
@@ -397,8 +398,9 @@ AnnotationEditor.prototype._loadSavedAnnotations = function(eid, fid) {
   $j.getJSON(thisUrl + '?request=training&action=load_saved&eid=' + eid +
       '&fid=' + encodeURIComponent(fid))
       .done(function(data) {
-        // Another frame was chosen, or editing started, before this arrived.
-        if (String(self.currentFrameId) !== String(fid) || self.dirty) return;
+        // Another event/frame was chosen, or editing started, before this arrived.
+        if (String(eid) !== String(self.eventId) ||
+            String(self.currentFrameId) !== String(fid) || self.dirty) return;
         const resp = data.response || data;
         const saved = resp.annotations || [];
         if (saved.length === 0) return;
@@ -1215,8 +1217,9 @@ AnnotationEditor.prototype.detect = function() {
   );
 
   $j('#annotationDetectBtn').prop('disabled', true);
-  // Detection can be slow; the user may move to another frame meanwhile.
+  // Detection can be slow; the user may move to another frame or event meanwhile.
   const fid = this.currentFrameId;
+  const eid = this.eventId;
 
   $j.ajax({
     url: thisUrl + '?request=training&action=detect',
@@ -1229,7 +1232,7 @@ AnnotationEditor.prototype.detect = function() {
     dataType: 'json'
   }).done(function(data) {
     $j('#annotationDetectBtn').prop('disabled', false);
-    if (self.currentFrameId !== fid) return;
+    if (String(eid) !== String(self.eventId) || self.currentFrameId !== fid) return;
 
     if (data.result === 'Error') {
       self._setStatus(data.message, 'error');

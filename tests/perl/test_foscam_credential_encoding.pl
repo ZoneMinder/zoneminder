@@ -158,5 +158,28 @@ my $password = 'p+w %41 &x=1';
     $params->{pwd}, 'a&b');
 }
 
+# ControlDevice comes from the database as a character string, so a password
+# outside ASCII must go out as UTF-8 and must not stop the command.
+foreach my $case (["p\x{20AC}ss", 'p%E2%82%ACss'], ["p\x{E9}ss", 'p%C3%A9ss']) {
+  my ($password, $encoded) = @$case;
+  foreach my $module (
+    ['FI8908W', sub { fi8908w_url("admin:$password") }],
+    ['FI8918W', sub { fi8918w_url("user=admin&pwd=$password") }],
+    ['FI9821W_Y2k', sub {
+      my $ua = FakeUA->new;
+      my $control = bless { ua => $ua, Monitor => { Id => 1,
+        ControlAddress => '192.0.2.1', ControlDevice => "admin:$password" } },
+        'ZoneMinder::Control::FI9821W_Y2k';
+      $control->sendCmd('ptzStopRun');
+      return $ua->{reqs}[0];
+    }],
+  ) {
+    my ($name, $url_for) = @$module;
+    my $url = eval { $url_for->() } // '';
+    check("$name sends a non ASCII password as UTF-8 ($encoded)",
+      index($url, "pwd=$encoded") >= 0 ? 1 : 0, 1);
+  }
+}
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

@@ -63,7 +63,7 @@ use constant HTTP_TIMEOUT => 10;
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 use Time::HiRes qw( usleep );
-use URI::Escape qw( uri_escape );
+use URI::Escape qw( uri_escape_utf8 );
 
 # Set $osd to "off" if you want disabled OSD i need to place this variable in another script because
 # this script is reload at every command ,if i want the button on/off (Focus MAN) for OSD works...
@@ -125,7 +125,7 @@ sub sendCmd
 	$user = 'admin' if ! $user;
 	$password = 'pwd' if ! $password;
 
-	$cmd .= "&usr=".uri_escape($user, q{^A-Za-z0-9\-._~:})."&pwd=".uri_escape($password, q{^A-Za-z0-9\-._~:});
+	$cmd .= "&usr=".uri_escape_utf8($user, q{^A-Za-z0-9\-._~:})."&pwd=".uri_escape_utf8($password, q{^A-Za-z0-9\-._~:});
 
     printMsg( $cmd, "Tx" );
     my $url;

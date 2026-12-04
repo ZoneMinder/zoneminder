@@ -206,7 +206,7 @@ function read_leasefile($file) {
     <tr>
       <th data-sortable="true" data-field="hostname" class="hostname"><?php echo translate('Hostname') ?></th>
       <th data-sortable="true" data-field="mac" class="mac"><?php echo translate('Mac Address') ?></th>
-      <th data-sortable="true" data-field="ip" class="ip"><?php echo translate('IP Address') ?></th>
+      <th data-sortable="true" data-sorter="dnsmasqIpSorter" data-field="ip" class="ip"><?php echo translate('IP Address') ?></th>
       <th data-sortable="true" data-field="expires" class="expires"><?php echo translate('Expires') ?></th>
       <th data-sortable="true" data-field="Monitor" class="expires"><?php echo translate('Monitor') ?></th>
     </tr>

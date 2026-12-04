@@ -1622,9 +1622,7 @@ function MonitorStream(monitorData) {
         }
 
         // Don't reload the stream because it causes annoying flickering. Wait until the stream breaks.
-        if (zmAuth.update(this.status)) {
-          console.log("Changed auth to " + zmAuth.hash);
-        }
+        zmAuth.update(this.status);
       } // end if has state
 
       if (this.started && !this.streamCmdTimer) {
@@ -1747,9 +1745,7 @@ function MonitorStream(monitorData) {
       this.setAlarmState(monitor.Status);
 
       // Don't reload the stream because it causes annoying flickering. Wait until the stream breaks.
-      if (zmAuth.update(respObj)) {
-        console.log("Changed auth to " + zmAuth.hash);
-      }
+      zmAuth.update(respObj);
     } else {
       checkStreamForErrors('getStatusCmdResponse', respObj);
     }

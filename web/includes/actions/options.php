@@ -245,7 +245,13 @@ if ( $action == 'delete' ) {
       } else if (false===file_put_contents(ZM_PATH_DNSMASQ_CONF, $conf)) {
         ZM\Warning("Failed to writh to ".ZM_PATH_DNSMASQ_CONF);
       } else {
-        exec('sudo -n /bin/systemctl restart dnsmasq.service');
+        exec('sudo -n /bin/systemctl restart dnsmasq.service', $output, $result);
+        if ($result) {
+          $error_message .= 'Error restarting dnsmasq.service. Output: '.htmlspecialchars(implode(PHP_EOL, $output)).'<br/>';
+          ZM\Warning("Error execing sudo -n /bin/systemctl restart dnsmasq.service. Output: ".implode(PHP_EOL, $output));
+        } else {
+          ZM\Debug("Executed sudo -n /bin/systemctl restart dnsmasq.service. Output: ".implode(PHP_EOL, $output));
+        }
       }
     }
   }

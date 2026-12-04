@@ -107,6 +107,14 @@ if ($action == 'save') {
 
   $monitor = new ZM\Monitor($mid);
 
+  // A monitor deleted in another tab loads empty. Saving it would insert a new
+  // monitor with the same Id, so refuse when the edit request names a missing row.
+  if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
+    $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
+    ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
+
   # A new monitor may reuse the Id of a deleted one. A live monitor with that Id
   # would be overwritten by a user who may only create monitors.
   if (empty($_REQUEST['mid']) and $mid and $monitor->Id() and !$monitor->Deleted()) {

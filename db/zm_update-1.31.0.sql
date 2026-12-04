@@ -93,7 +93,23 @@ ALTER TABLE Monitors MODIFY TrackDelay smallint(5) unsigned;
 ALTER TABLE Monitors MODIFY ReturnDelay smallint(5) unsigned;
 ALTER TABLE Monitors MODIFY EncoderParameters TEXT;
 ALTER TABLE Monitors MODIFY Path varchar(255);
-ALTER TABLE Monitors MODIFY V4LMultiBuffer tinyint(1) unsigned;
+
+--
+-- V4LMultiBuffer was added by zm_update-1.27.1.sql, which was renamed and later
+-- removed. Add it when it is missing so a database upgraded from an older
+-- release does not stop here, and make an existing column nullable.
+--
+
+SET @s = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE table_schema = DATABASE() AND table_name = 'Monitors' AND column_name = 'V4LMultiBuffer') > 0,
+  "ALTER TABLE `Monitors` MODIFY `V4LMultiBuffer` tinyint(1) unsigned",
+  "ALTER TABLE `Monitors` ADD COLUMN `V4LMultiBuffer` tinyint(1) unsigned AFTER `Format`"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 ALTER TABLE Users MODIFY MonitorIds tinytext;
 ALTER TABLE Users MODIFY Language varchar(8);

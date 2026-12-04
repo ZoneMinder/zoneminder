@@ -1146,6 +1146,7 @@ function MonitorStream(monitorData) {
     console.log('play');
     if ((this.activePlayer) && (-1 !== this.activePlayer.indexOf('go2rtc'))) {
       this.element.play(); // go2rtc player will handle mute
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     } else if ((this.activePlayer) && (-1 !== this.activePlayer.indexOf('rtsp2web'))) {
       /* HLS does not have "src", WebRTC and MSE have "src" */
@@ -1157,6 +1158,7 @@ function MonitorStream(monitorData) {
           console.warn(er);
         }
       });
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     } else if ((-1 !== this.activePlayer.indexOf('zms')) && this.connKey) {
       this.streamCommand(CMD_PLAY);
@@ -1166,6 +1168,7 @@ function MonitorStream(monitorData) {
       } else {
         console.log('The "Play" method cannot be called on the element', this.element);
       }
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     }
     if (this.audioMotion && this.audioMotion.init) this.audioMotion.init();

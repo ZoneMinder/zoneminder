@@ -57,3 +57,53 @@ TEST_CASE("zms: query parameter split", "[zms]") {
     REQUIRE(zms_split_param(param, value) == nullptr);
   }
 }
+
+TEST_CASE("zms: bounded unsigned query parameter", "[zms]") {
+  constexpr unsigned int kMax = 1000000;
+  unsigned int parsed = 7;
+
+  SECTION("accepts a value in range") {
+    REQUIRE(zms_parse_uint("42", kMax, parsed));
+    REQUIRE(parsed == 42);
+  }
+
+  SECTION("accepts zero") {
+    REQUIRE(zms_parse_uint("0", kMax, parsed));
+    REQUIRE(parsed == 0);
+  }
+
+  SECTION("accepts the maximum") {
+    REQUIRE(zms_parse_uint("1000000", kMax, parsed));
+    REQUIRE(parsed == kMax);
+  }
+
+  SECTION("rejects the maximum plus one and keeps the default") {
+    REQUIRE_FALSE(zms_parse_uint("1000001", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects a negative value") {
+    REQUIRE_FALSE(zms_parse_uint("-1", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects text") {
+    REQUIRE_FALSE(zms_parse_uint("abc", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects trailing text") {
+    REQUIRE_FALSE(zms_parse_uint("42x", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects an empty value") {
+    REQUIRE_FALSE(zms_parse_uint("", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects an overflowing value") {
+    REQUIRE_FALSE(zms_parse_uint("99999999999", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+}

@@ -1564,7 +1564,7 @@ function createThumbnailOverlay(img, overlaySrc, dimensions, streamType, monitor
     } else if (eventStart) {
       // Wall clock time for recorded video with clock icon
       statusBar.innerHTML = '<span class="time-indicator"><i class="fa fa-clock-o"></i><span class="time-display">' +
-        formatDateTime(new Date(eventStart)) + '</span><span id="info-status-bar"></span></span>';
+        formatDateTime(new Date(String(eventStart).replace(' ', 'T'))) + '</span><span id="info-status-bar"></span></span>';
     }
   }
 
@@ -1900,7 +1900,7 @@ function thumbnailVideoPlay(video, currentMode, eventStart, statusBar) {
 function updateTimeWallClock(video, eventStart, statusBar) {
   // Update wall clock time as video plays
   if (eventStart && statusBar) {
-    const startTime = new Date(eventStart).getTime();
+    const startTime = new Date(String(eventStart).replace(' ', 'T')).getTime();
     const timeDisplay = statusBar.querySelector('.time-display');
     if (timeDisplay && !isNaN(startTime)) {
       video.addEventListener('timeupdate', function() {
@@ -1935,7 +1935,7 @@ function tryPlayMp4(container, img, monitorId, fallbackToMjpeg, statusBar) {
       // Wall clock time for recorded video with clock icon
       if (statusBar) {
         statusBar.innerHTML = '<span class="time-indicator"><i class="fa fa-clock-o"></i><span class="time-display">' +
-          formatDateTime(new Date(eventStart)) + '</span><span id="info-status-bar"> [MP4] </span></span>';
+          formatDateTime(new Date(String(eventStart).replace(' ', 'T'))) + '</span><span id="info-status-bar"> [MP4] </span></span>';
       }
     }
     video = createVideoElement(container, videoSrc, eventStart, statusBar);

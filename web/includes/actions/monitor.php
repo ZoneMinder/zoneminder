@@ -72,6 +72,8 @@ if ($action == 'save') {
     }
   }
 
+  if (isset($newMonitor['Manufacturer']))
+    $newMonitor['Manufacturer'] = is_string($newMonitor['Manufacturer']) ? trim($newMonitor['Manufacturer']) : '';
   if (!$newMonitor['ManufacturerId'] and ($newMonitor['Manufacturer'] != '')) {
     # Need to add a new Manufacturer entry
     $newManufacturer = ZM\Manufacturer::find_one(array('Name'=>$newMonitor['Manufacturer']));
@@ -85,6 +87,8 @@ if ($action == 'save') {
     unset($newMonitor['Manufacturer']);
   }
 
+  if (isset($newMonitor['Model']))
+    $newMonitor['Model'] = is_string($newMonitor['Model']) ? trim($newMonitor['Model']) : '';
   if (!$newMonitor['ModelId'] and ($newMonitor['Model'] != '')) {
     # Need to add a new Model entry
     # Model names are only unique per manufacturer, so look under this one.

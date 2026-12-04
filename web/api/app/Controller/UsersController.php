@@ -139,6 +139,8 @@ class UsersController extends AppController {
 		}
 
     $this->request->allowMethod('post', 'put');
+    # save() takes the row from an Id in the data, so one in the body would edit another user.
+    $this->pinRequestId($this->User, $id);
     $message = 'Error';
     $data = $this->request->data;
     $fieldList = array();

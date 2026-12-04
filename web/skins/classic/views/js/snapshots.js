@@ -57,6 +57,11 @@ function ajaxRequest(params) {
       .fail(function(jqXHR) {
         // Every reload aborts the request in flight, so those are not failures.
         if (jqXHR.statusText == 'abort') return;
+        // A dead session returns 401 here; go to login rather than leave a dead table.
+        if (typeof authFailureAction === 'function' && authFailureAction(jqXHR.status) == 'login') {
+          goToLogin();
+          return;
+        }
         ajax = null;
         // Refreshing here would re-run the failing request without end.
         table.bootstrapTable('hideLoading');

@@ -51,13 +51,30 @@ if ($action == 'save') {
     }
     // The bulk form sends every field for every monitor; a monitor it changes
     // nothing on is left alone instead of having its capture stopped and restarted.
-    if (!count($Monitor->changes($newMonitor))) continue;
+    $changes = $Monitor->changes($newMonitor);
+    if (!count($changes)) continue;
     if ($Monitor->Type() != 'WebSite') {
       $Monitor->zmcControl('stop');
     }
     if (!$Monitor->save($newMonitor)) {
       $error_message .= 'Error saving monitor: ' . $Monitor->get_last_error().'<br/>';
     } else {
+      if (array_key_exists('StorageId', $changes)) {
+        $Storage = $Monitor->Storage();
+        $mid_dir = $Storage->Path().'/'.$mid;
+        if (!file_exists($mid_dir)) {
+          if (!@mkdir($mid_dir, 0755)) {
+            ZM\Error('Unable to mkdir '.$Storage->Path().'/'.$mid);
+          }
+        }
+        $saferName = basename($Monitor->Name());
+        $link_path = $Storage->Path().'/'.$saferName;
+        if (((string)$saferName !== (string)$mid) and !@symlink($mid, $link_path)) {
+          if (!(file_exists($link_path) and is_link($link_path))) {
+            ZM\Warning('Unable to symlink ' . $Storage->Path().'/'.$mid . ' to ' . $link_path);
+          }
+        }
+      }
       ZM\AuditAction('update', 'monitor', $mid, 'Bulk update: '.implode(', ', array_keys($newMonitor)));
     }
     if ($Monitor->Capturing() != 'None' && $Monitor->Type() != 'WebSite') {

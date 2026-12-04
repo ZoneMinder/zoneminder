@@ -733,7 +733,7 @@ class Filter extends ZM_Object {
             } // end foreach remaining term
             if ( ! $StorageArea ) $StorageArea = new Storage();
           } // end no StorageArea found yet
-          $sqlValue = getDiskPercent($StorageArea);
+          $sqlValue = getDiskPercent($StorageArea->Path());
           break;
         case 'DiskBlocks':
           // Need to specify a storage area, so need to look through other terms looking for a storage area, else we default to ZM_EVENTS_PATH
@@ -746,7 +746,7 @@ class Filter extends ZM_Object {
             } // end foreach remaining term
             if ( ! $StorageArea ) $StorageArea = new Storage();
           } // end no StorageArea found yet
-          $sqlValue = getDiskBlocks($StorageArea);
+          $sqlValue = getDiskBlocks($StorageArea->Path());
           break;
         default :
           $sqlValue = $term['attr'];

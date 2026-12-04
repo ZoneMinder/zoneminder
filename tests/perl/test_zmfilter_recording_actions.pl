@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 #
-# An event still recording its video has DefaultVideo incomplete.<codec>.<container>.
+# An event still recording its video has DefaultVideo incomplete.<container>.
 # AutoVideo must not run zmvideo on that partial file, and %EV% must not attach it
 # or mark the event emailed. Both wait for the next run once the event has ended.
 # Set ZMFILTER_IN to another zmfilter.pl.in to test it.
@@ -32,6 +32,7 @@ package FakeEvent;
 sub Monitor { return bless { Name => 'Cam', DefaultRate => 100, DefaultScale => 100 }, 'FakeMonitor'; }
 sub Path { return $_[0]{Path}; }
 sub DefaultVideo { return $_[0]{DefaultVideo}; }
+sub delete { push @main::deleted, $_[0]{Id}; }
 package FakeMonitor;
 sub Name { return $_[0]{Name}; }
 package main;
@@ -45,6 +46,7 @@ our %Config = (
 our %rows;
 our @video_calls;
 our @emails;
+our @deleted;
 
 sub Debug {} sub Info {} sub Warning {} sub Error {} sub logDebugging { 0 }
 sub generateVideo {
@@ -166,6 +168,31 @@ check('summary without %EV% is sent for a recording event', $res, 1);
 check('summary without %EV% includes the recording event',
   @emails && $emails[0]{body} =~ /recording/ ? 1 : 0, 1);
 check('summary without %EV% sets Emailed=1 on the recording event', $rows{13}{Emailed}, 1);
+
+# AutoDelete keeps a recording event whose video was not made on this run.
+@video_calls = ();
+@deleted = ();
+checkFilterEvent({ Name => 'test', AutoVideo => 1, AutoDelete => 1 }, event(20));
+check('AutoDelete keeps a recording event that was not videoed', join(',', @deleted), '');
+checkFilterEvent({ Name => 'test', AutoVideo => 1, AutoDelete => 1 }, event(21, EndDateTime => $ended));
+check('AutoDelete still deletes a finished, videoed event', join(',', @deleted), '21');
+
+# AutoDelete keeps an event the summary left out, and deletes the ones it reported.
+%rows = ();
+@deleted = ();
+event(22, Name => 'recording');
+event(23, Name => 'finished', EndDateTime => $ended);
+sendSummaryEmail($summary, $rows{22}, $rows{23});
+checkFilterEvent({ Name => 'test', AutoDelete => 1 }, ZoneMinder::Event->new($_, $rows{$_})) foreach (22, 23);
+check('AutoDelete keeps the event left out of the summary', join(',', @deleted), '23');
+
+# With nothing else to report, the recording event is still kept.
+%rows = ();
+@deleted = ();
+event(24, Name => 'recording');
+sendSummaryEmail($summary, $rows{24});
+checkFilterEvent({ Name => 'test', AutoDelete => 1 }, ZoneMinder::Event->new(24, $rows{24}));
+check('AutoDelete keeps a lone recording event awaiting a summary', join(',', @deleted), '');
 
 print $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

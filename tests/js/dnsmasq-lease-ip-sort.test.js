@@ -33,11 +33,11 @@ const isNumericSrc = libSrc.match(/function isNumeric\(n\) \{[\s\S]*?\n  \}\n/)[
 const sortSrc = libSrc.match(/function sort\(a, b, order, options, aPosition, bPosition\) \{[\s\S]*?\n  \}\n/)[0];
 const lib = vm.runInNewContext(isNumericSrc + sortSrc + '; sort;');
 
-// Not a sanitiser and not shipped. For these fixtures it only needs the text a
-// browser sees inside a cell, which for an input is nothing.
+// Every fixture cell is a bare input, so the text a browser sees inside it is
+// always empty.
 class StandInParser {
-  parseFromString(html) {
-    return {body: {textContent: html.replace(/<[^>]*>/g, '')}};
+  parseFromString() {
+    return {body: {textContent: ''}};
   }
 }
 

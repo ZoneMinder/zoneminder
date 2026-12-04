@@ -48,6 +48,12 @@ class FakeEvent {
   public function DefaultVideo() { return '1-video.mp4'; }
 }
 
+class FakeVideoEvent extends FakeEvent {
+  private $video;
+  public function __construct($video) { $this->video = $video; }
+  public function DefaultVideo() { return $this->video; }
+}
+
 require_once(__DIR__.'/../../web/skins/classic/includes/export_functions.php');
 
 $warnings = array();
@@ -56,6 +62,16 @@ $html = exportEventImages(new FakeEvent(), false, false, array('1-capture.jpg' =
 restore_error_handler();
 check('video event page raises no warning', $warnings, array());
 check('video event page has the video element', strpos($html, '<video id="videoobj"') !== false, true);
+
+// The exported page declared every recording video/mp4, even when the export
+// copied a Matroska or WebM file that players then refused.
+foreach (array('1-video.mkv' => 'video/x-matroska', '1-video.webm' => 'video/webm', '1-video.mp4' => 'video/mp4') as $video => $want) {
+  $html = exportEventImages(new FakeVideoEvent($video), false, false, array());
+  check("$video declares $want", strpos($html, 'type="'.$want.'"') !== false, true);
+  if ($want !== 'video/mp4') {
+    check("$video does not declare video/mp4", strpos($html, 'type="video/mp4"') === false, true);
+  }
+}
 
 $err = null;
 ob_start();

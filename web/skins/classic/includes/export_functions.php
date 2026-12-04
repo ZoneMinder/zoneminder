@@ -181,6 +181,27 @@ function exportEventFrames($event, $exportDetail, $exportImages) {
   return ob_get_clean();
 } // end function exportEventFrames($event, $exportDetail, $exportImages)
 
+# The exported pages declared every recording as video/mp4, so a player that
+# trusts the MIME type refused an event exported as Matroska or WebM. Derive
+# the type from the file the export actually contains.
+function exportVideoMimeType($filename) {
+  $types = array(
+    'mp4' => 'video/mp4',
+    'm4v' => 'video/mp4',
+    'mkv' => 'video/x-matroska',
+    'webm' => 'video/webm',
+    'mov' => 'video/quicktime',
+    'avi' => 'video/x-msvideo',
+    'mpg' => 'video/mpeg',
+    'mpeg' => 'video/mpeg',
+    '3gp' => 'video/3gpp',
+    'asf' => 'video/x-ms-asf',
+    'swf' => 'application/x-shockwave-flash',
+  );
+  $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+  return isset($types[$extension]) ? $types[$extension] : 'video/mp4';
+}
+
 function exportEventImages($event, $exportDetail, $exportFrames, $myfilelist) {
   ob_start();
   exportHeader(translate('Images').' '.$event->Id());
@@ -236,7 +257,7 @@ function exportEventImages($event, $exportDetail, $exportFrames, $myfilelist) {
         width="<?php echo $event->Width() ?>"
         height="<?php echo $event->Height() ?>"
         controls autoplay preload="auto">
-        <source src="<?php echo $event->DefaultVideo(); ?>" type="video/mp4">
+        <source src="<?php echo $event->DefaultVideo(); ?>" type="<?php echo exportVideoMimeType($event->DefaultVideo()); ?>">
         <track id="monitorCaption" kind="captions" label="English" srclang="en" src='data:plain/text;charset=utf-8,"WEBVTT\n\n 00:00:00.000 --> 00:00:01.000 ZoneMinder"' default>
         Your browser does not support the video tag.
       </video>
@@ -1042,7 +1063,11 @@ function exportEvents(
     return false;
   }
   foreach ($exportFileList as $exportFile) {
-    $exportFile = $export_root.($connkey?'_'.$connkey:'').'/'.$exportFile;
+    // A flat archive strips the directories (zip -j / tar transform), so its
+    // manifest must list the bare names the archive actually contains.
+    if ($exportStructure != 'flat') {
+      $exportFile = $export_root.($connkey?'_'.$connkey:'').'/'.$exportFile;
+    }
     fwrite($fp, $exportFile.PHP_EOL);
   }
   fwrite($fp, $listFile.PHP_EOL);

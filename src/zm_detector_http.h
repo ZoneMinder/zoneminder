@@ -50,6 +50,12 @@ class HttpDetector : public Detector {
  private:
   DetectorConfig config_;
   CURL *curl_ = nullptr;
+  // Reused across frames so a frame-sized JPEG isn't allocated each call; only
+  // ever grown. JOCTET is unsigned char.
+  std::vector<unsigned char> jpeg_buffer_;
+  // Transient failures (network error or 5xx) in a row. Reset by any success or
+  // hard failure. Drives StatusForTransientFailures().
+  int consecutive_failures_ = 0;
 };
 
 }  // namespace ai

@@ -99,6 +99,13 @@ TEST_CASE("InferenceBehind falls behind at the threshold and recovers under half
   CHECK_FALSE(zm::ai::InferenceBehind(true, 0.9));
 }
 
+TEST_CASE("StatusForTransientFailures rides out blips, then gives up at the limit", "[detector]") {
+  CHECK(zm::ai::StatusForTransientFailures(1, 3) == zm::ai::DetectStatus::Pending);
+  CHECK(zm::ai::StatusForTransientFailures(2, 3) == zm::ai::DetectStatus::Pending);
+  CHECK(zm::ai::StatusForTransientFailures(3, 3) == zm::ai::DetectStatus::Failed);
+  CHECK(zm::ai::StatusForTransientFailures(4, 3) == zm::ai::DetectStatus::Failed);
+}
+
 TEST_CASE("DrawDetections outlines each detection in its class colour", "[detector]") {
   config.font_file_location = "data/fonts/04_valid.zmfnt";
   // Labels are drawn inside the top left of each box, in whichever font the
@@ -309,16 +316,24 @@ TEST_CASE("The http backend posts a JPEG and reads detections back", "[detector]
   CHECK(request.find("\xff\xd8\xff") != std::string::npos);  // JPEG start of image
 }
 
-TEST_CASE("The http backend reports an unusable server", "[detector][http]") {
-  SECTION("an error status") {
+TEST_CASE("The http backend rides out a transient failure but drops a misconfigured server", "[detector][http]") {
+  SECTION("a single 5xx is transient, so detection keeps running") {
     StubServer server(500, "{}");
+    zm::ai::HttpDetector detector;
+    REQUIRE(detector.Setup(HttpConfig(server.Url())));
+    auto packet = PacketWithImage();
+    std::vector<zm::ai::Detection> found;
+    CHECK(detector.Detect(*packet, found) == zm::ai::DetectStatus::Pending);
+  }
+  SECTION("a 4xx is a misconfiguration, so the backend is dropped at once") {
+    StubServer server(404, "{}");
     zm::ai::HttpDetector detector;
     REQUIRE(detector.Setup(HttpConfig(server.Url())));
     auto packet = PacketWithImage();
     std::vector<zm::ai::Detection> found;
     CHECK(detector.Detect(*packet, found) == zm::ai::DetectStatus::Failed);
   }
-  SECTION("a response that isn't JSON") {
+  SECTION("a response that isn't JSON drops the backend") {
     StubServer server(200, "not json");
     zm::ai::HttpDetector detector;
     REQUIRE(detector.Setup(HttpConfig(server.Url())));

@@ -36,10 +36,19 @@ namespace {
 // putting analysis further behind.
 constexpr long kRequestTimeoutMs = 5000;
 constexpr long kConnectTimeoutMs = 2000;
+// Transient failures tolerated in a row before the backend is dropped; with the
+// request timeout above this bounds how long a down server keeps being tried.
+constexpr int kMaxConsecutiveFailures = 3;
+// A detection answer is small JSON; a body past this is a misbehaving server,
+// so it is capped to keep zmc's memory bounded.
+constexpr size_t kMaxResponseBytes = 8 * 1024 * 1024;
 
-size_t AppendResponse(char *data, size_t size, size_t count, void *response) {
-  static_cast<std::string *>(response)->append(data, size * count);
-  return size * count;
+size_t AppendResponse(char *data, size_t size, size_t count, void *userdata) {
+  std::string &body = *static_cast<std::string *>(userdata);
+  const size_t n = size * count;
+  if (body.size() + n > kMaxResponseBytes) return 0;  // over the cap: abort the transfer
+  body.append(data, n);
+  return n;
 }
 
 bool IsHttpUrl(const std::string &url) {
@@ -78,9 +87,11 @@ DetectStatus HttpDetector::Detect(ZMPacket &packet, std::vector<Detection> &out)
 
   const Image &image = *packet.image;
   // JPEG output is not bounded by the buffer, so size it for the worst case.
-  std::vector<JOCTET> jpeg(static_cast<size_t>(image.Width()) * image.Height() * 3 + 65536);
+  // jpeg_buffer_ is reused across frames and only ever grown.
+  const size_t jpeg_capacity = static_cast<size_t>(image.Width()) * image.Height() * 3 + 65536;
+  if (jpeg_buffer_.size() < jpeg_capacity) jpeg_buffer_.resize(jpeg_capacity);
   size_t jpeg_size = 0;
-  if (!image.EncodeJpeg(jpeg.data(), &jpeg_size) or !jpeg_size) {
+  if (!image.EncodeJpeg(reinterpret_cast<JOCTET *>(jpeg_buffer_.data()), &jpeg_size) or !jpeg_size) {
     Warning("Object detection http backend: could not encode the frame for monitor %u", config_.monitor_id);
     return DetectStatus::Pending;
   }
@@ -91,7 +102,7 @@ DetectStatus HttpDetector::Detect(ZMPacket &packet, std::vector<Detection> &out)
   curl_mime_name(part, "file");
   curl_mime_filename(part, stringtf("monitor%u.jpg", config_.monitor_id).c_str());
   curl_mime_type(part, "image/jpeg");
-  curl_mime_data(part, reinterpret_cast<const char *>(jpeg.data()), jpeg_size);
+  curl_mime_data(part, reinterpret_cast<const char *>(jpeg_buffer_.data()), jpeg_size);
   part = curl_mime_addpart(form);
   curl_mime_name(part, "monitor_id");
   curl_mime_data(part, std::to_string(config_.monitor_id).c_str(), CURL_ZERO_TERMINATED);
@@ -123,18 +134,27 @@ DetectStatus HttpDetector::Detect(ZMPacket &packet, std::vector<Detection> &out)
   if (result != CURLE_OK) {
     Warning("Object detection http backend: request to %s failed: %s",
             url_for_log(config_.model).c_str(), curl_easy_strerror(result));
-    return DetectStatus::Failed;
+    return StatusForTransientFailures(++consecutive_failures_, kMaxConsecutiveFailures);
+  }
+  if (status >= 500) {
+    Warning("Object detection http backend: %s answered with status %ld", url_for_log(config_.model).c_str(), status);
+    return StatusForTransientFailures(++consecutive_failures_, kMaxConsecutiveFailures);
   }
   if (status < 200 or status > 299) {
+    // A 4xx (or other non-2xx) is a misconfiguration the server won't grow out
+    // of, so drop the backend rather than retry it.
     Warning("Object detection http backend: %s answered with status %ld", url_for_log(config_.model).c_str(), status);
+    consecutive_failures_ = 0;
     return DetectStatus::Failed;
   }
 
   const nlohmann::json doc = nlohmann::json::parse(response, nullptr, false);
   if (doc.is_discarded()) {
     Warning("Object detection http backend: %s did not answer with JSON", url_for_log(config_.model).c_str());
+    consecutive_failures_ = 0;
     return DetectStatus::Failed;
   }
+  consecutive_failures_ = 0;
   out = DetectionsFromJson(doc, 1.0f, 1.0f);
   Debug(2, "Object detection http backend: %zu detections for monitor %u", out.size(), config_.monitor_id);
   return DetectStatus::Done;

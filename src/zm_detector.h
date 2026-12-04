@@ -132,6 +132,14 @@ std::string AlarmCause(const std::vector<Detection> &detections, const ClassSett
 // only under half of that, so a lag sitting near the threshold doesn't flap.
 bool InferenceBehind(bool was_behind, double lag_seconds, double behind_seconds = 2.0);
 
+// What a backend should return after a transient failure (a network error or a
+// 5xx): Pending while fewer than `limit` have happened in a row, so a one-off
+// blip is ridden out, then Failed once `consecutive_failures` (counting this
+// one) reaches `limit`, so a server that is really down is dropped. A hard
+// failure (a bad URL, a 4xx, or a non-JSON answer) is Failed by the caller at
+// once and does not come here.
+DetectStatus StatusForTransientFailures(int consecutive_failures, int limit);
+
 // Outlines each detection on image in its class's colour, labelled with the
 // class and confidence.
 void DrawDetections(Image &image, const std::vector<Detection> &detections,

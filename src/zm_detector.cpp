@@ -114,6 +114,10 @@ bool InferenceBehind(bool was_behind, double lag_seconds, double behind_seconds)
   return lag_seconds > (was_behind ? behind_seconds / 2 : behind_seconds);
 }
 
+DetectStatus StatusForTransientFailures(int consecutive_failures, int limit) {
+  return consecutive_failures >= limit ? DetectStatus::Failed : DetectStatus::Pending;
+}
+
 void DrawDetections(Image &image, const std::vector<Detection> &detections,
                     const ClassSettings &settings, int label_size) {
   const unsigned int thickness = std::max(1, label_size);

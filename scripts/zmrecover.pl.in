@@ -85,7 +85,7 @@ if ( open(my $PID, '>', ZM_RECOVER_PID) ) {
   close($PID);
   $pid_file_written = 1;
 } else {
-  Error( "Can't open pid file at " . ZM_PID );
+  Error( "Can't open pid file at " . ZM_RECOVER_PID . ": $!" );
 }
 
 # Also covers dying, so a crash does not leave a pid file that blocks the next run

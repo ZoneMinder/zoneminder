@@ -99,13 +99,30 @@ function validateForm( form ) {
   return true;
 }
 
-function submitForm(form) {
+/* The hidden fields are what the server stores, so fill them from the points
+ * that are on screen now. Called on every submit, not only when the Save button
+ * is clicked, because pressing Enter submits the form without that handler. */
+function syncZoneFields(form) {
   form.elements['newZone[AlarmRGB]'].value = (form.newAlarmRgbR.value<<16)|(form.newAlarmRgbG.value<<8)|form.newAlarmRgbB.value;
   form.elements['newZone[NumCoords]'].value = zone['Points'].length;
   form.elements['newZone[Coords]'].value = getCoordString();
   form.elements['newZone[Area]'].value = zone.Area;
+}
 
+function submitForm(form) {
+  syncZoneFields(form);
   form.submit();
+}
+
+function onZoneSubmit(event) {
+  const form = document.zoneForm;
+  if ( !form ) return;
+  if ( event && event.target && event.target !== form ) return;
+  if ( !validateForm(form) ) {
+    if ( event && event.preventDefault ) event.preventDefault();
+    return;
+  }
+  syncZoneFields(form);
 }
 
 function syncPixelInputStates() {
@@ -1315,4 +1332,5 @@ if ( typeof document !== 'undefined' && document.addEventListener ) {
   document.addEventListener('click', onZonePointSelect);
   document.addEventListener('focusin', onZonePointSelect);
   document.addEventListener('keydown', onZoneKeydown);
+  document.addEventListener('submit', onZoneSubmit, true);
 }

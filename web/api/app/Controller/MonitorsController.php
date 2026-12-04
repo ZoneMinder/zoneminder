@@ -513,6 +513,16 @@ class MonitorsController extends AppController {
     if (!(($cmd == 'status') ? $zm_monitor->canView() : $zm_monitor->canEdit())) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
+    // A monitor assigned to another server records its alarms there, so the local
+    // zmu cannot reach it. Answer as daemonStatus() does instead of running zmu.
+    if (defined('ZM_SERVER_ID') and ($zm_monitor->ServerId() != ZM_SERVER_ID)) {
+      $this->set(array(
+        'status' => false,
+        'statustext' => 'Monitor is assigned to a different server',
+        '_serialize' => array('status','statustext'),
+      ));
+      return;
+    }
 
     $shellcmd = ZM_PATH_BIN.'/zmu'
       .($verbose ? " $verbose" : '')

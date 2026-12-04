@@ -126,7 +126,14 @@ if (isset($_REQUEST['executed'])) {
 
 $focusWindow = true;
 
-$storageareas = array('' => array('Name'=>'NULL Unspecified'), '0' => array('Name'=>'Zero')) + ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Storage');
+$storageareas = array('' => array('Name'=>'NULL Unspecified'), '0' => array('Name'=>'Zero')) + ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Storage', array('Enabled'=>true));
+// Keep a disabled area the filter already uses selectable.
+foreach ( array($filter->AutoCopyTo(), $filter->AutoMoveTo()) as $storage_id ) {
+  if ( $storage_id and !isset($storageareas[$storage_id]) ) {
+    $storage = ZM\Storage::find_one(array('Id'=>$storage_id));
+    if ( $storage ) $storageareas[$storage_id] = $storage;
+  }
+}
 
 // Tags the AutoTag action can add; htmlSelect escapes the names
 $autoTagOptions = array();

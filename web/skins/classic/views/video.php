@@ -122,8 +122,9 @@ if (isset($_POST['deleteIndex'])) {
     ZM\Warning('Video file at index '.$deleteIndex.' is not the one asked to delete');
   } else if (!$canDeleteVideo($videoFiles[$deleteIndex])) {
     ZM\Warning('Must have Events edit permission to delete an event\'s recording');
+  } else if (!@unlink($videoFiles[$deleteIndex])) {
+    ZM\Warning('Failed to delete '.$videoFiles[$deleteIndex]);
   } else {
-    unlink($videoFiles[$deleteIndex]);
     unset($videoFiles[$deleteIndex]);
   }
 } else if (isset($_REQUEST['downloadIndex'])) {

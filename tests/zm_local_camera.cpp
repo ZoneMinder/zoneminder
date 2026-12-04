@@ -81,6 +81,7 @@ struct FakeV4L2 {
   std::vector<std::pair<unsigned, int>> ctrl_sets;
   int queued = 0;
   int fail_input = -1;
+  bool fail_enum_std = false;
   unsigned fmt_width = 64;
 };
 FakeV4L2 g_fake;
@@ -125,6 +126,10 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     g_fake.set_inputs.push_back(*static_cast<int *>(arg));
     return 0;
   case VIDIOC_ENUMSTD:
+    if (g_fake.fail_enum_std) {
+      errno = EIO;
+      return -1;
+    }
     errno = ENOTTY;
     return -1;
   case VIDIOC_ENUM_FMT: {
@@ -359,6 +364,21 @@ TEST_CASE("LocalCamera::GetCurrentSettings lists formats separated by slash", "[
   REQUIRE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, false));
   std::string text(out);
   REQUIRE(text.find("F:0x56595559/0x47504a4d|") != std::string::npos);
+}
+
+TEST_CASE("LocalCamera::GetCurrentSettings closes the device when a query fails", "[local_camera]") {
+  FakeGuard fake;
+  g_fake.fail_enum_std = true;
+  static char out[0x10000];
+
+  REQUIRE_FALSE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, true));
+
+  const int fd = LocalCamera::vid_fd;
+  REQUIRE(fd >= 0);
+  errno = 0;
+  REQUIRE(fcntl(fd, F_GETFD) == -1);
+  REQUIRE(errno == EBADF);
+  LocalCamera::vid_fd = -1;
 }
 
 TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts", "[local_camera]") {

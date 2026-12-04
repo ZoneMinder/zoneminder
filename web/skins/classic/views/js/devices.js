@@ -107,9 +107,11 @@ function initPage() {
     getDelConfirmModal('ConfirmDeleteDevices');
   });
 
-  // enable or disable buttons based on current selection and user rights
+  // enable or disable buttons based on current selection and user rights.
+  // The table drops its selection on every reload without an uncheck event, so
+  // the buttons are re-evaluated after each load as well as on selection changes.
   table.on('check.bs.table uncheck.bs.table ' +
-  'check-all.bs.table uncheck-all.bs.table',
+  'check-all.bs.table uncheck-all.bs.table post-body.bs.table',
   function() {
     selections = table.bootstrapTable('getSelections');
 

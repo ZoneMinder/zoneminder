@@ -43,8 +43,16 @@ if ($action == 'Save') {
       # Save and check the filtered name, not what was typed.
       $_REQUEST['user']['Username'] = $username;
     }
-    # Need to check for uniqueness of Username
-    $user_with_my_username = isset($_REQUEST['user']['Username']) ? ZM\User::find_one(array('Username'=>$_REQUEST['user']['Username'])) : null;
+    # Need to check for uniqueness of Username. Login ignores case when the option is on, so the
+    # duplicate check does too, otherwise "Admin" could exist next to "admin".
+    $user_with_my_username = null;
+    if (isset($_REQUEST['user']['Username'])) {
+      if (defined('ZM_CASE_INSENSITIVE_USERNAMES') and ZM_CASE_INSENSITIVE_USERNAMES) {
+        $user_with_my_username = ZM\User::find_one_by_username_case_insensitive($_REQUEST['user']['Username']);
+      } else {
+        $user_with_my_username = ZM\User::find_one(array('Username'=>$_REQUEST['user']['Username']));
+      }
+    }
     if ($user_with_my_username and 
       ( ( $uid and ($user_with_my_username->Id() != $uid) ) or !$uid)
     ) {

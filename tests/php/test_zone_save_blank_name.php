@@ -51,6 +51,7 @@ namespace {
     ZM\Rec::$queries[] = array($sql, $args);
   }
   // As the real helpers: "x,y x,y ..." to points and back.
+  function isSelfIntersecting($p) { return false; }
   function coordsToPoints($c) {
     $points = array();
     foreach (preg_split('/\s+/', trim($c)) as $pair) {

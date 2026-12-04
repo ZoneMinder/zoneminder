@@ -1666,16 +1666,23 @@ function rtsp2webUrl(base, suffix) {
   return url;
 }
 
+// The go2rtc stream a console hover preview asks for. The direct channels keep
+// their names, which Go2RTCManager only registers when the monitor has a Path.
+// Everything else uses the bare monitor id: go2rtc registers it for the restream
+// or the camera path, so it also exists for a local camera with no Path.
+function go2rtcStreamName(mid, streamChannel) {
+  const channel = (streamChannel || '').toLowerCase();
+  return (channel.indexOf('direct') !== -1) ? mid + '_' + streamChannel : String(mid);
+}
+
 function createGo2rtcStream(container, img, src, mid, fallbackToMjpeg) {
   ensureVideoStreamLoaded().then(function() {
     if (!document.getElementById('thumb-overlay')) return;
 
-    const channel = (img.dataset.streamChannel && img.dataset.streamChannel.toLowerCase().indexOf("direct") !== -1 ) ? img.dataset.streamChannel : 'CameraDirectPrimary';
     const url = go2rtcApiUrl(src);
     url.protocol = (url.protocol === 'https:') ? 'wss:' : 'ws:';
     url.pathname += '/ws';
-    //url.search = 'src=' + mid + '_0';
-    url.search = 'src=' + mid + '_' + channel;
+    url.search = 'src=' + go2rtcStreamName(mid, img.dataset.streamChannel);
 
     const stream = document.createElement('video-stream');
     stream.handlerEventListener = {};

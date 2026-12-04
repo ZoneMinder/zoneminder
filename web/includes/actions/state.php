@@ -37,11 +37,18 @@ if ($action == 'state') {
     global $error_message;
     ZM\Error('A run state needs a name');
     $error_message .= 'A run state needs a name<br/>';
+    // As below: keep the message by not redirecting.
+    $view = 'console';
+    return;
   } else if (preg_match('/^(?:start|stop|restart|status|logrot|version)$/', $stateName)) {
     // zmpkg.pl treats these names as commands, so a state with one of them could never be applied
     global $error_message;
     ZM\Error('A run state cannot be named '.$stateName);
     $error_message .= 'A run state cannot be named '.validHtmlStr($stateName).'<br/>';
+    // The success redirect at the end would send the Location header before
+    // the view renders and drop the message. Render the console here instead.
+    $view = 'console';
+    return;
   } else {
     $sql = 'SELECT `Id`,`Capturing`,`Analysing`,`Recording` FROM `Monitors` WHERE `Deleted`=false ORDER BY `Id`';
     $definitions = array();

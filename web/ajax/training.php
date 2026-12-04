@@ -437,11 +437,21 @@ switch ($action) {
       $bw = floatval($parts[3]);
       $bh = floatval($parts[4]);
       $label = isset($labels[$classId]) ? $labels[$classId] : 'class_'.$classId;
+      // Order the corners and clip them to the image, matching save, so a label
+      // whose box overhangs an edge does not show a box outside the frame
+      $ax = ($cx - $bw / 2) * $imgW;
+      $ay = ($cy - $bh / 2) * $imgH;
+      $bx = ($cx + $bw / 2) * $imgW;
+      $by = ($cy + $bh / 2) * $imgH;
+      $x1 = max(0.0, min($imgW, min($ax, $bx)));
+      $x2 = max(0.0, min($imgW, max($ax, $bx)));
+      $y1 = max(0.0, min($imgH, min($ay, $by)));
+      $y2 = max(0.0, min($imgH, max($ay, $by)));
       $anns[] = [
-        'x1' => round(($cx - $bw / 2) * $imgW),
-        'y1' => round(($cy - $bh / 2) * $imgH),
-        'x2' => round(($cx + $bw / 2) * $imgW),
-        'y2' => round(($cy + $bh / 2) * $imgH),
+        'x1' => round($x1),
+        'y1' => round($y1),
+        'x2' => round($x2),
+        'y2' => round($y2),
         'label' => $label,
       ];
     }

@@ -129,7 +129,7 @@ if ($exportFileName == 'zmDownload') $exportFileName .= '-'.$connkey;
     # human_filesize() does not scale a negative size, so a download larger than the free space showed as bytes.
     $remaining = disk_free_space(ZM_DIR_EXPORTS) - $total_size;
     $result .= '<br>Will remain free: ' . ($remaining < 0 ? '-' : '') . human_filesize(abs($remaining)).PHP_EOL;
-    if (count($eids) > 1000 and !$filter) {
+    if ($viewable_count > 1000 and !$filter) {
       $result .= '<span class="warning">Warning: Too many recordings specified.  Download may fail.  Please select fewer recordings</span>';
     }
   } else {

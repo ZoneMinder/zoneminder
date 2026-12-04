@@ -55,7 +55,8 @@
   // the modal can say how many events match right now. Remove the listing
   // LIMIT first: a Limit caps how many events the filter acts on, it does not
   // change how many match. ORDER BY is left alone; it does not change a count.
-  $count_sql = preg_replace('/\s+LIMIT\s+\d+\s*$/i', '', $sql);
+  // Leave out deleted monitors, as the Events list the filter opens does.
+  $count_sql = preg_replace('/\s+LIMIT\s+\d+\s*$/i', '', $filter->debugSql(array('M.Deleted = false')));
   $count_sql = 'SELECT COUNT(*) AS Total FROM ('.$count_sql.') AS FilterMatches';
 
   echo preg_replace('/\n/', '<br/>', validHtmlStr($sql));

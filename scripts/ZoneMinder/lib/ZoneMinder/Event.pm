@@ -411,8 +411,10 @@ sub GenerateVideo {
   if ( $overwrite || !-s $video_file ) {
     Info("Creating video file $video_file for event $self->{Id}");
 
-    # A single frame spans no time and an event without Frames rows has no FullLength.
-    my $full_length = $self->{FullLength} || $self->{Length};
+    # zmvideo derives FullLength from the sparse rows in Frames, which can end
+    # before the event does. Events.Length is updated on every flush and at
+    # close, so take the larger of the two.
+    my $full_length = List::Util::max($self->{FullLength} // 0, $self->{Length} // 0);
     my $frame_rate = $full_length ? sprintf('%.2f', $self->{Frames}/$full_length) : 1;
     if ( $rate ) {
       if ( $rate != 1.0 ) {

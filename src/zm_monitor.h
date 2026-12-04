@@ -805,12 +805,14 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int        buffer_count;
   State      state;
   SystemTimePoint start_time;
-  SystemTimePoint last_fps_time;
+  // FPS and status intervals are measured on the steady clock: a wall clock
+  // step (NTP or manual) must not freeze or skew the rate calculation.
+  TimePoint last_fps_time;
   // How often each monitor writes its row of Monitor_Status, and the width of
   // the window the writes are staggered across (see Monitor::connect).
   static constexpr Seconds kStatusUpdateInterval = Seconds(10);
-  SystemTimePoint last_status_time;
-  SystemTimePoint last_analysis_fps_time;
+  TimePoint last_status_time;
+  TimePoint last_analysis_fps_time;
   SystemTimePoint auto_resume_time;
   unsigned int      last_motion_score;
 

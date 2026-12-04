@@ -39,6 +39,7 @@ our @ISA = qw(ZoneMinder::Control);
 
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
+use URI::Escape qw( uri_escape );
 
 # Seconds. The camera answers in milliseconds when it is there at all, so this
 # only ever bounds the case where it is not.
@@ -107,7 +108,7 @@ sub sendCmd
         $user = 'admin';
     }
 
-    $cmd .= "user=$user&pwd=$password";
+    $cmd .= "user=".uri_escape($user, q{^A-Za-z0-9\-._~:})."&pwd=".uri_escape($password, q{^A-Za-z0-9\-._~:});
 
     $self->printMsg( $cmd, "Tx" );
 

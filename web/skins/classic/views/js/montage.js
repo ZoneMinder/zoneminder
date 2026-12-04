@@ -211,6 +211,7 @@ function selectLayout(new_layout_id) {
       }
 
       checkRatioForAllMonitors();
+      setTriggerChangedMonitors();
       initGridStack(layout.Positions.gridStack);
     } else { //Probably the layout was saved in the old (until May 2024) version of ZM
       initGridStack();

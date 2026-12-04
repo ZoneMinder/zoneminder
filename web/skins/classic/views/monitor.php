@@ -127,13 +127,20 @@ if ($monitor->AlarmMaxFPS() == '0.00')
   $monitor->AlarmMaxFPS('');
 
 if (!empty($_REQUEST['preset'])) {
-  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
+  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale, ModelId FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
   foreach ($preset ?: array() as $name=>$value) {
     # Does isset handle NULL's?  I don't think this code is correct.
     # Icon: It does, but this means we can't set a null value.
     if (isset($value)) {
       $monitor->$name($value);
     }
+  }
+  # A model belongs to one manufacturer, so a preset that carries a model must
+  # carry that model's manufacturer too.
+  if (!empty($preset['ModelId'])) {
+    $presetModel = ZM\Model::find_one(array('Id'=>$preset['ModelId']));
+    if ($presetModel and $presetModel->ManufacturerId())
+      $monitor->ManufacturerId($presetModel->ManufacturerId());
   }
 } # end if preset
 
@@ -592,6 +599,10 @@ switch ($name) {
     if (!$model->ManufacturerId() or !ZM\Manufacturer::find_one(['Id'=>$model->ManufacturerId()])) {
       $model->save(['ManufacturerId'=>$monitor->ManufacturerId()]);
     }
+    # A model that belongs to another manufacturer is not in the list above.
+    # Keep it as an option rather than letting the save drop it.
+    if ($model->Id())
+      $models[$model->Id()] = $model->Name();
   }
   echo htmlSelect('newMonitor[ModelId]', $models, $monitor->ModelId(),
       array('class'=>'chosen', 'data-on-change-this'=>'ModelId_onchange'));

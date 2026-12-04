@@ -747,12 +747,13 @@ function probeVivotek($ip, $username, $password) {
     $camera['monitor']['Name'] = $settings['system_hostname'];
   }
 
-  if (!empty($settings['network_rtsp_port'])) {
-    $camera['monitor']['Port'] = $settings['network_rtsp_port'];
+  $port = 554;
+  if (!empty($settings['network_rtsp_port']) && ctype_digit($settings['network_rtsp_port'])) {
+    $port = $settings['network_rtsp_port'];
   }
   foreach (['0', '1', '2'] as $i) {
     if (!empty($settings['network_rtsp_s'.$i.'_accessname'])) {
-      $camera['monitor']['Path'] = 'rtsp://'.$authority.'/'.$settings['network_rtsp_s'.$i.'_accessname'];
+      $camera['monitor']['Path'] = 'rtsp://'.$authority.':'.$port.'/'.$settings['network_rtsp_s'.$i.'_accessname'];
       if (!empty($settings['videoin_c0_s'.$i.'_resolution'])) {
         $res = explode('x', $settings['videoin_c0_s'.$i.'_resolution']);
         $camera['monitor']['Width'] = $res[0];

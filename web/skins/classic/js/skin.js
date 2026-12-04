@@ -745,22 +745,37 @@ function updateFormCheckboxesByName( headerCheckbox ) {
   setButtonStates(headerCheckbox);
 }
 
-function configureDeleteButton( element ) {
-  var form = element.form;
-  var checked = element.checked;
-  if ( !checked ) {
+// Enable or disable the form's Delete button from the Mark checkboxes. A null
+// name means the table has no rows left to mark, so the button is disabled.
+function updateDeleteButton( form, name ) {
+  var checked = false;
+  if ( form && name ) {
     for ( let i = 0; i < form.elements.length; i++ ) {
-      if ( form.elements[i].name == element.name ) {
-        if ( form.elements[i].checked ) {
-          checked = true;
-          break;
-        }
+      if ( form.elements[i].name == name && form.elements[i].checked ) {
+        checked = true;
+        break;
       }
     }
   }
-  let btn = form.deleteBtn;
+  let btn = form ? form.deleteBtn : null;
   if (!btn) btn = document.getElementById('deleteBtn');
   if (btn) btn.disabled = !checked;
+}
+
+function configureDeleteButton( element ) {
+  updateDeleteButton(element.form, element.name);
+}
+
+// bootstrap-table rebuilds the tbody from the row data it cached at init when
+// it sorts or a column is toggled. That data holds the cells' HTML, so the Mark
+// checkboxes return unchecked and without the onclick dataOnClickThis()
+// attached at page load, while the Delete button keeps its old enabled state.
+// Re-attach the handlers and reconcile the button with the rebuilt rows.
+function refreshMarkedTable( table ) {
+  dataOnClickThis();
+  if ( !table ) return;
+  const mark = table.querySelector('input[data-on-click-this="configureDeleteButton"]');
+  updateDeleteButton(table.closest('form'), mark ? mark.name : null);
 }
 
 function confirmDelete( message ) {

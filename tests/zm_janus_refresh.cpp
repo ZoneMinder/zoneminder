@@ -145,4 +145,35 @@ TEST_CASE("JanusManager: a restream without auth is not remounted", "[Janus]") {
   REQUIRE(remounts == 0);
 }
 
+// The browser caches the Janus pin for the life of the page. An auth-hash
+// refresh remounts the mountpoint, so it must keep the pin or every viewer
+// already attached with that pin is rejected until the page is reloaded.
+TEST_CASE("JanusManager: a restream refresh keeps the pin", "[Janus]") {
+  FakeHttpServer server(JanusHandler);
+  g_endpoint = server.Url() + "/janus";
+  config.janus_path = g_endpoint.c_str();
+  config.janus_secret = "secret";
+  config.min_rtsp_port = 8554;
+  config.opt_use_auth = true;
+  config.auth_hash_ttl = 2;
+  std::string db_host = staticConfig.DB_HOST;
+  staticConfig.DB_HOST = "127.0.0.1:1";
+
+  JanusMonitor monitor;
+  monitor.Create();
+  g_pin = monitor.Pin();
+  std::string before = monitor.Pin();
+  monitor.Age();
+
+  monitor.Check();
+  std::string after = monitor.Pin();
+  monitor.Destroy();
+  g_pin = "";
+  staticConfig.DB_HOST = db_host;
+  config.opt_use_auth = false;
+
+  REQUIRE(!before.empty());
+  REQUIRE(after == before);
+}
+
 #endif  // HAVE_LIBCURL

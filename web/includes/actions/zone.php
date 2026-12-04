@@ -68,6 +68,13 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
         $error_message .= 'The zone was not saved: its points do not make a polygon of at least 3 points.<br/>';
         return;
       }
+      # The browser checks this too, but a request that does not run its script
+      # must not store a shape the point editor cannot draw or fix.
+      if ( isSelfIntersecting($points) ) {
+        ZM\Warning('Not saving zone '.$zid.' for monitor '.$mid.', polygon edges intersect: '.$_REQUEST['newZone']['Coords']);
+        $error_message .= 'The zone was not saved: '.translate('SelfIntersecting').'.<br/>';
+        return;
+      }
       # Keep Coords, NumCoords and Area in step with each other
       $_REQUEST['newZone']['Coords'] = pointsToCoords($points);
       $_REQUEST['newZone']['NumCoords'] = count($points);

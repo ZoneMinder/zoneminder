@@ -725,6 +725,9 @@ function submitThisForm(param = null) {
     var uri = "?" + $j(form).serialize() + param;
     window.location = uri;
   } else {
+    if (form.id == 'montagereview_form' && typeof carryDisplayStateInForm === 'function') {
+      carryDisplayStateInForm(form);
+    }
     form.submit();
   }
 }

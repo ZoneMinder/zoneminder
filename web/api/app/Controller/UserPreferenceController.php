@@ -172,13 +172,20 @@ class UserPreferenceController extends AppController {
 			if (!is_array($data)) {
 				throw new BadRequestException(__('UserPreference must be an object'));
 			}
+			// Save a row built here: Cake's set() takes a nested UserPreference entry
+			// in place of the flat keys, so one left in the body would replace the Id
+			// and UserId set here and write somebody else's row.
+			$row = array();
+			foreach (array('UserId', 'Name', 'Value') as $field) {
+				if (array_key_exists($field, $data)) $row[$field] = $data[$field];
+			}
 			// The row is the one in the URL, whatever Id the body names.
-			$data['Id'] = $id;
+			$row['Id'] = $id;
 			global $user;
 			if ($user and ($user->System() != 'Edit')) {
-				$data['UserId'] = $user->Id();
+				$row['UserId'] = $user->Id();
 			}
-			if ($this->UserPreference->save($data)) {
+			if ($this->UserPreference->save($row)) {
 				$message = 'Saved';
 			} else {
 				$this->response->statusCode(400);

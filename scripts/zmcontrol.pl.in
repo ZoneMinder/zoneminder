@@ -108,7 +108,9 @@ if ($protocol) {
     Monitor => {
       ControlDevice   => $device // '',
       ControlAddress  => $address // '',
-      AutoStopTimeout => $options{autostop} // 0,
+      # Modules use AutoStopTimeout in microseconds. Direct mode has no monitor
+      # to take it from, so the --autostop flag means one second.
+      AutoStopTimeout => int(1000000*($options{autostop} // 0)),
       # There is no shared memory in this mode, so motion detection can't be
       # suspended; without this, modules that suspend it die on every move.
       ModectDuringPTZ => 1,

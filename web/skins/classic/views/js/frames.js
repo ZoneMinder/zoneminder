@@ -77,8 +77,10 @@ function initPage() {
   // Init the bootstrap-table
   table.bootstrapTable({icons: icons});
 
-  // Hide these columns on first run when no cookie is saved
-  if ( !getCookie("zmFramesTable.bs.table.columns") ) {
+  // Hide these columns on first run when no cookie is saved. The table cookie
+  // is scoped to the event, so one event's table state is not restored into
+  // another event's frames.
+  if ( !getCookie("zmFramesTable"+eid+".bs.table.columns") ) {
     table.bootstrapTable('hideColumn', 'EventId');
   }
 

@@ -96,24 +96,26 @@ if ( !$monitor ) {
 
 zm_session_start();
 
-$sanitizeScale = function($scale) {
+$sanitizeScale = function($scale) use ($scales) {
   if ( is_array($scale) ) {
     return '0';
   }
   $scale = (string)$scale;
-  return preg_match('/^\d+$/', $scale) ? $scale : '0';
+  return array_key_exists($scale, $scales) ? $scale : '0';
 };
 
+$scaleSelected = '0';
 if ( isset($_REQUEST['scale']) ) {
-  $options['scale'] = $sanitizeScale($_REQUEST['scale']);
+  $scaleSelected = $sanitizeScale($_REQUEST['scale']);
 } else if ( isset($_COOKIE['zmCycleScale']) ) {
-  $options['scale'] = $sanitizeScale($_COOKIE['zmCycleScale']);
+  $scaleSelected = $sanitizeScale($_COOKIE['zmCycleScale']);
 } else if ( $monitor ) {
-  $options['scale'] = $sanitizeScale($monitor->DefaultScale());
+  $scaleSelected = $sanitizeScale($monitor->DefaultScale());
 }
 
-if ( !isset($options['scale']) )
-  $options['scale'] = 100;
+// The select keeps fit_to_width and NNNpx so the cycle script can apply them.
+// getStreamHTML() only understands a numeric scale, so it gets Auto for those.
+$options['scale'] = preg_match('/^\d+$/', $scaleSelected) ? $scaleSelected : '0';
 
 if ( isset($_COOKIE['zmCycleWidth']) and $_COOKIE['zmCycleWidth'] ) {
   $_COOKIE['zmCycleWidth'] = preg_replace('/[^0-9A-Za-z%]/', '', $_COOKIE['zmCycleWidth']);
@@ -166,7 +168,7 @@ echo $navbar = getNavBarHTML();
         </span>
         <span id="scaleControl">
           <label><?php echo translate('Scale') ?></label>
-          <?php echo htmlSelect('scale', $scales, $options['scale'], array('id'=>'scale', 'data-on-change-this'=>'changeScale') ); ?>
+          <?php echo htmlSelect('scale', $scales, $scaleSelected, array('id'=>'scale', 'data-on-change-this'=>'changeScale') ); ?>
         </span>
       </div>
     </div>

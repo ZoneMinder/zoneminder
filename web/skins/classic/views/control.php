@@ -47,6 +47,11 @@ foreach ( getSkinIncludes('includes/control_functions.php') as $includeFile )
   require_once $includeFile;
 
 $monitor = new ZM\Monitor($mid);
+if ( $mid and !$monitor->Id() ) {
+  // A stale link to a monitor that does not exist
+  $view = 'error';
+  return;
+}
 
 $focusWindow = true;
 

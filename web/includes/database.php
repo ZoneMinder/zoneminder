@@ -32,26 +32,43 @@ function dbMysqlAttr($name) {
   return defined('Pdo\\Mysql::ATTR_'.$name) ? constant('Pdo\\Mysql::ATTR_'.$name) : constant('PDO::MYSQL_ATTR_'.$name);
 }
 
-function dbConnect() {
-  global $dbConn;
-
-  $dsn = ZM_DB_TYPE;
-  if ( ZM_DB_HOST ) {
-    if ( strpos(ZM_DB_HOST, ':') ) {
-      // Host variable may carry a port or socket.
-      list($host, $portOrSocket) = explode(':', ZM_DB_HOST, 2);
+// Build the PDO dsn from the database type, host and name. The host may carry
+// a port or socket, as before. A bracketed IPv6 literal keeps its colons and
+// loses the brackets, because the client library takes the bare address; a
+// bare IPv6 literal (two or more colons) is the host with no port.
+function dbDsn($type, $hostValue, $name) {
+  $dsn = $type;
+  if ( $hostValue ) {
+    $host = $hostValue;
+    $portOrSocket = null;
+    if ( preg_match('/^\[([^\]]+)\](?::(.*))?$/', $host, $matches) ) {
+      $host = $matches[1];
+      $portOrSocket = isset($matches[2]) ? $matches[2] : null;
+    } elseif ( substr_count($host, ':') > 1 ) {
+      // A bare IPv6 literal has no port: every colon is part of the address.
+    } elseif ( ($colon = strpos($host, ':')) !== false ) {
+      $portOrSocket = substr($host, $colon + 1);
+      $host = substr($host, 0, $colon);
+    }
+    if ( $portOrSocket !== null ) {
       if ( ctype_digit($portOrSocket) ) {
         $dsn .= ':host='.$host.';port='.$portOrSocket.';';
       } else {
         $dsn .= ':unix_socket='.$portOrSocket.';';
       }
     } else {
-      $dsn .= ':host='.ZM_DB_HOST.';';
+      $dsn .= ':host='.$host.';';
     }
   } else {
     $dsn .= ':host=localhost;';
   }
-  $dsn .= 'dbname='.ZM_DB_NAME.';charset=utf8mb4';
+  return $dsn.'dbname='.$name.';charset=utf8mb4';
+}
+
+function dbConnect() {
+  global $dbConn;
+
+  $dsn = dbDsn(ZM_DB_TYPE, ZM_DB_HOST, ZM_DB_NAME);
 
   // From PHP 8.1, pdo_mysql returns integers and floats as PHP ints and floats
   // with emulated prepares too, as it does with server-side ones. There, let

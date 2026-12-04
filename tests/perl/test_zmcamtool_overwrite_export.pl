@@ -87,6 +87,23 @@ for my $case (['localhost:/run/mysqld/mysqld.sock', 'zm'], ['dbhost:3307', 'zm']
   }
 }
 
+# 2b. IPv6 hosts stay in one piece and reach mysqldump without brackets
+for my $case (
+  ['[2001:db8::5]:3307', '-h2001:db8::5 -P3307'],
+  ['2001:db8::5', '-h2001:db8::5'],
+) {
+  $Config{ZM_DB_HOST} = $case->[0];
+  @ARGV = ();
+  open(my $out, '>', \my $buf);
+  my $old = select($out);
+  exportsql();
+  select($old);
+  check($case->[0].' is passed to mysqldump in one piece',
+    index($buf, $case->[1]) >= 0 ? 'ok' : $buf, 'ok');
+  check($case->[0].' is not split at a colon',
+    $buf =~ /-h\[|-Pdb8|-h2001 / ? 'split' : 'whole', 'whole');
+}
+
 # 3. topreset argument must be all digits
 my ($cond) = $source =~ /if \( \(\$topreset\)&&(\(.*?\)) \) \{\n  print\( STDERR qq\/Parameter "topreset"/s;
 my $topreset = 1;

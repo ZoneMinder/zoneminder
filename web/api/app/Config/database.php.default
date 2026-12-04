@@ -92,16 +92,29 @@ class DATABASE_CONFIG {
 	);
 
 	public function __construct() {
-		if (strpos(ZM_DB_HOST, ':')):
-			$array = explode(':', ZM_DB_HOST, 2);
-                        if (ctype_digit($array[1])):
-				$this->default['host'] = $array[0];
-				$this->default['port'] = $array[1];
+		// A bracketed IPv6 literal keeps its colons and loses the brackets,
+		// because the datasource takes the bare address; a bare IPv6 literal
+		// (two or more colons) is the host with no port.
+		$host = ZM_DB_HOST;
+		$portOrSocket = null;
+		if (preg_match('/^\[([^\]]+)\](?::(.*))?$/', $host, $matches)):
+			$host = $matches[1];
+			$portOrSocket = isset($matches[2]) ? $matches[2] : null;
+		elseif (substr_count($host, ':') > 1):
+			// A bare IPv6 literal has no port: every colon is part of the address.
+		elseif (($colon = strpos($host, ':')) !== false):
+			$portOrSocket = substr($host, $colon + 1);
+			$host = substr($host, 0, $colon);
+		endif;
+		if ($portOrSocket !== null):
+			if (ctype_digit($portOrSocket)):
+				$this->default['host'] = $host;
+				$this->default['port'] = $portOrSocket;
 			else:
-				$this->default['unix_socket'] = $array[1];
+				$this->default['unix_socket'] = $portOrSocket;
 			endif;
 		else:
-			$this->default['host'] = ZM_DB_HOST;
+			$this->default['host'] = $host;
 		endif;
 
 		// Identity-verify the server cert when ZM_DB_SSL_VERIFY_SERVER_CERT is

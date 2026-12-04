@@ -101,6 +101,11 @@ foreach ( getEnumValues('Zones', 'CheckMethod') as $optCheckMethod ) {
 }
 
 $monitor = new ZM\Monitor($mid);
+if ( !$monitor->Id() ) {
+  // A stale link to a monitor that does not exist
+  $view = 'error';
+  return;
+}
 
 $minX = 0;
 $maxX = 100;

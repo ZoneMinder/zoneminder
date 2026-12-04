@@ -144,6 +144,20 @@ stateStrings[STATE_PREALARM] = "<?php echo translate('Prealarm') ?>";
 stateStrings[STATE_ALARM] = "<?php echo translate('Alarm') ?>";
 stateStrings[STATE_ALERT] = "<?php echo translate('Alert') ?>";
 
+const SKIN_OVERRIDES = <?php
+  $overrides = [];
+  if ($skin !== 'classic' && is_dir($skinDir = ZM_PATH_WEB . "/skins/$skin")) {
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($skinDir, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $file) {
+      if ($file->isFile() && ($file->getExtension() === 'js' || $file->getExtension() === 'mjs')) {
+        $rel = $it->getSubPathname();
+        $overrides[$rel] = cache_bust("skins/$skin/$rel");
+      }
+    }
+  }
+  echo json_encode($overrides ?: new stdClass(), JSON_UNESCAPED_SLASHES);
+?>;
+
 <?php
 global $user;
 if ($user) {

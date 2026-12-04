@@ -4166,4 +4166,13 @@ function streamSessionActive(stream, playbackSessionId) {
   return (isCurrentPlaybackSession(stream, playbackSessionId) && (("sessionActive" in stream) ? stream.isActive : true));
 };
 
+function resolveSkinModule(relPath) {
+  const path = (typeof SKIN_OVERRIDES !== 'undefined' && SKIN_OVERRIDES[relPath]) || `skins/classic/${relPath}`;
+  return new URL(path, window.location.href).href;
+}
+
+function importSkinModule(relPath) {
+  return import(resolveSkinModule(relPath));
+}
+
 $j( window ).on("load", initPageGeneral);

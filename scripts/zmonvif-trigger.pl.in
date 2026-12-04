@@ -378,6 +378,7 @@ $SOAP::Constants::DO_NOT_CHECK_MUSTUNDERSTAND = 1;
       my $msg2  = $msg->match('Message/Message');
       #    Data::Dump::dump($msg2->current());
       my $time = $msg2->dataof()->attr->{'UtcTime'};
+      my $operation = $msg2->dataof()->attr->{'PropertyOperation'};
 
       my (%source, %data);
       foreach my $item ($msg2->dataof('Source/SimpleItem')) {
@@ -387,31 +388,69 @@ $SOAP::Constants::DO_NOT_CHECK_MUSTUNDERSTAND = 1;
       foreach my $item ($msg2->dataof('Data/SimpleItem')) {
         $data{$item->attr->{Name}} = $item->attr->{Value};
       }
-      main::handle_notification($zm, $id, $topic, $time, \%source, \%data);
+      main::handle_notification($zm, $id, $topic, $time, \%source, \%data, $operation);
     }
     return ();
   }
 } # end Consumer
 
-# Cameras report the state as IsMotion or State, and some leave out the Rule
+# The C++ listener (src/zm_monitor_onvif.cpp, interpret_alarm_value) reads
+# these values as inactive and any other value as active.
+sub onvif_value_is_inactive {
+  my ($value) = @_;
+  return 1 if !defined $value or $value eq '';
+  return 1 if lc($value) =~ /^(?:false|inactive|off|no|idle|normal|closed)$/;
+  return 1 if $value =~ /^0+$/;
+  return 0;
+}
+
+# A Data item that reports the alarm state, not one that describes an object.
+# This is the Perl form of the C++ is_state_simple_item.
+sub onvif_state_item_name {
+  my ($name) = @_;
+  return 0 if !defined $name;
+  my $lower = lc($name);
+  return 1 if $lower =~ /^is/;
+  return 1 if $lower =~ /(?:state|alarm)$/;
+  return 1 if $lower =~ /^(?:state|logicalstate|active|value|alarm|motion)$/;
+  return 0;
+}
+
+# Cameras report the state as IsMotion, State or another state item, and some
+# leave out the Rule. A Deleted message says the camera no longer reports that
+# topic, so the alarm it started has ended.
 sub handle_notification {
-  my ($zm, $id, $topic, $time, $source, $data) = @_;
+  my ($zm, $id, $topic, $time, $source, $data, $operation) = @_;
   $topic = '' if !defined $topic;
   $time = '' if !defined $time;
   my $cause = $source->{Rule};
   $cause = $topic if !defined $cause or $cause eq '';
-  my $state = $data->{IsMotion};
-  $state = $data->{State} if !defined $state;
-  $state = '' if !defined $state;
-  Debug("Ref=$id, Topic=$topic, $time, Rule=$cause, isMotion=$state");
   my %monitors = $zm->monitors();
   if ( !$monitors{$id} ) {
     Warning("Notification for unknown monitor $id");
     return;
   }
-  if ( lc($state) eq 'true' or $state eq '1' ) {
+  if ( defined $operation and $operation eq 'Deleted' ) {
+    Debug("Ref=$id, Topic=$topic, $time, Rule=$cause, deleted");
+    $zm->eventOff($id, 100, $cause, $time);
+    return;
+  }
+  # Any active state item wins, so a detection reported next to an inactive
+  # one (Tapo: IsVehicle=false, IsPeople=true) is not dropped.
+  my $state;
+  foreach my $name (sort keys %$data) {
+    next if !onvif_state_item_name($name);
+    if ( !onvif_value_is_inactive($data->{$name}) ) {
+      $state = 1;
+      last;
+    }
+    $state = 0 if !defined $state;
+  }
+  $state = '' if !defined $state;
+  Debug("Ref=$id, Topic=$topic, $time, Rule=$cause, state=$state");
+  if ( $state eq '1' ) {
     $zm->eventOn($id, 100, $cause, $time);
-  } elsif ( lc($state) eq 'false' or $state eq '0' ) {
+  } elsif ( $state eq '0' ) {
     $zm->eventOff($id, 100, $cause, $time);
   }
 }
@@ -586,20 +625,28 @@ sub subscribe_monitor {
   if ( !$submgr_svc ) {
     Warning('Subscription failed for monitor #'.$monitor->{Id}.($@ ? ": $@" : ''));
     delete $monitor->{submgr_svc};
-    return;
+    return 0;
   }
   $monitor->{submgr_svc} = $submgr_svc;
+  return 1;
 }
 
 sub renew_monitor {
-  my ($monitor, $localaddr, $transport) = @_;
+  my ($zm, $monitor, $localaddr, $transport) = @_;
   if ( defined $monitor->{submgr_svc} ) {
     eval {
       local $SIG{__DIE__} = 'DEFAULT';
       renew($monitor->{submgr_svc}, SUBSCRIPTION_RENEW_INTERVAL + SUBSCRIPTION_RENEW_EARLY);
     };
     return if !$@;
-    Warning('Renewal failed for monitor #'.$monitor->{Id}.": $@");
+    my $error = $@;
+    Warning('Renewal failed for monitor #'.$monitor->{Id}.": $error");
+    # A subscription that could not be renewed is gone, and nothing is left to
+    # report the end of an alarm that is up. Clear it before resubscribing, as
+    # the C++ listener does, unless the camera said Renew is not supported.
+    if ( $error !~ /ActionNotSupported/ ) {
+      $zm->eventOff($monitor->{Id}, 100, 'ONVIF subscription lost', '');
+    }
   }
   # lost or never made subscription, try to make a new one
   subscribe_monitor($monitor, $localaddr, $transport);
@@ -669,7 +716,7 @@ sub events {
     Info('Renewal');
     my %monitors = $zm->monitors();
     foreach my $monitor (values(%monitors)) {
-      renew_monitor($monitor, $localaddr, $transport);
+      renew_monitor($zm, $monitor, $localaddr, $transport);
     }
   };
 

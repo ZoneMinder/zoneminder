@@ -621,6 +621,7 @@ sub Sql {
     }
 
     my $sort_column = '';
+    my $sort_last_has_direction = 0;
     if ($filter_expr->{sort_field}) {
       if ( $filter_expr->{sort_field} eq 'Id' ) {
         $sort_column = 'E.Id';
@@ -679,13 +680,16 @@ sub Sql {
             Secs => 'E.Length',
           );
           push @sort_columns, ($sort_column_map{$sort_name} || 'E.'.$sort_name).$sort_rest;
+          $sort_last_has_direction = ($sort_rest =~ /\s(?:ASC|DESC)$/i) ? 1 : 0;
         }
         $sort_column = join(', ', @sort_columns) if $sort_valid;
       }
     }
     #$sql .= ' GROUP BY E.Id ';
     if ( $sort_column ne '' ) {
-      $sql .= ' ORDER BY '.$sort_column.' '.($filter_expr->{sort_asc} ? 'ASC' : 'DESC');
+      # The direction applies to the last part; a part that names its own keeps it.
+      $sql .= ' ORDER BY '.$sort_column;
+      $sql .= ' '.($filter_expr->{sort_asc} ? 'ASC' : 'DESC') if !$sort_last_has_direction;
     }
     if ($filter_expr->{limit} and $filter_expr->{limit} =~ /^\d+$/) {
       $sql .= ' LIMIT 0,'.$filter_expr->{limit};

@@ -404,6 +404,12 @@ int RemoteCameraHttp::ParseContentLength(const char *text, unsigned long long im
   return static_cast<int>(length);
 }
 
+// True when the data ends with a JPEG end-of-image marker, ignoring trailing line breaks.
+static bool EndsWithJpegEoi(const char *data, int size) {
+  while (size > 0 and (data[size-1] == '\r' or data[size-1] == '\n')) size--;
+  return size >= 2 and (unsigned char)data[size-2] == 0xff and (unsigned char)data[size-1] == 0xd9;
+}
+
 int RemoteCameraHttp::GetResponse() {
 #if HAVE_LIBPCRE
   if ( method == REGEXP ) {
@@ -1125,6 +1131,7 @@ int RemoteCameraHttp::GetResponse() {
         } else {
           // Read until we find the end of image or the stream closes.
           const TimePoint empty_start = std::chrono::steady_clock::now();
+          TimePoint last_data = empty_start;
           while (!content_length && !zm_terminate) {
             Debug(4, "!content_length, ReadData");
             int buffer_len = ReadData(buffer);
@@ -1136,6 +1143,7 @@ int RemoteCameraHttp::GetResponse() {
             int buffer_size = buffer.size();
             if (buffer_len) {
               // Got some data
+              last_data = std::chrono::steady_clock::now();
 
               if (mode == MULTI_IMAGE) {
                 // Look for the boundary marker, determine content length using it's position
@@ -1146,6 +1154,14 @@ int RemoteCameraHttp::GetResponse() {
                   Debug(2, "Did not find end of image by pattern (crlf--) yet, content-length = %d", content_length);
                 }
               } // end if MULTI_IMAGE
+            } else if (mode == MULTI_IMAGE and !(format == JPEG and EndsWithJpegEoi((const char *)buffer, buffer_size))) {
+              // In a multipart stream ReadData() reports a closed connection as an error, so 0 is a
+              // select timeout: the camera has not finished the part. Wait for the rest like GetData() does.
+              if (zm_terminate or std::chrono::steady_clock::now() - last_data > FPSeconds(config.watch_max_delay)) {
+                Error("Timed out waiting for the end of the image");
+                return -1;
+              }
+              Debug(2, "Timeout waiting for the end of the image, %d bytes so far", buffer_size);
             } else {
               content_length = buffer_size;
               Debug(2, "Got end of image by closure, content-length = %d", content_length);

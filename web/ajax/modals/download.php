@@ -30,7 +30,8 @@ if (isset($_REQUEST['filter'])) {
 
 if ($filter) {
   if (isset($_REQUEST['MonitorId']) and is_array($_REQUEST['MonitorId'])) {
-    $filter->addTerm(array('attr' => 'Monitor', 'op' => 'IN', 'val' => implode(',', $_REQUEST['MonitorId']), 'cnj' => 'and'));
+    $monitor_ids = array_filter($_REQUEST['MonitorId'], function($id) { return is_scalar($id) and trim($id) !== ''; });
+    $filter->addTerm(array('attr' => 'Monitor', 'op' => 'IN', 'val' => count($monitor_ids) ? implode(',', $monitor_ids) : '0', 'cnj' => 'and'));
   }
   if (isset($_REQUEST['GroupId']) and is_array($_REQUEST['GroupId'])) {
     $monitor_ids = [];

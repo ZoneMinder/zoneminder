@@ -580,7 +580,12 @@ bool VideoStore::open() {
               Error("Could not allocate new audio stream");
             } else {
               audio_out_stream->time_base = audio_in_stream->time_base;
-              setup_resampler();
+              if (!setup_resampler()) {
+                Error("Failed to set up the audio resampler; recording without audio");
+                audio_out_stream = nullptr;
+                avcodec_free_context(&audio_out_ctx);
+                audio_out_codec = nullptr;
+              }
             }
           } // end fail to alloc audio_out_ctx
         } // codec opened
@@ -906,7 +911,8 @@ VideoStore::~VideoStore() {
     }
   }
 
-  if (audio_out_stream) {
+  if (audio_out_stream || audio_in_ctx || audio_out_ctx
+      || resample_ctx || fifo || converted_in_samples) {
     audio_in_codec = nullptr;
     if (audio_in_ctx) {
       //avcodec_close(audio_in_ctx);
@@ -919,18 +925,18 @@ VideoStore::~VideoStore() {
       avcodec_free_context(&audio_out_ctx);
     }
 
+    if (fifo) {
+      av_audio_fifo_free(fifo);
+      fifo = nullptr;
+    }
     if (resample_ctx) {
-      if (fifo) {
-        av_audio_fifo_free(fifo);
-        fifo = nullptr;
-      }
       swr_free(&resample_ctx);
     }
     if (converted_in_samples) {
       av_free(converted_in_samples);
       converted_in_samples = nullptr;
     }
-  } // end if audio_out_stream
+  } // end if audio was configured
 
   Debug(4, "free context");
   /* free the streams */

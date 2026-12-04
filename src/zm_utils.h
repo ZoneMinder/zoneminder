@@ -63,6 +63,8 @@ std::string Trim(const std::string &str, const std::string &char_set);
 // Replaces every byte that is not part of a well formed UTF-8 sequence with '?'
 std::string Utf8Sanitize(const std::string &str);
 inline std::string TrimSpaces(const std::string &str) { return Trim(str, " \t"); }
+// The first max_chars UTF-8 characters of str, never splitting one.
+std::string Utf8Truncate(const std::string &str, size_t max_chars);
 std::string ReplaceAll(std::string str, const std::string &old_value, const std::string &new_value);
 inline std::string ShellEscape(const std::string &str) {
   std::string result = "'";
@@ -197,6 +199,10 @@ std::string url_for_log(const std::string &url);
 // url_for_log() and the value of any Authorization or Proxy-Authorization
 // header (Basic carries user:password, only base64-encoded) replaced.
 std::string request_for_log(const std::string &request);
+// A monitor's Options string as it may be logged: the values of headers,
+// cookies and http_proxy (which carry credentials) and any entry mentioning
+// authorization are replaced with "<not logged>".
+std::string options_for_log(const std::string &options);
 
 std::string UriEncode(const std::string &value);
 // url with user:pass@ inserted after its scheme://, as stored (not encoded: a
@@ -213,7 +219,11 @@ class QueryParameter {
   explicit QueryParameter(std::string name) : name_(std::move(name)) {}
 
   const std::string &name() const { return name_; }
-  const std::string &firstValue() const { return values_[0]; }
+  // A parameter given without a value ("?token=") has no values: answer with an empty string.
+  const std::string &firstValue() const {
+    static const std::string empty;
+    return values_.empty() ? empty : values_[0];
+  }
 
   const std::vector<std::string> &values() const { return values_; }
   size_t size() const { return values_.size(); }

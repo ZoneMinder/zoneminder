@@ -64,10 +64,16 @@ class EventsController extends AppController {
     # containment test, which drops every event that spans the end of the
     # window -- with continuous recording that is most of them.
     $datetime_terms = array();
-    foreach ($conditions as $k=>$v) {
-      if ( 0 === strpos($k, 'DateTime') ) {
+    foreach ($conditions as $i=>$v) {
+      $k = $i;
+      # buildFilter() writes a list as array('DateTime' => list) under a numeric key.
+      if ( is_int($i) and is_array($v) and count($v) == 1 ) {
+        $k = key($v);
+        $v = current($v);
+      }
+      if ( is_string($k) and 0 === strpos($k, 'DateTime') ) {
         $datetime_terms[$k] = $v;
-        unset($conditions[$k]);
+        unset($conditions[$i]);
       }
     }
     if ($datetime_terms) {
@@ -176,7 +182,7 @@ class EventsController extends AppController {
       // with many event APIs. In future, we can
       // make a nice ZM_API_ITEMS_PER_PAGE for all pagination
       // API
-      // ICON: 2023-11-16: MontageReview now uses API and unless we specifiy a limit in params, there should be no limit
+      // ICON: 2023-11-16: MontageReview now uses API and unless we specify a limit in params, there should be no limit
       // TODO: Implement request based limits.
 
       'paramType' => 'querystring',
@@ -201,6 +207,20 @@ class EventsController extends AppController {
       }
       return false;
     };
+    # Tags.Id likewise: the key carries the operator, and a list sits under a numeric key. Asked
+    # before the Tag and TagId filters add their own Tags.Id condition and joins.
+    $references_tags = function($conds) use (&$references_tags) {
+      foreach ($conds as $key => $value) {
+        if (is_string($key) and preg_match('/^Tags\.Id(\s|$)/', $key)) {
+          return true;
+        }
+        if (is_array($value) and $references_tags($value)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    $filters_tags_id = $references_tags($conditions);
     if ($references_group($conditions)) {
       $settings['joins'] = array(
         array(
@@ -241,7 +261,7 @@ class EventsController extends AppController {
       }
       $settings['group'] = 'Event.Id';
     }
-    if (isset($conditions['Tags.Id'])) {
+    if ($filters_tags_id and $tag_filter_value === null) {
       $settings['joins'][] = [
         'table' => 'Events_Tags',
         'type'  => 'inner',
@@ -253,6 +273,8 @@ class EventsController extends AppController {
         'conditions' => ['Tags.Id = Events_Tags.TagId'],
       ];
       //$settings['contain'][] = 'Tag';
+      // A list or an operator can match several tags of one event, which would come back once per tag.
+      $settings['group'] = 'Event.Id';
     }
 
     $settings['conditions'] = array($conditions, $mon_options);
@@ -282,6 +304,7 @@ class EventsController extends AppController {
 
     $this->Paginator->settings = $settings;
     if ($this->request->query('limit') or $this->request->query('page')) {
+      $this->requireScalarSort();
       $events = $this->Paginator->paginate('Event');
     } else {
       $events = $this->Event->find('all', $settings);
@@ -295,6 +318,9 @@ class EventsController extends AppController {
         $events[$key]['Event']['MaxScoreFrameId'] = $this->getMaxScoreAlarmFrameId($value['Event']['Id']);
       }
       $events[$key]['Event']['FileSystemPath'] = $EventObj->Path();
+      if (isset($events[$key]['Monitor'])) {
+        $events[$key]['Monitor'] = $this->hideRowCredentials($events[$key]['Monitor']);
+      }
     }
 
     $this->set(compact('events'));
@@ -332,6 +358,7 @@ class EventsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
     $EventObj = new ZM\Event($event['Event']);
+    if (isset($event['Storage'])) $event['Storage'] = $this->hideStorageSecrets($event['Storage']);
     if (!$EventObj->canView()) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -370,6 +397,9 @@ class EventsController extends AppController {
     ZM\Debug(print_r($alarmFrame, true));
 
     $event['Event']['AlarmFrameId'] = $alarmFrame ? $alarmFrame['Frame']['FrameId'] : null;
+    if (isset($event['Monitor'])) {
+      $event['Monitor'] = $this->hideRowCredentials($event['Monitor']);
+    }
 
     $this->set(array(
       'event' => $event,
@@ -407,13 +437,9 @@ class EventsController extends AppController {
         $message = 'Saved';
         $id = $this->Event->id;
       } else {
-        $message = 'Error';
+        $message = $this->Event->validationErrors ? $this->Event->validationErrors : 'Error';
         $this->response->statusCode(400);
         $id = null;
-        // if there is a validation message, use it
-        if (!$this->Event->validates()) {
-          $message = $this->Event->validationErrors;
-        }
       }
       $this->set(array(
         'message' => $message,
@@ -534,7 +560,7 @@ class EventsController extends AppController {
 
     foreach ($this->params['named'] as $param_name => $value) {
       // Transform params into conditions
-      if ( preg_match('/^\s?interval\s?/i', $value) ) {
+      if ( is_string($value) and preg_match('/^\s?interval\s?/i', $value) ) {
         if (preg_match('/^[a-z0-9]+$/i', $param_name) !== 1) {
           throw new BadRequestException('Invalid field name: ' . $param_name);
         }

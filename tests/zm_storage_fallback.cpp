@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_config.h"
 #include "zm_storage.h"
 
 TEST_CASE("Storage::FallbackSql picks another real Storage row") {
@@ -25,6 +26,11 @@ TEST_CASE("Storage::FallbackSql picks another real Storage row") {
     REQUIRE(sql.find("FROM `Storage`") != std::string::npos);
     REQUIRE(sql.find("`Id` != 3") != std::string::npos);
     REQUIRE(sql.find("LIMIT 1") != std::string::npos);
+  }
+
+  SECTION("only picks an enabled storage area") {
+    REQUIRE(Storage::FallbackSql(3, 0).find("`Enabled`") != std::string::npos);
+    REQUIRE(Storage::FallbackSql(3, 7).find("`Enabled`") != std::string::npos);
   }
 
   SECTION("prefers storage on the monitor's server") {
@@ -41,4 +47,40 @@ TEST_CASE("Storage::NeedsFallback only triggers for a missing non zero id") {
   REQUIRE_FALSE(Storage::NeedsFallback(0, 0));  // schema default, use the default events path
   REQUIRE(Storage::NeedsFallback(5, 0));        // row missing, constructor reset the id
   REQUIRE_FALSE(Storage::NeedsFallback(5, 5));  // loaded fine
+}
+
+namespace {
+// Puts back the settings a test changed, even when a check fails
+struct EventsPathSettings {
+  std::string events = staticConfig.DIR_EVENTS;
+  std::string web = staticConfig.PATH_WEB;
+  ~EventsPathSettings() {
+    staticConfig.DIR_EVENTS = events;
+    staticConfig.PATH_WEB = web;
+  }
+};
+}  // namespace
+
+TEST_CASE("Storage with no row uses the whole of ZM_DIR_EVENTS") {
+  EventsPathSettings restore;
+
+  SECTION("an absolute path longer than a Storage row can hold") {
+    staticConfig.DIR_EVENTS = "/srv/dev-disk-by-uuid-0123456789abcdef0123456789abcdef0123/zoneminder/events";
+    REQUIRE(staticConfig.DIR_EVENTS.size() > 64);
+    Storage storage(0u);
+    REQUIRE(std::string(storage.Path()) == staticConfig.DIR_EVENTS);
+  }
+
+  SECTION("a relative path is put after ZM_PATH_WEB") {
+    staticConfig.PATH_WEB = "/usr/share/zoneminder/www";
+    staticConfig.DIR_EVENTS = "events";
+    Storage storage(0u);
+    REQUIRE(std::string(storage.Path()) == "/usr/share/zoneminder/www/events");
+  }
+
+  SECTION("a short absolute path is unchanged") {
+    staticConfig.DIR_EVENTS = "/var/cache/zoneminder/events";
+    Storage storage(0u);
+    REQUIRE(std::string(storage.Path()) == "/var/cache/zoneminder/events");
+  }
 }

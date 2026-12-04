@@ -31,21 +31,58 @@ App::uses('Model', 'Model');
  */
 class AppModel extends Model {
 
+  // Columns the model's beforeSave() sets itself, so a null or empty list sent for one is not refused.
+  public $serverSetColumns = array();
+
+  // A JSON true counted as 1 for a number column, but false became an empty string, which is not a number.
+  // Returns $value, with a boolean written as 1 or 0 when $field is a number column.
+  public function booleanAsNumber($field, $value) {
+    if (!is_bool($value)) return $value;
+    $schema = $this->schema();
+    if (isset($schema[$field]) and in_array($schema[$field]['type'], array('integer', 'biginteger', 'tinyinteger', 'smallinteger', 'float', 'decimal'))) {
+      return (int)$value;
+    }
+    return $value;
+  }
+
   // Check numbers, dates, enums and string lengths against the schema so bad input is a validation error, not a 500.
   public function beforeValidate($options = array()) {
     if (empty($this->data[$this->alias])) return true;
     $bits = array('tinyinteger' => 8, 'smallinteger' => 16, 'integer' => 32);
     foreach ($this->schema() as $field => $column) {
-      if (!isset($this->data[$this->alias][$field])) continue;
-      $value = $this->data[$this->alias][$field];
+      if (!is_array($this->data[$this->alias]) or !array_key_exists($field, $this->data[$this->alias])) continue;
+      $value = $this->booleanAsNumber($field, $this->data[$this->alias][$field]);
+      $this->data[$this->alias][$field] = $value;
       if (is_array($value) and $value) {
         // Cake would put the word Array in the insert and MySQL would answer with an unknown column.
         $this->invalidate($field, $field.' must be a single value');
         continue;
       }
-      if (!is_scalar($value) or $value === '') continue;
-      $value = (string)$value;
+      if ($value === null or $value === array()) {
+        // Cake saves null and an empty list as NULL, which a NOT NULL column refuses with a 500.
+        // Cake drops an empty primary key and empty created/modified/updated before the insert, and a
+        // server may fill a NOT NULL timestamp with the current time.
+        if (isset($column['null']) and !$column['null'] and $column['type'] != 'timestamp' and
+            $field != $this->primaryKey and !in_array($field, array('created', 'modified', 'updated')) and
+            !in_array($field, $this->serverSetColumns)) {
+          $this->invalidate($field, $field.' must not be empty');
+        }
+        continue;
+      }
+      if (!is_scalar($value)) continue;
       $type = $column['type'];
+      if ($value === '') {
+        // Cake sends '' as it is to a NOT NULL column, and MySQL refuses it as a number, a date or an enum.
+        // Cake drops an empty primary key and empty created/modified/updated before the insert.
+        if ($field != $this->primaryKey and !in_array($field, array('created', 'modified', 'updated')) and
+            isset($column['null']) and !$column['null'] and
+            (in_array($type, array('integer', 'biginteger', 'tinyinteger', 'smallinteger', 'float', 'decimal', 'datetime', 'timestamp', 'date'))
+             or strpos($type, 'enum(') === 0)) {
+          $this->invalidate($field, $field.' must not be empty');
+        }
+        continue;
+      }
+      $value = (string)$value;
       if (in_array($type, array('integer', 'biginteger', 'tinyinteger', 'smallinteger', 'float', 'decimal'))) {
         if (!is_numeric($value)) {
           $this->invalidate($field, $field.' must be a number');
@@ -86,6 +123,14 @@ class AppModel extends Model {
         }
       } else if ($type == 'string' and !empty($column['length'])) {
         if (mb_strlen($value) > $column['length']) $this->invalidate($field, $field.' must be at most '.$column['length'].' characters');
+      } else if ($type == 'boolean') {
+        // Cake writes any non-empty value except 0 as 1, so the text "false", "0.0" or "maybe" turned a flag on.
+        $word = strtolower($value);
+        if ($word === 'true' || $word === 'false') {
+          $this->data[$this->alias][$field] = $word === 'true' ? 1 : 0;
+        } else if ($value !== '' && $value !== '0' && $value !== '1') {
+          $this->invalidate($field, $field.' must be true or false');
+        }
       } else if (strpos($type, 'enum(') === 0) {
         preg_match_all("/'((?:[^']|'')*)'/", $type, $m);
         $allowed = array_map(function($v) { return str_replace("''", "'", $v); }, $m[1]);

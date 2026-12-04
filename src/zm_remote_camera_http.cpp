@@ -119,9 +119,16 @@ void RemoteCameraHttp::Initialise() {
     Debug( 2, "Request: %s", request_for_log(request).c_str() );
   }
 
-  if ( !timeout.tv_sec ) {
-    timeout.tv_sec = config.http_timeout/1000;
-    timeout.tv_usec = (config.http_timeout%1000)*1000;
+  if ( !timeout.tv_sec && !timeout.tv_usec ) {
+    // The Options page accepts 0, which made every select() a pure poll, so a
+    // camera that was not instantly ready was dropped and reconnected in a loop.
+    int http_timeout = config.http_timeout;
+    if ( http_timeout < 100 ) {
+      Warning("ZM_HTTP_TIMEOUT is %d ms, using 2500", http_timeout);
+      http_timeout = 2500;
+    }
+    timeout.tv_sec = http_timeout/1000;
+    timeout.tv_usec = (http_timeout%1000)*1000;
   }
 
   int max_size = width*height*colours;
@@ -206,10 +213,18 @@ int RemoteCameraHttp::Disconnect() {
 
 int RemoteCameraHttp::SendRequest() {
   Debug(2, "Sending request: %s", request_for_log(request).c_str());
-  if ( write(sd, request.data(), request.length()) < 0 ) {
-    Error("Can't write: %s", strerror(errno));
-    Disconnect();
-    return -1;
+  const size_t request_length = request.length();
+  size_t bytes_sent = 0;
+  while ( bytes_sent < request_length ) {
+    ssize_t sent = write(sd, request.data() + bytes_sent, request_length - bytes_sent);
+    if ( sent < 0 && errno == EINTR )
+      continue;
+    if ( sent <= 0 ) {
+      Error("Can't write: %s", strerror(errno));
+      Disconnect();
+      return -1;
+    }
+    bytes_sent += static_cast<size_t>(sent);
   }
   format = UNDEF;
   state = HEADER;
@@ -354,6 +369,20 @@ bool RemoteCameraHttp::IsBoundaryLine(const char *line, const char *boundary, si
   return dashes >= 2 && strncasecmp(line + dashes, boundary, len) == 0;
 }
 
+const char *RemoteCameraHttp::FindPartEnd(const char *data, size_t size, const char *boundary, size_t len) {
+  for (size_t i = 0; i + 4 <= size; i++) {
+    if (data[i] != '\r' || data[i+1] != '\n') continue;
+    const size_t line = i + 2;
+    size_t dashes = 0;
+    while (line + dashes < size && data[line + dashes] == '-') dashes++;
+    if (dashes < 2) continue;
+    const size_t text = line + dashes;
+    const size_t available = std::min(len, size - text);
+    if (strncasecmp(data + text, boundary, available) == 0) return data + i;
+  }
+  return nullptr;
+}
+
 std::string RemoteCameraHttp::QuoteRegex(const std::string &text) {
   std::string quoted;
   for (const char c : text) {
@@ -387,6 +416,12 @@ int RemoteCameraHttp::ParseContentLength(const char *text, unsigned long long im
   const unsigned long long length = strtoull(text, &end, 10);
   if (errno == ERANGE or length > max_length) return -1;
   return static_cast<int>(length);
+}
+
+// True when the data ends with a JPEG end-of-image marker, ignoring trailing line breaks.
+static bool EndsWithJpegEoi(const char *data, int size) {
+  while (size > 0 and (data[size-1] == '\r' or data[size-1] == '\n')) size--;
+  return size >= 2 and (unsigned char)data[size-2] == 0xff and (unsigned char)data[size-1] == 0xd9;
 }
 
 int RemoteCameraHttp::GetResponse() {
@@ -1110,6 +1145,7 @@ int RemoteCameraHttp::GetResponse() {
         } else {
           // Read until we find the end of image or the stream closes.
           const TimePoint empty_start = std::chrono::steady_clock::now();
+          TimePoint last_data = empty_start;
           while (!content_length && !zm_terminate) {
             Debug(4, "!content_length, ReadData");
             int buffer_len = ReadData(buffer);
@@ -1121,16 +1157,25 @@ int RemoteCameraHttp::GetResponse() {
             int buffer_size = buffer.size();
             if (buffer_len) {
               // Got some data
+              last_data = std::chrono::steady_clock::now();
 
               if (mode == MULTI_IMAGE) {
                 // Look for the boundary marker, determine content length using it's position
-                if (const char *start_ptr = (char *)memstr( (char *)buffer, "\r\n--", buffer_size)) {
+                if (const char *start_ptr = FindPartEnd((char *)buffer, buffer_size, content_boundary + 2, content_boundary_len - 2)) {
                   content_length = start_ptr - (char *)buffer;
                   Debug(2, "Got end of image by pattern (crlf--), content-length = %d", content_length);
                 } else {
                   Debug(2, "Did not find end of image by pattern (crlf--) yet, content-length = %d", content_length);
                 }
               } // end if MULTI_IMAGE
+            } else if (mode == MULTI_IMAGE and !(format == JPEG and EndsWithJpegEoi((const char *)buffer, buffer_size))) {
+              // In a multipart stream ReadData() reports a closed connection as an error, so 0 is a
+              // select timeout: the camera has not finished the part. Wait for the rest like GetData() does.
+              if (zm_terminate or std::chrono::steady_clock::now() - last_data > FPSeconds(config.watch_max_delay)) {
+                Error("Timed out waiting for the end of the image");
+                return -1;
+              }
+              Debug(2, "Timeout waiting for the end of the image, %d bytes so far", buffer_size);
             } else {
               content_length = buffer_size;
               Debug(2, "Got end of image by closure, content-length = %d", content_length);

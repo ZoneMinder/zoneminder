@@ -91,6 +91,16 @@ std::string Trim(const std::string &str, const std::string &char_set) {
   return str.substr(start_pos, end_pos - start_pos + 1);
 }
 
+std::string Utf8Truncate(const std::string &str, size_t max_chars) {
+  size_t chars = 0;
+  for (size_t i = 0; i < str.size(); i++) {
+    // Count lead bytes; continuation bytes are 10xxxxxx
+    if ((static_cast<unsigned char>(str[i]) & 0xC0) != 0x80 && ++chars > max_chars)
+      return str.substr(0, i);
+  }
+  return str;
+}
+
 std::string ReplaceAll(std::string str, const std::string &old_value, const std::string &new_value) {
   if (old_value.empty())
     return str;
@@ -511,6 +521,9 @@ std::string UriEncode(const std::string &value) {
 // at its last '@', so a password with a raw '@' in it works; ending at the
 // first one would leave the rest of that password in the masked url. An '@'
 // in the path or query is not userinfo.
+// A password can also hold a raw '/', '?' or '#'. That is assumed when there is
+// no '@' before the first of them and user:... is not host:port, and the
+// userinfo then runs to the following '@'.
 static std::size_t userinfo_end(const std::string &url) {
   std::size_t scheme_at = url.find("://");
   std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
@@ -518,8 +531,23 @@ static std::size_t userinfo_end(const std::string &url) {
   if (end == std::string::npos) end = url.size();
   if (end == start) return std::string::npos;
   std::size_t at_at = url.rfind('@', end - 1);
-  if (at_at == std::string::npos or at_at < start) return std::string::npos;
-  return at_at;
+  if (at_at != std::string::npos and at_at >= start) return at_at;
+
+  if (end == url.size() or url[start] == '[') return std::string::npos;
+  std::size_t colon_at = url.find(':', start);
+  if (colon_at >= end) return std::string::npos;
+  const std::size_t port_length = end - colon_at - 1;
+  if (scheme_at == std::string::npos and port_length == 0) return std::string::npos;
+  if (port_length >= 1 and port_length <= 5 and url.find_first_not_of("0123456789", colon_at + 1) >= end)
+    return std::string::npos;
+  at_at = url.find('@', end);
+  if (at_at == std::string::npos or url.find_first_of(" \t\r\n", start) < at_at) return std::string::npos;
+  // Further raw '@'s of the same password
+  std::size_t authority_end = url.find_first_of("/?# \t\r\n", at_at + 1);
+  if (authority_end == std::string::npos) authority_end = url.size();
+  at_at = url.rfind('@', authority_end - 1);
+  const unsigned char host = at_at + 1 < url.size() ? url[at_at + 1] : 0;
+  return (std::isalnum(host) or host == '[') ? at_at : std::string::npos;
 }
 
 std::string UrlWithCredentials(const std::string &url, const std::string &user, const std::string &pass) {
@@ -634,32 +662,18 @@ std::string remove_authentication(const std::string &url) {
   if (at_at == std::string::npos) {
     return url;
   }
-  std::string result;
-  std::size_t password_at = url.rfind(":", at_at);
-
-  if (password_at == std::string::npos) {
-    // no : means no http:// either so something like username@192.168.1.1
-    result = url.substr(at_at+1);
-  } else if (url[password_at+1] == '/') {
-    // no password, something like http://username@192.168.1.1
-    result = url.substr(0, password_at+3) + url.substr(at_at+1);
-  } else {
-    std::size_t username_at = url.rfind("/", password_at);
-    if (username_at == std::string::npos) {
-      // Something like username:password@192.168.1.1
-      result = url.substr(at_at+1);
-    } else {
-      // have username and password, something like http://username:password@192.168.1.1/
-      result = url.substr(0, username_at+1) + url.substr(at_at+1);
-    }
-  }
-  return result;
+  // Keep the scheme and everything after the userinfo
+  std::size_t scheme_at = url.find("://");
+  std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
+  return url.substr(0, start) + url.substr(at_at + 1);
 }
 
 std::string url_for_log(const std::string &url) {
-  std::size_t query_at = url.find('?');
-  if (query_at == std::string::npos) return remove_authentication(url);
-  return remove_authentication(url.substr(0, query_at)) + "?...";
+  // The userinfo goes first: a password with a raw '?' in it would be split there
+  const std::string bare = remove_authentication(url);
+  std::size_t query_at = bare.find('?');
+  if (query_at == std::string::npos) return bare;
+  return bare.substr(0, query_at) + "?...";
 }
 
 std::string request_for_log(const std::string &request) {
@@ -690,6 +704,30 @@ std::string request_for_log(const std::string &request) {
     }
     out += line + request.substr(end, next - end);
     start = next;
+  }
+  return out;
+}
+
+std::string options_for_log(const std::string &options) {
+  std::string out;
+  out.reserve(options.size());
+  std::size_t start = 0;
+  while (start < options.size()) {
+    std::size_t sep = options.find_first_of(kOptionSeparators, start);
+    std::size_t end = (sep == std::string::npos) ? options.size() : sep;
+    std::string entry = options.substr(start, end - start);
+    std::size_t eq = entry.find('=');
+    std::string key = (eq == std::string::npos) ? "" : StringToLower(TrimSpaces(entry.substr(0, eq)));
+    if (key == "headers" or key == "cookies" or key == "http_proxy") {
+      out += entry.substr(0, eq + 1) + "<not logged>";
+    } else if (StringToLower(entry).find("authorization") != std::string::npos) {
+      out += "<not logged>";
+    } else {
+      out += entry;
+    }
+    if (sep == std::string::npos) break;
+    out += options[sep];
+    start = sep + 1;
   }
   return out;
 }

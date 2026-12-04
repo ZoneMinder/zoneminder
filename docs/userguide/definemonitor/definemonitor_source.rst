@@ -105,7 +105,7 @@ Listed below are the parameters unique to Remote Source. Please also see :ref:`c
 
 - **Username**: Enter username of remote device if one is needed for authentication.
 - **Password**: Enter password of remote device if one is needed for authentication.
-- **Protocol**: Choices are currently HTTP and RTSP. Before RTSP became the industry standard, many IP cameras streamed directly from their web interface using HTTP. If the IP camera does not speak RTSP then choose HTTP here. *If the camera does speak RTSP then change your source type to FFmpeg instead of selecting RTSP here.* The Remote -> RTSP method is no longer being maintained and may be removed in the future.
+- **Protocol**: HTTP is the only choice for a new monitor. Many IP cameras stream mjpeg or snapshot JPEG directly from their web interface using HTTP. *If the camera speaks RTSP, set the source type to FFmpeg instead.* ZoneMinder's own Remote -> RTSP method has been removed. A monitor that was saved with it still shows RTSP, marked Removed, so that opening it does not change it silently.
 - **Method**: Choices are currently Simple and Regexp. Simple is the default and preferred method. Methods related to RTSP have been removed, please use FFmpeg for RTSP streaming support.
 
 Example URL for Remote Source Type: ``http://username:password@hostname.com:port/videoMain``

@@ -800,42 +800,43 @@ function getDelConfirmModal(key, title, formName=null) {
 
 window.addEventListener( 'DOMContentLoaded', checkSize );
 
-function convertLabelFormat(LabelFormat, monitorName) {
-  //convert label format from strftime to moment's format (modified from
-  //https://raw.githubusercontent.com/benjaminoakes/moment-strftime/master/lib/moment-strftime.js
-  //added %f and %N below (TODO: add %Q)
-  var replacements = {
-    'a': 'ddd',
-    'A': 'dddd',
-    'b': 'MMM',
-    'B': 'MMMM',
-    'd': 'DD',
-    'e': 'D',
-    'F': 'YYYY-MM-DD',
+// Render a monitor's label format, a strftime pattern such as "%N - %d/%m/%y %H:%M:%S", for a luxon
+// DateTime the way zmc draws it on the frame. Each %X is formatted on its own and everything else is
+// copied as is, so letters and apostrophes in the literal text or the monitor name are never read as
+// luxon tokens (luxon 3.4 has no way to print an apostrophe from a format string).
+function formatLabel(LabelFormat, monitorName, dt) {
+  const tokens = {
+    'a': 'ccc',
+    'A': 'cccc',
+    'b': 'LLL',
+    'B': 'LLLL',
+    'd': 'dd',
+    'e': 'd',
+    'F': 'yyyy-MM-dd',
     'H': 'HH',
     'I': 'hh',
-    'j': 'DDDD',
+    'j': 'ooo',
     'k': 'H',
     'l': 'h',
     'm': 'MM',
     'M': 'mm',
-    'p': 'A',
-    'r': 'hh:mm:ss A',
+    'p': 'a',
+    'r': 'hh:mm:ss a',
     'S': 'ss',
     'u': 'E',
-    'w': 'd',
     'W': 'WW',
-    'y': 'YY',
-    'Y': 'YYYY',
-    'z': 'ZZ',
-    'Z': 'z',
-    'f': 'SS'};
-  const lit = (s) => s ? '[' + s.replace(/[\[\]]/g, '') + ']' : '';
-  return LabelFormat.replace(/%(.)|([^%]+)|%$/g, (m, k, t) => {
-    if (t !== undefined) return lit(t);
-    if (k === 'N') return lit(monitorName);
-    if (k === '%') return '[%]';
-    return replacements[k] !== undefined ? replacements[k] : lit(m);
+    'y': 'yy',
+    'Y': 'yyyy',
+    'z': 'ZZZ',
+    'Z': 'ZZZZ'};
+  return LabelFormat.replace(/%(.)|%$/g, (m, k) => {
+    if (k === 'N') return monitorName;
+    if (k === '%') return '%';
+    // strftime counts Sunday as 0, luxon as 7
+    if (k === 'w') return String(dt.weekday % 7);
+    // zmc's %f is hundredths of a second
+    if (k === 'f') return String(Math.floor(dt.millisecond / 10)).padStart(2, '0');
+    return tokens[k] !== undefined ? dt.toFormat(tokens[k]) : m;
   });
 }
 
@@ -852,44 +853,24 @@ function addVideoTimingTrack(video, LabelFormat, monitorName, duration, startTim
     return;
   }
 
-  var labelFormat = convertLabelFormat(LabelFormat, monitorName);
-  startTime = moment(startTime);
+  // StartDateTime is the server's wall clock as 'yyyy-MM-dd HH:mm:ss'. English names match the label zmc
+  // draws on the frame.
+  const opts = {zone: serverTimeZone(), locale: 'en-US'};
+  let cueTime = DateTime.fromSQL(startTime, opts);
+  if (!cueTime.isValid) cueTime = DateTime.fromISO(startTime, opts);
 
   // In Video.js 8, we need to add cues using the addCue method
   for (let i = 0; i <= duration; i++) {
-    var cue = new VTTCue(i, i + 1, startTime.format(labelFormat));
+    var cue = new VTTCue(i, i + 1, formatLabel(LabelFormat, monitorName, cueTime));
     cue.id = i;
     try {
       track.addCue(cue);
     } catch (e) {
       console.warn('Failed to add cue:', e);
     }
-    startTime.add(1, 's');
+    cueTime = cueTime.plus({seconds: 1});
   }
 }
-/*
-var labelFormat = convertLabelFormat(LabelFormat, monitorName);
-var webvttformat = 'HH:mm:ss.SSS', webvttdata="WEBVTT\n\n";
-
-startTime = moment(startTime);
-
-var seconds = moment({s:0}), endduration = moment({s:duration});
-while(seconds.isBefore(endduration)){
-  webvttdata += seconds.format(webvttformat) + " --> ";
-  seconds.add(1,'s');
-  webvttdata += seconds.format(webvttformat) + "\n";
-  webvttdata += startTime.format(labelFormat) + "\n\n";
-  startTime.add(1, 's');
-}
-var track = document.createElement('track');
-track.kind = "captions";
-track.srclang = "en";
-track.label = "English";
-track['default'] = true;
-track.src = 'data:plain/text;charset=utf-8,'+encodeURIComponent(webvttdata);
-video.appendChild(track);
-}
-*/
 
 var resizeTimer;
 
@@ -1632,7 +1613,27 @@ function formatDateTime(date) {
 // the /ws websocket under it, at /api, but the natural thing to enter is the server
 // address, so "http://host:1984" and "http://host:1984/api" both work.
 function go2rtcApiUrl(path) {
+  // A password may hold characters that end a URL's authority (#, ?, / or \), which
+  // new URL() rejects or reads as the start of the path, query or fragment. Credentials
+  // come before the last "@", so split them off and let the URL setters encode them.
+  // Trade-off: an "@" after the authority (in a path or query) is read as the end of
+  // the credentials, which is unlikely for an API base and ambiguous with a "/" in a password.
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(path);
+  let credentials = null;
+  if (scheme) {
+    const rest = path.slice(scheme[0].length);
+    const at = rest.lastIndexOf('@');
+    if (at !== -1) {
+      credentials = rest.slice(0, at);
+      path = scheme[0] + rest.slice(at + 1);
+    }
+  }
   const url = new URL(path);
+  if (credentials !== null) {
+    const colon = credentials.indexOf(':');
+    url.username = colon === -1 ? credentials : credentials.slice(0, colon);
+    url.password = colon === -1 ? '' : credentials.slice(colon + 1);
+  }
   // Build the path in one go: a URL's pathname is never empty, so stripping the
   // slash from "/" and appending to it would give "//api".
   let pathname = url.pathname.replace(/\/+$/, '');
@@ -1646,6 +1647,13 @@ function go2rtcApiUrl(path) {
 // RTSP2Web is behind a reverse proxy, so the suffix is appended to the base path
 // rather than replacing it, the way zmc talks to RTSP2Web.
 function rtsp2webUrl(base, suffix) {
+  // The credentials are dropped below. A password may hold characters (#, ? or /) that
+  // new URL() rejects, so cut them off before parsing. They end at the last "@".
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(base);
+  if (scheme) {
+    const rest = base.slice(scheme[0].length);
+    base = scheme[0] + rest.slice(rest.lastIndexOf('@') + 1);
+  }
   const url = new URL(base);
   // Build the path in one go: a URL's pathname is never empty, so stripping the
   // slash from "/" and appending to it would give "//stream".
@@ -2844,7 +2852,7 @@ function handleTouchActionGeneral(action, evt) {
   }
 }
 
-/* Processing any key press*/
+/* Processing any key press */
 function handleKeydownGeneral(evt) {
   if (isLightboxOpen()) return;
   const target = evt.target;
@@ -2863,6 +2871,51 @@ function handleKeydownGeneral(evt) {
       submitThisForm();
     }
   }
+
+  // Handle Left/Right arrow navigation for visible replay controls in zone view
+  if (currentView == 'zone') {
+    if (evt.code === "ArrowRight" || evt.code === "ArrowLeft") {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
+      const controls = document.getElementById('replayControls');
+      if (controls && isElementReallyVisible(controls)) {
+        evt.preventDefault();
+        zoneObjectSize_stepReplay(evt.code === "ArrowRight" ? 1 : -1);
+      }
+    }
+  }
+}
+
+//Checks whether an element is visually rendered and at least partially within the viewport.
+function isElementReallyVisible(el) {
+  if (!el) return false;
+
+  // 1. Check CSS visibility (display: none, visibility: hidden, opacity: 0)
+  if (typeof el.checkVisibility === 'function') {
+    if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) {
+      return false;
+    }
+  }
+
+  // 2. Check element dimensions and viewport intersection
+  const rect = el.getBoundingClientRect();
+
+  // Element has zero width or height
+  if (rect.width === 0 || rect.height === 0) {
+    return false;
+  }
+
+  // Check if the element is completely outside the viewport
+  const windowHeight = window.innerHeight || document.documentElement.clientHeight;
+  const windowWidth = window.innerWidth || document.documentElement.clientWidth;
+
+  const isInViewport = (
+    rect.top < windowHeight &&
+    rect.bottom > 0 &&
+    rect.left < windowWidth &&
+    rect.right > 0
+  );
+
+  return isInViewport;
 }
 
 function handleMouseover(evt) {

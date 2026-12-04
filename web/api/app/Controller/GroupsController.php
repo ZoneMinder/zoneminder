@@ -27,9 +27,16 @@ class GroupsController extends AppController {
   }
 
   # Group membership decides per-monitor access, so require edit on every monitor moved.
+  # Groups_Monitors has a foreign key to Monitors, so a monitor id that matches no row is
+  # refused here instead of by MySQL as a 500.
   private function requireMembershipEdit($monitorIds) {
-    if (!ZM\Group::canEditMembership(array_map('intval', $monitorIds))) {
+    $monitorIds = array_unique(array_map('intval', $monitorIds));
+    if (!ZM\Group::canEditMembership($monitorIds)) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
+    }
+    if ($monitorIds and $this->Group->Monitor->find('count', array(
+        'conditions' => array('Monitor.Id' => $monitorIds), 'recursive' => -1)) != count($monitorIds)) {
+      throw new NotFoundException(__('Invalid monitor'));
     }
   }
 
@@ -63,6 +70,9 @@ class GroupsController extends AppController {
       $group['Monitor'] = array_values(array_filter($group['Monitor'], function($m) use ($allowed, $deleted) {
         return !isset($deleted[$m['Id']]) and ($allowed === null or in_array($m['Id'], $allowed));
       }));
+      foreach ($group['Monitor'] as $key => $m) {
+        $group['Monitor'][$key] = $this->hideRowCredentials($m);
+      }
     }
     return $groups;
   }
@@ -171,6 +181,7 @@ class GroupsController extends AppController {
         return;
       } else {
         ZM\Error("Failed to save Group");
+        $this->response->statusCode(400);
         $this->set(array(
           'message' => $this->Group->validationErrors ? $this->Group->validationErrors : 'Error',
           'id' => null,
@@ -212,7 +223,7 @@ class GroupsController extends AppController {
         unset($this->request->data['MonitorIds']);
         if ( isset($this->request->data['Group']) and is_array($this->request->data['Group']) ) unset($this->request->data['Group']['MonitorIds']);
       }
-      $newIds = $this->requestAssociatedIds('Group', 'Monitor');
+      $newIds = $this->requestAssociatedIds('Group', 'Monitor', true);
       if ($newIds !== null) {
         $oldIds = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($id));
         $moved = array_merge(array_diff($oldIds, $newIds), array_diff($newIds, $oldIds));
@@ -233,11 +244,8 @@ class GroupsController extends AppController {
 			if ( $this->Group->save($this->request->data) ) {
         $message = 'Saved';
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if ( !$this->Group->validates() ) {
-          $message = $this->Group->validationErrors;
-        }
+        $message = $this->Group->validationErrors ? $this->Group->validationErrors : 'Error';
+        $this->response->statusCode(400);
 			}
 		} # end if post/put
 
@@ -275,15 +283,19 @@ class GroupsController extends AppController {
     $group = new ZM\Group($id);
     $this->requireMembershipEdit($group->MonitorIds());
     # Children move up to this group's parent, as deleting one in the web ui does.
-    dbQuery('UPDATE `Groups` SET `ParentId`=? WHERE `ParentId`=?', array($group->ParentId(), $id));
+    $ds = $this->Group->getDataSource();
+    $ds->begin();
+    $this->Group->query('UPDATE `Groups` SET `ParentId`=? WHERE `ParentId`=?', array($group->ParentId(), $id));
 
 		if ( $this->Group->delete() ) {
+      $ds->commit();
       $this->set(array(
         'message' => 'Deleted',
         '_serialize' => array('message'),
       ));
       return;
 		} else {
+      $ds->rollback();
       throw new InternalErrorException(__('The group could not be deleted.'));
 		}
   } // end function delete

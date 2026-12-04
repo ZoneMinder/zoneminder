@@ -118,7 +118,7 @@ if ( open( my $PID, '>', ZM_AUDIT_PID ) ) {
   print( $PID $$ );
   close($PID);
 } else {
-  Error('Can\'t open pid file at '.ZM_PID);
+  Error('Can\'t open pid file at '.ZM_AUDIT_PID.": $!");
 }
 
 sub HupHandler {
@@ -533,6 +533,12 @@ MAIN: while( $loop ) {
               Debug("$$Event{Id} found in secondary lookup.");
               next;
             }
+            if ( ZoneMinder::Event::is_fallback_id($fs_event_id) ) {
+              # zmc recorded it without a row because the insert failed. It is video
+              # we want, not an orphan, so leave it for zmrecover.pl to add.
+              Warning("Filesystem event $fs_event_id at $$Event{Path} was recorded without a database row. Run zmrecover.pl to add it.");
+              next;
+            }
             my $age = $Event->age();
 
             if ( $age and ($age > $Config{ZM_AUDIT_MIN_AGE}) ) {
@@ -760,9 +766,9 @@ if ( $level > 1 ) {
   $cleaned = 0;
   Debug("Checking for Events with no Frames");
   my $selectEmptyEventsSql = 'SELECT `E`.`Id` AS `Id`, `E`.`StartDateTime`, `E`.`Archived`, `F`.`EventId` FROM `Events` AS E LEFT JOIN `Frames` AS F ON (`E`.`Id` = `F`.`EventId`)
-    WHERE isnull(`F`.`EventId`) AND now() - interval '.$Config{ZM_AUDIT_MIN_AGE}.' second > `E`.`StartDateTime`';
+    WHERE isnull(`F`.`EventId`) AND now() - interval '.$Config{ZM_AUDIT_MIN_AGE}.' second > `E`.`StartDateTime`'.($monitor_id ? ' AND `E`.`MonitorId`=?' : '');
   if ( my $selectEmptyEventsSth = $dbh->prepare_cached( $selectEmptyEventsSql ) ) {
-    if ( $res = $selectEmptyEventsSth->execute() ) {
+    if ( $res = $selectEmptyEventsSth->execute($monitor_id ? $monitor_id : ()) ) {
       while( my $event = $selectEmptyEventsSth->fetchrow_hashref() ) {
         aud_print("Found empty event with no frame records '$event->{Id}' at $$event{StartDateTime}");
         if ($$event{Archived}) {
@@ -789,10 +795,12 @@ if ( $level > 1 ) {
   $cleaned = 0;
   Debug('Checking for Orphaned Frames');
   my $selectOrphanedFramesSql = 'SELECT DISTINCT `EventId` FROM `Frames`
-    WHERE (SELECT COUNT(*) FROM `Events` WHERE `Events`.`Id`=`EventId`)=0';
+    WHERE (SELECT COUNT(*) FROM `Events` WHERE `Events`.`Id`=`EventId`)=0
+      AND `EventId` < ?';
   my $selectOrphanedFramesSth = $dbh->prepare_cached( $selectOrphanedFramesSql )
     or Fatal("Can't prepare '$selectOrphanedFramesSql': ".$dbh->errstr());
-  $res = $selectOrphanedFramesSth->execute()
+  # Rows under a fallback id belong to an event zmrecover.pl has yet to add
+  $res = $selectOrphanedFramesSth->execute(ZoneMinder::Event::FALLBACK_ID_MIN())
     or Fatal("Can't execute: ".$selectOrphanedFramesSth->errstr());
   while( my $frame = $selectOrphanedFramesSth->fetchrow_hashref() ) {
     aud_print("Found orphaned frame records for event '$frame->{EventId}'");
@@ -809,10 +817,11 @@ if ( $level > 1 ) {
   $cleaned = 0;
   Debug('Checking for Orphaned Stats');
   my $selectOrphanedStatsSql = 'SELECT DISTINCT `EventId` FROM `Stats`
-    WHERE `EventId` NOT IN (SELECT `Id` FROM `Events`)';
+    WHERE `EventId` NOT IN (SELECT `Id` FROM `Events`)
+      AND `EventId` < ?';
   my $selectOrphanedStatsSth = $dbh->prepare_cached( $selectOrphanedStatsSql )
     or Fatal("Can't prepare '$selectOrphanedStatsSql': ".$dbh->errstr());
-  $res = $selectOrphanedStatsSth->execute()
+  $res = $selectOrphanedStatsSth->execute(ZoneMinder::Event::FALLBACK_ID_MIN())
     or Fatal("Can't execute: ".$selectOrphanedStatsSth->errstr());
   while( my $stat = $selectOrphanedStatsSth->fetchrow_hashref() ) {
     aud_print("Found orphaned statistic records for event '$stat->{EventId}'");
@@ -831,10 +840,11 @@ if ( $level > 1 ) {
   Debug('Checking for Orphaned Event Data');
   my $selectOrphanedEventDataSql = 'SELECT DISTINCT `EventId` FROM `Event_Data`
     WHERE `EventId` IS NOT NULL
-      AND `EventId` NOT IN (SELECT `Id` FROM `Events`)';
+      AND `EventId` NOT IN (SELECT `Id` FROM `Events`)
+      AND `EventId` < ?';
   my $selectOrphanedEventDataSth = $dbh->prepare_cached( $selectOrphanedEventDataSql )
     or Fatal("Can't prepare '$selectOrphanedEventDataSql': ".$dbh->errstr());
-  $res = $selectOrphanedEventDataSth->execute()
+  $res = $selectOrphanedEventDataSth->execute(ZoneMinder::Event::FALLBACK_ID_MIN())
     or Fatal("Can't execute: ".$selectOrphanedEventDataSth->errstr());
   while( my $event_data = $selectOrphanedEventDataSth->fetchrow_hashref() ) {
     aud_print("Found orphaned event data records for event '$event_data->{EventId}'");
@@ -912,22 +922,23 @@ if ( $level > 1 ) {
     } else {
       # Time of record
 
-      # 7 days is invalid.  We need to remove the s
-      if ( $Config{ZM_LOG_DATABASE_LIMIT} =~ /^(.*)s$/ ) {
-        $Config{ZM_LOG_DATABASE_LIMIT} = $1;
+      my $log_interval = logLimitInterval($Config{ZM_LOG_DATABASE_LIMIT});
+      if (!defined $log_interval) {
+        Warning("ZM_LOG_DATABASE_LIMIT '$Config{ZM_LOG_DATABASE_LIMIT}' is not a number of rows or '<n> <unit>', not pruning logs by time");
+      } else {
+        my $deleted_rows;
+        do {
+          my $deleteLogByTimeSql =
+          'DELETE FROM `Logs`
+          WHERE `Level` != ? AND `TimeKey` < unix_timestamp(now() - interval '.$log_interval.') LIMIT 10';
+          my $deleteLogByTimeSth = $dbh->prepare_cached( $deleteLogByTimeSql )
+            or Fatal("Can't prepare '$deleteLogByTimeSql': ".$dbh->errstr());
+          $res = $deleteLogByTimeSth->execute($audit_level)
+            or Fatal("Can't execute: ".$deleteLogByTimeSth->errstr());
+          $deleted_rows = $deleteLogByTimeSth->rows();
+          aud_print("Deleted $deleted_rows log table entries by time");
+        } while ( $deleted_rows );
       }
-      my $deleted_rows;
-      do {
-        my $deleteLogByTimeSql =
-        'DELETE FROM `Logs`
-        WHERE `Level` != ? AND `TimeKey` < unix_timestamp(now() - interval '.$Config{ZM_LOG_DATABASE_LIMIT}.') LIMIT 10';
-        my $deleteLogByTimeSth = $dbh->prepare_cached( $deleteLogByTimeSql )
-          or Fatal("Can't prepare '$deleteLogByTimeSql': ".$dbh->errstr());
-        $res = $deleteLogByTimeSth->execute($audit_level)
-          or Fatal("Can't execute: ".$deleteLogByTimeSth->errstr());
-        $deleted_rows = $deleteLogByTimeSth->rows();
-        aud_print("Deleted $deleted_rows log table entries by time");
-      } while ( $deleted_rows );
     }
   } # end if ZM_LOG_DATABASE_LIMIT
 
@@ -955,17 +966,21 @@ if ( $level > 1 ) {
       }
     } else {
       # Time of record
-      $audit_limit =~ s/s$//;
-      my $deleted_rows;
-      do {
-        my $del_sth = $dbh->prepare_cached(
-          'DELETE FROM `Logs` WHERE `Level` = ? AND `TimeKey` < unix_timestamp(now() - interval '.$audit_limit.') LIMIT 10')
-          or Fatal("Can't prepare audit log time delete: ".$dbh->errstr());
-        $res = $del_sth->execute($audit_level)
-          or Fatal("Can't execute audit log time delete: ".$del_sth->errstr());
-        $deleted_rows = $del_sth->rows();
-        aud_print("Deleted $deleted_rows audit log entries by time");
-      } while ( $deleted_rows );
+      my $audit_interval = logLimitInterval($audit_limit);
+      if (!defined $audit_interval) {
+        Warning("ZM_LOG_AUDIT_DATABASE_LIMIT '$audit_limit' is not a number of rows or '<n> <unit>', not pruning audit logs by time");
+      } else {
+        my $deleted_rows;
+        do {
+          my $del_sth = $dbh->prepare_cached(
+            'DELETE FROM `Logs` WHERE `Level` = ? AND `TimeKey` < unix_timestamp(now() - interval '.$audit_interval.') LIMIT 10')
+            or Fatal("Can't prepare audit log time delete: ".$dbh->errstr());
+          $res = $del_sth->execute($audit_level)
+            or Fatal("Can't execute audit log time delete: ".$del_sth->errstr());
+          $deleted_rows = $del_sth->rows();
+          aud_print("Deleted $deleted_rows audit log entries by time");
+        } while ( $deleted_rows );
+      }
     }
   } # end if ZM_LOG_AUDIT_DATABASE_LIMIT
 

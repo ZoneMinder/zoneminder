@@ -115,6 +115,8 @@ function isDefaultPasswordChangePost() {
 function passwordProblem($password) {
   if (!is_string($password) or ($password === '')) return 'NewPasswordRequired';
   if (isDefaultPassword($password)) return 'NewPasswordIsDefault';
+  // password_hash() throws on a NUL byte
+  if (strpos($password, "\0") !== false) return 'PasswordHasNull';
   if (mb_strlen($password, 'UTF-8') < passwordMinLength()) return 'PasswordTooShort';
   return null;
 }
@@ -146,6 +148,7 @@ function passwordProblemText($problem) {
   $english = array(
     'NewPasswordRequired' => 'Enter a new password.',
     'NewPasswordIsDefault' => 'The new password must not be admin.',
+    'PasswordHasNull' => 'The new password must not contain a null character.',
     'PasswordTooShort' => 'The new password must have at least %d characters.',
   );
   if (function_exists('translate')) {
@@ -466,6 +469,10 @@ function authHashSessionAddrs() {
 
 function getAuthUser($auth) {
   if (ZM_OPT_USE_AUTH && (ZM_AUTH_RELAY == 'hashed') && !empty($auth)) {
+    if (!authHashSecretIsSet()) {
+      ZM\Error('Refusing auth hash authentication: ZM_AUTH_HASH_SECRET is empty, shorter than '.ZM_AUTH_HASH_SECRET_MIN_LENGTH.' characters or still the shipped default. '.authHashSecretFix(loadConfigFiles()));
+      return null;
+    }
     $liveAddr = getRemoteAddr();
     if (ZM_AUTH_HASH_IPS and ($liveAddr === '')) {
       ZM\Error("Can't determine remote address for authentication, using empty string");
@@ -572,11 +579,13 @@ function generateAuthHash($useRemoteAddr, $force=false) {
     # otherwise the next status poll serves an IP-less hash that the IP-bound
     # validator rejects, bouncing the user to login (issue #4921).
     $remoteAddr = ($useRemoteAddr and ZM_AUTH_HASH_IPS) ? $_SESSION['remoteAddr'] : '';
-    if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or ($_SESSION['AuthHashGeneratedAt'] < $mintime)) {
+    # The timestamp is per slot: regenerating one slot must not refresh another
+    # slot's age, or a slot older than the TTL keeps being served from cache.
+    if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
       $auth = calculateAuthHash($remoteAddr);
       # Don't both regenerating Auth Hash if an hour hasn't gone by yet
       $_SESSION['AuthHash'.$remoteAddr] = $auth;
-      $_SESSION['AuthHashGeneratedAt'] = $time;
+      $_SESSION['AuthHashGeneratedAt'.$remoteAddr] = $time;
       # Because we don't write out the session, it shouldn't actually get written out to disk.  However if it does, the GeneratedAt should protect us.
     } # end if AuthHash is not cached
     return $_SESSION['AuthHash'.$remoteAddr];
@@ -981,7 +990,7 @@ function zm_authenticate_request() {
         if ($user) {
           $remoteAddr = ZM_AUTH_HASH_IPS ? $_SESSION['remoteAddr'] : '';
           if (isset($_SESSION['AuthHash'.$remoteAddr]) and ($_SESSION['AuthHash'.$remoteAddr] != $requestAuth)) {
-            unset($_SESSION['AuthHashGeneratedAt']);
+            unset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]);
             unset($_SESSION['AuthHash'.$remoteAddr]);
           }
           if (!empty($_COOKIE[session_name()]) and (!isset($_SESSION['username']) or ($_SESSION['username'] !== $user->Username()))) {

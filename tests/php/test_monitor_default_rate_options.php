@@ -29,6 +29,7 @@ class StubMonitor {
 }
 
 $monitor = new StubMonitor();
+$defaultRate = 100;
 eval($rates_def);
 $offered = eval('return '.$select.';');
 

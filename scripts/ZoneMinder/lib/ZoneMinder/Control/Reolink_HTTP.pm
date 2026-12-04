@@ -604,7 +604,7 @@ sub zoomStop {
 sub focusConNear {
   my $self = shift;
   my $params = shift;
-  my $speed = $self->getParam($params, 'speed') || 32;
+  my $speed = $self->getParam($params, 'speed', 32) || 32;
   
   Debug('Focus Near');
   $$self{Monitor}->suspendMotionDetection() if !$self->{Monitor}->{ModectDuringPTZ};
@@ -626,7 +626,7 @@ sub focusConNear {
 sub focusConFar {
   my $self = shift;
   my $params = shift;
-  my $speed = $self->getParam($params, 'speed') || 32;
+  my $speed = $self->getParam($params, 'speed', 32) || 32;
   
   Debug('Focus Far');
   $$self{Monitor}->suspendMotionDetection() if !$self->{Monitor}->{ModectDuringPTZ};

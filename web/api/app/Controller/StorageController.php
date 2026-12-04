@@ -53,6 +53,7 @@ class StorageController extends AppController {
       $storage = new ZM\Storage($s['Storage']);
       $s['Storage']['DiskTotalSpace'] = $storage->disk_total_space();
       $s['Storage']['DiskUsedSpace'] = $storage->disk_used_space();
+      $s['Storage'] = $this->hideStorageSecrets($s['Storage']);
     }
 
 		$this->set(array(
@@ -81,6 +82,7 @@ class StorageController extends AppController {
           )
         );
     $storage = $this->Storage->find('first', $options);
+    if ($storage and isset($storage['Storage'])) $storage['Storage'] = $this->hideStorageSecrets($storage['Storage']);
     $this->set(array(
       'storage' => $storage,
       '_serialize' => array('storage')
@@ -114,6 +116,7 @@ class StorageController extends AppController {
       ));
       return;
     }
+    $this->response->statusCode(400);
     $this->set(array(
       'message' => $this->Storage->validationErrors ? $this->Storage->validationErrors : 'Error',
       'id' => null,
@@ -147,6 +150,7 @@ class StorageController extends AppController {
       $message = 'Saved';
     } else {
       $message = $this->Storage->validationErrors ? $this->Storage->validationErrors : 'Error';
+      $this->response->statusCode(400);
     }
 
     $this->set(array(

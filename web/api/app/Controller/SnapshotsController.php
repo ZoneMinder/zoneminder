@@ -111,6 +111,7 @@ class SnapshotsController extends AppController {
           ));
         } else {
           ZM\Error('Failed to create Snapshot from monitors');
+          $this->response->statusCode(400);
           $this->set(array(
             'message' => 'Error',
             'id' => null,
@@ -121,6 +122,7 @@ class SnapshotsController extends AppController {
       }
 
       $eventIds = $this->requestField('Snapshot', 'EventIds');
+      if ( is_array($eventIds) ) $eventIds = implode(',', array_filter($eventIds, 'is_numeric'));
       if ( is_string($eventIds) and $eventIds !== '' and ! isset($this->request->data['Event']) ) {
         $this->request->data['Event'] = explode(',', $eventIds);
         unset($this->request->data['EventIds']);
@@ -141,6 +143,7 @@ class SnapshotsController extends AppController {
         return;
       } else {
         ZM\Error("Failed to save Snapshot");
+        $this->response->statusCode(400);
         $this->set(array(
           'message' => $this->Snapshot->validationErrors ? $this->Snapshot->validationErrors : 'Error',
           'id' => null,
@@ -182,6 +185,7 @@ class SnapshotsController extends AppController {
         $message = 'Saved';
       } else {
         $message = $this->Snapshot->validationErrors ? $this->Snapshot->validationErrors : 'Error';
+        $this->response->statusCode(400);
 			}
 		} # end if post/put
 

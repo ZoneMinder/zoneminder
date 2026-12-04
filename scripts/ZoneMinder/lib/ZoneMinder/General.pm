@@ -40,6 +40,7 @@ our %EXPORT_TAGS = (
       acquireExclusiveLock
       lockHolderPid
       startedInteractively
+      logLimitInterval
       ) ]
     );
 push( @{$EXPORT_TAGS{all}}, @{$EXPORT_TAGS{$_}} ) foreach keys %EXPORT_TAGS;
@@ -73,6 +74,16 @@ use Fcntl qw(:flock O_WRONLY O_CREAT);
 # delay is for.
 sub startedInteractively {
   return -t STDIN ? 1 : 0;
+}
+
+# ZM_LOG_DATABASE_LIMIT and ZM_LOG_AUDIT_DATABASE_LIMIT go into an SQL interval,
+# so only "<n> <unit>" is accepted. Returns undef for anything else.
+sub logLimitInterval {
+  my $value = shift;
+  return undef if !defined $value;
+  $value =~ s/^\s+|\s+$//g;
+  return $1.' '.lc($2) if $value =~ /^(\d+)\s*(second|minute|hour|day|week|month|year)s?$/i;
+  return undef;
 }
 
 sub lockHolderPid {
@@ -605,62 +616,14 @@ sub jsonDecode {
   my $value = shift;
 
   _testJSON();
-  if ( $hasJSONAny ) {
-    my $object = eval { JSON::MaybeXS->new(allow_nonref => 1)->decode($value) };
-    Fatal("Unable to decode JSON string '$value': $@") unless $object;
-    return $object;
-  }
-
-  my $comment = 0;
-  my $unescape = 0;
-  my $out = '';
-  my @chars = split(//, $value);
-  for ( my $i = 0; $i < @chars; $i++ ) {
-    my $escaped = 0;
-    if ( !$comment ) {
-      if ( $chars[$i] eq ':' ) {
-        $out .= '=>';
-      } else {
-        $out .= $chars[$i];         
-      }
-    } elsif ( !$unescape ) {
-      if ( $chars[$i] eq '\\' ) {
-        $unescape = 1;
-      } elsif ( $chars[$i] eq '$' or $chars[$i] eq '@' ) {
-        # The text is eval'd inside double quotes: don't let it interpolate.
-        $out .= '\\'.$chars[$i];
-      } else {
-        $out .= $chars[$i];
-      }
-    } else {
-      if ( $chars[$i] ne '/' ) {
-        $out .= '\\';
-      }
-      $out .= $chars[$i];
-      $unescape = 0;
-      $escaped = 1;
-    }
-    # An escaped quote does not end the string.
-    if ( $chars[$i] eq '"' and !$escaped ) {
-      $comment = !$comment;
-    }
-  }
-  # Outside strings only JSON punctuation, JSON number tokens and true/false/null may appear;
-  # anything else would be run as Perl by the eval below.
-  my $skeleton = $out;
-  $skeleton =~ s/"(?:[^"\\]|\\.)*"//gs;
-  $skeleton =~ s/\b(?:true|false|null)\b//g;
-  $skeleton =~ s/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?//g;
-  Fatal("Unable to decode JSON string '$value': unexpected content") if $skeleton !~ /\A[\s\{\}\[\],=>]*\z/;
-  $out =~ s/=>true/=>1/g;
-  $out =~ s/=>false/=>0/g;
-  $out =~ s/=>null/=>undef/g;
-  $out =~ s/`/'/g;
-  $out =~ s/qx/qq/g;
-  ( $out ) = $out =~ m/^(\{.+\})$/; # Detaint and check it's a valid object syntax
-  my $result = eval $out;
-  Fatal($@) if $@;
-  return $result;
+  # Without JSON::MaybeXS use JSON::PP, in core Perl since 5.14. The old fallback
+  # rewrote the text into Perl and ran it through eval, and Perl's own string
+  # escapes (\c\ eats the backslash that guards an @) let JSON text run code.
+  my $object = $hasJSONAny
+    ? eval { JSON::MaybeXS->new(allow_nonref => 1)->decode($value) }
+    : eval { require JSON::PP; JSON::PP->new->allow_nonref(1)->decode($value) };
+  Fatal("Unable to decode JSON string '$value': $@") unless $object;
+  return $object;
 }
 
 sub jsonLoad {

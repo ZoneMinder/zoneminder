@@ -85,7 +85,7 @@ if ( open(my $PID, '>', ZM_RECOVER_PID) ) {
   close($PID);
   $pid_file_written = 1;
 } else {
-  Error( "Can't open pid file at " . ZM_PID );
+  Error( "Can't open pid file at " . ZM_RECOVER_PID . ": $!" );
 }
 
 # Also covers dying, so a crash does not leave a pid file that blocks the next run
@@ -245,7 +245,7 @@ Debug("@Monitors");
                 $event->Orientation( $Monitor->Orientation() );
                 $event->recover_timestamps();
                 if ( $$event{StartDateTime} ) {
-                  my $error = $event->save({}, 1);
+                  my $error = saveRecovered($event);
                   if ( $error ) {
                     Error("Failed to save recovered event $$event{Id}: $error");
                   } else {
@@ -269,7 +269,7 @@ Debug("@Monitors");
             } # event path exists
           } # end foreach event_link
             
-          # Now check for events that have lost their link. We can determine event Id from .mp4
+          # Now check for events that have lost their link. We can determine event Id from the video file
           
           my @time_dirs = glob('[0-9][0-9]/[0-9][0-9]/[0-9][0-9]');
           foreach my $event_dir ( @time_dirs ) {
@@ -286,9 +286,9 @@ Debug("@Monitors");
             Debug('Have ' . @contents . " files in $day_dir/$event_dir");
             closedir(DIR);
 
-            my @mp4_files = grep( /^\d+\-video\.(?:\w+\.)?mp4$/, @contents);
+            my @mp4_files = grep( /^\d+\-video\.(?:\w+\.)?(?:mp4|mkv|webm)$/, @contents);
             foreach my $mp4_file ( @mp4_files ) {
-              my ( $id ) = $mp4_file =~ /^([0-9]+)\-video\.(?:\w+\.)?mp4$/;
+              my ( $id ) = $mp4_file =~ /^([0-9]+)\-video\.(?:\w+\.)?(?:mp4|mkv|webm)$/;
               if ( $id ) {
                 $event_id = $id;
                 Debug("Got event id from mp4 file $mp4_file => $event_id");
@@ -324,7 +324,7 @@ Debug("@Monitors");
                 $event->DiskSpace( undef );
                 $event->recover_timestamps();
                 if ( $$event{StartDateTime} ) {
-                  my $error = $event->save({}, 1);
+                  my $error = saveRecovered($event);
                   if ( $error ) {
                     Error("Failed to save recovered event $$event{Id}: $error");
                   } else {
@@ -413,7 +413,7 @@ Debug("@Monitors");
             $event->DiskSpace( undef );
             $event->recover_timestamps();
             if ( $$event{StartDateTime} ) {
-              my $error = $event->save({}, 1);
+              my $error = saveRecovered($event);
               if ( $error ) {
                 Error("Failed to save recovered event $$event{Id}: $error");
               } else {
@@ -473,7 +473,7 @@ Debug("@Monitors");
           $event->DiskSpace( undef );
           $event->recover_timestamps();
           if ( $$event{StartDateTime} ) {
-            my $error = $event->save({}, 1);
+            my $error = saveRecovered($event);
             if ( $error ) {
               Error("Failed to save recovered event $$event{Id}: $error");
             } else {
@@ -491,12 +491,20 @@ Debug("@Monitors");
 
 Term();
 
+# An event zmc recorded under a fallback id, because it could not insert the
+# row, gets a normal id now instead of keeping one far past every other event's
+sub saveRecovered {
+  my $event = shift;
+  return $event->save_with_new_id() if ZoneMinder::Event::is_fallback_id($$event{Id});
+  return $event->save({}, 1);
+}
+
 # fix_DefaultVideo only changes the object, so save it when the video was found
 sub saveDefaultVideo {
   my $event = shift;
   my $before = $event->DefaultVideo() // '';
   $event->fix_DefaultVideo();
-  if ( ($event->DefaultVideo() // '') ne $before ) {
+  if ( !$report and ($event->DefaultVideo() // '') ne $before ) {
     my $error = $event->save();
     Error("Failed to save default video for event $$event{Id}: $error") if $error;
   }

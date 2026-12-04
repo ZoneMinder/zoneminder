@@ -150,6 +150,11 @@ if ( $action == 'delete' ) {
     // System rows (paths the daemons execute, such as ZM_PATH_FFMPEG) are only changed in
     // the config files, as the Options page already shows them.
     if (!empty($config['System'])) continue;
+    // A list is not a value for an option; saved, it would become the text "Array".
+    if (isset($_REQUEST['newConfig'][$config['Name']]) and !is_scalar($_REQUEST['newConfig'][$config['Name']])) {
+      $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': a list is not a valid value.<br/>';
+      continue;
+    }
     if ( ($config['Type'] == 'boolean') and empty($_REQUEST['newConfig'][$config['Name']]) ) {
       // A checkbox disabled for unmet requirements isn't sent: not the user turning it off.
       if (!empty($config['Requires']) and !configRequirementsMet($config['Requires'], $effective)) continue;
@@ -279,7 +284,7 @@ if ( $action == 'delete' ) {
       if (!isset($_REQUEST['items'][$id])) continue;
       $enabled = isset($_REQUEST['items'][$id]['Enabled']) ? 1 : 0;
       $label = isset($_REQUEST['items'][$id]['Label']) && is_string($_REQUEST['items'][$id]['Label']) ? trim($_REQUEST['items'][$id]['Label']) : null;
-      $sortOrder = isset($_REQUEST['items'][$id]['SortOrder']) ? intval($_REQUEST['items'][$id]['SortOrder']) : $item->SortOrder();
+      $sortOrder = isset($_REQUEST['items'][$id]['SortOrder']) && is_scalar($_REQUEST['items'][$id]['SortOrder']) ? intval($_REQUEST['items'][$id]['SortOrder']) : $item->SortOrder();
       if ($label === '') $label = null;
 
       $iconType = isset($_REQUEST['items'][$id]['IconType']) && is_string($_REQUEST['items'][$id]['IconType']) ? $_REQUEST['items'][$id]['IconType'] : $item->IconType();
@@ -311,13 +316,19 @@ if ( $action == 'delete' ) {
     // Insert any new menu entries added via the "Add" button.
     if (isset($_REQUEST['newItems']) && is_array($_REQUEST['newItems'])) {
       foreach ($_REQUEST['newItems'] as $new) {
-        $menuKey = isset($new['MenuKey']) ? trim($new['MenuKey']) : '';
+        $menuKey = isset($new['MenuKey']) && is_string($new['MenuKey']) ? trim($new['MenuKey']) : '';
         if ($menuKey === '') continue;
+        foreach (array('Label', 'Icon', 'Link') as $field) {
+          if (isset($new[$field]) && !is_string($new[$field])) {
+            $error_message .= 'Menu entry ' . htmlspecialchars($menuKey) . ' not added: ' . $field . ' must be text.<br/>';
+            continue 2;
+          }
+        }
 
         $enabled = isset($new['Enabled']) ? 1 : 0;
         $label = isset($new['Label']) ? trim($new['Label']) : null;
         if ($label === '') $label = null;
-        $sortOrder = isset($new['SortOrder']) ? intval($new['SortOrder']) : 0;
+        $sortOrder = isset($new['SortOrder']) && is_scalar($new['SortOrder']) ? intval($new['SortOrder']) : 0;
 
         $iconType = isset($new['IconType']) ? $new['IconType'] : 'material';
         if (!in_array($iconType, ['material', 'fontawesome', 'image', 'none'])) $iconType = 'material';
@@ -349,7 +360,7 @@ if ( $action == 'delete' ) {
   if (!canEdit('System')) {
     ZM\Warning('Need System permission to delete menu items');
   } else if (!empty($_REQUEST['deleteIds']) && is_array($_REQUEST['deleteIds'])) {
-    $ids = array_values(array_filter(array_map('intval', $_REQUEST['deleteIds']), function($v) { return $v > 0; }));
+    $ids = array_values(array_filter(array_map('intval', array_filter($_REQUEST['deleteIds'], 'is_scalar')), function($v) { return $v > 0; }));
     if (count($ids)) {
       $placeholders = implode(',', array_fill(0, count($ids), '?'));
       if (dbQuery('DELETE FROM `Menu_Items` WHERE `Id` IN ('.$placeholders.')', $ids) === null) {

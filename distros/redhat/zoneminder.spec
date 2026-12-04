@@ -225,8 +225,8 @@ rm -rf ./dep/CxxUrl
 mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
 
 # Change the following default values
-./utils/zmeditconfigdata.sh ZM_OPT_CONTROL yes
-./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES no
+./utils/zmeditconfigdata.sh ZM_OPT_CONTROL 1
+./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES 0
 
 %build
 # Disable LTO due to top level asm

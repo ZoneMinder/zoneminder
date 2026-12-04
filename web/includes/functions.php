@@ -1533,13 +1533,34 @@ function scalePoints(&$points, $scale) {
   }
 }
 
+// The locale of a web/lang file. Some are named for the country rather than the
+// language (dk_dk, se_se, ba_ba), which ICU and bootstrap-table read as another one.
+function langLocale($lang) {
+  $locales = array(
+    'ba_ba' => 'bs_BA',
+    'big5_big5' => 'zh_TW',
+    'dk_dk' => 'da_DK',
+    'es_la' => 'es_419',
+    'no_nb' => 'nb_NO',
+    'se_se' => 'sv_SE',
+  );
+  return isset($locales[$lang]) ? $locales[$lang] : $lang;
+}
+
 function getLanguages() {
   $langs = array();
   $getNameLanguage = class_exists('Locale');
   foreach ( glob('lang/*_*.php') as $file ) {
     preg_match('/([^\/]+_.+)\.php/', $file, $matches);
     $lang = $matches[1];
-    $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($lang, $lang) ?: $lang) : translate($lang);
+    $locale = langLocale($lang);
+    $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($locale, $locale) ?: $lang) : translate($lang);
+  }
+  // big5_big5 shares the locale of zh_tw: tell the two apart by the code.
+  foreach ( array_keys(array_filter(array_count_values($langs), function($n) { return $n > 1; })) as $name ) {
+    foreach ( array_keys($langs, $name, true) as $lang ) {
+      if ( langLocale($lang) !== $lang ) $langs[$lang] .= ' ('.$lang.')';
+    }
   }
   return $langs;
 }
@@ -2009,7 +2030,8 @@ function monitorFormUncheckedDefaults() {
       'MQTT_Enabled'  =>  0,
       'RTSPServer' => 0,
       'SectionLengthWarn' => 0,
-      'SOAP_wsa_compl' => 0
+      'SOAP_wsa_compl' => 0,
+      'ONVIF_Event_Tags' => 0
       );
 
   # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on
@@ -2046,7 +2068,7 @@ function validDevicePath($input) {
 
 // For general strings
 function validStr($input) {
-  if (is_null($input)) return '';
+  if (is_null($input) or is_array($input)) return '';
   return strip_tags($input);
 }
 
@@ -2270,6 +2292,15 @@ function format_duration($time, $separator=':') {
   return sprintf('%02d%s%02d%s%02d', floor($time/3600), $separator, ($time/60)%60, $separator, $time%60);
 }
 
+function scalar_values_differ($old, $new) {
+  if (is_array($old) or is_array($new)) {
+    return $old != $new;
+  }
+  if (is_bool($old)) $old = (int)$old;
+  if (is_bool($new)) $new = (int)$new;
+  return (string)($old === null ? '' : $old) !== (string)($new === null ? '' : $new);
+}
+
 function array_recursive_diff($aArray1, $aArray2) {
   $aReturn = array();
   if ( ! (is_array($aArray1) and is_array($aArray2) ) ) {
@@ -2290,7 +2321,7 @@ function array_recursive_diff($aArray1, $aArray2) {
           $aReturn[$mKey] = $mValue;
         }
       } else {
-        if ( $mValue != $aArray2[$mKey] ) {
+        if ( scalar_values_differ($mValue, $aArray2[$mKey]) ) {
           $aReturn[$mKey] = $mValue;
         }
       }
@@ -2391,7 +2422,7 @@ function i18n() {
     $userLang = preg_replace('/[^[:alnum:]_]+/', '', $user->Language());
     if (file_exists('lang/'.$userLang.'.php')) $lang = $userLang;
   }
-  $string = explode('_', $lang, 2);
+  $string = explode('_', langLocale($lang), 2);
   $string[1] = isset($string[1]) ? strtoupper($string[1]) : '';
 
   return implode('-', array_filter($string));
@@ -2468,7 +2499,7 @@ function get_subnets($interface) {
       ZM\Error("Unable to list network interfaces, status is '$status'. Output was:<br/><br/>$html_output");
     } else {
       foreach ($output as $line) {
-        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev ([[:alnum:]]+)/', $line, $matches)) {
+        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev (\S+)/', $line, $matches)) {
           if ($matches[1] == '169.254.0.0/16') {
             # Ignore mdns
           } else if ($matches[2] == $interface) {
@@ -2485,7 +2516,7 @@ function get_subnets($interface) {
   return $subnets;
 } # end function get_subnets($interface)
 
-function extract_auth_values_from_url($url) {
+function extract_auth_values_from_url($url, &$authEnd = null) {
   $protocolPrefixPos = strpos($url, '://');
   if ($protocolPrefixPos === false)
     return array();
@@ -2528,6 +2559,7 @@ function extract_auth_values_from_url($url) {
   $username = rawurldecode($username);
   $password = rawurldecode($password);
 
+  $authEnd = $authSeparatorPos;
   return array( $username, $password );
 }
 

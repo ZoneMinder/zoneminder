@@ -689,6 +689,7 @@ CREATE TABLE `Monitors` (
   `ONVIF_Password` VARCHAR(64) NOT NULL DEFAULT '',
   `ONVIF_Options` VARCHAR(255) NOT NULL DEFAULT '',
   `ONVIF_Event_Listener`  BOOLEAN NOT NULL DEFAULT FALSE,
+  `ONVIF_Event_Tags`  BOOLEAN NOT NULL DEFAULT FALSE,
   `ONVIF_Alarm_Text` VARCHAR(30) DEFAULT 'MotionAlarm',
   `use_Amcrest_API`  BOOLEAN NOT NULL DEFAULT FALSE,
   `Device` tinytext NOT NULL default '',
@@ -753,7 +754,7 @@ CREATE TABLE `Monitors` (
   `MotionFrameSkip` smallint(5) unsigned NOT NULL default '0',
   `AnalysisFPSLimit` decimal(5,2) default NULL,
   `AnalysisUpdateDelay` smallint(5) unsigned NOT NULL default '0',
-  `MaxFPS` decimal(5,2) default NULL,
+  `MaxFPS` decimal(6,3) default NULL,
   `AlarmMaxFPS` decimal(5,2) default NULL,
   `FPSReportInterval` smallint(5) unsigned NOT NULL default '250',
   `RefBlendPerc` tinyint(3) unsigned NOT NULL default '6',
@@ -1480,9 +1481,11 @@ source @PKGDATADIR@/db/triggers.sql
 source @PKGDATADIR@/db/manufacturers.sql
 source @PKGDATADIR@/db/models.sql
 
--- AI object-detection data model: tables then the COCO 2017 seed.
+-- AI object-detection data model: tables then the COCO 2017 seed, then the
+-- classes cameras report themselves.
 source @PKGDATADIR@/db/AI_Models.sql
 source @PKGDATADIR@/db/coco_dataset.sql
+source @PKGDATADIR@/db/camera_classes.sql
 --
 -- Apply the initial configuration
 --

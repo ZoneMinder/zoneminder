@@ -8,6 +8,10 @@
 //     by the change in area. A 4x larger picture turned a 75 percent maximum
 //     alarm area into 300.
 //
+// Editing monitor mid saves mid: newMonitor[Id] (the new-monitor form's id
+//     field) in an edit request must not point the save at another monitor,
+//     which canEdit() never checked.
+//
 // php tests/php/test_monitor_save_action.php
 
 namespace ZM {
@@ -187,6 +191,13 @@ namespace {
   check('pixel zone thresholds are still rescaled', count(ZM\Rec::$queries), 1);
   check('pixel zone MaxAlarmPixels scales with the area',
     strpos(ZM\Rec::$queries[0][0] ?? '', "`MaxAlarmPixels` = '4000'") !== false, true);
+
+  // Editing monitor 5 with another monitor's id in the form
+  $other = array('Id' => 7, 'Name' => 'Vault') + $existing;
+  save(array('mid' => '5', 'newMonitor' => array('Id' => '7') + $form), array(5 => $existing, 7 => $other));
+  check('an edit saves once', count(ZM\Rec::$saved), 1);
+  check('an edit does not take newMonitor[Id]', array_key_exists('Id', ZM\Rec::$saved[0] ?? array()), false);
+  check('an edit still saves the form\'s other fields', (ZM\Rec::$saved[0]['Name'] ?? null), 'Door');
 
   system('rm -rf '.escapeshellarg($dir).' '.escapeshellarg(sys_get_temp_dir().'/zm_test_storage'));
   echo "\n$passes passed, $failures failed\n";

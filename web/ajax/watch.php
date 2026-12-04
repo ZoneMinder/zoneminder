@@ -81,7 +81,7 @@ if ($rows) {
     if (!$event->canView()) continue;
     if ($event->Monitor()->Deleted()) continue;
 
-    $scale = $event->Width() ? intval(5*100*ZM_WEB_LIST_THUMB_WIDTH / $event->Width()) : 100;
+    $scale = $event->Width() ? max(1, (int)round(5*100*ZM_WEB_LIST_THUMB_WIDTH / $event->Width())) : 100;
     $imgSrc = $event->getThumbnailSrc(array(), '&amp;');
     $streamSrc = $event->getStreamSrc(array(
       'mode'=>'jpeg', 'scale'=>$scale, 'maxfps'=>ZM_WEB_VIDEO_MAXFPS, 'replay'=>'single', 'rate'=>'400'), '&amp;');

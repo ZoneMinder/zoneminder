@@ -53,7 +53,7 @@ sub run_zmaudit {
 package ZoneMinder::Base; use constant ZM_VERSION => '0'; \$INC{'ZoneMinder/Base.pm'} = 1;
 package ZoneMinder::Logger; use constant AUDIT => 5; sub logHupHandler { 1 }
 package ZoneMinder::Object; sub init_cache { 1 }
-package ZoneMinder::Database; sub zmDbDo { return 1; }
+package ZoneMinder::Database; sub zmDbDo { return 1; } sub zmDbExecute { ZMALog::l('DBEXEC '.join(' ', \@_)); return 1; }
 package ZMAData; our \$D = $dumped;
 package FakeDBH;
 sub ping { 1 } sub err { 0 } sub errstr { '' } sub do { 1 }
@@ -93,6 +93,7 @@ sub import {
   *{\$caller.'::logInit'} = sub { 1 };
   *{\$caller.'::ZM_PID'} = sub () { '/nonexistent/zm.pid' };
   *{\$caller.'::zmDbConnect'} = sub { return bless({}, 'FakeDBH'); };
+  *{\$caller.'::zmDbExecute'} = \\&ZoneMinder::Database::zmDbExecute;
   *{\$caller.'::executeShellCommand'} = sub { ZMALog::l("SHELL \$_[0]"); exit 7 if ++\$ZMAData::shells > 3; system(\$_[0]); };
   *{\$caller.'::Config'} = \\\%Config;
 }
@@ -206,7 +207,7 @@ my ($out, $exit, $log, $dir) = run_zmaudit(
   args => ['-r'],
 );
 check('report mode keeps empty directories', -d "$dir/storage/1/2026-02-02" ? 'kept' : 'removed', 'kept');
-check('report mode does not save the corrected event', ($log =~ /^SAVE 5$/m ? 'saved' : 'not saved'), 'not saved');
+check('report mode does not update the corrected event', ($log =~ /^DBEXEC /m ? 'updated' : 'not updated'), 'not updated');
 
 # A normal run still removes the empty directory and corrects the event.
 ($out, $exit, $log, $dir) = run_zmaudit(
@@ -223,5 +224,5 @@ check('report mode does not save the corrected event', ($log =~ /^SAVE 5$/m ? 's
   args => [],
 );
 check('normal run removes empty directories', -d "$dir/storage/1/2026-02-02" ? 'kept' : 'removed', 'removed');
-check('normal run saves the corrected event', ($log =~ /^SAVE 5$/m ? 'saved' : 'not saved'), 'saved');
+check('normal run updates the corrected event', ($log =~ /^DBEXEC /m ? 'updated' : 'not updated'), 'updated');
 finish();

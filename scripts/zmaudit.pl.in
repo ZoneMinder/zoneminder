@@ -340,7 +340,10 @@ MAIN: while( $loop ) {
 # Check storage id
 								if ( $Storage->Id() and !$Event->Storage()->Id() ) {
 									Info("Correcting StorageId for event $$Event{Id} from $$Event{StorageId} $$Event{Path} to $$Storage{Id} $full_path");
-									$Event->save({ StorageId=>$Storage->Id() }) if !$report;
+									if ( !$report ) {
+										zmDbExecute('UPDATE `Events` SET `StorageId`=? WHERE `Id`=?', $Storage->Id(), $Event->{Id});
+										$Event->{StorageId} = $Storage->Id();
+									}
 									$Event->Path(undef);
 								} else {
 
@@ -348,7 +351,10 @@ MAIN: while( $loop ) {
 										if ( ! (-e $Event->Path()) ) {
 											if ( $Event->StorageId() != $Storage->Id() ) {
 												Info("Correcting Storage Id for event $$Event{Id} from $$Event{StorageId} $$Event{Path} to $$Storage{Id} $full_path");
-												$Event->save({ StorageId=>$Storage->Id() }) if !$report;
+												if ( !$report ) {
+													zmDbExecute('UPDATE `Events` SET `StorageId`=? WHERE `Id`=?', $Storage->Id(), $Event->{Id});
+													$Event->{StorageId} = $Storage->Id();
+												}
 												$Event->Path(undef);
 											}
 										} else {
@@ -659,7 +665,8 @@ EVENT: foreach my $i ( 0 .. $#db_event_ids ) {
           if ( -e $path ) {
             Info("Event $$Event{Id} found at $path instead of $$Event{Path}");
             if ( confirm('update', 'updating') ) {
-              $Event->save({StorageId=>$$Storage{Id}});
+              zmDbExecute('UPDATE `Events` SET `StorageId`=? WHERE `Id`=?', $$Storage{Id}, $Event->{Id});
+              $Event->{StorageId} = $$Storage{Id};
               next EVENT;
             }
           } else {

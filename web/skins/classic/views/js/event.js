@@ -81,6 +81,12 @@ $j(document).on("keydown", "", function(e) {
           $j("#eventDetailSaveBtn").click();
         }
       } else if (e.key === "Escape") {
+        // Modals emitted with data-keyboard="false", such as the event edit
+        // modal, refuse keyboard dismissal. Escape here must not override
+        // that and throw away what was typed.
+        const modal = (e.target && e.target.closest && e.target.closest('.modal')) ||
+          (document.querySelector && document.querySelector('.modal.show'));
+        if (modal && modal.getAttribute('data-keyboard') === 'false') return;
         $j(".modal").modal('hide');
       } else {
         console.log('Modal is visible: key not implemented: ', e.key, '  keyCode: ', e.keyCode);

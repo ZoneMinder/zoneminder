@@ -210,8 +210,9 @@ function initPage() {
   document.querySelectorAll('input[name="newMonitor[ImageBufferCount]"],input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[Width]"],input[name="newMonitor[Height]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('input', window['buffer_setting_oninput'].bind(el));
   });
-  // The maximum is only checked against the pre event count once it is entered
-  document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"]').forEach(function(el) {
+  // The maximum and the pre event count are only checked against each other
+  // once a value is entered
+  document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('change', window['buffer_setting_oninput'].bind(el));
   });
   update_estimated_ram_use();
@@ -813,9 +814,11 @@ function random_WebColour() {
 function buffer_setting_oninput(e) {
   const max_image_buffer_count = document.getElementById('newMonitor[MaxImageBufferCount]');
   const pre_event_count = document.getElementById('newMonitor[PreEventCount]');
-  // Typing a new maximum passes through smaller numbers, don't cut the pre event count down to them
-  const typing_max = (this.id == 'newMonitor[MaxImageBufferCount]') && e && (e.type == 'input');
-  if (!typing_max
+  // Typing either buffer count passes through smaller numbers, so reconcile
+  // them only once a value is committed, not on every keystroke.
+  const typing_buffer = e && (e.type == 'input') &&
+    (this.id == 'newMonitor[MaxImageBufferCount]' || this.id == 'newMonitor[PreEventCount]');
+  if (!typing_buffer
     &&
     parseInt(max_image_buffer_count.value)
     &&

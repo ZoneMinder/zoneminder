@@ -118,7 +118,7 @@ if ( open( my $PID, '>', ZM_AUDIT_PID ) ) {
   print( $PID $$ );
   close($PID);
 } else {
-  Error('Can\'t open pid file at '.ZM_PID);
+  Error('Can\'t open pid file at '.ZM_AUDIT_PID.": $!");
 }
 
 sub HupHandler {

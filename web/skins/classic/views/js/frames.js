@@ -1,15 +1,19 @@
 var backBtn = $j('#backBtn');
 var table = $j('#framesTable');
+var ajax = null;
 
 // Called by bootstrap-table to retrieve zm frame data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
+  // A late reply to an older request must not replace the newest rows.
+  if (ajax) ajax.abort();
   if ( params.data && params.data.filter ) {
     params.data.advsearch = params.data.filter;
     delete params.data.filter;
   }
-  $j.getJSON(thisUrl + '?view=request&request=frames&task=query&eid='+eid, params.data)
+  ajax = $j.getJSON(thisUrl + '?view=request&request=frames&task=query&eid='+eid, params.data)
       .done(function(data) {
+        ajax = null;
         if (data.result == 'Error') {
           // ajaxError() answers 200 with result=Error, so params.success()
           // would never run and the table would load for ever.
@@ -24,6 +28,9 @@ function ajaxRequest(params) {
         params.success({total: data.total, totalNotFiltered: data.totalNotFiltered, rows: rows});
       })
       .fail(function(jqXHR, textStatus, errorThrown) {
+        // A superseded request is aborted; a newer request owns the loading overlay.
+        if (jqXHR.statusText == 'abort') return;
+        ajax = null;
         // Without this the table stays on "Loading, please wait" for good.
         table.bootstrapTable('hideLoading');
         logAjaxFail(jqXHR, textStatus, errorThrown);

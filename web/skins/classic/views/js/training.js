@@ -2596,6 +2596,8 @@ AnnotationEditor.prototype._loadEventData = function(eid, preferredFrame) {
   const self = this;
   $j.getJSON(thisUrl + '?request=training&action=load&eid=' + eid)
       .done(function(data) {
+        // Another event was chosen while this one was loading
+        if (String(eid) !== String(self.eventId)) return;
         if (data.result === 'Error') {
           self._setStatus(data.message, 'error');
           return;
@@ -2605,12 +2607,10 @@ AnnotationEditor.prototype._loadEventData = function(eid, preferredFrame) {
 
         const startFrame = preferredFrame || resp.defaultFrameId || 'alarm';
         self._loadFrameImage(startFrame);
-
-        if (preferredFrame) {
-          self._loadSavedAnnotations(self.eventId, preferredFrame);
-        }
+        self._loadSavedAnnotations(self.eventId, startFrame);
       })
       .fail(function(jqxhr) {
+        if (String(eid) !== String(self.eventId)) return;
         self._setStatus(self.translations.TrainingFailedToLoadEvent || 'Failed to load event data', 'error');
         logAjaxFail(jqxhr);
       });

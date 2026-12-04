@@ -3,6 +3,7 @@ var viewBtn = $j('#viewBtn');
 var editBtn = $j('#editBtn');
 var deleteBtn = $j('#deleteBtn');
 var table = $j('#reportsTable');
+var ajax = null;
 
 /*
 This is the format of the json object sent by bootstrap-table
@@ -32,12 +33,15 @@ var params =
 // Called by bootstrap-table to retrieve zm event data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
+  // A late reply to an older request must not replace the newest rows.
+  if (ajax) ajax.abort();
   if (params.data && params.data.filter) {
     params.data.advsearch = params.data.filter;
     delete params.data.filter;
   }
-  $j.getJSON(thisUrl + '?view=request&request=reports&task=query', params.data)
+  ajax = $j.getJSON(thisUrl + '?view=request&request=reports&task=query', params.data)
       .done(function(data) {
+        ajax = null;
         if (data.result == 'Error') {
           // Returning without params.success() would leave the table loading.
           table.bootstrapTable('hideLoading');
@@ -49,6 +53,9 @@ function ajaxRequest(params) {
         params.success({total: data.total, totalNotFiltered: data.totalNotFiltered, rows: rows});
       })
       .fail(function(jqXHR, textStatus, errorThrown) {
+        // A superseded request is aborted; a newer request owns the loading overlay.
+        if (jqXHR.statusText == 'abort') return;
+        ajax = null;
         // Refreshing here would re-run the failing request without end.
         table.bootstrapTable('hideLoading');
         logAjaxFail(jqXHR, textStatus, errorThrown);

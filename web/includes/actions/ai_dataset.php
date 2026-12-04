@@ -29,6 +29,14 @@ global $error_message;
 if ($action == 'save') {
   if (!empty($_REQUEST['id'])) {
     $dbDataset = dbFetchOne('SELECT * FROM AI_Datasets WHERE Id=?', NULL, [$_REQUEST['id']]);
+    // A row deleted in another tab matches nothing, so the UPDATE would report a save that never happened.
+    if (!$dbDataset) {
+      ZM\Warning('AI dataset not found for save');
+      $error_message .= 'AI dataset not found<br/>';
+      $view = 'options';
+      $_REQUEST['tab'] = 'ai_datasets';
+      return;
+    }
   } else {
     $dbDataset = array();
   }

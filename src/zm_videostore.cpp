@@ -1876,9 +1876,59 @@ void VideoStore::finalize() {
     }
   }
 
+  // Rebuild HLS fragment table directly from on-disk MP4 moof/trun boxes so
+  // merged multi-GOP fragments and fluctuating input DTS do not cause drift
+  // in the final VOD manifest.
+  if (!filename.empty() && !fragments_.empty()) {
+    std::vector<Fragment> exact_fragments;
+    if (fragmentsFromFile(filename, fragments_.front().offset, &exact_fragments)) {
+      fragments_ = std::move(exact_fragments);
+    }
+  }
+
   if (packet_write_failures > 1) {
     Warning("%d packets could not be written to %s", packet_write_failures, filename.c_str());
   }
+}
+
+bool VideoStore::fragmentsFromFile(const std::string &path, int64_t first_moof,
+                                   std::vector<Fragment> *out) {
+  if (!out || path.empty() || first_moof < 0) return false;
+
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size <= first_moof) {
+    close(fd);
+    return false;
+  }
+  const int64_t file_size = st.st_size;
+
+  zm_mp4::VideoTrack track;
+  if (!zm_mp4::read_video_track(fd, file_size, &track) || track.timescale == 0) {
+    close(fd);
+    return false;
+  }
+
+  const int64_t end = zm_mp4::media_end(fd, file_size);
+  std::vector<zm_mp4::Fragment> scanned;
+  if (!zm_mp4::scan_fragments(fd, first_moof, end, track, &scanned) || scanned.empty()) {
+    close(fd);
+    return false;
+  }
+  close(fd);
+
+  std::vector<Fragment> result;
+  result.reserve(scanned.size());
+  for (const auto &frag : scanned) {
+    if (frag.trun_duration <= 0) return false;
+    const double duration = static_cast<double>(frag.trun_duration) / track.timescale;
+    result.push_back({frag.offset, frag.size, duration});
+  }
+
+  *out = std::move(result);
+  return true;
 }
 
 int VideoStore::m3u8TargetDuration(const std::vector<Fragment> &frags) {

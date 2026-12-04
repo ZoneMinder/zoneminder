@@ -93,7 +93,8 @@ class FramesController extends AppController {
     $columns = array();
     foreach (array_keys($this->Frame->schema()) as $field) {
       if (in_array($field, $exclude) or !array_key_exists($field, $data)) continue;
-      $columns[$field] = $data[$field];
+      # These values are written without Model::save(), so a JSON false is turned into 0 here.
+      $columns[$field] = $this->Frame->booleanAsNumber($field, $data[$field]);
     }
     return $columns;
   }
@@ -197,10 +198,21 @@ class FramesController extends AppController {
 	public function edit($eventId = null, $frameId = null) {
 		$this->requireFrameEdit($eventId, $frameId);
 		if ($this->request->is(array('post', 'put'))) {
+			# updateAll() does not validate, so a Type or TimeStamp the column refuses would be a 500.
+			$values = $this->requestColumns(array('EventId', 'FrameId'));
+			$this->Frame->set($values);
+			if (!$this->Frame->validates()) {
+				$this->response->statusCode(400);
+				$this->set(array(
+					'message' => $this->Frame->validationErrors,
+					'_serialize' => array('message')
+				));
+				return;
+			}
 			# updateAll() takes SQL expressions, so the values must be quoted here.
 			$db = $this->Frame->getDataSource();
 			$columns = array();
-			foreach ($this->requestColumns(array('EventId', 'FrameId')) as $field => $value) {
+			foreach ($values as $field => $value) {
 				$columns[$field] = $db->value($value, $this->Frame->getColumnType($field));
 			}
 			if (count($columns) and $this->Frame->updateAll($columns,

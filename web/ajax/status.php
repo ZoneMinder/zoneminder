@@ -355,8 +355,8 @@ function collectData() {
   }
 
   foreach ( $_REQUEST['element'] as $element ) {
-    if ( !($elementData = $lc_elements[strtolower($element)]) ) {
-      ajaxError('Bad '.validJsStr($_REQUEST['entity']).' element '.$element);
+    if ( !is_string($element) or !($elementData = $lc_elements[strtolower($element)] ?? null) ) {
+      ajaxError('Bad '.validJsStr($_REQUEST['entity']).' element '.(is_string($element) ? $element : ''));
       continue;
     }
     if (isset($elementData['func'])) {
@@ -619,7 +619,7 @@ function getNearEvents() {
   $filter = ZM\Filter::parse($_REQUEST['filter']);
   parseSort();
   if ( count($user->unviewableMonitorIds()) ) {
-    $filter = $filter->addTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user->viewableMonitorIds()));
+    $filter = $filter->addRequiredTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user->viewableMonitorIds()));
   }
   $filter_sql = $filter->sql();
 

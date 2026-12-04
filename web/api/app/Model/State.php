@@ -14,6 +14,13 @@ class State extends AppModel {
 	public $useTable = 'States';
 
 /**
+ * Primary key field
+ *
+ * @var string
+ */
+	public $primaryKey = 'Id';
+
+/**
  * Display field
  *
  * @var string
@@ -30,6 +37,7 @@ class State extends AppModel {
 		'Name' => array(
 			'notBlank' => array(
 				'rule' => array('notBlank'),
+				'required' => 'create',
 				'message' => 'A state needs a name',
 			),
 			'isUnique' => array(

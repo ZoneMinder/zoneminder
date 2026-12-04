@@ -24,6 +24,12 @@ if ( isset($_REQUEST['object']) ) {
     $Layout = null;
 
     if ($action == 'Save') {
+      # The positions are a JSON string; a list would be saved as the text "Array".
+      if ( isset($_REQUEST['Positions']) and !is_string($_REQUEST['Positions']) ) {
+        $error_message = 'The layout positions must be text';
+        ZM\Warning($error_message);
+        return;
+      }
       # Name is only populated when creating a new layout
       if ( $_REQUEST['Name'] != '' ) {
         # Saving under a name the user already has overwrites that layout, but
@@ -55,6 +61,12 @@ if ( isset($_REQUEST['object']) ) {
         # The selected layout is gone (deleted from another tab); don't create an unnamed one
         if ( !$Layout->Id() ) {
           ZM\Warning('Layout Id=' . validCardinal($_REQUEST['zmMontageLayout']) . ' not found for save');
+          return;
+        }
+        # Same preset names that a named save refuses to overwrite.
+        if ( preg_match('/^(Auto|Freeform|\d+ Wide)$/', $Layout->Name()) ) {
+          $error_message = 'A built-in layout can not be overwritten';
+          ZM\Warning($error_message);
           return;
         }
       }

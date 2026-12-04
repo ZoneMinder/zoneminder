@@ -8,6 +8,10 @@
 // filter acts on, it does not change how many match. When the filter has a
 // Limit the modal says so beside the count.
 //
+// The count is shown to the requester, so for a user limited to some monitors
+// it only counts events on the monitors they can view (monitorLimitSql), while
+// the SQL and EXPLAIN stay what zmfilter runs.
+//
 // Run: php tests/php/test_filterdebug_match_count.php [root]
 
 namespace ZM {
@@ -40,6 +44,13 @@ namespace {
   function validHtmlStr($s) { return htmlspecialchars((string)$s, ENT_QUOTES); }
   function translate($s) { return $s; }
   function getCSRFinputHTML() { return ''; }
+  // As functions.php: empty for a user who can view every monitor.
+  $GLOBALS['viewable'] = null;
+  function monitorLimitSql() {
+    $ids = $GLOBALS['viewable'];
+    if ($ids === null) return '';
+    return ' AND MonitorId IN ('.(count($ids) ? join(',', $ids) : '0').')';
+  }
   function dbFetchAll($sql, $col = null, $params = null) {
     $GLOBALS['queries']['all'][] = $sql;
     return array();
@@ -114,6 +125,26 @@ namespace {
   check('the count is still shown', strpos($html, 'Matching events: 42') !== false, true);
   check('the modal says the filter Limit applies',
         strpos($html, 'filter Limit 3 applies') !== false, true);
+
+  // A user limited to some monitors: the count only covers those monitors.
+  \ZM\Filter::$limit = 0;
+  $GLOBALS['viewable'] = array(1, 3);
+  $html = render_modal();
+  $count_sql = $queries['one'] ? $queries['one'][0] : '';
+  check('a monitor-limited user\'s count is limited to the monitors they can view',
+        (bool)preg_match('/\)\s*AS FilterMatches\s+WHERE 1 AND MonitorId IN \(1,3\)\s*$/', $count_sql), true);
+  check('the displayed SQL is not limited (it is what zmfilter runs)',
+        strpos(substr($html, 0, strpos($html, 'Matching events')), 'MonitorId IN') === false, true);
+  check('the EXPLAIN is not limited',
+        isset($queries['all'][0]) && strpos($queries['all'][0], 'MonitorId IN') === false, true);
+
+  // A user who can view no monitor counts nothing.
+  $GLOBALS['viewable'] = array();
+  render_modal();
+  $count_sql = $queries['one'] ? $queries['one'][0] : '';
+  check('a user who can view no monitor counts no events',
+        (bool)preg_match('/WHERE 1 AND MonitorId IN \(0\)\s*$/', $count_sql), true);
+  $GLOBALS['viewable'] = null;
 
   echo "\n$tests tests, $failures failures\n";
   exit($failures ? 1 : 0);

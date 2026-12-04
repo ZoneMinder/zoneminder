@@ -27,6 +27,10 @@ class FilterTerm {
     WHEN E.Length > 0 THEN DATE_ADD(E.StartDateTime, INTERVAL FLOOR(E.Length) SECOND)
     ELSE E.StartDateTime END)';
 
+  // The value a term gets when what the request gave for it cannot be read as a value.
+  // A term with it matches no event, whatever its operator is.
+  const NO_MATCH_VAL = 'ZM_NO_MATCH';
+
   public $filter;
   public $index;
   public $attr;
@@ -74,7 +78,12 @@ class FilterTerm {
         # tablename is concatenated raw into SQL by sql_attr(), so it must be
         # restricted to the known table aliases used in the filter queries.
         # Anything else is rejected to prevent SQL injection.
-        $valid_tablenames = array('E', 'M', 'S', 'F', 'T', 'ET', 'Snapshots');
+        # M (Monitors) is left out: an attr the switch in sql_attr() doesn't
+        # know is used as a column name, so M.Path or M.Pass in a term let a
+        # user with Events=View test camera credentials character by character
+        # through the event counts. The monitor columns filters need have
+        # their own attrs (MonitorName, MonitorServerId).
+        $valid_tablenames = array('E', 'S', 'F', 'T', 'ET', 'Snapshots');
         if ( in_array($term['tablename'], $valid_tablenames, true) ) {
           $this->tablename = $term['tablename'];
         } else {
@@ -413,7 +422,7 @@ class FilterTerm {
 
   /* Some terms don't have related SQL */
   public function sql() {
-    if (!$this->attr) {
+    if (!$this->attr and !$this->no_match()) {
       return '';
     }
 
@@ -427,8 +436,8 @@ class FilterTerm {
     $sql .= ' ';
 
     // An unparsable date would become 1970-01-01 and match every event, so match none instead.
-    $this->sql_values();
-    if ($this->unparsable_date) {
+    if (!$this->no_match()) $this->sql_values();
+    if ($this->no_match() or $this->unparsable_date) {
       $sql .= '1=0';
       if ( isset($this->cbr) ) $sql .= ' '.str_repeat(')', $this->cbr);
       return $sql.PHP_EOL;
@@ -634,7 +643,12 @@ class FilterTerm {
     return $html;
   } # end public function hiddens_fields
 
+  public function no_match() {
+    return $this->val === self::NO_MATCH_VAL;
+  }
+
   public function test($event=null) {
+    if ($this->no_match()) return false;
     if ( !isset($event) ) {
       # Is a Pre Condition
       if ( $this->attr == 'DiskPercent' ) {
@@ -773,6 +787,8 @@ class FilterTerm {
   }
 
   public function valid() {
+    // Dropping it would leave the filter with one condition fewer, so it matches more.
+    if ($this->no_match()) return true;
     switch ($this->attr) {
     case 'AlarmFrames' :
       if (!(is_integer($this->val) or ctype_digit($this->val))) 

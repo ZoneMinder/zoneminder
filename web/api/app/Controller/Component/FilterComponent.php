@@ -1,5 +1,6 @@
 <?php
 App::uses('Component', 'Controller');
+App::uses('ConnectionManager', 'Model');
 
 class FilterComponent extends Component {
 
@@ -207,6 +208,14 @@ class FilterComponent extends Component {
         if (is_array($value) and $operator != '' and !in_array($operator, array('=', '!=', '<>', 'IN'))) {
           throw new BadRequestException('Invalid value for '.$operator.': array');
         }
+        // CakePHP writes a one-element list as Field = (v) unless the key ends in IN, NOT or !=, so
+        // Field = and Field <> would come out as "Field = = (v)" and "Field <> = (v)". The bare field
+        // and != give IN and NOT IN for any length.
+        if (is_array($value) and $operator == '=') {
+          $operator = '';
+        } else if (is_array($value) and $operator == '<>') {
+          $operator = '!=';
+        }
         // A list holds plain values; a list inside it would be written into the SQL as the word Array.
         if (is_array($value)) {
           foreach ($value as $term) {
@@ -214,6 +223,9 @@ class FilterComponent extends Component {
               throw new BadRequestException('Invalid value for '.$matches['field'].': nested array');
             }
           }
+        }
+        if (in_array($operator, array('REGEXP', 'NOT REGEXP', 'RLIKE')) and is_string($value)) {
+          $this->requireValidRegexp($value);
         }
         if (($operator == 'LIKE') and (false === strpos($value, '%'))) {
           $value = '%'.$value.'%';
@@ -266,6 +278,20 @@ class FilterComponent extends Component {
 		}  // end if namedparams
 
 		return $conditions;
+	}
+
+	// MySQL refuses a pattern it cannot compile, which came back as a PDOException and a 500. The
+	// database that will run the filter is asked first, since the dialects differ.
+	protected function requireValidRegexp($pattern) {
+		try {
+			ConnectionManager::getDataSource('default')->fetchAll('SELECT ? REGEXP ?', array('', $pattern));
+		} catch (PDOException $e) {
+			$code = isset($e->errorInfo[1]) ? (int)$e->errorInfo[1] : 0;
+			if ($code == 1139 or ($code >= 3685 and $code <= 3702) or preg_match('/regexp?|regular expression/i', $e->getMessage())) {
+				throw new BadRequestException('Invalid regular expression: ' . $pattern);
+			}
+			throw $e;
+		}
 	}
 }
 ?>

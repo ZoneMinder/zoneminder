@@ -314,7 +314,7 @@ sub run {
     close($PID);
   } else {
     # Log not initialized at this point so use die instead
-    die 'Can\'t open pid file at '.ZM_PID."\n";
+    die 'Can\'t open pid file at '.ZM_PID.": $!\n";
   }
 
   # Redirect stdin/stdout/stderr to /dev/null rather than closing them.

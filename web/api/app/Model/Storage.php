@@ -59,6 +59,12 @@ class Storage extends AppModel {
 				'message' => 'Name may only hold letters, digits, space and - . ( ) : /',
 			),
 		),
+		'ServerId' => array(
+			'exists' => array(
+				'rule' => array('serverExists'),
+				'message' => 'ServerId does not match a server',
+			),
+		),
 		'Path' => array(
 			'notBlank' => array(
 				'rule' => array('notBlank'),
@@ -73,6 +79,17 @@ class Storage extends AppModel {
 	);
 
 	//The Associations below have been created with all possible keys, those that are not needed can be removed
+
+	// Storage.ServerId has no foreign key, so an id that matches no server was saved, and loading the storage area
+	// then logs "No Server record found". Empty and 0 mean no server, as for a monitor's ServerId.
+	public function serverExists($check) {
+		$value = reset($check);
+		// AppModel::beforeValidate() already refuses a non-empty array.
+		if ($value === null or $value === '' or !is_scalar($value) or $value == 0) return true;
+		// An edit that sends back the value the row already holds changes nothing.
+		if ($this->id and (string)$this->field('ServerId') === (string)$value) return true;
+		return (bool)$this->Server->find('first', array('conditions' => array('Server.Id' => $value), 'recursive' => -1));
+	}
 
 /**
  * hasMany associations

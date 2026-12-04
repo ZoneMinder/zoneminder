@@ -79,6 +79,7 @@ $serial = $primary_key = 'Id';
   ONVIF_Password
   ONVIF_Options
   ONVIF_Event_Listener
+  ONVIF_Event_Tags
   ONVIF_Alarm_Text
   use_Amcrest_API
   Device
@@ -204,6 +205,7 @@ $fields{model} = undef;
     ONVIF_Password => q`''`,
     ONVIF_Options => q`''`,
     ONVIF_Event_Listener => 0,
+    ONVIF_Event_Tags => 0,
     ONVIF_Alarm_Text => q`'MotionAlarm'`,
     use_Amcrest_API => 0,
     Device  =>  '',
@@ -306,6 +308,8 @@ sub save {
   # zmc reads an empty or NULL ONVIF_Alarm_Text as "match every ONVIF event".
   # set() would put the default back, so an existing row is saved as it is.
   delete local $defaults{ONVIF_Alarm_Text} if $$self{Id};
+  # Likewise an empty EventPrefix, which the web UI accepts.
+  delete local $defaults{EventPrefix} if $$self{Id} and defined $$self{EventPrefix};
 
   my $manufacturer = $self->Manufacturer();
   my $model = $self->Model();

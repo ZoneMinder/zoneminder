@@ -67,10 +67,6 @@ use Carp;
 
 our $configInitialised = 0;
 
-sub INIT {
-  initialiseConfig();
-}
-
 # Types
 our %types = (
   string => {
@@ -4306,8 +4302,8 @@ our @options = (
 
 our %options_hash = map { ( $_->{name}, $_ ) } @options;
 
-# This function should never need to be called explicitly, except if
-# this module is 'require'd rather than 'use'd. See zmconfgen.pl.
+# Runs once, when the module is loaded (see the end of the module). Calling it
+# again does nothing.
 sub initialiseConfig {
   return if $configInitialised;
 
@@ -4351,6 +4347,11 @@ sub extendAuthHashSecret {
   return $value if !length($value) or length($value) >= $min;
   return $value x int(($min + length($value) - 1) / length($value));
 }
+
+# At load time rather than in an INIT block: ZoneMinder::Config requires this
+# module at run time, after Perl has run its INIT blocks, and Perl then warns
+# "Too late to run INIT block" and skips it.
+initialiseConfig();
 
 1;
 __END__

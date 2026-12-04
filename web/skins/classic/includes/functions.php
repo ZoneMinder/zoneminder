@@ -619,31 +619,21 @@ function output_link_if_exists($files, $cache_bust=true, $param=false) {
 }
 
 function output_script($files, $cache_bust=true, $must_exist=true) {
-  global $skin;
   $html = array();
   if (!is_array($files)) $files = [$files];
   foreach ( $files as $file ) {
-    $found = false;
-    if ( file_exists('skins/'.$skin.'/'.$file) ) {
-      $found = true;
-      if ( $cache_bust ) {
-        $html[] = '<script src="'.cache_bust('skins/'.$skin.'/'.$file).'"></script>';
-      } else {
-        $html[] = '<script src="skins/'.$skin.'/'.$file.'"></script>';
+    $found = getSkinFile($file);
+    if (!$found && file_exists($file)) {
+      $found = $file;
       }
-    } else if ( file_exists($file) ) {
-      $found = true;
-      if ( $cache_bust ) {
-        $html[] = '<script src="'.cache_bust($file).'"></script>';
-      } else {
-        $html[] = '<script src="'.$file.'"></script>';
-      }
-    }
-    if (!$found and $must_exist) {
+    if ($found) {
+      $src = $cache_bust ? cache_bust($found) : $found;
+      $html[] = '<script src="' . $src . '"></script>';
+    } else if ($must_exist) {
       ZM\Error("Script $file not found");
     }
   }
-  $html[] = ''; // So we ge a trailing \n
+  $html[] = ''; // So we get a trailing \n
   return implode(PHP_EOL, $html);
 }
 
@@ -1907,7 +1897,6 @@ function xhtmlFooter() {
   'js/Server.js',
 ), true );
 ?>
-  <script src="skins/<?php echo $skin ?>/js/moment.min.js"></script>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php
 ?>

@@ -211,7 +211,8 @@ function setAlarmCues(data) {
 }
 
 function renderAlarmCues(containerEl) {
-  const event_length = (!cueFrames.length || (eventData.Length > cueFrames[cueFrames.length - 1].Delta)) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
+  // Length and Delta are decimal columns, sent as text: compare them as numbers.
+  const event_length = (!cueFrames.length || (parseFloat(eventData.Length) > parseFloat(cueFrames[cueFrames.length - 1].Delta))) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
   const width = containerEl.width();
 
   const label_count = 10;
@@ -1611,9 +1612,11 @@ function getStat() {
         break;
       case 'Length':
         if (eventData[key]) {
-          const date = new Date(0); // Have to init it fresh.  setSeconds seems to add time, not set it.
-          date.setSeconds(eventData[key]);
-          tdString = date.toISOString().substr(11, 8);
+          // Not a Date: its time of day wraps at 24 hours, and events can run longer.
+          const totalSecs = Math.floor(eventData[key]) || 0;
+          tdString = String(Math.floor(totalSecs / 3600)).padStart(2, '0') + ':' +
+              String(Math.floor((totalSecs % 3600) / 60)).padStart(2, '0') + ':' +
+              String(totalSecs % 60).padStart(2, '0');
         }
         break;
       default:

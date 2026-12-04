@@ -152,7 +152,8 @@ class Monitor extends AppModel {
 
   public function validDevicePath($check) {
     $value = reset($check);
-    if ($value === null || $value === '') {
+    // AppModel::beforeValidate() refuses a list.
+    if ($value === null || $value === '' || is_array($value)) {
       return true;
     }
     $type = isset($this->data['Monitor']['Type']) ? $this->data['Monitor']['Type'] : ($this->id ? $this->field('Type') : null);
@@ -178,6 +179,16 @@ class Monitor extends AppModel {
       return true;
     }
     return strpos($value, '://') !== false or substr($value, 0, 1) === '/' or stripos($value, 'v4l2:') === 0;
+  }
+
+  // MariaDB reports the default of the tinytext Device column as the two characters '', which
+  // create() would save as the Device of every new monitor.
+  public function create($data = array(), $filterKey = false) {
+    parent::create($data, $filterKey);
+    if (isset($this->data[$this->alias]['Device']) and $this->data[$this->alias]['Device'] === "''") {
+      $this->data[$this->alias]['Device'] = '';
+    }
+    return $this->data;
   }
 
 	//The Associations below have been created with all possible keys, those that are not needed can be removed

@@ -106,6 +106,11 @@ inline int EventNamePrefixLength(uint64_t id) {
 // expanded from the monitor's EventPrefix, so it can hold quotes, and it is escaped for the query.
 std::string EventNameOnCloseSql(const std::string &prefix, uint64_t id);
 
+// The UPDATE that stores an event's notes. They hold the trigger's cause and text and the camera's
+// ONVIF notes, which can be bytes the database refuses unless they are replaced first, as they are
+// for the insert.
+std::string EventNotesUpdateSql(const std::string &notes, uint64_t id);
+
 inline bool EventCountsFrameStats(SystemTimePoint timestamp, SystemTimePoint boundary) {
   return boundary == SystemTimePoint() or timestamp >= boundary;
 }
@@ -194,7 +199,11 @@ class Event {
   std::atomic<SystemTimePoint> drain_until{};
   std::thread thread_;
 
-  std::map<const std::string,Tag> tags;
+  // Names AddTag has tried to link to this event. AddTag is called from the
+  // event thread (object detections) and the analysis thread (ONVIF), so
+  // tags_mutex_ guards it.
+  StringSet tags;
+  std::mutex tags_mutex_;
  public:
   static std::string BuildNotes(const StringSetMap &note_set_map);
   static bool OpenFrameSocket(int);
@@ -224,6 +233,7 @@ class Event {
   bool WriteFrameImage(Image *image, SystemTimePoint timestamp, const char *event_file, bool alarm_frame = false) const;
 
   void updateNotes(const StringSetMap &stringSetMap);
+  void AddTag(const std::string &name, SystemTimePoint assigned_on);
 
   void AddFrame(const std::shared_ptr<ZMPacket>&packet);
 

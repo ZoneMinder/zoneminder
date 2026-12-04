@@ -28,6 +28,7 @@
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 constexpr Seconds StreamBase::MAX_STREAM_DELAY;
@@ -148,6 +149,7 @@ void StreamBase::checkCommandQueue() {
       if (nbytes < 0) {
         if (errno != EAGAIN) {
           Error("recvfrom(), errno = %d, error = %s", errno, strerror(errno));
+          std::this_thread::sleep_for(Milliseconds(100));
         }
       } else {
         Debug(2, "Message length is (%d)", nbytes);
@@ -157,9 +159,11 @@ void StreamBase::checkCommandQueue() {
       }
     } else if (connkey) {
       Warning("No sd in checkCommandQueue, comms not open for connkey %06d?", connkey);
+      std::this_thread::sleep_for(Milliseconds(250));
     } else {
       // Perfectly valid if only getting a snapshot
       Debug(1, "No sd in checkCommandQueue, comms not open.");
+      std::this_thread::sleep_for(Milliseconds(250));
     }
   } // end while !zm_terminate
 
@@ -560,6 +564,18 @@ void StreamBase::closeComms() {
     }
   }
 } // end void StreamBase::closeComms
+
+size_t StreamBase::zipImageToTempBuffer(const Image &image) {
+#if HAVE_ZLIB_H
+  // compress2 writes up to compressBound() bytes, which is more than the image when it does not compress.
+  unsigned long zip_buffer_size = compressBound(image.Size());
+  reserveTempImgBuffer(zip_buffer_size);
+  if (!image.Zip(temp_img_buffer, &zip_buffer_size)) return 0;
+  return zip_buffer_size;
+#else
+  return 0;
+#endif // HAVE_ZLIB_H
+}
 
 void StreamBase::reserveTempImgBuffer(size_t size) {
   if (temp_img_buffer_size < size) {

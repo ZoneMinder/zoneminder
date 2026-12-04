@@ -32,13 +32,19 @@ if ( $event->Id() and $event->canEdit() ) {
   $failMessage = '';
 
   if ( ($action == 'rename') && isset($_REQUEST['eventName']) ) {
-    if ( dbQuery('UPDATE Events SET Name=? WHERE Id=?', array($_REQUEST['eventName'], $_REQUEST['eid'])) === null ) {
+    if ( !is_scalar($_REQUEST['eventName']) ) {
+      $failMessage = 'Error renaming event '.$_REQUEST['eid'].': the name must be text<br/>';
+    } else if ( dbQuery('UPDATE Events SET Name=? WHERE Id=?', array($_REQUEST['eventName'], $_REQUEST['eid'])) === null ) {
       $failMessage = 'Error renaming event '.$_REQUEST['eid'].': '.htmlspecialchars(dbLastError()).'<br/>';
     } else {
       ZM\AuditAction('rename', 'event', $_REQUEST['eid'], 'Name: '.$_REQUEST['eventName']);
     }
   } else if ( $action == 'eventdetail' ) {
-    if ( dbQuery('UPDATE Events SET Cause=?, Notes=? WHERE Id=?',
+    $newEvent = isset($_REQUEST['newEvent']) ? $_REQUEST['newEvent'] : array();
+    if ( !is_array($newEvent) or (isset($newEvent['Cause']) and !is_scalar($newEvent['Cause']))
+      or (isset($newEvent['Notes']) and !is_scalar($newEvent['Notes'])) ) {
+      $failMessage = 'Error updating event '.$_REQUEST['eid'].': the cause and notes must be text<br/>';
+    } else if ( dbQuery('UPDATE Events SET Cause=?, Notes=? WHERE Id=?',
         array(
           $_REQUEST['newEvent']['Cause'],
           $_REQUEST['newEvent']['Notes'],

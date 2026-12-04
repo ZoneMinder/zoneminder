@@ -48,6 +48,10 @@ class CameraModel extends AppModel {
 				'rule' => array('isUniquePerManufacturer'),
 				'message' => 'That manufacturer already has a model with that name')),
 		'ManufacturerId' => array(
+			'exists' => array(
+				'rule' => array('manufacturerExists'),
+				'message' => 'ManufacturerId does not match a manufacturer',
+				'last' => true),
 			'unique' => array(
 				'rule' => array('isUniquePerManufacturer'),
 				'message' => 'That manufacturer already has a model with that name')),
@@ -62,6 +66,17 @@ class CameraModel extends AppModel {
 			),
 		),
 	);
+
+	// Models.ManufacturerId has no foreign key, so an id that matches no manufacturer was saved and left a model
+	// that no manufacturer lists. Empty means none.
+	public function manufacturerExists($check) {
+		$value = reset($check);
+		// AppModel::beforeValidate() already refuses a non-empty array.
+		if ($value === null or $value === '' or !is_scalar($value)) return true;
+		// An edit that sends back the value the row already holds changes nothing.
+		if ($this->id and (string)$this->field('ManufacturerId') === (string)$value) return true;
+		return (bool)$this->Manufacturer->find('first', array('conditions' => array('Manufacturer.Id' => $value), 'recursive' => -1));
+	}
 
 	public function isUniquePerManufacturer($check) {
 		$row = array();

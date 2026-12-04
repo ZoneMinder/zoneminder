@@ -179,7 +179,8 @@ sub moveStop
 }
 
 # The web ui sends zoomStop, focusStop and irisStop when a continuous zoom, focus
-# or iris button is released. The camera has one stop command for the whole ptz head.
+# or iris button is released, and whiteStop from the centre White button. The
+# camera has one stop command for the whole ptz head.
 sub zoomStop
 {
    my $self = shift;
@@ -193,6 +194,12 @@ sub focusStop
 }
 
 sub irisStop
+{
+   my $self = shift;
+   $self->moveStop();
+}
+
+sub whiteStop
 {
    my $self = shift;
    $self->moveStop();

@@ -98,7 +98,7 @@ sub s3 {
   if (!$$self{s3}) {
     my $url = $$self{Url};
     $url =~ s/^(s3|s3fs):\/\///ig;
-    $url =~ /^\s*(?<ID>[^:]+):(?<SECRET>[^@]+)@(?<HOST>(https?:\/\/)?[^\/]*)\/(?<BUCKET>[^\/]+)(?<SUBPATH>\/.+)?\s*$/;
+    $url =~ /^\s*(?<ID>[^:]+):(?<SECRET>[^@]+)@(?<HOST>(https?:\/\/)?[^\/]*)\/(?<BUCKET>[^\/]+)(?<SUBPATH>\/.*?)?\s*$/;
     my ( $aws_id, $aws_secret, $aws_host, $aws_bucket, $subpath ) = ($+{ID},$+{SECRET}, $+{HOST}, $+{BUCKET}, $+{SUBPATH});
     $$self{aws_bucket} = $aws_bucket;
     # Keys are <subpath><event path>, so the subpath has no leading slash and one trailing slash.

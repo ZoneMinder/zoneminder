@@ -1,6 +1,12 @@
 var ProbeResults = {};
 var table = null;
 
+// The IP Address column is text, which the table would put "192.168.1.100"
+// before "192.168.1.20". Digits are compared as numbers.
+function ipAddressSorter(a, b) {
+  return String(a ?? '').localeCompare(String(b ?? ''), undefined, {numeric: true});
+}
+
 function ajaxRequest(params) {
   return probe(params);
 }

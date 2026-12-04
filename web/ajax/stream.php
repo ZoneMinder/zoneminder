@@ -75,18 +75,31 @@ $localSocketFile = $bindFile;
 
 switch ($_REQUEST['command']) {
 case CMD_VARPLAY :
-  ZM\Debug('Varplaying to '.$_REQUEST['rate']);
-  $msg = pack('lcn', MSG_CMD, $_REQUEST['command'], $_REQUEST['rate']+32768);
+  $rate = $_REQUEST['rate'] ?? 0;
+  if (!is_numeric($rate)) {
+    ajaxError('Invalid rate for VARPLAY', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
+  ZM\Debug('Varplaying to '.$rate);
+  $msg = pack('lcn', MSG_CMD, $_REQUEST['command'], $rate+32768);
   break;
 case CMD_ZOOMIN :
+  if (!isset($_REQUEST['x']) || !is_numeric($_REQUEST['x']) || !isset($_REQUEST['y']) || !is_numeric($_REQUEST['y'])) {
+    ajaxError('Invalid x or y for ZOOMIN', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
   ZM\Debug('Zooming to '.$_REQUEST['x'].','.$_REQUEST['y']);
   $msg = pack('lcnn', MSG_CMD, $_REQUEST['command'], $_REQUEST['x'], $_REQUEST['y']);
   break;
 case CMD_PAN :
+  if (!isset($_REQUEST['x']) || !is_numeric($_REQUEST['x']) || !isset($_REQUEST['y']) || !is_numeric($_REQUEST['y'])) {
+    ajaxError('Invalid x or y for PAN', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
   ZM\Debug('Panning to '.$_REQUEST['x'].','.$_REQUEST['y']);
   $msg = pack('lcnn', MSG_CMD, $_REQUEST['command'], $_REQUEST['x'], $_REQUEST['y']);
   break;
 case CMD_SCALE :
+  if (!isset($_REQUEST['scale']) || !is_numeric($_REQUEST['scale'])) {
+    ajaxError('Invalid scale for SCALE', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
   ZM\Debug('Scaling to '.$_REQUEST['scale']);
   $msg = pack('lcn', MSG_CMD, $_REQUEST['command'], $_REQUEST['scale']);
   break;

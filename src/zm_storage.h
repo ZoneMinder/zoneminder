@@ -34,7 +34,9 @@ class Storage {
  protected:
   unsigned int	id;
   char name[64+1] = "";
-  char path[64+1] = "";
+  // A Storage row's Path is 64 characters at most, but the default area's path comes from
+  // ZM_DIR_EVENTS in zm.conf, which can be as long as a path can be.
+  char path[4096+1] = "";
   std::string type_str;
   std::string scheme_str;
   Schemes  scheme;

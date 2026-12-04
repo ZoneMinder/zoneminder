@@ -31,10 +31,11 @@ package FakeMonitor;
 sub Name { return $_[0]{Name}; }
 package FakeEvent;
 sub Monitor { return bless { Name => $_[0]{MonitorName} }, 'FakeMonitor'; }
-sub Path { return '/nonexistent'; }
+sub Path { return $main::event_path; }
 package main;
 
 our %Config;
+our $event_path;
 sub Debug {} sub Info {} sub Warning {} sub Error {}
 sub zmDbExecute {}
 
@@ -47,6 +48,11 @@ eval "$sub; 1" or die "Can't compile: $@";
 
 my $root = tempdir(CLEANUP => 1);
 my $dir = "$root/up/inner";
+# An event directory with a file to archive
+$event_path = "$root/event";
+make_path($event_path);
+open(my $capture, '>', "$event_path/00001-capture.jpg") or die "Can't create capture: $!";
+close($capture);
 %Config = (
   ZM_UPLOAD_HOST => 'example.invalid',
   ZM_UPLOAD_LOC_DIR => $dir,

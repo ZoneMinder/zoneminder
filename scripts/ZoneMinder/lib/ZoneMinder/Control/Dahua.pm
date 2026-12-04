@@ -82,7 +82,8 @@ sub open
         Error('Failed to parse auth from address ' . urlForLog($self->{Monitor}->{ControlAddress}));
         $ADDRESS = $self->{Monitor}->{ControlAddress};
     }
-    if ( !($ADDRESS =~ /:/) ) {
+    # A bracketed IPv6 literal has colons of its own, so the port is looked for after the bracket
+    if ( $ADDRESS =~ /^\[[^\]]*\]$/ or $ADDRESS !~ /:/ ) {
         $ADDRESS .= ($PROTOCOL eq 'https://') ? ':443' : ':80';
     }
 

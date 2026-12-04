@@ -147,6 +147,12 @@ check('empty Password is dropped on edit', array_key_exists('Password', $h->User
 list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Password' => 'abc')));
 check('non-empty Password is kept on edit', $h->User->saved['User']['Password'], 'abc');
 
+// edit() of user 2 with another user's Id in the body must save user 2, as add() ignores the body Id.
+list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Id' => 3, 'Language' => 'en_gb')), true, 2);
+check('edit ignores an Id in the body', array(array_key_exists('Id', $h->User->saved['User']), $h->User->id), array(false, 2));
+list($r, $h) = run('edit', 'Edit', 'POST', array('Id' => 3, 'Language' => 'en_gb'), true, 2);
+check('edit ignores a bare Id in the body', array(array_key_exists('Id', $h->User->saved), $h->User->id), array(false, 2));
+
 list($r, $h) = runAdd('Edit', 'POST', array('User' => array('Username' => 'x')), false);
 check('add validation failure is 400', $h->response->code, 400);
 list($r, $h) = runAdd('Edit', 'GET', array());

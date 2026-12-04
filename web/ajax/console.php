@@ -19,8 +19,9 @@ if (!empty($_REQUEST['task'])) {
 }
 
 // Handle legacy action-based requests
+$action = (isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])) ? $_REQUEST['action'] : '';
 if ( canEdit('Monitors') ) {
-  switch ( $_REQUEST['action'] ) {
+  switch ( $action ) {
   case 'sort' :
   {
     if ( ! saveMonitorSequence($_POST['monitor_ids']) )
@@ -28,13 +29,13 @@ if ( canEdit('Monitors') ) {
     return;
   } // end case sort
   default:
-    ZM\Warning('unknown action '.$_REQUEST['action']);
+    ZM\Warning('unknown action '.$action);
   }
 } else {
   ZM\Warning('Cannot edit monitors');
 }
 
-ajaxError('Unrecognised action '.validHtmlStr($_REQUEST['action']).' or insufficient permissions for user '.validHtmlStr($user->Username()));
+ajaxError('Unrecognised action '.validHtmlStr($action).' or insufficient permissions for user '.validHtmlStr($user->Username()));
 
 //
 // FUNCTION DEFINITIONS
@@ -684,20 +685,23 @@ function queryRequest() {
     $data['footer'][$period.'Events'] = $footer_totals['event_totals'][$period]['events'];
     $data['footer'][$period.'EventDiskSpace'] = human_filesize($footer_totals['event_totals'][$period]['diskspace']);
 
-    // Generate filter querystring for footer (include monitor filter if monitors are filtered)
-    $filter = $eventCountsFooter[$period]['filter'];
-    if (count($all_filtered_monitors) > 0) {
-      $filter = addFilterTerm(
-        $filter,
-        count($filter['Query']['terms']),
-        array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => implode(',', array_column($all_filtered_monitors, 'Id')))
-      );
-    }
-    parseFilter($filter);
-    $data['footer'][$period.'FilterQuery'] = $filter['querystring'];
+    $data['footer'][$period.'FilterQuery'] = consoleFooterFilterQuery($eventCountsFooter[$period]['filter'], $all_filtered_monitors);
   }
   
   return $data;
+}
+
+// The querystring a footer event total links to: the period's filter limited to the monitors
+// the console is listing. With none listed the term would have no value and drop out, and the
+// link would show every event, so it names monitor 0, which no event has.
+function consoleFooterFilterQuery($filter, $monitors) {
+  $filter = addFilterTerm(
+    $filter,
+    count($filter['Query']['terms']),
+    array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => count($monitors) ? implode(',', array_column($monitors, 'Id')) : '0')
+  );
+  parseFilter($filter);
+  return $filter['querystring'];
 }
 
 // Remove camera credentials from an exported monitor for users who cannot edit it.

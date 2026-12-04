@@ -42,9 +42,11 @@ class RolesController extends AppController {
     $this->requireScalarSort();
     $roles = $this->Paginator->paginate('Role');
 
+    # The list is paged, 20 to a page, so say so as the users and logs lists do.
     $this->set(array(
       'roles' => $roles,
-      '_serialize' => array('roles')
+      'pagination' => $this->request->params['paging']['Role'],
+      '_serialize' => array('roles', 'pagination')
     ));
   }
 
@@ -97,11 +99,7 @@ class RolesController extends AppController {
         $message = 'Saved';
         $id = $this->Role->id;
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if (!$this->Role->validates()) {
-          $message = $this->Role->validationErrors;
-        }
+        $message = $this->Role->validationErrors ? $this->Role->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
@@ -141,10 +139,7 @@ class RolesController extends AppController {
       if ($this->Role->save($this->request->data)) {
         $message = 'Saved';
       } else {
-        $message = 'Error';
-        if (!$this->Role->validates()) {
-          $message = $this->Role->validationErrors;
-        }
+        $message = $this->Role->validationErrors ? $this->Role->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {

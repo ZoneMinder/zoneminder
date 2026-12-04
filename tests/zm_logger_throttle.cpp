@@ -74,3 +74,26 @@ TEST_CASE("Logger::throttle rate limits per file, line and key", "[Logger]") {
     REQUIRE(suppressed == 1);
   }
 }
+
+TEST_CASE("LogRowSql builds the insert for one log line", "[Logger]") {
+  REQUIRE(LogRowSql(1700000000, 123456, "zmc_m1", 2, 4321, Logger::WARNING, "WAR",
+                    "can't open it", "zm_file.cpp", 77) ==
+          "INSERT INTO `Logs` "
+          "( `TimeKey`, `Component`, `ServerId`, `Pid`, `Level`, `Code`, `Message`, `File`, `Line` )"
+          " VALUES "
+          "( 1700000000.123456, 'zmc_m1', 2, 4321, -1, 'WAR', 'can\\'t open it', 'zm_file.cpp', 77 )");
+
+  SECTION("valid UTF-8 is kept") {
+    const std::string sql = LogRowSql(1700000000, 0, "zmc_m1", 0, 1, Logger::INFO, "INF",
+                                      "Monitor \xD0\x9A\xD1\x83\xD1\x85\xD0\xBD\xD1\x8F", "x.cpp", 1);
+    REQUIRE(sql.find("'Monitor \xD0\x9A\xD1\x83\xD1\x85\xD0\xBD\xD1\x8F'") != std::string::npos);
+  }
+
+  SECTION("bytes that are not UTF-8 are replaced, because the database refuses them") {
+    // Text a camera sends in ISO-8859-1, and a line cut in the middle of a character
+    const std::string sql = LogRowSql(1700000000, 0, "zmc_m1", 0, 1, Logger::ERROR, "ERR",
+                                      "camera said: Caf\xE9, then \xE2\x82", "x.cpp", 1);
+    REQUIRE(sql.find("'camera said: Caf?, then ?" "?'") != std::string::npos);
+    REQUIRE(sql.find('\xE9') == std::string::npos);
+  }
+}

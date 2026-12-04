@@ -42,6 +42,17 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       $zone = array();
     }
 
+    // A list for a field would read as 1 in floatval() and intval(), so the zone would be
+    // saved with a different value; refuse it instead.
+    if ( isset($_REQUEST['newZone']) ) {
+      if ( is_array($_REQUEST['newZone']) ) unset($_REQUEST['newZone']['Points']);
+      if ( !is_array($_REQUEST['newZone']) or count(array_filter($_REQUEST['newZone'], 'is_array')) ) {
+        ZM\Warning('Not saving zone '.$zid.' for monitor '.$mid.', a field holds a list');
+        $error_message .= 'The zone was not saved: a field holds a list instead of a single value.<br/>';
+        return;
+      }
+    }
+
     // Ensure threshold values are always stored as percentages of zone area (0-100).
     // Values > 100 are pixel counts; convert them using the zone's pixel area.
     $thresholdFields = array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels');
@@ -86,7 +97,9 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       $_REQUEST['newZone']['ObjectCoords'] = '';
     }
 
-    unset($_REQUEST['newZone']['Points']);
+    // The zone's monitor and id come from mid and zid, which were checked
+    // above; taken from the form they would move or renumber the row.
+    unset($_REQUEST['newZone']['MonitorId'], $_REQUEST['newZone']['Id']);
 
     # convert these fields to integer e.g. NULL -> 0
     $types = array(
@@ -121,13 +134,18 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
   } // end if action 
 
   if ( $action == 'save_preset' ) {
-    $presetName = isset($_REQUEST['presetName']) ? trim($_REQUEST['presetName']) : '';
+    $presetName = (isset($_REQUEST['presetName']) && is_string($_REQUEST['presetName'])) ? trim($_REQUEST['presetName']) : '';
     if ( $presetName === '' || ZM\ZonePreset::isBuiltInName($presetName) ) {
       ajaxError(translate('ZoneInvalidPresetName'));
     }
 
     $presetData = isset($_REQUEST['newZone']) && is_array($_REQUEST['newZone']) ? $_REQUEST['newZone'] : array();
     $presetFields = ZM\ZonePreset::getConfigurableFields();
+    foreach ( $presetFields as $field ) {
+      if ( isset($presetData[$field]) && is_array($presetData[$field]) ) {
+        ajaxError('A preset field holds a list instead of a single value');
+      }
+    }
 
     // Dynamically identify area threshold fields by the 'Pixels' suffix instead of hardcoding a field list,
     // normalize decimal separators, clamp values to [0..100], and format to 2 decimal places

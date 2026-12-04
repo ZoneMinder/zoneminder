@@ -212,6 +212,14 @@ sub moveConLeft
 	}
 }
 
+# The web ui sends moveStop when a move button is released. Each move above
+# is a one-off change to a camera setting, so there is nothing to stop.
+sub moveStop
+{
+    my $self = shift;
+    Debug( "Move Stop: not needed" );
+}
+
 # presetHome is used to turn off Torch, unlock Focus, unlock Exposure, unlock white-balance, rotation, image flipping
 # Just basically reset all the little variables and set it to medium quality
 # Rotation = 0 means it will autoselect using built in detection

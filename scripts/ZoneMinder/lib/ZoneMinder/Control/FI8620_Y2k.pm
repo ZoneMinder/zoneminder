@@ -140,8 +140,9 @@ sub moveStop
         $self->sendCmd( $cmd );
 }
 
-# The web ui sends zoomStop and focusStop when a continuous zoom or focus button
-# is released. The camera has one stop command for the whole ptz head.
+# The web ui sends zoomStop, focusStop and irisStop when a continuous zoom, focus
+# or iris button is released, and whiteStop from the centre White button. The
+# camera has one stop command for the whole ptz head.
 sub zoomStop
 {
    my $self = shift;
@@ -149,6 +150,18 @@ sub zoomStop
 }
 
 sub focusStop
+{
+   my $self = shift;
+   $self->moveStop();
+}
+
+sub irisStop
+{
+   my $self = shift;
+   $self->moveStop();
+}
+
+sub whiteStop
 {
    my $self = shift;
    $self->moveStop();

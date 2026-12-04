@@ -28,6 +28,7 @@ set(TEST_SOURCES
   zm_event_hardlink.cpp
   zm_event_score.cpp
   zm_ffmpeg_avdevice.cpp
+  zm_fifo_debug_format.cpp
   zm_fifo_stream.cpp
   zm_font.cpp
   zm_hwaccel_candidates.cpp
@@ -69,6 +70,7 @@ set(TEST_SOURCES
   zm_onvif_alarm_latch.cpp
   zm_onvif_alarm_termination.cpp
   zm_onvif_auth_error.cpp
+  zm_onvif_event_note.cpp
   zm_onvif_max_alarm.cpp
   zm_onvif_options.cpp
   zm_onvif_poll_wait.cpp
@@ -106,6 +108,7 @@ set(TEST_SOURCES
   zm_user_group.cpp
   zm_remote_camera.cpp
   zm_remote_camera_response_cap.cpp
+  zm_remote_camera_stall.cpp
   zm_uri.cpp
   zm_utils.cpp
   zm_mem_utils.cpp
@@ -123,6 +126,7 @@ set(TEST_SOURCES
   zm_zone_percent.cpp
   zm_zone_scoring.cpp
   zm_zone_load_row.cpp
+  zm_zma_main.cpp
   zm_image_linesize.cpp
   zm_image_blend.cpp
   zm_image_delta.cpp

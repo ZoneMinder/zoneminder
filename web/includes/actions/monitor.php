@@ -33,6 +33,9 @@ if ($action == 'save') {
       ZM\Warning('You do not have permission to edit this monitor');
       return;
     }
+    // The monitor being edited is mid. newMonitor[Id] is only for picking the
+    // id of a new monitor; here it would save this form over another monitor.
+    unset($_REQUEST['newMonitor']['Id']);
     if (ZM_OPT_X10) {
       $x10Monitor = dbFetchOne('SELECT * FROM TriggersX10 WHERE MonitorId=?', NULL, array($mid));
       if (!$x10Monitor) $x10Monitor = array();
@@ -103,6 +106,14 @@ if ($action == 'save') {
   }
 
   $monitor = new ZM\Monitor($mid);
+
+  # A new monitor may reuse the Id of a deleted one. A live monitor with that Id
+  # would be overwritten by a user who may only create monitors.
+  if (empty($_REQUEST['mid']) and $mid and $monitor->Id() and !$monitor->Deleted()) {
+    $error_message .= 'A monitor with Id '.validInt($mid).' already exists.<br/>';
+    ZM\Warning('Refused to create monitor '.$mid.': a monitor with that Id exists');
+    return;
+  }
 
   # Refuse an Ffmpeg source path with no protocol. ffmpeg then fails in
   # avformat_open_input with "Protocol not found" and zmdc restarts zmc in a

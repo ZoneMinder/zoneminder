@@ -211,7 +211,8 @@ function setAlarmCues(data) {
 }
 
 function renderAlarmCues(containerEl) {
-  const event_length = (!cueFrames.length || (eventData.Length > cueFrames[cueFrames.length - 1].Delta)) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
+  // Length and Delta are decimal columns, sent as text: compare them as numbers.
+  const event_length = (!cueFrames.length || (parseFloat(eventData.Length) > parseFloat(cueFrames[cueFrames.length - 1].Delta))) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
   const width = containerEl.width();
 
   const label_count = 10;

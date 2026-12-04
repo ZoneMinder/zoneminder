@@ -1096,7 +1096,13 @@ bool Monitor::connect() {
     return false;
   }
 #else // ZM_MEM_MAPPED
-  shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, IPC_CREAT|0700);
+  // Match the mmap path and the Perl Shared backend: the segment is shared with
+  // zms/zma, which may run as another member of the same group, so create it
+  // group read/write. Zero the umask so the group bits are not masked off, then
+  // put it back like OpenMonitorMapFile does.
+  mode_t old_umask = umask(0);
+  shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, IPC_CREAT|0660);
+  umask(old_umask);
   if (shm_id < 0) {
     Fatal("Can't shmget, probably not enough shared memory space free: %s", strerror(errno));
   }

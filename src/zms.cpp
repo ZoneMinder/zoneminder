@@ -56,6 +56,20 @@ char *zms_split_param(char *param, const char *&value) {
   return param;
 }
 
+// Parses a whole decimal number in [0, max]. A value that is not a plain
+// non-negative integer, or that is out of range, returns false and leaves
+// result untouched so the caller keeps its default.
+bool zms_parse_uint(const char *value, unsigned int max, unsigned int &result) {
+  char *end = nullptr;
+  const long long parsed = strtoll(value, &end, 10);
+  if (end == value || *end != '\0' || parsed < 0
+      || static_cast<unsigned long long>(parsed) > max) {
+    return false;
+  }
+  result = static_cast<unsigned int>(parsed);
+  return true;
+}
+
 bool ValidateAccess(User *user, int mon_id) {
   bool allowed = true;
 
@@ -265,11 +279,15 @@ int main(int argc, const char *argv[], char **envp) {
     } else if ( !strcmp(name, "maxfps") ) {
       maxfps = atof(value);
     } else if ( !strcmp(name, "bitrate") ) {
-      bitrate = atoi(value);
+      if (!zms_parse_uint(value, INT_MAX, bitrate)) {
+        Warning("Ignoring bitrate '%s', out of range", value);
+      }
     } else if ( !strcmp(name, "quality") ) {
       quality = StreamBase::ParseQualityParam(value);
     } else if ( !strcmp(name, "ttl") ) {
-      ttl = atoi(value);
+      if (!zms_parse_uint(value, INT_MAX, ttl)) {
+        Warning("Ignoring ttl '%s', out of range", value);
+      }
     } else if ( !strcmp(name, "replay") ) {
       if ( !strcmp(value, "gapless") ) {
         replay = EventStream::MODE_ALL_GAPLESS;
@@ -283,7 +301,9 @@ int main(int argc, const char *argv[], char **envp) {
         Error("Unsupported value %s for replay, defaulting to none", value);
       }
     } else if ( !strcmp(name, "connkey") ) {
-      connkey = atoi(value);
+      if (!zms_parse_uint(value, INT_MAX, connkey)) {
+        Warning("Ignoring connkey '%s', out of range", value);
+      }
     } else if ( !strcmp(name, "buffer") ) {
       playback_buffer = atoi(value);
     } else if ( !strcmp(name, "auth") ) {

@@ -821,8 +821,8 @@ Seçenekler > Ağ > MIN_RTSP_PORT yapılandırılabilir.
   'OPTIONS_RTSPSTREAMNAME'=> array(
      'Help'=> '
      RTSPServer etkinleştirilmişse, bu, erişilebilir olacağı uç nokta olacaktır.
-Örneğin, bu monitör kimliği 6 ise, MIN_RTSP_PORT=20000 ve RTSPServerName
-"my_camera" olarak ayarlanmışsa, akışa rtsp://ZM_HOST:20006/my_camera adresinden erişin
+Örneğin, bu monitör kimliği 6 ise, MIN_RTSP_PORT=20000 ve RTSPStreamName
+"my_camera" olarak ayarlanmışsa, akışa rtsp://ZM_HOST:20000/my_camera adresinden erişin
      ',
     ),
   'FUNCTION_ANALYSIS_ENABLED'=> array(

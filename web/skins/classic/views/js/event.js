@@ -1031,7 +1031,7 @@ function getEventResponse(respObj, respText) {
     addVideoTimingTrack(vid, LabelFormat, eventData.MonitorName, eventData.Length, eventData.StartDateTime);
     CurEventDefVideoPath = null;
     $j('#modeValue').html('Replay');
-    $j('#rate').val('100');
+    $j('select[name="rate"]').val('100');
     //vjsPanZoom('zoomOut');
   } else {
     zmsEventChanged(previousEvent);

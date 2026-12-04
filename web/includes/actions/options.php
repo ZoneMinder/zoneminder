@@ -217,6 +217,8 @@ if ( $action == 'delete' ) {
     case 'images' :
     case 'MQTT' :
     case 'telemetry' :
+    # zmx10.pl reads the device and house code when it starts.
+    case 'x10' :
       $restartWarning = true;
       break;
     case 'highband' :

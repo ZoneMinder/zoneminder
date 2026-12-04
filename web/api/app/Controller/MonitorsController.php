@@ -239,6 +239,9 @@ class MonitorsController extends AppController {
       ))['Monitor']);
       if ($saved->Capturing() != 'None' and $saved->Type() != 'WebSite') {
         $saved->zmcControl('start');
+        if ($saved->Controllable()) {
+          $saved->sendControlCommand('start');
+        }
         $saved->zmtrackControl('start');
       }
       //return $this->flash(__('The monitor has been saved.'), array('action' => 'index'));

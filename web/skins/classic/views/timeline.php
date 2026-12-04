@@ -364,10 +364,15 @@ while ($event = $events_result->fetch(PDO::FETCH_ASSOC)) {
   if ( $startIndex < 0 )
     $startIndex = 0;
 
-  if ( isset($event['EndDateTime']) )
+  // A NULL EndDateTime is not "now": the recorded end is StartDateTime + Length
+  // when Length is known, matching the range query above and the API.
+  if ( isset($event['EndDateTime']) ) {
     $endTimeT = strtotime($event['EndDateTime']);
-  else
-    $endTimeT = time();
+  } else if ( isset($event['Length']) and (float)$event['Length'] > 0 ) {
+    $endTimeT = $startTimeT + (int)floor((float)$event['Length']);
+  } else {
+    $endTimeT = $startTimeT;
+  }
   $endIndex = $rawEndIndex = (int)(($endTimeT - $chart['data']['x']['lo']) / $chart['data']['x']['density']);
 
   if ( $endIndex >= $chart['graph']['width'] )

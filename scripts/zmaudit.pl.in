@@ -776,6 +776,17 @@ if ( $level > 1 ) {
           next;
         }
         if ( confirm() ) {
+          # Stats and Event_Data have no foreign key to Events, and their
+          # orphan passes only run at level 2, so remove them here or the
+          # default level-1 audit leaves a row behind for every empty event.
+          # execute() returns '0E0' (or 0 on some drivers) when no row matched,
+          # so only undef means the delete failed.
+          my $stats_ok = defined $deleteStatsSth->execute($event->{Id});
+          my $event_data_ok = defined $deleteEventDataSth->execute($event->{Id});
+          if ( !$stats_ok or !$event_data_ok ) {
+            Error('Unable to remove the statistics and event data of event '.$event->{Id}.', not deleting it.');
+            next;
+          }
           if ( $res = $deleteEventSth->execute($event->{Id}) ) {
             $cleaned = 1;
           } else {

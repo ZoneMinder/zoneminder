@@ -71,6 +71,10 @@ use ZoneMinder::Config qw(:all);
 use ZoneMinder::Database qw(zmDbConnect); 
 use Time::HiRes qw( usleep );
 use URI::Escape qw(uri_escape_utf8);
+
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
  
 sub new
 {
@@ -105,7 +109,7 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
+	$self->{ua} = MyAgent->new(timeout => HTTP_TIMEOUT);
 	$self->{ua}->agent( "ZoneMinder Control Agent/" );
  
 	$self->{state} = 'open';

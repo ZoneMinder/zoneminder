@@ -3051,10 +3051,10 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'None|Hostname|NoCredentials',
-      pattern     =>qr|^([NH])|i,
-      format      =>q( ($1 =~ /^Non/)
+      pattern     =>qr/^(None|Hostname|NoCredentials)$/i,
+      format      =>q( ($1 =~ /^None$/i)
           ? 'None'
-          : ($1 =~ /^H/ ? 'Hostname' : 'NoCredentials' )
+          : ($1 =~ /^Hostname$/i ? 'Hostname' : 'NoCredentials' )
           )
     },
     category    => 'web',

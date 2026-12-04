@@ -18,6 +18,9 @@ function configValueIsValid($value, $type, $default='') {
     return preg_match('/^-?\d+(\.\d+)?$/', $value) === 1;
   case 'hexadecimal':
     return preg_match('/^(0x)?[0-9a-f]+$/i', $value) === 1;
+  case 'boolean':
+    // The Options page stores a boolean as 1 or 0.
+    return preg_match('/^[01]$/', $value) === 1;
   }
   return true;
 }

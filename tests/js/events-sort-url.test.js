@@ -104,7 +104,16 @@ function createEnv(options) {
     },
     URLSearchParams,
     encodeURIComponent,
-    strip_html: (s) => String(s).replace(/<[^>]*>/g, ''),
+    // Strip until nothing changes, so no tag is left behind
+    strip_html: (s) => {
+      let text = String(s);
+      let previous;
+      do {
+        previous = text;
+        text = text.replace(/<[^>]*>/g, '');
+      } while (text !== previous);
+      return text;
+    },
     console: {log: () => {}},
     icons: {},
     WEB_LIST_THUMBS: true,

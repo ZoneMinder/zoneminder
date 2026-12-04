@@ -374,6 +374,8 @@ class FilterTerm {
     case 'Delta':
     case 'Score':
       return $this->attr;
+    case 'FramesId':
+      return 'F.FrameId';
     case 'FramesEventId':
       return 'F.EventId';
     case 'StartDate':

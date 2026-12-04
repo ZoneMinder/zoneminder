@@ -537,7 +537,10 @@ class Event extends ZM_Object {
     if ( $frame and !is_array($frame) ) {
       $requestedFrameId = $frame;
       Debug("Assuming that $frame is an Id");
-      $f = Frame::find_one(['Id'=>$requestedFrameId]);
+      $frameParams = ['FrameId'=>$requestedFrameId];
+      $eventId = $this->Id();
+      if ( $eventId ) $frameParams['EventId'] = $eventId;
+      $f = Frame::find_one($frameParams);
       if ($f) {
         $frame = (array)$f;
       } else {

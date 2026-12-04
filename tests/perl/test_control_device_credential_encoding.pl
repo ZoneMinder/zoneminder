@@ -148,5 +148,21 @@ check_credentials('SPP1802SWPTZ encodes punctuation and a space in the password'
     $params->{pwd}, 'a&b');
 }
 
+# ControlDevice comes from the database as a character string, so a password
+# outside ASCII must go out as UTF-8 and must not stop the command.
+foreach my $case (["p\x{20AC}ss", 'p%E2%82%ACss'], ["p\x{E9}ss", 'p%C3%A9ss']) {
+  my ($password, $encoded) = @$case;
+  foreach my $module (
+    ['FOSCAMR2C', "usr=admin&pwd=$password", 'moveConUp'],
+    ['SPP1802SWPTZ', "user=admin&pwd=$password", 'moveConUp'],
+    ['FI9831W', "usr=admin&pwd=$password", 'sendCmd'],
+  ) {
+    my ($name, $device, $method) = @$module;
+    my $url = eval { url_for("ZoneMinder::Control::$name", $device, $method) } // '';
+    check("$name sends a non ASCII password as UTF-8 ($encoded)",
+      index($url, "pwd=$encoded") >= 0 ? 1 : 0, 1);
+  }
+}
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

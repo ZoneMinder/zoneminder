@@ -70,7 +70,7 @@ use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 use ZoneMinder::Database qw(zmDbConnect); 
 use Time::HiRes qw( usleep );
-use URI::Escape qw(uri_escape uri_escape_utf8);
+use URI::Escape qw(uri_escape_utf8);
  
 sub new
 {
@@ -129,7 +129,7 @@ sub printMsg
 sub encodeCredentialValue
 {
 	my $value = shift;
-	$value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape($1, q{^A-Za-z0-9\-._~:})}ge;
+	$value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
 	return $value;
 }
 

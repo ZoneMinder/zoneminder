@@ -67,7 +67,7 @@ our @ISA = qw(ZoneMinder::Control::FoscamHD);
 # ===================================================================================================================================
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
-use URI::Escape qw( uri_escape );
+use URI::Escape qw( uri_escape_utf8 );
 
 # Seconds. The camera answers in milliseconds when it is there at all, so this
 # only ever bounds the case where it is not.
@@ -136,7 +136,7 @@ sub printMsg
 sub encodeCredentialValue
 {
     my $value = shift;
-    $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape($1, q{^A-Za-z0-9\-._~:})}ge;
+    $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
     return $value;
 }
 

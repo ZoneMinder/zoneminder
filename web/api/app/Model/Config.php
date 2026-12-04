@@ -52,6 +52,10 @@ class Config extends AppModel {
 		if (!configValueIsValid($value, $row['Config']['Type'], (string)$row['Config']['DefaultValue'])) {
 			return $name.' must be a valid '.$row['Config']['Type'];
 		}
+		$minimum = configOptionMinimum($name);
+		if ($minimum !== null and (float)$value < $minimum) {
+			return $name.' must be at least '.$minimum;
+		}
 		return true;
 	}
 

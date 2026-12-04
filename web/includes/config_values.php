@@ -22,6 +22,19 @@ function configValueIsValid($value, $type, $default='') {
   return true;
 }
 
+// Minimum values for options whose value is a number that must not go lower. The
+// type check only proves they are numeric: ZM_WATCH_CHECK_INTERVAL=0 makes
+// zmwatch loop on sleep(0) and query the database nonstop, and
+// ZM_WATCH_MAX_DELAY=0 makes it restart every capture daemon on every pass.
+// Shared by the Options page and the REST API so both refuse the same values.
+function configOptionMinimum($name) {
+  $minimums = array(
+    'ZM_WATCH_CHECK_INTERVAL' => 1,
+    'ZM_WATCH_MAX_DELAY' => 1,
+  );
+  return isset($minimums[$name]) ? $minimums[$name] : null;
+}
+
 function configSelectChoices($choices, $current) {
   // Keep a saved value that is not among the choices selectable so a save leaves it as is.
   if ($current !== null && $current !== '' && !array_key_exists($current, $choices)) $choices[$current] = $current;

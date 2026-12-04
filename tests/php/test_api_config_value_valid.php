@@ -44,6 +44,7 @@ Model::$rows = array(
   'ZM_WEB_REFRESH_MAIN' => array('Value' => '60', 'Type' => 'integer', 'DefaultValue' => '60'),
   'ZM_WATCH_CHECK_INTERVAL' => array('Value' => '10', 'Type' => 'integer', 'DefaultValue' => '10'),
   'ZM_WATCH_MAX_DELAY' => array('Value' => '5', 'Type' => 'decimal', 'DefaultValue' => '5'),
+  'ZM_SOME_DECIMAL' => array('Value' => '5', 'Type' => 'decimal', 'DefaultValue' => '5'),
   'ZM_OPT_FFMPEG' => array('Value' => '1', 'Type' => 'boolean', 'DefaultValue' => '1'),
   'ZM_BROKEN' => array('Value' => 'oops', 'Type' => 'integer', 'DefaultValue' => '3'),
 );
@@ -54,7 +55,7 @@ check('a decimal is refused for an integer option', accepted('ZM_WEB_REFRESH_MAI
 check('text is accepted for a string option', accepted('ZM_LOG_DATABASE_LIMIT', '30 day'), true);
 check('a boolean option takes 0', accepted('ZM_OPT_FFMPEG', '0'), true);
 check('text is refused for ZM_WATCH_CHECK_INTERVAL', accepted('ZM_WATCH_CHECK_INTERVAL', 'fast'), false);
-check('a decimal is accepted for a decimal option', accepted('ZM_WATCH_MAX_DELAY', '0.5'), true);
+check('a decimal is accepted for a decimal option', accepted('ZM_SOME_DECIMAL', '0.5'), true);
 check('text is refused for a decimal option', accepted('ZM_WATCH_MAX_DELAY', 'x'), false);
 check('the stored value is accepted again', accepted('ZM_BROKEN', 'oops'), true);
 check('a number is accepted where the stored value was bad', accepted('ZM_BROKEN', '4'), true);

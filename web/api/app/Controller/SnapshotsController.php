@@ -177,7 +177,7 @@ class SnapshotsController extends AppController {
         return;
       }
       $this->pinRequestId($this->Snapshot, $id);
-      $eventIds = $this->requestAssociatedIds('Snapshot', 'Event');
+      $eventIds = $this->requestAssociatedIds('Snapshot', 'Event', true);
       if ($eventIds !== null) {
         $this->request->data['Event'] = array('Event' => $this->eventLinksToSave('Snapshots_Events', 'SnapshotId', $id, $eventIds));
       }

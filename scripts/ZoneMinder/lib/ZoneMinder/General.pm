@@ -283,8 +283,7 @@ sub runCommand {
 
 # Expand a monitor format the way zmc's Monitor::Substitute does: %N is the
 # monitor name, %Q the trigger show text, %f hundredths of a second, and the
-# rest goes to strftime. Date::Format drops the percent from a conversion it
-# does not know, so our own codes have to be gone before it runs.
+# rest goes to strftime. Our own codes are replaced before strftime runs.
 sub substituteFormat {
   my ($format, $name, $showtext, $time) = @_;
   return '' if !defined $format;
@@ -292,6 +291,8 @@ sub substituteFormat {
   $name = '' if !defined $name;
   $showtext = '' if !defined $showtext;
   # A percent in the inserted text must reach strftime as a literal percent.
+  # zmc takes the lead character of its own codes from ZM_TIMESTAMP_CODE_CHAR; this
+  # assumes the default, %.
   $name =~ s/%/%%/g;
   $showtext =~ s/%/%%/g;
   my $hundredths = sprintf('%02d', int(($time - int($time)) * 100));
@@ -303,8 +304,9 @@ sub substituteFormat {
     $1 eq 'f' ? $hundredths :
     '%'.$1
   /gex;
-  require Date::Format;
-  return Date::Format::time2str($format, $time);
+  # The C library strftime, as zmc uses, which keeps conversions it does not know
+  require POSIX;
+  return POSIX::strftime($format, localtime($time));
 } # end sub substituteFormat
 
 sub createEventPath {

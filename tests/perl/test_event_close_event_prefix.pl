@@ -132,5 +132,14 @@ sub event {
     $TestEvent::saved->{Name}, ('N' x 59).'41(r)');
 }
 
+{
+  $TestEvent::saved = undef;
+  my $event = event(Monitor => bless({Name => 'Front', EventPrefix => 'Cam-%F-%u-'}, 'TestMonitor'));
+  $event->Close();
+  require POSIX;
+  check('conversions are expanded as strftime does, like zmc',
+    $TestEvent::saved->{Name}, POSIX::strftime('Cam-%F-%u-', localtime($start)).'41(r)');
+}
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

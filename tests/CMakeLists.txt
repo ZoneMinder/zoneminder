@@ -93,6 +93,7 @@ set(TEST_SOURCES
   zm_poly.cpp
   zm_poll_thread.cpp
   zm_secondary_stream.cpp
+  zm_analysis_feed.cpp
   zm_stream_socket.cpp
   zm_stream_socket_bench.cpp
   zm_stream_socket_client.cpp

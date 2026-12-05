@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_analysis_feed.h"
 #include "zm_comms.h"
 #include "zm_config.h"
 #include "zm_monitor.h"
@@ -779,5 +780,52 @@ TEST_CASE("SecondaryStream stays open while its sink wants it, with no consumer 
   REQUIRE(stream.Opens() == 1);
 
   stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("An AnalysisFeed's lease opens the secondary stream, which it then decodes", "[secondary_stream]") {
+  if (!config.font_file_location) config.font_file_location = "";
+  if (!config.event_close_mode) config.event_close_mode = "idle";
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  AnalysisFeed::Options options;
+  options.lease = 200ms;
+  auto feed = std::make_shared<AnalysisFeed>(1, options);
+  AnalysisFeed::Settings settings;
+  settings.monitor_width = 640;
+  settings.monitor_height = 480;
+  feed->SetSettings(settings);
+  SecondaryStream stream(1, camera_config(camera), &socket, feed);
+  stream.Start();
+
+  // No lease, no consumer: the camera is left alone
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 0);
+
+  // Analysis renews the lease as it goes; frames come and the feed is healthy
+  std::atomic<bool> leasing{true};
+  std::thread analysis([&] {
+    while (leasing) {
+      feed->Lease(std::chrono::steady_clock::now());
+      std::this_thread::sleep_for(20ms);
+    }
+  });
+  REQUIRE(wait_for([&] { return feed->Healthy(); }, 10s));
+  REQUIRE(socket.ClientCount() == 0);
+  auto frame = feed->Select(std::chrono::system_clock::now(), 0);
+  REQUIRE(frame != nullptr);
+  REQUIRE(frame->width == 160);
+
+  // Analysis stops: the lease lapses, the relay closes after the linger and
+  // the feed is no longer usable
+  leasing = false;
+  analysis.join();
+  REQUIRE(wait_for([&] { return !stream.IsOpen(); }, 10s));
+  REQUIRE_FALSE(feed->Healthy());
+  REQUIRE(stream.Opens() == 1);
+
+  stream.Stop();
+  feed->Stop();
   socket.Stop();
 }

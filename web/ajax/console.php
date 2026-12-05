@@ -714,7 +714,7 @@ function consoleFooterFilterQuery($filter, $monitors) {
 
 // Remove camera credentials from an exported monitor for users who cannot edit it.
 function exportStripCredentials(array $data) {
-  unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password']);
+  unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password'], $data['ControlDevice']);
   foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
     if (isset($data[$field])) {
       $data[$field] = ZM\removeUserinfo($data[$field]);

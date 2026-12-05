@@ -360,6 +360,8 @@ sub handleMessage {
   $cause = '' if !defined($cause);
   $text = '' if !defined($text);
 
+  $id = int($id) if defined($id) && $id =~ /^\d+$/;
+
   my $monitor = $monitors{$id};
   if ( !$monitor ) {
     loadMonitors();

@@ -47,6 +47,10 @@ if ( $action == 'device' ) {
     if ( isset($_REQUEST['did']) && $_REQUEST['did'] ) {
       ZM\Warning('did value is: '.$_REQUEST['did']);
       ZM\Warning('newDevice array value is: '.print_r($_REQUEST['newDevice'],true));
+      if ( !dbFetchOne('SELECT Id FROM Devices WHERE Id=?', 'Id', array($_REQUEST['did'])) ) {
+        ajaxError('Device not found');
+        return;
+      }
       if ( dbQuery('UPDATE Devices SET Name=?, KeyString=? WHERE Id=?',
         array($_REQUEST['newDevice']['Name'], $_REQUEST['newDevice']['KeyString'], $_REQUEST['did']) ) === null ) $failed = true;
     } else {

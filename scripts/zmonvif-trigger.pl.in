@@ -96,7 +96,6 @@ sub handler { # 1st argument is signal name
     kill(15 ,$daemon_pid) ;
     Info(" sent kill signal to child , now waitpid...") ;
     waitpid($daemon_pid, 0);
-    confess();
   }
     Info("Exiting ..") ;
   exit(0);

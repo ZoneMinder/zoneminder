@@ -117,6 +117,9 @@ class AppController extends Controller {
               zm_session_persist();
             }
             $_SESSION['username'] = $user->Username();
+            // Remember the password hash so a password change ends this session,
+            // as it does for the web login (userFromSession()).
+            if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
             // No password in the session: zmu gets a token (zmuCredentials()).
             generateAuthHash(ZM_AUTH_HASH_IPS);
           }

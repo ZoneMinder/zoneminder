@@ -172,6 +172,13 @@ namespace {
   save(array('newMonitor' => $form + array('Id' => '')), array());
   check('a new monitor with no id is inserted', count(ZM\Rec::$inserted), 1);
 
+  // A monitor deleted in another tab still has mid in the request, but its row is gone.
+  // It must not be saved and must not be recreated from the form.
+  $err = save(array('mid' => '5', 'newMonitor' => $form), array());
+  check('a monitor deleted in another tab is not inserted', count(ZM\Rec::$inserted), 0);
+  check('a monitor deleted in another tab is not saved', count(ZM\Rec::$saved), 0);
+  check('a monitor deleted in another tab reports that it is gone', strpos($err, 'no longer exists') !== false, true);
+
   // Zone thresholds on a resolution change
   $zone = array('Id' => 1, 'Name' => 'All', 'Units' => 'Percent',
     'Coords' => '0.00,0.00 100.00,0.00 100.00,100.00 0.00,100.00',

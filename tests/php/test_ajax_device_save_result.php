@@ -12,6 +12,8 @@ function ajaxResponse($r = array()) { $GLOBALS['out'] = 'ok'; throw new Done(); 
 function dbLastError() { return 'db down'; }
 function validStr($v) { return is_scalar($v) ? (string)$v : ''; }
 function validHtmlStr($v) { return htmlspecialchars((string)$v); }
+// The update path first checks that the device still exists.
+function dbFetchOne($sql, $col = null, $args = array()) { return 1; }
 function dbQuery($sql, $values = array()) {
   $GLOBALS['queries'][] = trim($sql);
   return $GLOBALS['dbResult'];

@@ -32,7 +32,10 @@ foreach (array('zzz', '0x', '') as $v)
 
 check('a string option takes anything', configValueIsValid('abc', 'string', 'x'), true);
 check('a string option takes an empty value', configValueIsValid('', 'string', 'x'), true);
-check('a boolean option takes 1', configValueIsValid('1', 'boolean', '0'), true);
+foreach (array('0', '1', 0, 1) as $v)
+  check('a boolean option takes '.var_export($v, true), configValueIsValid($v, 'boolean', '0'), true);
+foreach (array('no', 'false', 'true', 'yes', 'on', 'off', '2', '-1', '00', ' 1', '1 ') as $v)
+  check("boolean '$v' is not valid", configValueIsValid($v, 'boolean', '0'), false);
 
 echo "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

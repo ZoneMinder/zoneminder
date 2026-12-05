@@ -117,21 +117,32 @@ void FeedClockMatch::ResetSecondary() {
   secondary_.Reset();
 }
 
-FeedClockMatch::Decision FeedClockMatch::Decide(int64_t now_us) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  bool usable = false;
-  char why[128];
+bool FeedClockMatch::Usable(char *why, size_t size) const {
   if (!main_.Usable()) {
-    snprintf(why, sizeof(why), "main stream: %s", CameraClock::StateName(main_.GetState()));
+    snprintf(why, size, "main stream: %s", CameraClock::StateName(main_.GetState()));
   } else if (!secondary_.Usable()) {
-    snprintf(why, sizeof(why), "secondary stream: %s", CameraClock::StateName(secondary_.GetState()));
+    snprintf(why, size, "secondary stream: %s", CameraClock::StateName(secondary_.GetState()));
   } else if (std::llabs(main_.Offset() - secondary_.Offset()) > options_.same_clock_us) {
-    snprintf(why, sizeof(why), "the two streams' camera clocks differ by %.1f s",
+    snprintf(why, size, "the two streams' camera clocks differ by %.1f s",
              std::llabs(main_.Offset() - secondary_.Offset()) / 1000000.0);
   } else {
-    usable = true;
-    snprintf(why, sizeof(why), "both streams carry camera time on one clock");
+    snprintf(why, size, "both streams carry camera time on one clock");
+    return true;
   }
+  return false;
+}
+
+std::string FeedClockMatch::Describe() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  char why[128];
+  Usable(why, sizeof(why));
+  return why;
+}
+
+FeedClockMatch::Decision FeedClockMatch::Decide(int64_t now_us) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  char why[128];
+  const bool usable = Usable(why, sizeof(why));
 
   Decision decision;
   if (camera_time_ and !usable) {

@@ -205,6 +205,19 @@ TEST_CASE("FeedClockMatch uses camera time when both streams share a clock", "[c
   REQUIRE(camera.changes == 1);
 }
 
+TEST_CASE("FeedClockMatch says why camera time is or is not usable", "[camera_clock]") {
+  Camera camera;
+  REQUIRE(camera.match.Describe() == "main stream: no camera time");
+  // A camera with RTCP off on its secondary stream never gets further
+  camera.secondary_time = false;
+  REQUIRE_FALSE(camera.Run(60).camera_time);
+  REQUIRE(camera.changes == 0);
+  REQUIRE(camera.match.Describe() == "secondary stream: no camera time");
+  camera.secondary_time = true;
+  REQUIRE(camera.Run(40).camera_time);
+  REQUIRE(camera.match.Describe() == "both streams carry camera time on one clock");
+}
+
 TEST_CASE("FeedClockMatch does not care if the shared clock is hours wrong", "[camera_clock]") {
   Camera camera;
   camera.camera_us = kNow - 7 * kHour;   // the camera thinks it is seven hours ago

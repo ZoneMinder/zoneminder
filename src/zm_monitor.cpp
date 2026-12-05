@@ -2478,6 +2478,8 @@ bool Monitor::Analyse() {
             // image again from the next frame.
             Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
             feed_analysis.active = use_feed;
+            feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
+            feed_analysis.match_noted = false;
             ref_image.DumpImgBuffer();
           }
 
@@ -4735,6 +4737,14 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
   if (match.changed) {
     Info("Monitor %u: matching secondary stream frames to main stream packets by %s: %s", id,
          match.camera_time ? "camera time" : "arrival time", match.reason.c_str());
+    feed_analysis.match_noted = true;
+  } else if (!match.camera_time and !feed_analysis.match_noted
+             and std::chrono::steady_clock::now() >= feed_analysis.match_note_at) {
+    // A camera that sends no RTCP sender reports never leaves arrival time,
+    // so there is no change to log: say once why.
+    feed_analysis.match_noted = true;
+    Debug(1, "Monitor %u: matching secondary stream frames to main stream packets by arrival time: %s",
+          id, analysis_feed->MatchReason().c_str());
   }
   std::optional<Microseconds> camera_offset;
   if (match.camera_time)

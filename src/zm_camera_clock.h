@@ -109,8 +109,11 @@ class FeedClockMatch {
   void ResetSecondary();
 
   Decision Decide(int64_t now_us);
+  // Whether camera time could be used right now, and why or why not
+  std::string Describe();
 
  private:
+  bool Usable(char *why, size_t size) const;
   Options options_;
   std::mutex mutex_;
   CameraClock main_;

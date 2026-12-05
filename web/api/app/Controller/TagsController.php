@@ -311,6 +311,26 @@ class TagsController extends AppController {
     ));
   } # end tagEventLinks
 
+  # Throw unless every event carrying the tag is on a monitor the user may view.
+  # Renaming or deleting a tag changes what those events show, as
+  # web/ajax/tags.php renametag and deletetag require.
+  protected function requireTagEventsView($tagId) {
+    global $user;
+    # With authentication off there is no user, and the global permission
+    # checks above treat that as unrestricted.
+    if ( !$user ) return;
+    $monitorIds = dbFetchAll(
+      'SELECT DISTINCT E.MonitorId FROM Events_Tags AS ET INNER JOIN Events AS E ON E.Id = ET.EventId WHERE ET.TagId = ?',
+      'MonitorId',
+      array($tagId)
+    );
+    foreach ( $monitorIds as $monitorId ) {
+      if ( !visibleMonitor($monitorId) ) {
+        throw new UnauthorizedException(__('Insufficient Privileges'));
+      }
+    }
+  }
+
 /**
  * edit method
  *
@@ -332,6 +352,12 @@ class TagsController extends AppController {
       if ( !$canEdit ) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
+      }
+      # A tag name is shared with every event that carries the tag, so do not let
+      # a rename reach events on monitors this user cannot see. An event list
+      # edit below already preserves those links.
+      if ( $this->requestField('Tag', 'Name') !== null ) {
+        $this->requireTagEventsView($id);
       }
       $this->pinRequestId($this->Tag, $id);
       $eventIds = $this->requestAssociatedIds('Tag', 'Event', true);
@@ -376,6 +402,10 @@ class TagsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
+
+    # Deleting the tag removes it from every event that carries it, including
+    # events on monitors this user cannot see.
+    $this->requireTagEventsView($id);
 
     # Events_Tags has no Id column, so Cake cannot clear the links itself.
     $this->Tag->unbindModel(array('hasAndBelongsToMany' => array('Event')), false);

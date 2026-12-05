@@ -86,6 +86,10 @@ class ControlsController extends AppController {
     if ( !$this->request->is('post') ) {
       throw new MethodNotAllowedException(__('Invalid method. Should be post'));
     }
+    // As web/ajax/control.php: nothing is sent to a camera with control off.
+    if ( !defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL ) {
+      throw new BadRequestException(__('Control is disabled'));
+    }
 
     if ( $id === null ) $id = $this->requestParam('id');
     if ( $id === null or !is_scalar($id) or !ctype_digit((string)$id) ) {

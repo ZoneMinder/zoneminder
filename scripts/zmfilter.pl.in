@@ -772,6 +772,28 @@ sub is_in_attachments {
   return 0;
 }
 
+# The media type of a recording follows its container. A filter's video
+# format is a short name such as "mkv", "webm" or "3gp", which is not the
+# media type: "video/3gp" is invalid, the real one is "video/3gpp".
+sub videoMimeType {
+  my $video = shift;
+  my $format = $video =~ /\.([^.]+)$/ ? lc($1) : lc($video);
+  my %types = (
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mp4'  => 'video/mp4',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'webm' => 'video/webm',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  return $types{$format} || "video/$format";
+}
+
 sub substituteTags {
   my $text = shift;
   my $filter = shift;
@@ -1003,14 +1025,14 @@ sub substituteTags {
         if ( $$Event{DefaultVideo} ) {
           # The recording keeps the monitor's container, which need not be mp4
           my $video = basename($Event->DefaultVideo());
-          my $type = $video =~ /\.webm$/i ? 'video/webm' : $video =~ /\.mkv$/i ? 'video/x-matroska' : 'video/mp4';
+          my $type = videoMimeType($video);
           push @$attachments_ref, { type=>$type, path=>join('/', $Event->Path(), $video) };
         } elsif ( $Config{ZM_OPT_FFMPEG} ) {
           my ( $format, $path ) = generateVideo($filter, $Event);
           if ( !$format ) {
             return undef;
           }
-          push @$attachments_ref, { type=>"video/$format", path=>$path };
+          push @$attachments_ref, { type=>videoMimeType($format), path=>$path };
         }
       }
       if ( $text =~ s/%EVM%//g ) {
@@ -1018,7 +1040,7 @@ sub substituteTags {
         if ( !$format ) {
           return undef;
         }
-        push @$attachments_ref, { type=>"video/$format", path=>$path };
+        push @$attachments_ref, { type=>videoMimeType($format), path=>$path };
       }
     }
   } # end if Event

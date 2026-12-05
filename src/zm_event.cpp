@@ -74,6 +74,7 @@ Event::Event(
   frames(0),
   alarm_frames(0),
   alarm_frame_written(false),
+  alarm_image_pending(false),
   tot_score(0),
   max_score(-1),
   max_score_frame_id(0),
@@ -655,12 +656,13 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
   if (score < 0) score = 0;
   tot_score += score;
 
+  auto note_frame_write_failure = [&](const std::string &message) {
+    if (frame_write_failures == 0)
+      Error("%s", message.c_str());
+    frame_write_failures++;
+  };
+
   if (packet->image) {
-    auto note_frame_write_failure = [&](const std::string &message) {
-      if (frame_write_failures == 0)
-        Error("%s", message.c_str());
-      frame_write_failures++;
-    };
 
     if (save_jpegs & 1) {
       std::string event_file = stringtf(staticConfig.capture_file_format.c_str(), path.c_str(), frames.load());
@@ -681,12 +683,14 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
       Debug(1, "Not Writing snapshot because frames %d score %d > max %d", frames.load(), score, max_score);
     }
 
-    // We are writing an Alarm frame
-    if (frame_type == ALARM) {
+    // We are writing an Alarm frame, or the first frame with a picture after
+    // an alarm frame that had none
+    if (frame_type == ALARM or alarm_image_pending) {
       // The first frame with a score will be the frame that alarmed the event
       if (!alarm_frame_written) {
         write_to_db = true; // OD processing will need it, so the db needs to know about it
         alarm_frame_written = true;
+        alarm_image_pending = false;
         Debug(1, "Writing alarm image to %s", alarm_file.c_str());
         if (!WriteFrameImage(packet->image, packet->timestamp, alarm_file.c_str())) {
           note_frame_write_failure(stringtf("Failed to write alarm frame image to %s", alarm_file.c_str()));
@@ -695,21 +699,37 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
         Debug(3, "Not Writing alarm image because alarm frame already written");
       }
     } // end if is an alarm frame
-
-    if (save_jpegs & 2) {
-      if (packet->analysis_image) {
-        std::string event_file = stringtf(staticConfig.analyse_file_format.c_str(), path.c_str(), frames.load());
-        Debug(1, "Writing analysis frame %d to %s", frames.load(), event_file.c_str());
-        if (!WriteFrameImage(packet->analysis_image, packet->timestamp, event_file.c_str(), true)) {
-          note_frame_write_failure(stringtf("Failed to write analysis frame image to %s", event_file.c_str()));
-        }
-      } else {
-        Debug(1, "Wanted to save analysis frame, but packet has no analysis_image");
-      }  // end if is an alarm frame
-    }  // end if has analysis images turned on
   } else {
     Debug(1, "No image");
+    // Motion found on the secondary stream while the main stream is only
+    // decoded at keyframes: this frame has no full picture, only the
+    // analysis image. Write alarm.jpg from that for now; the next frame with
+    // a picture replaces it.
+    if (frame_type == ALARM and packet->analysis_image and !alarm_frame_written
+        and !alarm_image_pending) {
+      alarm_image_pending = true;
+      write_to_db = true;
+      Debug(1, "Writing analysis image as the alarm image to %s", alarm_file.c_str());
+      if (!WriteFrameImage(packet->analysis_image, packet->timestamp, alarm_file.c_str(), true)) {
+        note_frame_write_failure(stringtf("Failed to write alarm frame image to %s", alarm_file.c_str()));
+      }
+    }
   }  // end if has image
+
+  // Analysis images come from the frame motion was detected on, which with
+  // Analysis Source = Secondary is not the main frame, so they do not depend
+  // on packet->image.
+  if (save_jpegs & 2) {
+    if (packet->analysis_image) {
+      std::string event_file = stringtf(staticConfig.analyse_file_format.c_str(), path.c_str(), frames.load());
+      Debug(1, "Writing analysis frame %d to %s", frames.load(), event_file.c_str());
+      if (!WriteFrameImage(packet->analysis_image, packet->timestamp, event_file.c_str(), true)) {
+        note_frame_write_failure(stringtf("Failed to write analysis frame image to %s", event_file.c_str()));
+      }
+    } else if (packet->image) {
+      Debug(1, "Wanted to save analysis frame, but packet has no analysis_image");
+    }
+  }  // end if has analysis images turned on
 
   bool db_frame = ( frame_type == BULK )
                   or ( frame_type == ALARM )
@@ -1003,11 +1023,13 @@ void Event::Run() {
             packet->image = nullptr;
           }
         }
-        if (packet->analysis_image and !(save_jpegs & 2)) {
-          Debug(1, "Deleting analysis image data for %d", packet->image_index);
-          delete packet->analysis_image;
-          packet->analysis_image = nullptr;
-        }
+      }
+      // From the secondary stream there can be an analysis image without a
+      // decoded main image
+      if (packet->analysis_image and !(save_jpegs & 2)) {
+        Debug(1, "Deleting analysis image data for %d", packet->image_index);
+        delete packet->analysis_image;
+        packet->analysis_image = nullptr;
       }
       // Use wait=false: deletePacket may have advanced our iterator to end()
       // while we were in AddPacket_ without the queue lock.

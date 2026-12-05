@@ -170,6 +170,13 @@ if ( $daemon and !startedInteractively() ) {
 }
 
 my @filters;
+# A stored 0 would run the filter again without pausing. One second is the least
+# sleep() can wait.
+sub execute_interval {
+  my $value = shift;
+  return $value if defined($value) and $value =~ /^\d+$/ and $value >= 1;
+  return 1;
+}
 # The Options page accepts 0, which would reload filters and spin every pass.
 sub filter_reload_delay {
   my $value = shift;
@@ -216,11 +223,12 @@ while (!$zm_terminate) {
 
     $now = time;
     my $elapsed = ($now - ($$filter{last_ran} ? $$filter{last_ran} : $now));
-    my $filter_delay = $$filter{ExecuteInterval} - $elapsed;
-    Warning("Filter $$filter{Name} is taking ".(-$filter_delay)." seconds longer than execute interval $$filter{ExecuteInterval}.") if $filter_delay < 0;
+    my $interval = execute_interval($$filter{ExecuteInterval});
+    my $filter_delay = $interval - $elapsed;
+    Warning("Filter $$filter{Name} is taking ".(-$filter_delay)." seconds longer than execute interval $interval.") if $filter_delay < 0;
     if (!defined($delay) or $filter_delay < $delay) {
       $delay = $filter_delay > 0 ? $filter_delay : 0;
-      Debug("Setting delay to $delay because ExecuteInterval=$$filter{ExecuteInterval} and $elapsed have elapsed for $$filter{Name}");
+      Debug("Setting delay to $delay because ExecuteInterval=$interval and $elapsed have elapsed for $$filter{Name}");
     }
   } # end foreach filter
 
@@ -271,6 +279,10 @@ FILTER: while( my $db_filter = $sth->fetchrow_hashref() ) {
     if ( !$filter_sql ) {
       Error("Error parsing Sql. skipping filter '$db_filter->{Name}'");
       next FILTER;
+    }
+    my $interval = $$filter{ExecuteInterval};
+    if ( defined($interval) and execute_interval($interval) ne $interval ) {
+      Warning("Filter '$db_filter->{Name}' has ExecuteInterval '$interval', which is below the minimum of 1, using 1 second.");
     }
     push @filters, $filter;
   }

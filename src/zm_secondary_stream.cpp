@@ -50,7 +50,7 @@ int64_t SteadyNowNs() {
 SecondaryStream::SecondaryStream(unsigned int monitor_id, Config config, StreamSocket *socket) :
   monitor_id_(monitor_id),
   config_(std::move(config)),
-  masked_path_(remove_authentication(config_.path)),
+  masked_path_(url_for_log(config_.path)),
   socket_(socket) {
 }
 

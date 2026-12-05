@@ -50,6 +50,8 @@ class SecondaryStream {
     std::string protocol_whitelist = "rtsp,rtsps,rtp,srtp,udp,tcp,tls,http,https,httpproxy,crypto";
     std::chrono::milliseconds linger = std::chrono::seconds(30);
     std::chrono::milliseconds poll_interval = std::chrono::milliseconds(100);
+    // Wait before the first retry of a stream that failed; doubles up to 30 s.
+    std::chrono::milliseconds retry_delay = std::chrono::seconds(1);
   };
 
   // socket must outlive this object.

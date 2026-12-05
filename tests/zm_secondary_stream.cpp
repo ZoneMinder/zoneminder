@@ -478,6 +478,30 @@ TEST_CASE("SecondaryStream::Stop returns promptly while the camera does not answ
   socket.Stop();
 }
 
+// A SecondPath that opens and then ends at once (the file reaches EOF) is
+// retried with a growing delay, as one that will not open is, rather than at
+// the first retry delay forever.
+TEST_CASE("SecondaryStream backs off from a stream that keeps ending", "[secondary_stream]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config = file_config();
+  config.retry_delay = 20ms;
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+  REQUIRE(wait_for([&] { return stream.Opens() >= 1; }, 5s));
+  std::this_thread::sleep_for(1s);
+  // 20, 40, 80, 160, 320 ms: about six opens. Without the back off, one every
+  // 20 ms or so.
+  REQUIRE(stream.Opens() >= 2);
+  REQUIRE(stream.Opens() <= 10);
+
+  stream.Stop();
+  socket.Stop();
+}
+
 TEST_CASE("SecondaryStream rescales pts and passes a missing one through", "[secondary_stream]") {
   REQUIRE(SecondaryStream::RescalePts(90000, {1, 90000}) == AV_TIME_BASE);
   REQUIRE(SecondaryStream::RescalePts(-45000, {1, 90000}) == -AV_TIME_BASE / 2);

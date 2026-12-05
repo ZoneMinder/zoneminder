@@ -33,6 +33,9 @@ namespace {
 constexpr std::chrono::seconds kOpenTimeout(20);   // covers find_stream_info too
 constexpr std::chrono::seconds kReadTimeout(10);
 constexpr std::chrono::seconds kMaxBackoff(30);
+// A stream relayed for less than this before it failed is retried with the
+// growing delay, as one that will not open is.
+constexpr std::chrono::seconds kStableRelay(10);
 // A video pts this far behind the last one means the camera restarted its
 // clock; consumers have to re-base, so the stream takes a new generation.
 constexpr int64_t kPtsRewindUs = 10 * AV_TIME_BASE;
@@ -132,7 +135,7 @@ void SecondaryStream::Report(uint16_t code, const std::string &message) {
 
 void SecondaryStream::Run() {
   Debug(1, "Monitor %u: secondary stream relay ready for %s", monitor_id_, masked_path_.c_str());
-  std::chrono::milliseconds backoff = std::chrono::seconds(1);
+  std::chrono::milliseconds backoff = config_.retry_delay;
 
   while (!stop_ and !zm_terminate) {
     // The camera stream is only held while somebody is connected
@@ -149,14 +152,16 @@ void SecondaryStream::Run() {
       backoff = std::min<std::chrono::milliseconds>(backoff * 2, kMaxBackoff);
       continue;
     }
-    backoff = std::chrono::seconds(1);
     if (health_code_ != 0)
       Report(kEventConnectionRestored, "");
     Info("Monitor %u: relaying secondary stream from %s", monitor_id_, masked_path_.c_str());
     ++opens_;
     open_ = true;
 
+    const auto opened_at = std::chrono::steady_clock::now();
     Ended ended = Relay();
+    if (std::chrono::steady_clock::now() - opened_at >= kStableRelay)
+      backoff = config_.retry_delay;
 
     open_ = false;
     Close();
@@ -167,6 +172,7 @@ void SecondaryStream::Run() {
     if (ended == Ended::Failed) {
       Report(kEventConnectionFailed, "The secondary stream ended");
       Wait(backoff);
+      backoff = std::min<std::chrono::milliseconds>(backoff * 2, kMaxBackoff);
     } else if (ended == Ended::Idle) {
       Info("Monitor %u: closed secondary stream, nobody is connected", monitor_id_);
     }

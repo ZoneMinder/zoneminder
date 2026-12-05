@@ -973,15 +973,19 @@ sub CopyTo {
     closedir($dh);
     return 'No files to move.' if !@files;
 
+    # As above: join readdir() names to the paths as bytes
+    my ($from, $to) = ($OldPath, $NewPath);
+    utf8::encode($_) foreach grep { utf8::is_utf8($_) } ($from, $to);
+
     my $copied = 0;
     for my $file (@files) {
       next if $file =~ /^\./;
       ($file) = ($file =~ /^(.*)$/); # De-taint
-      $file = $OldPath.'/'.$file;
+      $file = $from.'/'.$file;
       next if !-f $file;
       my $starttime = [gettimeofday];
       my $size = -s $file;
-      if (!File::Copy::copy($file, $NewPath)) {
+      if (!File::Copy::copy($file, $to)) {
         $error .= "Copy failed: for $file to $NewPath: $!";
         last;
       }

@@ -79,6 +79,14 @@ if ($action == 'save') {
     }
   }
 
+  # A monitor stored without a Name is a blank entry in the list and gets a
+  # storage link named after the id; the API requires a Name on create.
+  if (!isset($newMonitor['Name']) or !is_string($newMonitor['Name']) or trim($newMonitor['Name']) === '') {
+    ZM\Warning('Refusing to save monitor '.$mid.' with an empty Name');
+    $error_message .= 'Monitor Name is required<br/>';
+    return;
+  }
+
   # Validate Device path to prevent command injection (CVE-worthy).
   # Only Local monitors pass Device to a shell; for other Types the field
   # is unused and may legitimately hold legacy values (e.g. an RTSP URL).
@@ -90,6 +98,8 @@ if ($action == 'save') {
     }
   }
 
+  if (isset($newMonitor['Manufacturer']))
+    $newMonitor['Manufacturer'] = is_string($newMonitor['Manufacturer']) ? trim($newMonitor['Manufacturer']) : '';
   if (!$newMonitor['ManufacturerId'] and ($newMonitor['Manufacturer'] != '')) {
     # Need to add a new Manufacturer entry
     $newManufacturer = ZM\Manufacturer::find_one(array('Name'=>$newMonitor['Manufacturer']));
@@ -103,6 +113,8 @@ if ($action == 'save') {
     unset($newMonitor['Manufacturer']);
   }
 
+  if (isset($newMonitor['Model']))
+    $newMonitor['Model'] = is_string($newMonitor['Model']) ? trim($newMonitor['Model']) : '';
   if (!$newMonitor['ModelId'] and ($newMonitor['Model'] != '')) {
     # Need to add a new Model entry
     # Model names are only unique per manufacturer, so look under this one.

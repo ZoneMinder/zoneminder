@@ -46,6 +46,7 @@ our %EXPORT_TAGS = (
       @options
       %options_hash
       dbValue
+      booleanValue
       extendAuthHashSecret
       ) ]
     );
@@ -4333,8 +4334,21 @@ sub initialiseConfig {
 # row look changed.
 sub dbValue {
   my ($db_type, $value) = @_;
-  return $value ? '1' : '0' if $db_type eq 'boolean';
+  return booleanValue($value) if $db_type eq 'boolean';
   return defined($value) ? $value : '';
+}
+
+# A boolean may be written yes/no, true/false or on/off, the same words
+# ConfigFileValue() accepts in src/zm_config.cpp. Older Config rows and
+# zmeditconfigdata.sh can hold them, so read a false word as false instead of
+# letting Perl treat any non-empty string as true.
+sub booleanValue {
+  my $value = shift;
+  my $word = defined($value) ? lc($value) : '';
+  $word =~ s/^\s+|\s+$//g;
+  return '0' if $word eq 'no' or $word eq 'false' or $word eq 'off';
+  return '1' if $word eq 'yes' or $word eq 'true' or $word eq 'on';
+  return $value ? '1' : '0';
 }
 
 # ZM_AUTH_HASH_SECRET is the HS256 token key, and php-jwt refuses one shorter than

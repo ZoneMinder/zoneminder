@@ -57,7 +57,7 @@ echo getNavBarHTML();
         data-page-list="[10, 25, 50, 100, 200, All]"
         data-search="true"
         data-cookie="true"
-        data-cookie-id-table="zmFramesTable"
+        data-cookie-id-table="zmFramesTable<?php echo $Event->Id() ?>"
         data-cookie-expire="2y"
         data-remember-order="true"
         data-show-columns="true"

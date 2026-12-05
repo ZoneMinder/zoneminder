@@ -41,7 +41,11 @@ namespace {
     $id = isset($params[0]) ? $params[0] : 0;
     $c = isset($GLOBALS['counts'][$id]) ? $GLOBALS['counts'][$id] : array();
     if (strpos($sql, 'AS SecondaryEventCount') !== false) return isset($c['Secondary']) ? $c['Secondary'] : 0;
-    if (strpos($sql, 'AS FilterCount') !== false) return isset($c['Filters']) ? $c['Filters'] : 0;
+    // A switched off Copy To or Move To must not count
+    if (strpos($sql, 'AS FilterCount') !== false) {
+      if (strpos($sql, 'AutoCopy=1 AND AutoCopyTo=?') === false or strpos($sql, 'AutoMove=1 AND AutoMoveTo=?') === false) return 99;
+      return isset($c['Filters']) ? $c['Filters'] : 0;
+    }
     if (strpos($sql, 'AS EventCount') !== false) return isset($c['Events']) ? $c['Events'] : 0;
     if (strpos($sql, 'AS MonitorCount') !== false) return isset($c['Monitors']) ? $c['Monitors'] : 0;
     return false;

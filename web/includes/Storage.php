@@ -97,7 +97,7 @@ class Storage extends ZM_Object {
 
   public function FilterCount() {
     if ( (! property_exists($this, 'FilterCount')) or (!$this->{'FilterCount'}) ) {
-      $this->{'FilterCount'} = dbFetchOne('SELECT COUNT(*) AS FilterCount FROM Filters WHERE AutoCopyTo=? OR AutoMoveTo=?', 'FilterCount', array($this->Id(), $this->Id()));
+      $this->{'FilterCount'} = dbFetchOne('SELECT COUNT(*) AS FilterCount FROM Filters WHERE (AutoCopy=1 AND AutoCopyTo=?) OR (AutoMove=1 AND AutoMoveTo=?)', 'FilterCount', array($this->Id(), $this->Id()));
     }
     return $this->{'FilterCount'};
   }

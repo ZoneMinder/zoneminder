@@ -35,7 +35,8 @@ function dbFetchOne($sql, $col = null, $params = array()) {
   if (strpos($sql, 'FROM Events_Tags WHERE TagId') !== false) {
     return in_array($id, $GLOBALS['event_tags']) ? array('TagId' => $id) : false;
   }
-  if (strpos($sql, 'FROM Filters WHERE AutoTagId') !== false) {
+  // Only a filter with the AutoTag action on counts
+  if (strpos($sql, 'FROM Filters WHERE AutoTag = 1 AND AutoTagId') !== false) {
     return in_array($id, $GLOBALS['filter_tags']) ? array('Id' => 1) : false;
   }
   return false;

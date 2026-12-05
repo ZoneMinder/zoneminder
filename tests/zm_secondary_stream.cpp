@@ -31,6 +31,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <netinet/in.h>
 #include <string>
 #include <poll.h>
@@ -671,4 +672,112 @@ TEST_CASE("SecondaryStream rescales pts and passes a missing one through", "[sec
   REQUIRE(SecondaryStream::RescalePts(90000, {1, 90000}) == AV_TIME_BASE);
   REQUIRE(SecondaryStream::RescalePts(-45000, {1, 90000}) == -AV_TIME_BASE / 2);
   REQUIRE(SecondaryStream::RescalePts(AV_NOPTS_VALUE, {1, 90000}) == AV_NOPTS_VALUE);
+}
+
+namespace {
+
+// Records what the relay hands its sink, and wants the stream when told to.
+class RecordingSink : public SecondaryStreamSink {
+ public:
+  void StreamOpened(const AVCodecParameters *par, AVRational) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    events_.push_back("open");
+    width_ = par->width;
+  }
+  void StreamPacket(const AVPacket *, SystemTimePoint) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (events_.empty() or events_.back() != "packet")
+      events_.push_back("packet");
+    ++packets_;
+  }
+  void StreamClosed() override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    events_.push_back("close");
+  }
+  bool Wanted(std::chrono::steady_clock::time_point) const override { return wanted; }
+
+  std::vector<std::string> Events() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return events_;
+  }
+  int Packets() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return packets_;
+  }
+  int Width() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return width_;
+  }
+
+  std::atomic<bool> wanted{false};
+
+ private:
+  std::mutex mutex_;
+  std::vector<std::string> events_;
+  int packets_ = 0;
+  int width_ = 0;
+};
+
+SecondaryStream::Config camera_config(const EndlessCamera &camera) {
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.linger = 300ms;
+  return config;
+}
+
+}  // namespace
+
+TEST_CASE("SecondaryStream hands its sink the codec, then packets, then a close", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  auto sink = std::make_shared<RecordingSink>();
+  sink->wanted = true;
+  SecondaryStream stream(1, camera_config(camera), &socket, sink);
+  stream.Start();
+
+  REQUIRE(wait_for([&] { return sink->Packets() > 10; }, 10s));
+  stream.Stop();
+  socket.Stop();
+
+  std::vector<std::string> events = sink->Events();
+  REQUIRE(events.size() >= 3);
+  REQUIRE(events[0] == "open");
+  REQUIRE(events[1] == "packet");
+  REQUIRE(events.back() == "close");
+  REQUIRE(sink->Width() == 160);
+}
+
+TEST_CASE("SecondaryStream stays open while its sink wants it, with no consumer connected", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  auto sink = std::make_shared<RecordingSink>();
+  SecondaryStream stream(1, camera_config(camera), &socket, sink);
+  stream.Start();
+
+  // A sink that does not want the stream is no reason to open it
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 0);
+
+  sink->wanted = true;
+  REQUIRE(wait_for([&] { return stream.IsOpen(); }, 10s));
+  // Well past the linger with nobody connected to the socket: still open
+  std::this_thread::sleep_for(1s);
+  REQUIRE(stream.IsOpen());
+  REQUIRE(socket.ClientCount() == 0);
+  int packets = sink->Packets();
+  REQUIRE(wait_for([&] { return sink->Packets() > packets; }, 5s));
+
+  // Once the sink lets go it closes after the linger, and stays closed
+  sink->wanted = false;
+  REQUIRE(wait_for([&] { return !stream.IsOpen(); }, 10s));
+  REQUIRE(wait_for([&] { return camera.PeerGone(); }, 5s));
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 1);
+
+  stream.Stop();
+  socket.Stop();
 }

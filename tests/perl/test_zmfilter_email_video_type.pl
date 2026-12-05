@@ -67,7 +67,7 @@ foreach my $case (
   [ 'mpg',  'video/mpeg' ],
   [ 'mpeg', 'video/mpeg' ],
   [ 'avi',  'video/x-msvideo' ],
-  [ 'wmv',  'video/x-msvideo' ],
+  [ 'wmv',  'video/x-ms-wmv' ],
   [ 'mov',  'video/quicktime' ],
   [ 'asf',  'video/x-ms-asf' ],
   [ 'mp4',  'video/mp4' ],

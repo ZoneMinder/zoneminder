@@ -789,7 +789,7 @@ sub videoMimeType {
     'mpg'  => 'video/mpeg',
     'swf'  => 'application/x-shockwave-flash',
     'webm' => 'video/webm',
-    'wmv'  => 'video/x-msvideo',
+    'wmv'  => 'video/x-ms-wmv',
   );
   return $types{$format} || "video/$format";
 }

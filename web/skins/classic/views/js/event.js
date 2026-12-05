@@ -1595,6 +1595,11 @@ function getStat() {
         break;
       case 'DiskSpace':
         // The page prints a formatted size; the status request answers with bytes.
+        // A new event has no size yet, so leave the cell empty rather than "null on <storage>".
+        if (eventData[key] == null) {
+          tdString = '';
+          break;
+        }
         tdString = escapeHTML(/^\d+$/.test(String(eventData[key])) ? human_filesize(parseInt(eventData[key])) : eventData[key]) + ' on ' + escapeHTML(eventData['Storage']);
         break;
       case 'Path':

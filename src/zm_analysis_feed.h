@@ -18,6 +18,7 @@
 #ifndef ZM_ANALYSIS_FEED_H
 #define ZM_ANALYSIS_FEED_H
 
+#include "zm_camera_clock.h"
 #include "zm_ffmpeg.h"
 #include "zm_secondary_stream.h"
 #include "zm_time.h"
@@ -28,6 +29,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 class Image;
@@ -67,6 +69,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   struct Frame {
     uint64_t seq = 0;
     SystemTimePoint ts;            // when the packet it came from was read
+    int64_t camera_us = 0;         // its camera wall clock time, 0 if none
     unsigned int width = 0;        // after orientation, rounded down to even
     unsigned int height = 0;
     Orientation orientation = Orientation::None;  // as set when decoded
@@ -104,7 +107,17 @@ class AnalysisFeed : public SecondaryStreamSink {
   int NoFramesWarnings() const { return no_frames_warnings_; }
 
   // The newest frame after `after_seq` read no later than `latest`, or null.
-  std::shared_ptr<const Frame> Select(SystemTimePoint latest, uint64_t after_seq) const;
+  // With camera_offset, a frame that has a camera time counts as read at
+  // that time plus camera_offset (see FeedClockMatch).
+  std::shared_ptr<const Frame> Select(SystemTimePoint latest, uint64_t after_seq,
+                                      std::optional<Microseconds> camera_offset = std::nullopt) const;
+
+  // The main stream's side of matching frames by camera time. MainPacket is
+  // called on the capture thread for each main video packet, MainReset when
+  // the main stream reconnects. MatchMode is for the analysis thread.
+  void MainPacket(SystemTimePoint arrival, int64_t camera_us);
+  void MainReset() { clock_.ResetMain(); }
+  FeedClockMatch::Decision MatchMode(SystemTimePoint now) { return clock_.Decide(Us(now)); }
 
   // The frame as a luma image or in the given colours, turned to the
   // monitor's orientation. Null if the frame has no usable luma plane.
@@ -119,13 +132,23 @@ class AnalysisFeed : public SecondaryStreamSink {
     AVRational time_base = {1, 1};
     av_packet_ptr packet;
     SystemTimePoint received;
+    int64_t camera_us = 0;
+  };
+  // A packet's read time and camera time, waiting for its frame
+  struct Pending {
+    int64_t pts;
+    SystemTimePoint received;
+    int64_t camera_us;
   };
 
   void Run();
   bool OpenDecoder(const AVCodecParameters *par, AVRational time_base);
   void CloseDecoder();
   void Decode(Item &item);
-  void Publish(av_frame_ptr frame, SystemTimePoint ts);
+  void Publish(av_frame_ptr frame, const Pending &times);
+  static int64_t Us(SystemTimePoint tp) {
+    return std::chrono::duration_cast<Microseconds>(tp.time_since_epoch()).count();
+  }
   void ResetHealth();
   static void Orient(Image *image, Orientation orientation);
   static bool Turned(Orientation orientation) {
@@ -151,12 +174,14 @@ class AnalysisFeed : public SecondaryStreamSink {
   // Decode thread only
   AVCodecContext *context_ = nullptr;
   AVRational time_base_ = {1, 1};
-  std::deque<std::pair<int64_t, SystemTimePoint>> pending_;  // pts -> read time
+  std::deque<Pending> pending_;
 
   // Guarded by mutex_: what has been warned about, cleared by SetSettings
   unsigned int rejected_width_ = 0;
   unsigned int rejected_height_ = 0;
   bool aspect_warned_ = false;
+
+  FeedClockMatch clock_;
 
   std::atomic<int64_t> lease_ns_{0};
   std::atomic<int64_t> wanted_since_ns_{0};  // when the lease last started

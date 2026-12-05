@@ -170,6 +170,72 @@ TEST_CASE("AnalysisFeed keeps each frame's read time through the decoder", "[ana
   feed.Stop();
 }
 
+TEST_CASE("PacketCameraTimeUs reads the camera time FFmpeg attaches", "[analysis_feed]") {
+  av_packet_ptr packet{av_packet_alloc()};
+  REQUIRE(PacketCameraTimeUs(packet.get()) == 0);
+  REQUIRE(PacketCameraTimeUs(nullptr) == 0);
+#if LIBAVCODEC_VERSION_CHECK(58, 66, 100, 66, 100)
+  auto *prft = reinterpret_cast<AVProducerReferenceTime *>(
+    av_packet_new_side_data(packet.get(), AV_PKT_DATA_PRFT, sizeof(AVProducerReferenceTime)));
+  REQUIRE(prft);
+  prft->wallclock = 1796000000123456;
+  prft->flags = 24;
+  REQUIRE(PacketCameraTimeUs(packet.get()) == 1796000000123456);
+  prft->wallclock = 0;
+  REQUIRE(PacketCameraTimeUs(packet.get()) == 0);
+#endif
+}
+
+#if LIBAVCODEC_VERSION_CHECK(58, 66, 100, 66, 100)
+// Each packet's camera time reaches its frame, and Select() can place frames
+// by camera time instead of by when they were read.
+TEST_CASE("AnalysisFeed matches frames by camera time when asked", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed::Options options;
+  options.queue_limit = 10000;
+  options.ring_frames = 1000;
+  options.ring_age = std::chrono::hours(1);
+  AnalysisFeed feed(1, options);
+  feed.SetSettings(vga());
+
+  Demuxer demuxer;
+  feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+  // Read one second apart; the camera's clock is a day behind and says each
+  // frame was captured 300 ms before it was read
+  const SystemTimePoint base = std::chrono::system_clock::now() - std::chrono::hours(1);
+  const int64_t base_us = std::chrono::duration_cast<Microseconds>(base.time_since_epoch()).count();
+  const int64_t day_us = int64_t(86400) * 1000000;
+  av_packet_ptr packet{av_packet_alloc()};
+  int sent = 0;
+  while (sent < 40 and demuxer.Next(packet.get())) {
+    auto *prft = reinterpret_cast<AVProducerReferenceTime *>(
+      av_packet_new_side_data(packet.get(), AV_PKT_DATA_PRFT, sizeof(AVProducerReferenceTime)));
+    REQUIRE(prft);
+    prft->wallclock = base_us + int64_t(sent) * 1000000 - 300000 - day_us;
+    feed.StreamPacket(packet.get(), base + std::chrono::seconds(sent));
+    av_packet_unref(packet.get());
+    ++sent;
+  }
+  REQUIRE(eventually([&] { return feed.FramesDecoded() >= 30; }));
+
+  const SystemTimePoint latest = base + std::chrono::seconds(10) + std::chrono::milliseconds(500);
+  std::shared_ptr<const AnalysisFeed::Frame> by_arrival = feed.Select(latest, 0);
+  REQUIRE(by_arrival);
+  REQUIRE(by_arrival->camera_us > 0);
+  REQUIRE(by_arrival->camera_us == std::chrono::duration_cast<Microseconds>(
+            by_arrival->ts.time_since_epoch()).count() - 300000 - day_us);
+
+  // A main stream whose packets arrive 1.2 s after their camera time: frames
+  // count as read 0.9 s later than they were, so an earlier one is chosen
+  std::shared_ptr<const AnalysisFeed::Frame> by_camera =
+    feed.Select(latest, 0, Microseconds(day_us + 1200000));
+  REQUIRE(by_camera);
+  REQUIRE(by_camera->camera_us + day_us + 1200000 <= base_us + 10500000);
+  REQUIRE(by_camera->ts < by_arrival->ts);
+  feed.Stop();
+}
+#endif
+
 TEST_CASE("AnalysisFeed starts decoding at a keyframe", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, roomy());

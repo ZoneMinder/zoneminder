@@ -33,7 +33,10 @@ require_once('includes/Filter.php');
 require_once getSkinFile('views/_monitor_filters.php'); // getFilteredMonitorIds()
 $filter = isset($_REQUEST['filter']) ? ZM\Filter::parse($_REQUEST['filter']) : new ZM\Filter();
 if (count( $user->unviewableMonitorIds())) {
-  $filter = $filter->addTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user->viewableMonitorIds()));
+  // An empty list drops out of the query as a term, so a user who can view no monitor gets a term that matches nothing.
+  $viewable = $user->viewableMonitorIds();
+  if (!count($viewable)) $viewable = array(0);
+  $filter = $filter->addRequiredTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$viewable));
   // $filter = $filter->addTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>'5'));
 }
 # Constrain to the monitors selected by the shared monitor-attribute filters
@@ -241,7 +244,7 @@ function queryRequest($filter, $search, $advsearch, $sort, $offset, $order, $lim
   $columns = array('Id', 'MonitorId', 'StorageId', 'Name', 'Cause', 'StartDateTime', 'EndDateTime', 'Length', 'Frames', 'AlarmFrames', 'TotScore', 'AvgScore', 'MaxScore', 'Archived', 'Emailed', 'Notes', 'DiskSpace');
 
   // The names of columns shown in the event view that are NOT dB columns in the database
-  $col_alt = array('Monitor', 'Tags', 'Storage');
+  $col_alt = array('Monitor', 'Tags', 'Storage', 'Latitude', 'Longitude');
 
   if ( $sort != '' ) {
     // Canonicalize the global direction once so the EndDateTime rewrite below
@@ -258,6 +261,8 @@ function queryRequest($filter, $search, $advsearch, $sort, $offset, $order, $lim
       if ($col == 'Storage') return 'E.StorageId';
       return 'E.'.$col;
     };
+    // events.js builds the Location column from Latitude and Longitude
+    $sort = preg_replace('/\bLocation\b(\s+(?:ASC|DESC))?/i', 'Latitude$1,Longitude$1', $sort);
     // Implicit NULLs-last rewrite when sorting solely by EndDateTime, so events
     // without a recorded end (zmc crashed) don't bunch unpredictably. Emitted
     // with explicit directions so the IS NULL key keeps ASC ordering even when

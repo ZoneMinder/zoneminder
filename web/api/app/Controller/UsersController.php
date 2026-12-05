@@ -103,11 +103,7 @@ class UsersController extends AppController {
         $message = 'Saved';
         $id = $this->User->id;
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if (!$this->User->validates()) {
-          $message = $this->User->validationErrors;
-        }
+        $message = $this->User->validationErrors ? $this->User->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
@@ -143,6 +139,8 @@ class UsersController extends AppController {
 		}
 
     $this->request->allowMethod('post', 'put');
+    # save() takes the row from an Id in the data, so one in the body would edit another user.
+    $this->pinRequestId($this->User, $id);
     $message = 'Error';
     $data = $this->request->data;
     $fieldList = array();
@@ -169,10 +167,7 @@ class UsersController extends AppController {
 			} else if ( $this->User->save($data, true, $fieldList) ) {
 				$message = 'Saved';
 			} else {
-				$message = 'Error';
-      if (!$this->User->validates()) {
-        $message = $this->User->validationErrors;
-      }
+				$message = $this->User->validationErrors ? $this->User->validationErrors : 'Error';
 			}
     if ($message != 'Saved') $this->response->statusCode(400);
 

@@ -81,7 +81,7 @@ function check($n, $got, $want) {
 
 $yaml = function($names) {
   $y = "path: .\ntrain: images/all\nval: images/all\nnames:\n";
-  foreach ($names as $i => $n) $y .= "  $i: $n\n";
+  foreach ($names as $i => $n) $y .= "  $i: \"$n\"\n";
   return $y;
 };
 

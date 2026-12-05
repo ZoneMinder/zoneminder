@@ -32,12 +32,17 @@ if ($action == 'state') {
 } else if ($action == 'save') {
   $stateName = !empty($_REQUEST['newState']) ? $_REQUEST['newState'] : ($_REQUEST['runState'] ?? '');
   if (!is_string($stateName)) $stateName = '';
-  // zmpkg.pl treats these names as commands, so a state with one of them could never be applied
-  if (preg_match('/^(?:start|stop|restart|status|logrot|version)$/', $stateName)) {
+  $stateName = trim($stateName);
+  if ($stateName === '') {
+    global $error_message;
+    ZM\Error('A run state needs a name');
+    $error_message .= 'A run state needs a name<br/>';
+  } else if (preg_match('/^(?:start|stop|restart|status|logrot|version)$/', $stateName)) {
+    // zmpkg.pl treats these names as commands, so a state with one of them could never be applied
     global $error_message;
     ZM\Error('A run state cannot be named '.$stateName);
     $error_message .= 'A run state cannot be named '.validHtmlStr($stateName).'<br/>';
-  } else if (!empty($stateName)) {
+  } else {
     $sql = 'SELECT `Id`,`Capturing`,`Analysing`,`Recording` FROM `Monitors` WHERE `Deleted`=false ORDER BY `Id`';
     $definitions = array();
     foreach (dbFetchAll($sql) as $monitor ) {
@@ -45,9 +50,9 @@ if ($action == 'state') {
     }
     $definition = join(',', $definitions);
     if (!empty($_REQUEST['newState']))
-      $_REQUEST['runState'] = $_REQUEST['newState'];
-    dbQuery('INSERT INTO `States` (`Name`, `Definition`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `Definition`=VALUES(`Definition`)', array($_REQUEST['runState'], $definition));
-    ZM\AuditAction('save', 'state', 0, 'Name: '.$_REQUEST['runState']);
+      $_REQUEST['runState'] = $stateName;
+    dbQuery('INSERT INTO `States` (`Name`, `Definition`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `Definition`=VALUES(`Definition`)', array($stateName, $definition));
+    ZM\AuditAction('save', 'state', 0, 'Name: '.$stateName);
   }
 } else if ($action == 'delete') {
   if (isset($_REQUEST['runState']) and is_string($_REQUEST['runState'])) {

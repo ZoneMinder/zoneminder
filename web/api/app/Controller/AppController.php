@@ -117,6 +117,9 @@ class AppController extends Controller {
               zm_session_persist();
             }
             $_SESSION['username'] = $user->Username();
+            // Remember the password hash so a password change ends this session,
+            // as it does for the web login (userFromSession()).
+            if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
             // No password in the session: zmu gets a token (zmuCredentials()).
             generateAuthHash(ZM_AUTH_HASH_IPS);
           }
@@ -210,6 +213,34 @@ class AppController extends Controller {
     return array($field => count($ids) ? $ids : array(0));
   }
 
+  # Monitor columns that hold, or can hold, camera credentials.
+  protected function monitorCredentialColumns() {
+    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress');
+  }
+
+  # Camera credentials are for users who can edit the monitor.
+  protected function hideCredentials($row, $zm_monitor) {
+    if ($zm_monitor->canEdit()) return $row;
+    if (!function_exists('ZM\\removeUserinfo')) require_once __DIR__ .'/../../../includes/log_redact.php';
+    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password') as $field) {
+      if (isset($row[$field])) $row[$field] = '';
+    }
+    foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {
+      if (empty($row[$field])) continue;
+      # removeUserinfo() knows passwords with a raw /, ? or #; the second pass
+      # takes a user name without a password and no scheme.
+      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUserinfo($row[$field]));
+    }
+    return $row;
+  }
+
+  # hideCredentials() for a Monitor row read through an association.
+  protected function hideRowCredentials($row) {
+    if (!is_array($row) or !isset($row['Id'])) return $row;
+    require_once __DIR__ .'/../../../includes/Monitor.php';
+    return $this->hideCredentials($row, new ZM\Monitor($row));
+  }
+
   # A field from the request data, or null, read the way Model::set() will save it: from
   # Model[field] when the request has a non-empty Model entry, otherwise from the bare field.
   # Reading Model[field] whenever Model was an array let {"Monitor":[],"EventEndCommand":"x"}
@@ -252,7 +283,9 @@ class AppController extends Controller {
   # else $assoc, and replaces all links with it. $alias[EventIds]-style fields are not saved
   # (add() copies them to $assoc first). The entry is rewritten to the plain list returned, so a
   # row given as a join record, which save() would store as given, can only link the id checked.
-  protected function requestAssociatedIds($alias, $assoc) {
+  # An entry that is no id, such as a name, is skipped; with $refuseNonIds it is a 400 instead, so
+  # an edit does not answer Saved after replacing every link with an empty list.
+  protected function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) {
     if (!isset($this->request->data[$assoc])) return null;
     $rows = $this->request->data[$assoc];
     if (!is_array($rows)) {
@@ -260,11 +293,21 @@ class AppController extends Controller {
       return null;
     }
     if (isset($rows[$assoc])) $rows = $rows[$assoc];
-    $key = $this->{$alias}->hasAndBelongsToMany[$assoc]['associationForeignKey'];
+    $habtm = $this->{$alias}->hasAndBelongsToMany[$assoc];
+    $key = $habtm['associationForeignKey'];
+    $foreignKey = isset($habtm['foreignKey']) ? $habtm['foreignKey'] : null;
     $ids = array();
     foreach ((array)$rows as $row) {
-      if (is_array($row)) $row = isset($row[$key]) ? $row[$key] : null;
+      if (is_array($row)) {
+        # A record read back from the API is the associated record itself (Id), not a join row.
+        if (isset($row[$key])) $row = $row[$key];
+        else if (isset($row['Id']) && !isset($row[$foreignKey])) $row = $row['Id'];
+        else $row = null;
+      }
       if (is_numeric($row)) $ids[] = intval($row);
+      else if ($refuseNonIds and is_scalar($row) and $row !== '') {
+        throw new BadRequestException(__('%s must be a list of ids', $assoc));
+      }
     }
     $this->request->data[$assoc] = array($assoc => $ids);
     return $ids;

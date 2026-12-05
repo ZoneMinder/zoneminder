@@ -43,8 +43,11 @@ for the monitor. It decodes each frame from the event's stored video or
 JPEG files and runs the full motion detection pipeline.
 
 By default, it updates the existing event's motion statistics (AlarmFrames,
-TotScore, AvgScore, MaxScore) in the database. With --create-events, it
-instead creates new events from the detected motion regions.
+TotScore, AvgScore, MaxScore) in the database. If no frame could be analysed,
+or zma was interrupted, the stored statistics are left unchanged and zma exits
+with 1. With --dry-run, zma also exits with 1 if no frame could be analysed.
+With --create-events, it instead creates new events from the detected motion
+regions.
 
 This enables tuning zone settings and re-running analysis on existing footage
 without needing live cameras.
@@ -85,6 +88,9 @@ without needing live cameras.
 #include "zm_time.h"
 #include "zm_utils.h"
 
+#include <cctype>
+#include <cerrno>
+#include <climits>
 #include <filesystem>
 #include <getopt.h>
 #include <cstring>
@@ -92,7 +98,7 @@ without needing live cameras.
 #include <map>
 #include <unistd.h>
 
-void Usage() {
+static void Usage(int status = 1) {
   fprintf(stderr, "zma -e <event_id> [-m <monitor_id>] [-c] [-a]\n");
   fprintf(stderr, "\nOptions:\n");
   fprintf(stderr, "  -e, --event <event_id>       : Event ID to re-analyse (required)\n");
@@ -107,7 +113,17 @@ void Usage() {
   fprintf(stderr, "  -v, --verbose                : Increase debug verbosity\n");
   fprintf(stderr, "  -h, --help                   : This screen\n");
   fprintf(stderr, "  -V, --version                : Report the installed version of ZoneMinder\n");
-  exit(0);
+  exit(status);
+}
+
+// A positive whole number up to max. Returns 0 for anything else.
+static uint64_t ParseId(const char *arg, uint64_t max) {
+  if (!arg || !isdigit(static_cast<unsigned char>(*arg))) return 0;
+  char *end = nullptr;
+  errno = 0;
+  unsigned long long id = strtoull(arg, &end, 10);
+  if (errno || *end || id > max) return 0;
+  return id;
 }
 
 // Minimal JSON string escaping for zone names.
@@ -368,6 +384,12 @@ static void LinkEventFiles(
   }
 }
 
+// Totals over no frame, or over the part of the event before a signal, are not
+// the event's scores and must not replace the stored ones.
+static bool ZmaScoresUsable(size_t analysed, bool interrupted) {
+  return analysed > 0 && !interrupted;
+}
+
 int main(int argc, char *argv[]) {
   self = argv[0];
 
@@ -406,10 +428,18 @@ int main(int argc, char *argv[]) {
 
     switch (c) {
     case 'e':
-      event_id = strtoull(optarg, nullptr, 10);
+      event_id = ParseId(optarg, UINT64_MAX);
+      if (!event_id) {
+        fprintf(stderr, "--event expects an event id, got '%s'\n", optarg);
+        Usage();
+      }
       break;
     case 'm':
-      monitor_id = atoi(optarg);
+      monitor_id = static_cast<int>(ParseId(optarg, INT_MAX));
+      if (monitor_id <= 0) {
+        fprintf(stderr, "--monitor expects a monitor id, got '%s'\n", optarg);
+        Usage();
+      }
       break;
     case 'c':
       create_events = true;
@@ -424,7 +454,7 @@ int main(int argc, char *argv[]) {
       json = true;
       break;
     case 'z':
-      override_zone_id = strtoul(optarg, nullptr, 10);
+      override_zone_id = static_cast<unsigned int>(ParseId(optarg, UINT_MAX));
       if (!override_zone_id) {
         fprintf(stderr, "--zone expects a zone id, got '%s'\n", optarg);
         Usage();
@@ -443,6 +473,8 @@ int main(int argc, char *argv[]) {
       verbose++;
       break;
     case 'h':
+      Usage(0);
+      break;
     case '?':
       Usage();
       break;
@@ -457,8 +489,8 @@ int main(int argc, char *argv[]) {
   if (optind < argc) {
     fprintf(stderr, "Extraneous options, ");
     while (optind < argc)
-      printf("%s ", argv[optind++]);
-    printf("\n");
+      fprintf(stderr, "%s ", argv[optind++]);
+    fprintf(stderr, "\n");
     Usage();
   }
 
@@ -745,8 +777,11 @@ int main(int argc, char *argv[]) {
     video_stream_id = ffmpeg_input->get_video_stream_id();
   }
 
+  int exit_status = 0;
+
   // Step 6: Process each frame
-  for (size_t frame_idx = 0; frame_idx < frames.size() && !zm_terminate; frame_idx++) {
+  size_t frame_idx = 0;
+  for (; frame_idx < frames.size() && !zm_terminate; frame_idx++) {
     const FrameData &fd = frames[frame_idx];
     Image *frame_image = nullptr;
 
@@ -929,7 +964,13 @@ int main(int argc, char *argv[]) {
     // Update the original event with re-analysed scores
     unsigned int avg_score = total_alarm_frames > 0 ? total_tot_score / total_alarm_frames : 0;
 
-    if (!dry_run) {
+    const bool interrupted = frame_idx < frames.size();
+    const bool save = ZmaScoresUsable(analysis_count, interrupted);
+    if (analysis_count > 0 && static_cast<size_t>(analysis_count) < frames.size() && !interrupted) {
+      Warning("Only %d of %zu frames could be analysed; the scores cover those frames",
+              analysis_count, frames.size());
+    }
+    if (!dry_run && save) {
       sql = stringtf(
         "UPDATE `Events` SET "
         "`AlarmFrames` = %d, "
@@ -947,7 +988,24 @@ int main(int argc, char *argv[]) {
 
     Info("Re-analysis complete: analysed %d frames, alarm_frames=%d, tot_score=%u, avg_score=%u, max_score=%u",
          analysis_count, total_alarm_frames, total_tot_score, avg_score, total_max_score);
-    if (!dry_run) Info("Updated event %" PRIu64 " with new scores", event_id);
+    if (!dry_run) {
+      if (save) {
+        Info("Updated event %" PRIu64 " with new scores", event_id);
+      } else {
+        if (interrupted) {
+          Error("Interrupted after %zu of %zu frames; the scores of event %" PRIu64 " are unchanged",
+                frame_idx, frames.size(), event_id);
+        } else {
+          Error("No frame of event %" PRIu64 " could be analysed; its scores are unchanged", event_id);
+        }
+        exit_status = 1;
+      }
+    } else if (analysis_count == 0) {
+      // A dry run is a test of the zone settings: no frames must not read as "no alarms".
+      Error("No frame of event %" PRIu64 " could be analysed", event_id);
+      if (json) printf("{\"type\":\"error\",\"message\":\"no frame of the event could be analysed\"}\n");
+      exit_status = 1;
+    }
   }
 
   if (json) {
@@ -969,5 +1027,5 @@ int main(int argc, char *argv[]) {
   zmDbClose();
   logTerm();
 
-  return 0;
+  return exit_status;
 }

@@ -411,8 +411,10 @@ sub GenerateVideo {
   if ( $overwrite || !-s $video_file ) {
     Info("Creating video file $video_file for event $self->{Id}");
 
-    # A single frame spans no time and an event without Frames rows has no FullLength.
-    my $full_length = $self->{FullLength} || $self->{Length};
+    # zmvideo derives FullLength from the sparse rows in Frames, which can end
+    # before the event does. Events.Length is updated on every flush and at
+    # close, so take the larger of the two.
+    my $full_length = List::Util::max($self->{FullLength} // 0, $self->{Length} // 0);
     my $frame_rate = $full_length ? sprintf('%.2f', $self->{Frames}/$full_length) : 1;
     if ( $rate ) {
       if ( $rate != 1.0 ) {
@@ -909,13 +911,18 @@ sub CopyTo {
     my $bucket = $NewStorage->bucket();
     if ($s3 and $bucket) {
       my $event_path = $NewStorage->aws_subpath().$self->RelativePath();
-      # Not glob(): it splits its pattern on whitespace, so a storage path with a
-      # space in it matches none of the event's files.
-      my @files = File::Glob::bsd_glob("$OldPath/*");
+      # Not glob()/bsd_glob(): glob() splits its pattern on whitespace, and
+      # bsd_glob treats metacharacters such as [ in the storage path as part
+      # of the pattern, so neither can reliably list an event's files.
+      opendir(my $dh, $OldPath) || return "Failed to open $OldPath";
+      my @files = grep { $_ ne '.' and $_ ne '..' } readdir($dh);
+      closedir($dh);
+      return 'No files to move.' if !@files;
       Debug("Files to move @files");
       eval {
         foreach my $file (@files) {
           next if $file =~ /^\./;
+          $file = $OldPath.'/'.$file;
           ($file) = ($file =~ /^(.*)$/); # De-taint
           my $starttime = [gettimeofday];
           Debug("Moving file $file to $NewPath");
@@ -930,14 +937,15 @@ sub CopyTo {
 
           my $duration = tv_interval($starttime);
           Debug('PUT to S3 ' . Number::Bytes::Human::format_bytes($size) . " in $duration seconds = " . Number::Bytes::Human::format_bytes($duration?$size/$duration:$size) . '/sec');
+          $moved++;
         } # end foreach file.
 
-        $moved = 1;
       };
       if (my $err = $@) {
         Error($err);
         return "Failed to copy event $$self{Id} to S3: $err";
       }
+      return "No files were copied from $OldPath." if !$moved;
     } # end if s3
   } # end if s3f3
 
@@ -958,9 +966,11 @@ sub CopyTo {
     return $error if $error;
     Debug("Made new path at $NewPath, starting to glob");
     opendir(my $dh, $OldPath) || return "Failed to open $OldPath";
-    my @files = readdir($dh);
+    my @files = grep { $_ ne '.' and $_ ne '..' } readdir($dh);
+    closedir($dh);
     return 'No files to move.' if !@files;
 
+    my $copied = 0;
     for my $file (@files) {
       next if $file =~ /^\./;
       ($file) = ($file =~ /^(.*)$/); # De-taint
@@ -972,9 +982,14 @@ sub CopyTo {
         $error .= "Copy failed: for $file to $NewPath: $!";
         last;
       }
+      $copied++;
       my $duration = tv_interval($starttime);
       Debug('Copied ' . Number::Bytes::Human::format_bytes($size) . " in $duration seconds = " . ($duration?Number::Bytes::Human::format_bytes($size/$duration):'inf') . '/sec');
     } # end foreach file.
+
+    if (!$error and !$copied) {
+      $error .= "No files were copied from $OldPath.";
+    }
 
     if (!$error and $self->Scheme() eq 'Deep') {
       my ($link) = (($NewStorage->Path().'/'.$self->LinkPath()) =~ /^(.*)$/);

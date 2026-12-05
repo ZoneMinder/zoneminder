@@ -28,6 +28,10 @@ $action = (isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])) ? valid
 if ( $action == 'device' ) {
   if ( !empty($_REQUEST['command']) ) {
     $command = is_scalar($_REQUEST['command']) ? strtolower($_REQUEST['command']) : $_REQUEST['command'];
+    if ( !isset($_REQUEST['key']) || !is_scalar($_REQUEST['key']) || empty($_REQUEST['key']) ) {
+      ajaxError('No device key supplied');
+      return;
+    }
     $status = setDeviceStatusX10($_REQUEST['key'], $command);
     if ( $status == 'unknown' ) {
       ajaxError('No response from X10 device '.validHtmlStr($_REQUEST['key']));
@@ -43,6 +47,10 @@ if ( $action == 'device' ) {
     if ( isset($_REQUEST['did']) && $_REQUEST['did'] ) {
       ZM\Warning('did value is: '.$_REQUEST['did']);
       ZM\Warning('newDevice array value is: '.print_r($_REQUEST['newDevice'],true));
+      if ( !dbFetchOne('SELECT Id FROM Devices WHERE Id=?', 'Id', array($_REQUEST['did'])) ) {
+        ajaxError('Device not found');
+        return;
+      }
       if ( dbQuery('UPDATE Devices SET Name=?, KeyString=? WHERE Id=?',
         array($_REQUEST['newDevice']['Name'], $_REQUEST['newDevice']['KeyString'], $_REQUEST['did']) ) === null ) $failed = true;
     } else {

@@ -182,7 +182,7 @@ class EventsController extends AppController {
       // with many event APIs. In future, we can
       // make a nice ZM_API_ITEMS_PER_PAGE for all pagination
       // API
-      // ICON: 2023-11-16: MontageReview now uses API and unless we specifiy a limit in params, there should be no limit
+      // ICON: 2023-11-16: MontageReview now uses API and unless we specify a limit in params, there should be no limit
       // TODO: Implement request based limits.
 
       'paramType' => 'querystring',
@@ -305,6 +305,14 @@ class EventsController extends AppController {
     $this->Paginator->settings = $settings;
     if ($this->request->query('limit') or $this->request->query('page')) {
       $this->requireScalarSort();
+      // Paginator replaces this order with the bare request sort, so keep the sort from
+      // hiding the Id tiebreak that stops tied events repeating across pages.
+      if (isset($this->Paginator->settings['order'])) {
+        if (!isset($this->Paginator->settings['order']['Event.Id'])) {
+          $this->Paginator->settings['order']['Event.Id'] = 'asc';
+        }
+        unset($this->request->query['sort'], $this->request->query['direction']);
+      }
       $events = $this->Paginator->paginate('Event');
     } else {
       $events = $this->Event->find('all', $settings);
@@ -318,6 +326,9 @@ class EventsController extends AppController {
         $events[$key]['Event']['MaxScoreFrameId'] = $this->getMaxScoreAlarmFrameId($value['Event']['Id']);
       }
       $events[$key]['Event']['FileSystemPath'] = $EventObj->Path();
+      if (isset($events[$key]['Monitor'])) {
+        $events[$key]['Monitor'] = $this->hideRowCredentials($events[$key]['Monitor']);
+      }
     }
 
     $this->set(compact('events'));
@@ -394,6 +405,9 @@ class EventsController extends AppController {
     ZM\Debug(print_r($alarmFrame, true));
 
     $event['Event']['AlarmFrameId'] = $alarmFrame ? $alarmFrame['Frame']['FrameId'] : null;
+    if (isset($event['Monitor'])) {
+      $event['Monitor'] = $this->hideRowCredentials($event['Monitor']);
+    }
 
     $this->set(array(
       'event' => $event,
@@ -431,13 +445,9 @@ class EventsController extends AppController {
         $message = 'Saved';
         $id = $this->Event->id;
       } else {
-        $message = 'Error';
+        $message = $this->Event->validationErrors ? $this->Event->validationErrors : 'Error';
         $this->response->statusCode(400);
         $id = null;
-        // if there is a validation message, use it
-        if (!$this->Event->validates()) {
-          $message = $this->Event->validationErrors;
-        }
       }
       $this->set(array(
         'message' => $message,

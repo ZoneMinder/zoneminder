@@ -122,6 +122,7 @@ class SnapshotsController extends AppController {
       }
 
       $eventIds = $this->requestField('Snapshot', 'EventIds');
+      if ( is_array($eventIds) ) $eventIds = implode(',', array_filter($eventIds, 'is_numeric'));
       if ( is_string($eventIds) and $eventIds !== '' and ! isset($this->request->data['Event']) ) {
         $this->request->data['Event'] = explode(',', $eventIds);
         unset($this->request->data['EventIds']);
@@ -176,7 +177,7 @@ class SnapshotsController extends AppController {
         return;
       }
       $this->pinRequestId($this->Snapshot, $id);
-      $eventIds = $this->requestAssociatedIds('Snapshot', 'Event');
+      $eventIds = $this->requestAssociatedIds('Snapshot', 'Event', true);
       if ($eventIds !== null) {
         $this->request->data['Event'] = array('Event' => $this->eventLinksToSave('Snapshots_Events', 'SnapshotId', $id, $eventIds));
       }

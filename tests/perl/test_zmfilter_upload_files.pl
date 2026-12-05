@@ -97,12 +97,57 @@ check('jpgs and a finished mkv are all archived',
   archived_with(qw(00001-capture.jpg 8-video.h264.mkv)), '00001-capture.jpg,8-video.h264.mkv');
 
 # A recording still being written is named incomplete.<codec>.<container> (or
-# incomplete.<container> before the codec is known). It is not a finished file.
+# incomplete.<container> before the codec is known). It is not a finished file:
+# the upload is held back so the recording is not lost from the archive.
 foreach my $partial (qw(incomplete.mkv incomplete.h264.mkv incomplete.webm incomplete.vp9.webm)) {
   check("event with only $partial has nothing to archive", archived_with($partial), '');
-  check("jpgs and $partial: only the jpgs are archived",
-    archived_with('00001-capture.jpg', $partial), '00001-capture.jpg');
+  check("jpgs and $partial: the upload is held back until the video is finished",
+    archived_with('00001-capture.jpg', $partial), '');
 }
+
+# The same for mp4, whose name the glob matches whatever it is, so the recording is held back by its name.
+# An event with no EndDateTime is still being recorded and is tried again on the next run; a finished one
+# can keep incomplete.<codec>.mp4 as its video. Other mp4 files in the folder, such as a generated video,
+# are archived whatever the state of the event.
+sub archived_event {
+  my ($end, @names) = @_;
+  my $path = "$root/case-".(++$case)."/1/2026-11-30/9";
+  make_path($path);
+  foreach my $name (@names) {
+    open(my $out, '>', "$path/$name") or die "Can't create $path/$name: $!";
+    close($out);
+  }
+  @archived = ();
+  uploadArchFile({}, bless({ Id => 9, Path => $path, EndDateTime => $end }, 'FakeEvent'));
+  return join(',', sort map { basename($_) } grep { -f $_ } @archived);
+}
+my $ended = '2026-11-30 10:00:00';
+foreach my $video (qw(9-video.mp4 9-video.h264.mp4 9-video.hevc.mp4 Event-9.mp4 Event-9-r2-s0_5.mp4)) {
+  foreach my $end ($ended, undef) {
+    check("event ".(defined $end ? 'ended' : 'recording')." with $video is archived", archived_event($end, $video), $video);
+  }
+}
+foreach my $partial (qw(incomplete.mp4 incomplete.h264.mp4 incomplete.hevc.mp4)) {
+  check("recording event with only $partial is not archived yet", archived_event(undef, $partial), '');
+  check("recording event with jpgs and $partial is not archived yet",
+    archived_event(undef, '00001-capture.jpg', $partial), '');
+  check("recording event with a final video and $partial is not archived yet",
+    archived_event(undef, '9-video.h264.mp4', $partial), '');
+  check("ended event with only $partial archives it as its video", archived_event($ended, $partial), $partial);
+  check("ended event with jpgs and $partial archives both",
+    archived_event($ended, '00001-capture.jpg', $partial), "00001-capture.jpg,$partial");
+}
+# mkv and webm recordings are written under the same incomplete.* names, so a
+# finished event that kept that name must still have its video archived.
+foreach my $partial (qw(incomplete.mkv incomplete.h264.mkv incomplete.webm incomplete.vp9.webm)) {
+  check("ended event with only $partial archives it as its video", archived_event($ended, $partial), $partial);
+  check("ended event with jpgs and $partial archives both",
+    archived_event($ended, '00001-capture.jpg', $partial), "00001-capture.jpg,$partial");
+}
+check('recording event with jpgs and a generated mp4 is archived',
+  archived_event(undef, '00001-capture.jpg', 'Event-9-r2.mp4'), '00001-capture.jpg,Event-9-r2.mp4');
+check('recording event with a video named for an event called incomplete-clip is archived',
+  archived_event(undef, 'incomplete-clip.mp4'), 'incomplete-clip.mp4');
 
 print $failures ? "$failures failed\n" : "all passed\n";
 exit($failures ? 1 : 0);

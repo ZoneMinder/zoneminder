@@ -101,7 +101,8 @@ $sanitizeScale = function($scale) use ($scales) {
     return '0';
   }
   $scale = (string)$scale;
-  return array_key_exists($scale, $scales) ? $scale : '0';
+  // A saved percentage that is no longer listed, such as 50 or 200, still scales the stream
+  return (array_key_exists($scale, $scales) or preg_match('/^\d+$/', $scale)) ? $scale : '0';
 };
 
 $scaleSelected = '0';

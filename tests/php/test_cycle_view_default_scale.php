@@ -136,6 +136,8 @@ namespace {
   checkCase('100', '100', '100');
   checkCase('0', '0', '0');
   checkCase('bogus', '0', '0');
+  // A saved percentage that is no longer listed still applies
+  checkCase('50', '50', '50');
 
   checkCase('100', '640px', '0', '640px');
   checkCase('100', '0', '0', 'bogus');

@@ -635,9 +635,19 @@ class EventsController extends AppController {
     } 
     array_push($conditions, array("StartDateTime >= DATE_SUB(NOW(), $interval_sql)"));
     array_push($conditions, $this->viewableMonitorCondition('Event.MonitorId'));
+    # The monitor list and the web console leave out deleted monitors, so their
+    # events are not counted here either.
     $query = $this->Event->find('all', array(
       'fields' => array('MonitorId', 'COUNT(*) AS Count'),
       'conditions' => $conditions,
+      'joins' => array(
+        array(
+          'table' => 'Monitors',
+          'alias' => 'Monitor',
+          'type' => 'inner',
+          'conditions' => array('Monitor.Id = Event.MonitorId', 'Monitor.Deleted = 0'),
+        ),
+      ),
       'group' => 'MonitorId',
     ));
 

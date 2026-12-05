@@ -69,7 +69,9 @@ class TagsController extends AppController {
     );
 
     # Each tag's event count, from one grouped query, counting only events on
-    # monitors the caller may view. The tag list itself stays unrestricted.
+    # monitors the caller may view and that are not deleted. A deleted monitor
+    # is left out of the event and tag lists, so its events are not counted.
+    # The tag list itself stays unrestricted.
     global $user;
     $monitorCondition = $this->viewableMonitorCondition('Events.MonitorId');
     $count_rows = $this->Tag->find('all', array(
@@ -87,6 +89,12 @@ class TagsController extends AppController {
           'alias' => 'Events',
           'type'  => 'inner',
           'conditions' => array_merge(array('Events.Id = Events_Tags.EventId'), $monitorCondition),
+        ),
+        array(
+          'table' => 'Monitors',
+          'alias' => 'Monitors',
+          'type'  => 'inner',
+          'conditions' => array('Monitors.Id = Events.MonitorId', 'Monitors.Deleted = 0'),
         ),
       ),
       'group' => array('Tag.Id'),

@@ -10,6 +10,7 @@ set(ZM_BIN_SRC_FILES
   zm_audio_detector.cpp
   zm_poll_thread.cpp
   zm_buffer.cpp
+  zm_camera_clock.cpp
   zm_camera.cpp
   zm_comms.cpp
   zm_config.cpp

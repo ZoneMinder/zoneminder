@@ -7,11 +7,10 @@
 # send whiteAuto and whiteMan. zmcontrol answers "does not implement" for a
 # command with no sub, so an overstated flag gives a button that does nothing.
 #
-# These two rows were caught by that rule:
-#   Maginon Supra IPC sets CanMoveRel, but MaginonIPC.pm defines only moveCon*.
-#   Netcat ONVIF sets CanAutoWhite, but ONVIF.pm defines only whiteAbs*.
+# The same holds for the other Auto/Man buttons and for presets. Every row of
+# controls.sql that names a shipped module is checked.
 #
-# The test reads the seed row and the module source, so it needs no DBI or
+# The test reads the seed rows and the module source, so it needs no DBI or
 # camera. A row is allowed to advertise a mode only if the module implements
 # every command the mode produces.
 #
@@ -82,11 +81,19 @@ sub control_row {
 }
 
 sub module_methods {
-  my ($module) = @_;
+  my ($module, $seen) = @_;
+  $seen //= {};
+  return {} if $seen->{$module}++;
   my $source = read_file("$module_dir/$module.pm");
   my %methods;
   foreach my $line (split(/\n/, $source)) {
     $methods{$1} = 1 if $line =~ /^sub\s+(\w+)/;
+  }
+  # and those inherited from another control module
+  while ($source =~ /^(?:our \@ISA\s*=|use (?:base|parent))\s*(.*?);/mg) {
+    foreach my $base ($1 =~ /ZoneMinder::Control::(\w+)/g) {
+      %methods = (%{module_methods($base, $seen)}, %methods) if -e "$module_dir/$base.pm";
+    }
   }
   return \%methods;
 }
@@ -114,32 +121,46 @@ sub check_move_mode {
     missing_methods($methods, @wanted), '');
 }
 
-my $maginon = control_row('Maginon Supra IPC');
-my $netcat = control_row('Netcat ONVIF');
-
-check('the Maginon Supra IPC row exists', $maginon ? 1 : 0, 1);
-check('the Netcat ONVIF row exists', $netcat ? 1 : 0, 1);
-
-if ($maginon) {
-  my $methods = module_methods('MaginonIPC');
-  check_move_mode('Maginon Supra IPC', $maginon, $methods, 'CanMoveRel', 'moveRel');
-  check_move_mode('Maginon Supra IPC', $maginon, $methods, 'CanMoveCon', 'moveCon');
-  check('Maginon Supra IPC still offers the continuous move it implements',
-    flag($maginon, 'CanMoveCon'), '1');
+# Every seeded row, so a new preset cannot bring the same defect back.
+sub control_rows {
+  my @columns = control_columns();
+  my @rows;
+  foreach my $line (split(/\n/, read_file($controls_sql))) {
+    next unless $line =~ /^INSERT INTO `Controls` VALUES\s*\((.*)\);/;
+    my @values = $1 =~ /'[^']*'|NULL|[^,]+/g;
+    my %row;
+    @row{@columns} = @values;
+    $row{$_} = unquote($row{$_} // '') foreach qw(Name Protocol);
+    push @rows, \%row;
+  }
+  return @rows;
 }
 
-if ($netcat) {
-  my $methods = module_methods('ONVIF');
-  if (flag($netcat, 'CanAutoWhite')) {
-    check('Netcat ONVIF CanAutoWhite commands are implemented',
-      missing_methods($methods, qw(whiteAuto whiteMan)), '');
+my %buttons = (
+  CanAutoZoom  => [qw(zoomAuto zoomMan)],
+  CanAutoFocus => [qw(focusAuto focusMan)],
+  CanAutoIris  => [qw(irisAuto irisMan)],
+  CanAutoWhite => [qw(whiteAuto whiteMan)],
+  HasPresets   => [qw(presetGoto)],
+);
+
+# Rows that cannot be judged from the module source, as 'Name/Flag'
+my %allowed = ();
+
+my @rows = control_rows();
+check('the seed rows are read', @rows > 20 ? 1 : 0, 1);
+
+foreach my $row (@rows) {
+  my ($name, $protocol) = @$row{qw(Name Protocol)};
+  next if !-e "$module_dir/$protocol.pm";
+  my $methods = module_methods($protocol);
+  check_move_mode($name, $row, $methods, 'CanMoveRel', 'moveRel') if !$allowed{"$name/CanMoveRel"};
+  check_move_mode($name, $row, $methods, 'CanMoveCon', 'moveCon') if !$allowed{"$name/CanMoveCon"};
+  foreach my $capability (sort keys %buttons) {
+    next if !flag($row, $capability) or $allowed{"$name/$capability"};
+    check("$name $capability commands are implemented",
+      missing_methods($methods, @{$buttons{$capability}}), '');
   }
-  if (flag($netcat, 'CanWhiteAbs')) {
-    check('Netcat ONVIF CanWhiteAbs commands are implemented',
-      missing_methods($methods, qw(whiteAbsIn whiteAbsOut)), '');
-  }
-  check('Netcat ONVIF still offers the white balance it implements',
-    flag($netcat, 'CanWhiteAbs'), '1');
 }
 
 print "\n$passes passed, $failures failed\n";

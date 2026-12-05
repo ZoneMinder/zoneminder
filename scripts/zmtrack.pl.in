@@ -150,7 +150,9 @@ sub Track {
     return if !$command;
     $ctrlCommand .= ' --command='.$command;
   }
+  Suspend($monitor);
   executeShellCommand($ctrlCommand);
+  Resume($monitor);
 }
 
 # The alarm location is in the rotated or flipped image; moveMap takes a point
@@ -238,13 +240,24 @@ sub axisOptions {
 sub Return {
   my $monitor = shift;
 
+  # A saved ReturnLocation can outlive the control that offered it (a control
+  # type change or a smaller NumPresets), so only send a location the current
+  # control implements, the same list the monitor form builds its options from.
+  my $location = $monitor->{ReturnLocation};
+  return if !defined($location) or $location < 0;
+  if ( $location > 0 ) {
+    return if !$monitor->{NumPresets} or $location > $monitor->{NumPresets};
+  } else {
+    return if !$monitor->{HasHomePreset};
+  }
+
   my $ctrlCommand = $Config{ZM_PATH_BIN}
   .'/zmcontrol.pl -i '
   .$monitor->{Id}
   ;
-  if ( $monitor->{ReturnLocation} > 0 ) {
+  if ( $location > 0 ) {
     $ctrlCommand .= ' --command=presetGoto --preset='
-    .$monitor->{ReturnLocation}
+    .$location
     ;
   } else {
     $ctrlCommand .= ' --command=presetHome';
@@ -272,9 +285,9 @@ while( 1 ) {
     my ( $alarm_x, $alarm_y ) = zmGetAlarmLocation($monitor);
     if ( defined($alarm_x) && defined($alarm_y) && $alarm_x >= 0 && $alarm_y >= 0 ) {
       Debug("Got alarm at $alarm_x, $alarm_y");
-      Suspend($monitor);
+      # Track() suspends only when it actually moves, so a point in the blind
+      # spot no longer costs a full TrackDelay with motion detection suspended.
       Track($monitor, $alarm_x, $alarm_y);
-      Resume($monitor);
       $last_alarm = time();
       $alarmed = !undef;
     }

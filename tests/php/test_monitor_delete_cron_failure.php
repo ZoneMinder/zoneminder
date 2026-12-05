@@ -141,7 +141,7 @@ STUB
 
   echo "\ndelete when the crontab cannot be written\n";
   list($result, $error, $calls, $errors) = run('delete', false);
-  check('delete reports failure instead of success', $result, false);
+  check('delete still reports the delete that happened', $result, true);
   check('delete still rebuilds the crontab once', $calls, 1);
   check('delete records why the crontab was not updated',
     strpos((string)$error, 'crontab') !== false, true);

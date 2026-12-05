@@ -779,15 +779,14 @@ class Monitor extends ZM_Object {
     // Hand back whether it actually saved. This is a soft delete, so a failing
     // UPDATE (an out of range Importance, for one) leaves the monitor in place,
     // and the caller has no other way to notice. See #4215. A crontab that
-    // cannot be rebuilt is a failure too, or the caller reports the delete as
-    // finished while the monitor's scheduled actions still fire.
+    // cannot be rebuilt does not undo the delete, so it is only recorded in
+    // get_last_error() for the caller to show.
     $saved = $this->save(['Deleted'=>true]);
     if ($saved) {
       require_once('CronTab.php');
       if (cronRebuild() === false) {
         $this->_last_error = 'The monitor was deleted, but the crontab could not be updated.';
         Error('Monitor '.$this->{'Id'}.': '.$this->_last_error);
-        return false;
       }
     }
     return $saved;

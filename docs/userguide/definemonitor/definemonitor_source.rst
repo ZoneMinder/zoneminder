@@ -92,6 +92,7 @@ Listed below are the parameters unique to FFmpeg Source. Please also see :ref:`c
     - Privacy zones apply to the secondary stream too.
     - Analysis images (with SaveJPEGs) are at the secondary stream's size.
     - If the secondary stream stops sending frames, motion detection moves to the main stream, which is then decoded in full, and returns to the secondary stream once it is back. Both changes are logged.
+    - Secondary frames are matched to main stream packets by the time they arrived. When both RTSP streams carry the camera's own clock in their RTCP sender reports, and the two agree, ``zmc`` matches by the camera's time instead, so a main stream that arrives later than the secondary stream still lines up. It falls back to arrival time when that clock is missing or unreliable and logs each change; the camera's date does not need to be right.
 
 - **Decoder**: Selection of the FFmpeg decoder. In most cases leave at default Auto setting. The pulldown menu lists the available decoders.
 - **DecoderHWAccelName**: Option to support GPU hardware acceleration. This is equivalent to the ``ffmpeg -hwaccels <device>`` command line option. With Intel graphics support, use ``vaapi``. For NVIDIA cuda support use ``cuda``. To check for support, run ``ffmpeg -hwaccels`` on the command line.

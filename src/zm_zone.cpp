@@ -24,6 +24,7 @@
 #include "zm_monitor.h"
 
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 
 #if defined(__SSE2__)
@@ -78,19 +79,19 @@ void Zone::Setup(
   overload_count = 0;
   extend_alarm_count = 0;
 
-  pg_image = new Image(monitor->Width(), monitor->Height(), 1, ZM_SUBPIX_ORDER_NONE);
+  pg_image = new Image(width_, height_, 1, ZM_SUBPIX_ORDER_NONE);
   pg_image->Clear();
   pg_image->Fill(0xff, polygon);
   pg_image->Outline(0xff, polygon);
 
   pixel_area = 0;
-  ranges = new Range[monitor->Height()];
-  for ( unsigned int y = 0; y < monitor->Height(); y++ ) {
+  ranges = new Range[height_];
+  for ( unsigned int y = 0; y < height_; y++ ) {
     ranges[y].lo_x = -1;
     ranges[y].hi_x = 0;
     ranges[y].off_x = 0;
     const uint8_t *ppoly = pg_image->Buffer( 0, y );
-    for ( unsigned int x = 0; x < monitor->Width(); x++, ppoly++ ) {
+    for ( unsigned int x = 0; x < width_; x++, ppoly++ ) {
       if ( *ppoly ) {
         pixel_area++;
         if ( ranges[y].lo_x == -1 ) {
@@ -1152,7 +1153,7 @@ const StringVector Zone::kLoadColumns = {
   "OverloadFrames", "ExtendAlarmFrames",
 };
 
-std::vector<Zone> Zone::Load(const std::shared_ptr<Monitor> &monitor) {
+std::vector<Zone::Spec> Zone::LoadSpecs(const std::shared_ptr<Monitor> &monitor) {
   std::string sql = stringtf("SELECT %s FROM Zones WHERE MonitorId = %d ORDER BY Type, Id",
                              LoadColumnsSql().c_str(), monitor->Id());
 
@@ -1164,111 +1165,210 @@ std::vector<Zone> Zone::Load(const std::shared_ptr<Monitor> &monitor) {
   uint32 n_zones = mysql_num_rows(result);
   Debug(1, "Got %d zones for monitor %s", n_zones, monitor->Name());
 
-  std::vector<Zone> zones;
-  zones.reserve(n_zones);
+  std::vector<Spec> specs;
+  specs.reserve(n_zones);
 
   for (MYSQL_ROW dbrow = mysql_fetch_row(result); dbrow; dbrow = mysql_fetch_row(result)) {
-    LoadRow(monitor, dbrow, zones);
+    specs.push_back(SpecFromRow(dbrow));
   }
   mysql_free_result(result);
-  return zones;
-} // end std::vector<Zone> Zone::Load(Monitor *monitor)
+  return specs;
+} // end std::vector<Zone::Spec> Zone::LoadSpecs(Monitor *monitor)
+
+std::vector<Zone> Zone::Load(const std::shared_ptr<Monitor> &monitor) {
+  return Build(monitor, LoadSpecs(monitor), MonitorDimensions(monitor));
+}
+
+Zone::Dimensions Zone::MonitorDimensions(const std::shared_ptr<Monitor> &monitor) {
+  return {monitor->Width(), monitor->Height()};
+}
 
 // One row in kLoadColumns order, as Load fetches it. Appends the zone to zones;
 // false when the polygon cannot be parsed and the row is skipped.
 bool Zone::LoadRow(const std::shared_ptr<Monitor> &monitor, const char *const *dbrow,
                    std::vector<Zone> &zones) {
-  int col = 0;
+  return Build(monitor, SpecFromRow(dbrow), MonitorDimensions(monitor), zones);
+}
 
-  int Id = atoi(dbrow[col++]);
-  const char *Name = dbrow[col++];
-  ZoneType Type = static_cast<ZoneType>(atoi(dbrow[col++]));
+Zone::Spec Zone::SpecFromRow(const char *const *dbrow) {
+  int col = 0;
+  Spec spec;
+
+  spec.id = atoi(dbrow[col++]);
+  spec.name = dbrow[col] ? dbrow[col] : "";
+  col++;
+  spec.type = static_cast<ZoneType>(atoi(dbrow[col++]));
   const char *Units = dbrow[col++];
-  const char *Coords = dbrow[col++];
-  int AlarmRGB = dbrow[col]?atoi(dbrow[col]):0;
+  spec.coords = dbrow[col] ? dbrow[col] : "";
   col++;
-  Zone::CheckMethod CheckMethod = static_cast<Zone::CheckMethod>(atoi(dbrow[col++]));
-  int MinPixelThreshold = dbrow[col]?atoi(dbrow[col]):0;
+  spec.alarm_rgb = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  int MaxPixelThreshold = dbrow[col]?atoi(dbrow[col]):0;
+  spec.check_method = static_cast<Zone::CheckMethod>(atoi(dbrow[col++]));
+  spec.min_pixel_threshold = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  double MinAlarmPixels_pct = dbrow[col] ? atof(dbrow[col]) : 0;
+  spec.max_pixel_threshold = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  double MaxAlarmPixels_pct = dbrow[col] ? atof(dbrow[col]) : 0;
+  spec.min_alarm_pixels = dbrow[col] ? atof(dbrow[col]) : 0;
   col++;
-  int FilterX = dbrow[col]?atoi(dbrow[col]):0;
+  spec.max_alarm_pixels = dbrow[col] ? atof(dbrow[col]) : 0;
   col++;
-  int FilterY = dbrow[col]?atoi(dbrow[col]):0;
+  spec.filter_x = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  double MinFilterPixels_pct = dbrow[col] ? atof(dbrow[col]) : 0;
+  spec.filter_y = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  double MaxFilterPixels_pct = dbrow[col] ? atof(dbrow[col]) : 0;
+  spec.min_filter_pixels = dbrow[col] ? atof(dbrow[col]) : 0;
   col++;
-  double MinBlobPixels_pct = dbrow[col] ? atof(dbrow[col]) : 0;
+  spec.max_filter_pixels = dbrow[col] ? atof(dbrow[col]) : 0;
   col++;
-  double MaxBlobPixels_pct = dbrow[col] ? atof(dbrow[col]) : 0;
+  spec.min_blob_pixels = dbrow[col] ? atof(dbrow[col]) : 0;
   col++;
-  int MinBlobs = dbrow[col]?atoi(dbrow[col]):0;
+  spec.max_blob_pixels = dbrow[col] ? atof(dbrow[col]) : 0;
   col++;
-  int MaxBlobs = dbrow[col]?atoi(dbrow[col]):0;
+  spec.min_blobs = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  int OverloadFrames = dbrow[col]?atoi(dbrow[col]):0;
+  spec.max_blobs = dbrow[col]?atoi(dbrow[col]):0;
   col++;
-  int ExtendAlarmFrames = dbrow[col]?atoi(dbrow[col]):0;
+  spec.overload_frames = dbrow[col]?atoi(dbrow[col]):0;
   col++;
+  spec.extend_alarm_frames = dbrow[col]?atoi(dbrow[col]):0;
+  col++;
+
+  Debug(5, "Zone %u polygon %s (Units=%s)", spec.id, spec.coords.c_str(), Units ? Units : "");
+  return spec;
+}
+
+namespace {
+
+// A pixel count or length scaled to a smaller frame. A limit that was set stays
+// set: rounding it to 0 would switch the check off.
+int ScaleLimit(double value, double factor) {
+  if (value <= 0) return 0;
+  const double scaled = std::lround(value * factor);
+  if (scaled >= static_cast<double>(INT_MAX)) return INT_MAX;
+  return std::max(1, static_cast<int>(scaled));
+}
+
+}  // namespace
+
+bool Zone::Build(const std::shared_ptr<Monitor> &monitor, const Spec &spec, Dimensions size,
+                 std::vector<Zone> &zones) {
+  const Dimensions full = MonitorDimensions(monitor);
+  const bool scaled = size.width != full.width or size.height != full.height;
+  const double sx = full.width ? static_cast<double>(size.width) / full.width : 1.0;
+  const double sy = full.height ? static_cast<double>(size.height) / full.height : 1.0;
+  const char *Coords = spec.coords.c_str();
+  const char *Name = spec.name.c_str();
+  const unsigned int Id = spec.id;
 
   /* HTML colour code is actually BGR in memory, we want RGB */
-  AlarmRGB = rgb_convert(AlarmRGB, ZM_SUBPIX_ORDER_BGR);
+  const int AlarmRGB = rgb_convert(spec.alarm_rgb, ZM_SUBPIX_ORDER_BGR);
 
-  Debug(5, "Parsing polygon %s (Units=%s)", Coords, Units);
+  // Percentages are drawn straight at the frame size. Pixel coordinates are
+  // the monitor's, clamped to it, then scaled to the frame.
+  const bool percent = strchr(Coords, '.') != nullptr;
+  const Dimensions parse_size = percent ? size : full;
   Polygon polygon;
   bool clamped = false;
-  if (!ParseCoords(Coords, monitor->Width(), monitor->Height(), polygon, clamped)) {
+  if (!ParseCoords(Coords, parse_size.width, parse_size.height, polygon, clamped)) {
     Error("Unable to parse polygon string '%s' for zone %d/%s for monitor %s, ignoring",
           Coords, Id, Name, monitor->Name());
     return false;
   }
-  if (clamped) {
+  if (clamped and !scaled) {
     Warning("Zone %d/%s for monitor %s has coordinates '%s' outside %ux%u, clamping",
-            Id, Name, monitor->Name(), Coords, monitor->Width(), monitor->Height());
+            Id, Name, monitor->Name(), Coords, full.width, full.height);
+  }
+  if (scaled and !percent) {
+    std::vector<Vector2> vertices = polygon.GetVertices();
+    for (Vector2 &vertex : vertices)
+      vertex = Vector2(static_cast<int32>(std::lround(vertex.x_ * sx)),
+                       static_cast<int32>(std::lround(vertex.y_ * sy)));
+    polygon = Polygon(vertices);
+    ClampPolygon(polygon, size.width, size.height);
   }
 
   // Convert threshold values from DB format to pixel counts for runtime use.
   // Percentage coordinates: thresholds are stored as % of zone area, convert to pixels.
-  // Legacy pixel coordinates: thresholds are already pixel counts.
+  // Legacy pixel coordinates: thresholds are already pixel counts, which shrink
+  // with the area on a smaller frame.
   int MinAlarmPixels, MaxAlarmPixels, MinFilterPixels, MaxFilterPixels, MinBlobPixels, MaxBlobPixels;
-  const int zpa = strchr(Coords, '.') ? RasterArea(polygon, monitor->Width(), monitor->Height()) : 0;
+  const int zpa = percent ? RasterArea(polygon, size.width, size.height) : 0;
   if (zpa > 0) {
-    MinAlarmPixels = PercentToPixels(MinAlarmPixels_pct, zpa);
-    MaxAlarmPixels = PercentToPixels(MaxAlarmPixels_pct, zpa);
-    MinFilterPixels = PercentToPixels(MinFilterPixels_pct, zpa);
-    MaxFilterPixels = PercentToPixels(MaxFilterPixels_pct, zpa);
-    MinBlobPixels = PercentToPixels(MinBlobPixels_pct, zpa);
-    MaxBlobPixels = PercentToPixels(MaxBlobPixels_pct, zpa);
+    MinAlarmPixels = PercentToPixels(spec.min_alarm_pixels, zpa);
+    MaxAlarmPixels = PercentToPixels(spec.max_alarm_pixels, zpa);
+    MinFilterPixels = PercentToPixels(spec.min_filter_pixels, zpa);
+    MaxFilterPixels = PercentToPixels(spec.max_filter_pixels, zpa);
+    MinBlobPixels = PercentToPixels(spec.min_blob_pixels, zpa);
+    MaxBlobPixels = PercentToPixels(spec.max_blob_pixels, zpa);
+  } else if (!scaled or percent) {
+    MinAlarmPixels = static_cast<int>(spec.min_alarm_pixels);
+    MaxAlarmPixels = static_cast<int>(spec.max_alarm_pixels);
+    MinFilterPixels = static_cast<int>(spec.min_filter_pixels);
+    MaxFilterPixels = static_cast<int>(spec.max_filter_pixels);
+    MinBlobPixels = static_cast<int>(spec.min_blob_pixels);
+    MaxBlobPixels = static_cast<int>(spec.max_blob_pixels);
   } else {
-    MinAlarmPixels = static_cast<int>(MinAlarmPixels_pct);
-    MaxAlarmPixels = static_cast<int>(MaxAlarmPixels_pct);
-    MinFilterPixels = static_cast<int>(MinFilterPixels_pct);
-    MaxFilterPixels = static_cast<int>(MaxFilterPixels_pct);
-    MinBlobPixels = static_cast<int>(MinBlobPixels_pct);
-    MaxBlobPixels = static_cast<int>(MaxBlobPixels_pct);
+    const double area = sx * sy;
+    MinAlarmPixels = ScaleLimit(spec.min_alarm_pixels, area);
+    MaxAlarmPixels = ScaleLimit(spec.max_alarm_pixels, area);
+    MinFilterPixels = ScaleLimit(spec.min_filter_pixels, area);
+    MaxFilterPixels = ScaleLimit(spec.max_filter_pixels, area);
+    MinBlobPixels = ScaleLimit(spec.min_blob_pixels, area);
+    MaxBlobPixels = ScaleLimit(spec.max_blob_pixels, area);
+  }
+  // The filter box is in pixels whatever the coordinates are
+  Vector2 filter_box(spec.filter_x, spec.filter_y);
+  if (scaled) {
+    filter_box = Vector2(ScaleLimit(spec.filter_x, sx), ScaleLimit(spec.filter_y, sy));
+    if ((spec.filter_x > 1 or spec.filter_y > 1) and filter_box.x_ <= 1 and filter_box.y_ <= 1)
+      Debug(1, "Zone %d/%s: filter %dx%d is 1x1 at %ux%u, so it no longer filters",
+            Id, Name, spec.filter_x, spec.filter_y, size.width, size.height);
   }
 
-  if (atoi(dbrow[2]) == Zone::INACTIVE) {
-    zones.emplace_back(monitor, Id, Name, polygon);
-  } else if (atoi(dbrow[2]) == Zone::PRIVACY) {
-    zones.emplace_back(monitor, Id, Name, Type, polygon);
+  if (spec.type == Zone::INACTIVE or spec.type == Zone::PRIVACY) {
+    zones.emplace_back(monitor, size, Id, Name, spec.type, polygon);
   } else {
     zones.emplace_back(
-      monitor, Id, Name, Type, polygon, AlarmRGB,
-      CheckMethod, MinPixelThreshold, MaxPixelThreshold,
-      MinAlarmPixels, MaxAlarmPixels, Vector2(FilterX, FilterY),
+      monitor, size, Id, Name, spec.type, polygon, AlarmRGB,
+      spec.check_method, spec.min_pixel_threshold, spec.max_pixel_threshold,
+      MinAlarmPixels, MaxAlarmPixels, filter_box,
       MinFilterPixels, MaxFilterPixels,
-      MinBlobPixels, MaxBlobPixels, MinBlobs, MaxBlobs,
-      OverloadFrames, ExtendAlarmFrames);
+      MinBlobPixels, MaxBlobPixels, spec.min_blobs, spec.max_blobs,
+      spec.overload_frames, spec.extend_alarm_frames);
   }
   return true;
-} // end Zone::LoadRow
+} // end Zone::Build
+
+std::vector<Zone> Zone::Build(const std::shared_ptr<Monitor> &monitor,
+                              const std::vector<Spec> &specs, Dimensions size) {
+  std::vector<Zone> zones;
+  zones.reserve(specs.size());
+  for (const Spec &spec : specs)
+    Build(monitor, spec, size, zones);
+  return zones;
+}
+
+ZoneStats Zone::ScaleStats(const ZoneStats &stats, Dimensions from, Dimensions to) {
+  if (!from.width or !from.height or (from.width == to.width and from.height == to.height))
+    return stats;
+  const double sx = static_cast<double>(to.width) / from.width;
+  const double sy = static_cast<double>(to.height) / from.height;
+  const double area = sx * sy;
+  auto pixels = [area](double value) { return static_cast<int>(std::lround(value * area)); };
+  auto point = [sx, sy](const Vector2 &p) {
+    return Vector2(static_cast<int32>(std::lround(p.x_ * sx)), static_cast<int32>(std::lround(p.y_ * sy)));
+  };
+
+  ZoneStats scaled = stats;
+  scaled.alarm_pixels_ = static_cast<unsigned int>(pixels(stats.alarm_pixels_));
+  scaled.alarm_filter_pixels_ = pixels(stats.alarm_filter_pixels_);
+  scaled.alarm_blob_pixels_ = pixels(stats.alarm_blob_pixels_);
+  scaled.min_blob_size_ = pixels(stats.min_blob_size_);
+  scaled.max_blob_size_ = pixels(stats.max_blob_size_);
+  scaled.alarm_box_ = Box(point(stats.alarm_box_.Lo()), point(stats.alarm_box_.Hi()));
+  scaled.alarm_centre_ = point(stats.alarm_centre_);
+  return scaled;
+}
 
 std::string Zone::DumpSettings(bool /*verbose*/) const {
   std::string result;
@@ -1450,12 +1550,14 @@ Zone::Zone(const Zone &z) :
   diag(z.diag),
   overload_count(z.overload_count),
   extend_alarm_count(z.extend_alarm_count),
+  width_(z.width_),
+  height_(z.height_),
   diag_path(z.diag_path) {
   pixel_area = z.pixel_area;
   std::copy(z.blob_stats, z.blob_stats+256, blob_stats);
   pg_image = z.pg_image ? new Image(*z.pg_image) : nullptr;
-  ranges = new Range[monitor->Height()];
-  std::copy(z.ranges, z.ranges+monitor->Height(), ranges);
+  ranges = new Range[height_];
+  std::copy(z.ranges, z.ranges+height_, ranges);
   image = z.image ? new Image(*z.image) : nullptr;
   //z.stats.debug("Copy Source");
   stats.DumpToLog("Copy dest");

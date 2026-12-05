@@ -127,10 +127,14 @@ int Monitor::JanusManager::check_janus() {
     tm minted_tm = {};
     localtime_r(&minted_t, &minted_tm);
     if (age + Minutes(minted_tm.tm_min) + Seconds(minted_tm.tm_sec) >= Hours(std::max(config.auth_hash_ttl - 1, 1))) {
+      auto previous_auth_time = rtsp_auth_time;
       remove_from_janus();
       load_from_monitor();
       // 0 tells Monitor::Poll the mountpoint is missing and to add it again.
       int result = add_to_janus();
+      // A mountpoint that survived has the same pin, so the info request cannot
+      // tell it is stale. Refresh again on the next poll instead.
+      if (result != 0) rtsp_auth_time = previous_auth_time;
       return result == 0 ? 1 : result;
     }
   }

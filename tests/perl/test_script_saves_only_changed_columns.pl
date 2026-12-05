@@ -74,9 +74,10 @@ sub zmDbExecute {
     @{$db_monitors{$id}}{@columns} = @values if $db_monitors{$id};
     return 1;
   }
-  if ($sql =~ /^UPDATE `Events` SET `(\w+)`=\? WHERE `Id`=\?$/) {
-    my ($column, $value, $id) = ($1, @values);
-    $db_events{$id}{$column} = $value if $db_events{$id};
+  if ($sql =~ /^UPDATE `Events` SET (`\w+`=\?(?:, `\w+`=\?)*) WHERE `Id`=\?$/) {
+    my @columns = $1 =~ /`(\w+)`=\?/g;
+    my $id = pop @values;
+    @{$db_events{$id}}{@columns} = @values if $db_events{$id};
     return 1;
   }
   die "unexpected statement: $sql";
@@ -102,6 +103,27 @@ sub apply_missing_check {
     eval $missing_block;
     die "zmaudit missing event block failed: $@" if $@;
   }
+}
+
+our (%fs_events);
+my ($jpeg_block) = $zmaudit_source =~ /(if \( ! \$Event->SaveJPEGs\(\) \) \{.*?\n\t*\}\n\t*\}\n)/s
+  or die "SaveJPEGs block not found in zmaudit.pl.in\n";
+my ($recover_block) = $zmaudit_source =~ /(\$\$Event\{Scheme\} = '' if.*?)\n\s*\} # end if Event exists in db and not in filesystem/s
+  or die "recover block not found in zmaudit.pl.in\n";
+
+sub Warning { }
+
+sub apply_jpeg_check {
+  my ($Event, $report) = @_;
+  eval $jpeg_block;
+  die "zmaudit SaveJPEGs block failed: $@" if $@;
+}
+
+sub apply_recover {
+  my ($Event, $db_event, $report) = @_;
+  my $fs_events = \%fs_events;
+  eval $recover_block;
+  die "zmaudit recover block failed: $@" if $@;
 }
 
 package FakeState;
@@ -138,6 +160,23 @@ sub Id { return $_[0]{Id}; }
 sub Path { return $_[0]{Path}; }
 
 package FakeEvent;
+sub SaveJPEGs {
+  my $self = shift;
+  $self->{SaveJPEGs} = shift if @_;
+  return $self->{SaveJPEGs};
+}
+sub has_capture_jpegs { return 1; }
+sub has_analyse_jpegs { return 0; }
+sub Scheme {
+  my $self = shift;
+  $self->{Scheme} = shift if @_;
+  return $self->{Scheme};
+}
+sub StartDateTime {
+  my $self = shift;
+  $self->{StartDateTime} = shift if @_;
+  return $self->{StartDateTime};
+}
 sub StorageId {
   my $self = shift;
   $self->{StorageId} = shift if @_;
@@ -215,6 +254,21 @@ apply_missing_check($missing, '1/2026-01-01/5', \@storages);
 check('zmaudit event found in another storage: StorageId is written', $db_events{5}{StorageId}, 2);
 check('zmaudit event found in another storage: a Name changed after loading is kept', $db_events{5}{Name}, 'renamed-by-web');
 check('zmaudit event found in another storage: EndDateTime is kept', $db_events{5}{EndDateTime}, '2026-01-01 00:00:00');
+
+# zmaudit records that an event saves JPEGs.
+%db_events = ( 6 => { Id => 6, SaveJPEGs => 0, Name => 'renamed-by-web' } );
+apply_jpeg_check(bless({ Id => 6, SaveJPEGs => 0, Name => 'stale-name' }, 'FakeEvent'), 0);
+check('zmaudit SaveJPEGs: SaveJPEGs is written', $db_events{6}{SaveJPEGs}, 1);
+check('zmaudit SaveJPEGs: a Name changed after loading is kept', $db_events{6}{Name}, 'renamed-by-web');
+
+# zmaudit repairs an event found on disk under another scheme.
+%db_events = ( 7 => { Id => 7, Scheme => 'Deep', StorageId => 1,
+  StartDateTime => '2026-01-01 00:00:00', Name => 'renamed-by-web' } );
+$fs_events{7} = bless { Scheme => 'Medium', StorageId => 1 }, 'FakeEvent';
+apply_recover(bless({ Id => 7, Scheme => 'Deep', StorageId => 1,
+  StartDateTime => '2026-01-01 00:00:00', Name => 'stale-name' }, 'FakeEvent'), 7, 0);
+check('zmaudit repair: Scheme is written', $db_events{7}{Scheme}, 'Medium');
+check('zmaudit repair: a Name changed after loading is kept', $db_events{7}{Name}, 'renamed-by-web');
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

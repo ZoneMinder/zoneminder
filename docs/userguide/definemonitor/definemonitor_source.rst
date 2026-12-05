@@ -84,6 +84,15 @@ Listed below are the parameters unique to FFmpeg Source. Please also see :ref:`c
 
     Note that the **SourceSecondPath** feature was added in ZoneMinder 1.37 and is not yet fully supported. Use at your own risk with expectation that functionality may change in the future.
 
+- **Analysis Source**: *Primary* (the default) runs motion detection on the main stream. *Secondary* runs it on the **SourceSecondPath** stream while events still record the main stream, with the same pre and post event buffers. Decoding a low resolution sub stream costs much less CPU than decoding a high resolution main stream. ``zmc`` keeps the secondary stream open while the monitor is analysing.
+
+    - Set **Decoding** to *On Demand* or *Keyframes On Demand*. The main stream is then decoded in full only while someone watches it live, and at keyframes otherwise, which still gives full resolution snapshot and alarm images. With *Always* the main stream is decoded anyway and little is saved.
+    - Zones keep their place in the picture: they are scaled to the secondary stream's size, and the statistics stored with events are scaled back to the monitor's. A zone drawn in pixels is scaled the same way. The smaller frames show less detail and blobs merge sooner, so thresholds may need adjusting.
+    - The secondary stream should show the same view as the main stream. ZoneMinder warns in the log when its shape differs from the monitor's; a cropped sub stream puts zones in the wrong place. A secondary stream larger than the monitor is not used.
+    - Privacy zones apply to the secondary stream too.
+    - Analysis images (with SaveJPEGs) are at the secondary stream's size.
+    - If the secondary stream stops sending frames, motion detection moves to the main stream, which is then decoded in full, and returns to the secondary stream once it is back. Both changes are logged.
+
 - **Decoder**: Selection of the FFmpeg decoder. In most cases leave at default Auto setting. The pulldown menu lists the available decoders.
 - **DecoderHWAccelName**: Option to support GPU hardware acceleration. This is equivalent to the ``ffmpeg -hwaccels <device>`` command line option. With Intel graphics support, use ``vaapi``. For NVIDIA cuda support use ``cuda``. To check for support, run ``ffmpeg -hwaccels`` on the command line.
 - **DecoderHWAccelDevice**: Option to support GPU hardware acceleration. This is equivalent to the ``ffmpeg -hwaccels <device>`` command line option. You should only have to specify this if you have multiple GPUs. A typical value for Intel VAAPI would be ``/dev/dri/renderD128``.

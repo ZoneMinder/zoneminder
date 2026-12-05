@@ -42,7 +42,7 @@ function test(name, fn) {
 console.log('install path agreement');
 
 test('AUDIO_MOTION_ENABLED probes the path the skin JS imports', () => {
-const probe = functionsPhp.match(/define\("AUDIO_MOTION_ENABLED",\s*getSkinFile\('([^']+)'\)\s*!==\s*false\)/);
+  const probe = functionsPhp.match(/define\("AUDIO_MOTION_ENABLED",\s*getSkinFile\('([^']+)'\)\s*!==\s*false\)/);
   assert.ok(probe, 'AUDIO_MOTION_ENABLED define not found in functions.php');
   // getSkinFile() resolves paths relative to the skin root, e.g. assets/...
   assert.strictEqual(probe[1], INSTALL_PATH);

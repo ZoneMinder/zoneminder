@@ -163,13 +163,6 @@ input[type=submit]:disabled,
   border-color: #666666;
 }
 
-button.active,
-button.active:hover {
-  background-color: #117AAd;
-  color: #ffffff;
-  border-color: #10a4e8;
-}
-
 .navbar {
   margin-bottom: 0 !important;
   border-radius: 0;

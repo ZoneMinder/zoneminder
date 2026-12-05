@@ -1940,21 +1940,21 @@ function MonitorStream(monitorData) {
     const canAnalyse = isZms && (this.status.analysing !== ANALYSING_NONE);
     btn.prop('disabled', !canAnalyse);
     btn.toggleClass('unavail', !canAnalyse);
-    if (!canAnalyse) this.analyse_frames = false;
-    btn.toggleClass('active', this.analyse_frames);
+    const isActive = canAnalyse && this.analyse_frames;
+    btn.toggleClass('active', isActive);
     btn.toggleClass('inactive', canAnalyse && !this.analyse_frames);
     if (typeof translate !== 'undefined') {
-      btn.prop('title', translate[this.analyse_frames ? 'Showing Analysis' : 'Show Analysis']);
+      btn.prop('title', translate[isActive ? 'Showing Analysis' : 'Show Analysis']);
     }
   };
 
   this.show_analyse_frames = function(toggle) {
+    this.analyse_frames = toggle;
     const streamImage = this.getElement();
     if (streamImage && streamImage.nodeName == 'IMG') {
-      this.analyse_frames = toggle;
       this.streamCmdParms.command = this.analyse_frames ? CMD_ANALYZE_ON : CMD_ANALYZE_OFF;
       this.streamCmdReq(this.streamCmdParms);
-    } else {
+    } else if (this.activePlayer) {
       this.analyse_frames = false;
       console.log("Not streaming from zms, can't show analysis frames");
     }

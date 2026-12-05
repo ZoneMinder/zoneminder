@@ -115,7 +115,7 @@ sub fi8918w_url {
 }
 
 my $user = 'a&b#c';
-my $password = 'p+w %41 &x=1';
+my $password = 'p+w 100% &x=1';
 
 {
   my $params = query_pairs(fi8908w_url("$user:$password"));
@@ -129,6 +129,14 @@ my $password = 'p+w %41 &x=1';
   my ($got_user, $got_password) = fi9821w_credentials("$user:$password");
   check('FI9821W_Y2k encodes username', $got_user, $user);
   check('FI9821W_Y2k encodes password', $got_password, $password);
+}
+
+# A setting already percent-encoded by hand keeps working
+{
+  my $params = query_pairs(fi8908w_url('admin:pa%26ss'));
+  check('FI8908W keeps an encoded password', $params->{pwd}, 'pa&ss');
+  my (undef, $got_password) = fi9821w_credentials('admin:pa%26ss');
+  check('FI9821W_Y2k keeps an encoded password', $got_password, 'pa&ss');
 }
 
 {

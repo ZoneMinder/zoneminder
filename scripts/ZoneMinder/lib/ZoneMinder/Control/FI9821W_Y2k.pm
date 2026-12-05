@@ -111,6 +111,14 @@ sub printMsg
     Debug( $msg."[".$msg_len."]" );
 }
 
+# Encode a credential for the query string, leaving %XX sequences alone because
+# existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
 sub sendCmd
 {
     my $self = shift;
@@ -125,7 +133,7 @@ sub sendCmd
 	$user = 'admin' if ! $user;
 	$password = 'pwd' if ! $password;
 
-	$cmd .= "&usr=".uri_escape_utf8($user, q{^A-Za-z0-9\-._~:})."&pwd=".uri_escape_utf8($password, q{^A-Za-z0-9\-._~:});
+	$cmd .= "&usr=".encodeCredentialValue($user)."&pwd=".encodeCredentialValue($password);
 
     printMsg( $cmd, "Tx" );
     my $url;

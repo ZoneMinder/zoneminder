@@ -1,8 +1,7 @@
 <?php
-// ajax/tags.php counts a tag's events with the rows the Events list shows. The
-// list leaves out events on soft-deleted monitors, so gettags must not count
-// them, and getavailabletags must not offer a tag used only on them as though
-// the user had a visible event carrying it.
+// gettags counts a tag's events with the rows the Events list shows, which
+// leaves out events on soft-deleted monitors. The tag itself stays listed, and
+// stays offered by getavailabletags, so it can still be managed.
 //
 // Run as: php tests/php/test_ajax_tags_deleted_monitors.php [repo root]
 
@@ -59,15 +58,13 @@ function check($n, $got, $want) {
 
 $out = run(array('action'=>'gettags'));
 $rows = isset($out['ok']['response']) ? $out['ok']['response'] : array();
-check('gettags does not count events of a deleted monitor',
-  array_column($rows, 'Events', 'Name'), array('car'=>3, 'unused'=>0, 'mixed'=>6));
-check('gettags hides a tag used only on a deleted monitor',
-  in_array('deletedonly', array_column($rows, 'Name')), false);
+check('gettags lists every tag and does not count events of a deleted monitor',
+  array_column($rows, 'Events', 'Name'), array('car'=>3, 'unused'=>0, 'deletedonly'=>0, 'mixed'=>6));
 
 $out = run(array('action'=>'getavailabletags'));
 $rows = isset($out['ok']['response']) ? $out['ok']['response'] : array();
-check('getavailabletags does not offer a tag used only on a deleted monitor',
-  array_column($rows, 'Name'), array('car', 'unused', 'mixed'));
+check('getavailabletags still offers a tag used only on a deleted monitor',
+  array_column($rows, 'Name'), array('car', 'unused', 'deletedonly', 'mixed'));
 
 unlink($tmp.'/database.php');
 rmdir($tmp);

@@ -69,10 +69,6 @@ if ($has) {
   check('terms are parenthesised',
     norm($f->debugSql()), $base.' WHERE ( E.Id > 1 OR E.Id < 5 ) ORDER BY E.StartDateTime DESC');
 
-  $f = make_filter("E.Id > 1\n", array('sort_field'=>'', 'sort_asc'=>1));
-  check('extra conditions can be ANDed for a narrower count',
-    norm($f->debugSql(array('M.Deleted = false'))), $base.' WHERE ( E.Id > 1 ) AND M.Deleted = false');
-
   $f = make_filter("E.Id > 1\n", array('sort_field'=>'', 'skip_locked'=>1), array('LockRows'=>1));
   check('skip locked is ANDed to the whole expression',
     norm($f->debugSql()), $base.' WHERE ( E.Id > 1 ) AND NOT EXISTS (SELECT 1 FROM Events_Lock AS EL WHERE EL.EventId=E.Id AND EL.ExpiresAt>NOW())');

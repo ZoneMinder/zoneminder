@@ -10,8 +10,7 @@
 //
 // The count is shown to the requester, so for a user limited to some monitors
 // it only counts events on the monitors they can view (monitorLimitSql), while
-// the SQL and EXPLAIN stay what zmfilter runs. It also leaves out events on
-// soft-deleted monitors, as the Events list the filter opens does.
+// the SQL and EXPLAIN stay what zmfilter runs.
 //
 // Run: php tests/php/test_filterdebug_match_count.php [root]
 
@@ -26,12 +25,9 @@ namespace ZM {
     function limit() { return self::$limit; }
 
     // Marks the filter's own SQL so the count query can be traced back to it.
-    // Extra conditions are ANDed on for a count that must match a narrower list.
-    function debugSql($extra_conditions = array()) {
-      $where = "    WHERE ( E.Name = 'sentinel_filter_term' )";
-      foreach ($extra_conditions as $condition) $where .= "\n    AND ".$condition;
+    function debugSql() {
       return "SELECT E.*,M.Name AS MonitorName,M.DefaultScale FROM Monitors AS M INNER JOIN Events AS E ON (M.Id = E.MonitorId)\n"
-        .$where."\n"
+        ."    WHERE ( E.Name = 'sentinel_filter_term' )\n"
         ."    ORDER BY E.StartDateTime DESC\n"
         ."    LIMIT 3";
     }
@@ -115,14 +111,8 @@ namespace {
   check('the count query drops the LIMIT', (bool)preg_match('/\bLIMIT\b/i', $count_sql), false);
   check('the count query keeps the rest of the filter SQL',
         strpos($count_sql, 'ORDER BY E.StartDateTime DESC') !== false, true);
-  check('the count query leaves out events on deleted monitors',
-        strpos($count_sql, 'M.Deleted = false') !== false, true);
-  check('the displayed SQL stays what zmfilter runs',
-        strpos(substr($html, 0, strpos($html, 'Matching events')), 'M.Deleted') === false, true);
   check('the EXPLAIN still uses the filter\'s full SQL',
         isset($queries['all'][0]) && strpos($queries['all'][0], 'LIMIT 3') !== false, true);
-  check('the EXPLAIN does not add the deleted-monitor condition',
-        isset($queries['all'][0]) && strpos($queries['all'][0], 'M.Deleted') === false, true);
   check('the count is shown in the modal', strpos($html, 'Matching events: 42') !== false, true);
   check('no limit note without a limit', strpos($html, 'filter Limit') === false, true);
 

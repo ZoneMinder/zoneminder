@@ -229,10 +229,8 @@ class Filter extends ZM_Object {
 
   // The SQL for the filterdebug modal, laid out as ZoneMinder::Filter::Sql
   // builds it for zmfilter: the terms in one parenthesised group, then the
-  // conditions the Auto* actions add, then the lock exclusion. Extra conditions
-  // are ANDed on for a count that has to match a narrower list, such as the
-  // Events list leaving out deleted monitors, without changing the SQL shown.
-  public function debugSql($extra_conditions = array()) {
+  // conditions the Auto* actions add, then the lock exclusion.
+  public function debugSql() {
     $sql = 'SELECT E.*,M.Name AS MonitorName,M.DefaultScale FROM Monitors AS M INNER JOIN Events AS E ON (M.Id = E.MonitorId)';
     $conditions = array();
     $terms_sql = trim($this->sql());
@@ -258,8 +256,6 @@ class Filter extends ZM_Object {
 
     if ($this->LockRows() and $this->skip_locked())
       $conditions[] = 'NOT EXISTS (SELECT 1 FROM Events_Lock AS EL WHERE EL.EventId=E.Id AND EL.ExpiresAt>NOW())';
-
-    foreach ((array)$extra_conditions as $condition) $conditions[] = $condition;
 
     if (count($conditions)) $sql .= "\n    WHERE ".implode("\n    AND ", $conditions);
 

@@ -373,6 +373,7 @@ sub runServer {
 
 sub addToDeviceList {
   my $unit_code = shift;
+  $unit_code = int($unit_code) if $unit_code =~ /^\d+$/;
   my $event = shift;
   my $monitor = shift;
   my $function = shift;
@@ -411,6 +412,7 @@ sub addToMonitorList {
   my $monitor = shift;
   my $event = shift;
   my $unit_code = shift;
+  $unit_code = int($unit_code) if $unit_code =~ /^\d+$/;
   my $function = shift;
   my $limit = shift;
 

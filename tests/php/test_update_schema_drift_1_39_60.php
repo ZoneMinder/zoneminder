@@ -4,7 +4,9 @@
  * An upgraded database must match zm_create.sql.in. zm_update-1.39.60.sql adds
  * ExtendAlarmFrames to Zones and ZonePresets, adds Monitors.V4LMultiBuffer and
  * Monitors.V4LCapturesPerFrame, and gives Events.Scheme the fresh default.
- * This only reads the SQL text; the update is not run here.
+ * This only reads the SQL text; the update is not run here. To check it against
+ * a database: load zm_create.sql, drop the columns named below, run the update
+ * scripts and compare SHOW CREATE TABLE with a fresh schema.
  * Usage: php test_update_schema_drift_1_39_60.php [repo_root]
  */
 
@@ -50,6 +52,25 @@ check(preg_match('/is_nullable = \'NO\' OR column_default IS NOT NULL.*?MODIFY `
 $legacy = file_get_contents($root . '/db/zm_update-1.31.0.sql');
 check(preg_match('/column_name = \'V4LMultiBuffer\'.*?ALTER TABLE `Monitors` ADD COLUMN `V4LMultiBuffer` tinyint\(1\) unsigned/is', $legacy) === 1,
   'zm_update-1.31.0.sql adds Monitors.V4LMultiBuffer when it is missing');
+
+// The removed script also added Options and MotionFrameSkip, which later
+// scripts use, so the guards have to come before the first use.
+$before = function($sql, $guard, $use) {
+  $a = strpos($sql, $guard);
+  $b = strpos($sql, $use);
+  return $a !== false && $b !== false && $a < $b;
+};
+check($before($legacy, 'ADD COLUMN `Options` varchar(255)', 'ALTER TABLE Monitors MODIFY Options'),
+  'zm_update-1.31.0.sql adds Monitors.Options before modifying it');
+check($before($legacy, 'ADD COLUMN `V4LMultiBuffer`', 'ALTER TABLE Monitors MODIFY Host'),
+  'zm_update-1.31.0.sql guards V4LMultiBuffer before the allow NULLs block');
+check($before(file_get_contents($root . '/db/zm_update-1.28.104.sql'),
+  'ADD `MotionFrameSkip`', 'AFTER `MotionFrameSkip`'),
+  'zm_update-1.28.104.sql adds Monitors.MotionFrameSkip before placing a column after it');
+foreach (['Options', 'MotionFrameSkip'] as $c) {
+  check(preg_match('/column_name = \'' . $c . '\'.*?ALTER TABLE `Monitors` ADD COLUMN `' . $c . '`/is', $update) === 1,
+    "the update adds Monitors.$c only when it is missing");
+}
 
 $events = table($create, 'Events');
 check(preg_match('/`Scheme`\s+enum\(\'Deep\',\'Medium\',\'Shallow\'\) NOT NULL default \'Medium\'/i', $events) === 1,

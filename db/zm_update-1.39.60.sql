@@ -115,11 +115,65 @@ EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
 --
+-- Monitors.Options and Monitors.MotionFrameSkip came from the same removed
+-- script.
+--
+
+SELECT 'Checking for Options in Monitors';
+SET @s = (SELECT IF(
+  (SELECT COUNT(*)
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE table_name = 'Monitors'
+  AND table_schema = DATABASE()
+  AND column_name = 'Options'
+  ) > 0,
+"SELECT 'Column Options already exists in Monitors'",
+"ALTER TABLE `Monitors` ADD COLUMN `Options` varchar(255) AFTER `SecondPath`"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @s = (SELECT IF(
+  (SELECT COUNT(*)
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE table_name = 'Monitors'
+  AND table_schema = DATABASE()
+  AND column_name = 'Options'
+  AND (is_nullable = 'NO' OR column_default IS NOT NULL)
+  ) > 0,
+"ALTER TABLE `Monitors` MODIFY `Options` varchar(255)",
+"SELECT 'Column Options already nullable with no default in Monitors'"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SELECT 'Checking for MotionFrameSkip in Monitors';
+SET @s = (SELECT IF(
+  (SELECT COUNT(*)
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE table_name = 'Monitors'
+  AND table_schema = DATABASE()
+  AND column_name = 'MotionFrameSkip'
+  ) > 0,
+"SELECT 'Column MotionFrameSkip already exists in Monitors'",
+"ALTER TABLE `Monitors` ADD COLUMN `MotionFrameSkip` smallint(5) unsigned NOT NULL default '0' AFTER `MinSectionLength`"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+--
 -- zm_update-1.31.17.sql and zm_update-1.31.35.sql add Events.Scheme with default
 -- 'Deep', while zm_create.sql.in defaults it to 'Medium'. Give an upgraded
 -- column the fresh default.
 --
 
+SELECT 'Checking the default of Scheme in Events';
 SET @s = (SELECT IF(
   (SELECT COUNT(*)
   FROM INFORMATION_SCHEMA.COLUMNS

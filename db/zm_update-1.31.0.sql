@@ -77,6 +77,38 @@ PREPARE stmt FROM @s;
 EXECUTE stmt;
 
 --
+-- V4LMultiBuffer was added by zm_update-1.27.1.sql, which was renamed and later
+-- removed. Add it when it is missing so a database upgraded from an older
+-- release does not stop here, and make an existing column nullable.
+--
+
+SET @s = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE table_schema = DATABASE() AND table_name = 'Monitors' AND column_name = 'V4LMultiBuffer') > 0,
+  "ALTER TABLE `Monitors` MODIFY `V4LMultiBuffer` tinyint(1) unsigned",
+  "ALTER TABLE `Monitors` ADD COLUMN `V4LMultiBuffer` tinyint(1) unsigned AFTER `Format`"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+--
+-- Options was added by the same removed script.
+--
+
+SET @s = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE table_schema = DATABASE() AND table_name = 'Monitors' AND column_name = 'Options') > 0,
+  "SELECT 'Column Options exists in Monitors'",
+  "ALTER TABLE `Monitors` ADD COLUMN `Options` varchar(255) AFTER `Path`"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+--
 -- The following alters various columns to allow NULLs
 --
 
@@ -93,23 +125,6 @@ ALTER TABLE Monitors MODIFY TrackDelay smallint(5) unsigned;
 ALTER TABLE Monitors MODIFY ReturnDelay smallint(5) unsigned;
 ALTER TABLE Monitors MODIFY EncoderParameters TEXT;
 ALTER TABLE Monitors MODIFY Path varchar(255);
-
---
--- V4LMultiBuffer was added by zm_update-1.27.1.sql, which was renamed and later
--- removed. Add it when it is missing so a database upgraded from an older
--- release does not stop here, and make an existing column nullable.
---
-
-SET @s = (SELECT IF(
-  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-   WHERE table_schema = DATABASE() AND table_name = 'Monitors' AND column_name = 'V4LMultiBuffer') > 0,
-  "ALTER TABLE `Monitors` MODIFY `V4LMultiBuffer` tinyint(1) unsigned",
-  "ALTER TABLE `Monitors` ADD COLUMN `V4LMultiBuffer` tinyint(1) unsigned AFTER `Format`"
-));
-
-PREPARE stmt FROM @s;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
 
 ALTER TABLE Users MODIFY MonitorIds tinytext;
 ALTER TABLE Users MODIFY Language varchar(8);

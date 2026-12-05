@@ -188,18 +188,20 @@ sub runQuery {
 }
 
 # Build and execute a sql insert query
+# MonitorPresets is Id, ModelId, Name, ...: the database assigns Id, and the
+# caller passes ModelId ahead of the copied monitor fields.
 sub insertQuery {
   my $dbh = shift;
   my $tablename = shift;
+  my $modelid = shift;
   my @data = @_;
 
-  # MonitorPresets is Id, ModelId, Name, ...: leave both to the database
-  my $sql = "INSERT INTO $tablename VALUES (NULL, NULL,"
+  my $sql = "INSERT INTO $tablename VALUES (NULL, ?,"
     .(join ', ', ('?') x @data).')'; # Add "?" for each array element
 
     my $sth = $dbh->prepare_cached( $sql )
     or die( "Can't prepare '$sql': ".$dbh->errstr() );
-  my $res = $sth->execute(@data)
+  my $res = $sth->execute($modelid, @data)
     or die( "Can't execute: ".$sth->errstr() );
   $sth->finish();
 
@@ -636,13 +638,17 @@ sub toPreset {
     ControlDevice, 
     ControlAddress, 
     DefaultRate, 
-    DefaultScale 
+    DefaultScale,
+    ModelId
       FROM Monitors WHERE Id = ?';
   my @data = selectQuery($dbh,$sql,$monitorid);
 
   if (!@data) {
     die( "Error: Monitor Id $monitorid does not appear to exist in the database.\n" );
   }
+
+# ModelId is the preset's second column; Name stays first for the preset lookups
+  my $modelid = pop @data;
 
 # Attempt to search for and replace system specific values such as
 # ip addresses, ports, usernames, etc. with generic placeholders
@@ -662,13 +668,13 @@ sub toPreset {
   if (!checkExists($dbh,"MonitorPresets",$data[0])) {
 # No existing Preset was found.  Add new Preset to dB.
     print "Adding new preset: $data[0]\n";
-    insertQuery($dbh,'MonitorPresets',@data);
+    insertQuery($dbh,'MonitorPresets',$modelid,@data);
   } elsif ($overwrite) {
 # An existing Control was found and the overwrite flag is set.
 # Overwrite the control.
     print "Existing preset $data[0] detected.\nOverwriting...\n";
     deleteQuery($dbh,'MonitorPresets',$data[0]);
-    insertQuery($dbh,'MonitorPresets',@data);
+    insertQuery($dbh,'MonitorPresets',$modelid,@data);
   } else {
 # An existing Control was found and the overwrite flag was not set.
 # Do nothing.

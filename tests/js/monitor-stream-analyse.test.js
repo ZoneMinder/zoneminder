@@ -33,8 +33,8 @@ function createJqueryStub() {
 
 function loadMonitorStream() {
   const code = fs.readFileSync(
-    path.join(__dirname, '../../web/js/MonitorStream.js'),
-    'utf8'
+      path.join(__dirname, '../../web/js/MonitorStream.js'),
+      'utf8'
   );
   const sandbox = {
     console,
@@ -58,7 +58,7 @@ function loadMonitorStream() {
       querySelector: () => null,
     },
     window: {
-      location: { href: 'http://localhost/zm/' },
+      location: {href: 'http://localhost/zm/'},
     },
     $j: createJqueryStub(),
   };
@@ -115,7 +115,7 @@ test('updateAnalyseBtn() reflects canAnalyse without mutating analyse_frames', (
 
   // Simulate active zms stream with analysis enabled
   stream.activePlayer = 'zms';
-  stream.status = { analysing: 2 };
+  stream.status = {analysing: 2};
   stream.analyse_frames = true;
   stream.updateAnalyseBtn();
 
@@ -125,7 +125,7 @@ test('updateAnalyseBtn() reflects canAnalyse without mutating analyse_frames', (
   assert.strictEqual(classes.has('inactive'), false);
 
   // If monitor has Analysing=None (1), button is disabled while state is preserved
-  stream.status = { analysing: 1 };
+  stream.status = {analysing: 1};
   stream.updateAnalyseBtn();
 
   assert.strictEqual(props.disabled, true);

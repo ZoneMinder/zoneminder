@@ -30,6 +30,10 @@ function check($name, $got, $want) {
 
 function canView($area) { return true; }
 function translate($string) { return $string; }
+function getSkinFile($file) {
+  global $skin;
+  return 'skins/'.$skin.'/'.$file;
+}
 // Same as web/includes/functions.php.
 function validHtmlStr($input) {
   if (is_null($input)) return '';

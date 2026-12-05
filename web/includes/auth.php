@@ -1002,7 +1002,7 @@ function zm_authenticate_request() {
           }
           $_SESSION['username'] = $user->Username();
         }
-      } else if (!(empty($requestUser) or empty($requestPass))) {
+      } else if (($requestUser !== null) and ($requestUser !== '') and ($requestPass !== null) and ($requestPass !== '')) {
         # The shortened versions are used in auth_relay = PLAIN
         $ret = validateUser($requestUser, $requestPass);
         if (!$ret[0]) {
@@ -1012,7 +1012,7 @@ function zm_authenticate_request() {
         }
         $user = $ret[0];
         migrateHash($requestUser, $requestPass);
-      } else if (!(empty($requestUsername) or empty($requestPassword))) {
+      } else if (($requestUsername !== null) and ($requestUsername !== '') and ($requestPassword !== null) and ($requestPassword !== '')) {
         # Longer versions are used on login page
         $ret = validateUser($requestUsername, $requestPassword);
         # The right password, but the default one: on the login page the account

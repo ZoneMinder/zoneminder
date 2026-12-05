@@ -919,7 +919,10 @@ function getStorageHTML() {
     return '<a class="'.$class.'" title="'.$title.'" href="?view=options&amp;tab=storage">'.validHtmlStr($S->Name()) . ': ' . $S->disk_usage_percent().'%' . $free . '</a>';
   };
 
-  $storage_areas = ZM\Storage::find(array('Enabled'=>true));
+  // Another server's area can't be measured from here, its Path is on that host
+  $storage_areas = array_values(array_filter(ZM\Storage::find(array('Enabled'=>true)), function($S) {
+    return !defined('ZM_SERVER_ID') or !ZM_SERVER_ID or !$S->ServerId() or $S->ServerId() == ZM_SERVER_ID;
+  }));
   $num_storage_areas = count($storage_areas);  
   
   $full_warning = 0;

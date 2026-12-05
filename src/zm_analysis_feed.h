@@ -123,6 +123,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   void MainPacket(SystemTimePoint arrival, int64_t camera_us);
   void MainReset() { clock_.ResetMain(); }
   FeedClockMatch::Decision MatchMode(SystemTimePoint now) { return clock_.Decide(Us(now)); }
+  std::string MatchReason() { return clock_.Describe(); }
 
   // The frame as a luma image or in the given colours, turned to the
   // monitor's orientation. Null if the frame has no usable luma plane.

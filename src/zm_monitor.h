@@ -867,6 +867,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     std::vector<uint8_t> privacy_mask;  // width*height bytes, empty if no privacy zones
     uint64_t zones_version = 0;
     std::chrono::steady_clock::time_point last_alarm_image_write;
+    // When to say why frames are matched by arrival time, if they still are
+    std::chrono::steady_clock::time_point match_note_at;
+    bool match_noted = false;
   } feed_analysis;
   // The Zones rows behind `zones`, kept so the analysis thread can build them
   // again at the secondary stream's size. Written by ReloadZones().

@@ -54,11 +54,11 @@ if ( isset($_REQUEST['id']) ) {
       $error_message .= 'You do not have permission to edit this snapshot.<br/>';
     }
   } else if ( $action == 'delete' ) {
-    if ( canEdit('Events') ) {
+    if ( canEdit('Snapshots') ) {
       $snapshot->delete();
       ZM\AuditAction('delete', 'snapshot', $_REQUEST['id'], '');
       $redirect = '?view=snapshots';
     }
   }
-}  // end if canEdit(Events)
+}  // end if isset($_REQUEST['id'])
 ?>

@@ -102,7 +102,10 @@ void Monitor::JanusManager::load_from_monitor() {
     }
     rtsp_path = parent->path;
   }
-  parent->janus_pin = generateKey(16);
+  // Keep the pin across an auth-hash refresh. The mountpoint is destroyed and
+  // created again on the same page, and the browser caches the pin for the
+  // life of the page, so rotating it here would reject every attached viewer.
+  if (parent->janus_pin.empty()) parent->janus_pin = generateKey(16);
   // The pin, the auth hash in a restream URL and any credentials in a camera
   // URL are secrets: log fingerprints and the URL without them.
   Debug(1, "JANUS Monitor %u assigned secret %s, rtsp url is %s", parent->id,
@@ -124,10 +127,14 @@ int Monitor::JanusManager::check_janus() {
     tm minted_tm = {};
     localtime_r(&minted_t, &minted_tm);
     if (age + Minutes(minted_tm.tm_min) + Seconds(minted_tm.tm_sec) >= Hours(std::max(config.auth_hash_ttl - 1, 1))) {
+      auto previous_auth_time = rtsp_auth_time;
       remove_from_janus();
       load_from_monitor();
       // 0 tells Monitor::Poll the mountpoint is missing and to add it again.
       int result = add_to_janus();
+      // A mountpoint that survived has the same pin, so the info request cannot
+      // tell it is stale. Refresh again on the next poll instead.
+      if (result != 0) rtsp_auth_time = previous_auth_time;
       return result == 0 ? 1 : result;
     }
   }
@@ -192,6 +199,8 @@ int Monitor::JanusManager::check_janus() {
     if (response.find("No such session") != std::string::npos) {
       Warning("JANUS Session timed out");
       janus_session = "";
+      // The session's handles died with it; recreate both together.
+      janus_handle = "";
       return -2;
     } else if (response.find("No such handle") != std::string::npos) {
       Warning("JANUS Handle timed out");
@@ -309,12 +318,20 @@ int Monitor::JanusManager::add_to_janus() {
     if (response.find("No such session") != std::string::npos) {
       Warning("JANUS Session timed out");
       janus_session = "";
+      // A handle belongs to the session that created it, so the pair is
+      // invalidated together. Keeping the handle would send the next request
+      // to the replacement session with the dead session's handle.
+      janus_handle = "";
       return -2;
     } else if (response.find("No such handle") != std::string::npos) {
       Warning("JANUS Handle timed out");
       janus_handle = "";
       return -2;
     }
+    // Any other error means Janus rejected the create (mountpoint already
+    // exists, wrong admin key, unsupported profile, ...). It is not a mount.
+    Warning("JANUS Failed to add stream %u: %s", parent->id, response.c_str());
+    return -1;
   }
 
   Debug(1, "JANUS Added stream: %s", response.c_str());
@@ -390,6 +407,9 @@ size_t Monitor::JanusManager::WriteCallback(void *contents, size_t size, size_t 
 
 int Monitor::JanusManager::get_janus_session() {
   janus_session = "";
+  // Handles belong to the session they were attached to, so a replacement
+  // session always starts without a handle.
+  janus_handle = "";
   curl = curl_easy_init();
   if (!curl) return -1;
   zm_curl_set_timeouts(curl);

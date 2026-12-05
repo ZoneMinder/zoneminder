@@ -141,4 +141,22 @@ check('API refuses a tag a filter still uses', apiDelete(2), 'BadRequestExceptio
 $GLOBALS['filter_tags'] = array();
 check('API deletes a tag no filter uses', apiDelete(2), 'deleted');
 
+// Removing the tag from its last event must not delete a tag a filter applies.
+$event_source = file_get_contents($root.'/web/ajax/event.php');
+preg_match('/case \'removetag\' :(.*?)\n    break;/s', $event_source, $m);
+function dbNumRows($sql, $params = array()) {
+  if (strpos($sql, 'DELETE FROM Tags') === 0) $GLOBALS['tag_rows_deleted'][] = $params[0];
+  return strpos($sql, 'SELECT * FROM Events_Tags') === 0 ? 0 : 1;
+}
+function removeTag($tagId, $code) {
+  $Event = new class { function Id() { return 3; } };
+  $_REQUEST = array('tid' => $tagId);
+  $GLOBALS['tag_rows_deleted'] = array();
+  try { eval($code); } catch (Done $e) {}
+  return $GLOBALS['tag_rows_deleted'];
+}
+$GLOBALS['filter_tags'] = array(7);
+check('removing the last use keeps a tag a filter applies', removeTag(7, $m[1]), array());
+check('removing the last use deletes a tag no filter applies', removeTag(8, $m[1]), array('8'));
+
 exit($failures ? 1 : 0);

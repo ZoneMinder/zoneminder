@@ -49,8 +49,9 @@ if ($filter) {
 $total_size = 0;
 if ($filter and !$eids) {
   # Handles montageReview filter
-  $eventsSql = 'SELECT E.Id, E.DiskSpace FROM Events AS E WHERE ';
-  $eventsSql .= $filter->sql();
+  $filter_sql = $filter->sql();
+  $eventsSql = 'SELECT E.Id, E.DiskSpace FROM Events AS E INNER JOIN Monitors AS M ON E.MonitorId = M.Id WHERE M.Deleted = false';
+  if ($filter_sql) $eventsSql .= ' AND ('.$filter_sql.')';
   $results = dbQuery($eventsSql);
   while ($event_row = dbFetchNext($results)) {
     array_push($eids, $event_row['Id']);

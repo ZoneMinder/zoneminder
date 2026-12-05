@@ -90,6 +90,10 @@ if (isset($_REQUEST['dupId'])) {
   $monitor->Id($mid);
   // Like a new monitor, the copy gets its own colour so the two can be told apart in graphs
   $monitor->WebColour(random_colour());
+  // The RTSP stream name is how a client reaches this monitor. A copy must not
+  // claim the source's name or the server and its authenticator cannot tell the
+  // two apart, so start from the same empty name a new monitor has.
+  $monitor->RTSPStreamName('');
 }
 
 if (ZM_OPT_X10 && empty($x10Monitor)) {
@@ -141,7 +145,21 @@ if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
   $probe = json_decode(base64_decode($_REQUEST['probe']));
   foreach ($probe as $name=>$value) {
     if (isset($value)) {
-      $monitor->$name = urldecode($value);
+      // The probe payload is already decoded. Only the credentials in Path are
+      // deliberately encoded twice (see onvifprobe.php) so that one pass here
+      // leaves them encoded once; the rest of Path and the other fields are
+      // raw. Do not decode the whole payload again.
+      if ($name === 'Path' and is_string($value) and ($authStart = strpos($value, '://')) !== false) {
+        $authStart += 3;
+        $authEnd = null;
+        $auth = extract_auth_values_from_url($value, $authEnd);
+        if (count($auth) === 2 and is_int($authEnd) and $authEnd > $authStart) {
+          $value = substr($value, 0, $authStart)
+            . rawurldecode(substr($value, $authStart, $authEnd - $authStart))
+            . substr($value, $authEnd);
+        }
+      }
+      $monitor->$name = $value;
     }
   }
   if (ZM_HAS_V4L2 && ($monitor->Type() == 'Local')) {

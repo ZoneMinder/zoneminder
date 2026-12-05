@@ -440,7 +440,8 @@ echo htmlSelect('cyclePeriod', $cyclePeriodOptions, $period, array('id'=>'cycleP
       $monitorJanusUsed = true;
     }
     $monitorsExtraData[$m->Id()]['ptzControls'] = '';
-    if ($hasPtzControls) {
+    if ($hasPtzControls && ($m->Controllable() ||
+        count(ZM\MonitorAction::find(array('MonitorId'=>$m->Id(), 'TriggerOn'=>'Manual', 'Enabled'=>1))))) {
       $ptzControls = ptzControls($m);
       $monitorsExtraData[$m->Id()]['ptzControls'] = $ptzControls;
     }

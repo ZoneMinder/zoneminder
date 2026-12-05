@@ -1056,7 +1056,6 @@ function initPage() {
   for ( let i = 0, length = monitorData.length; i < length; i++ ) {
     monitors[i] = new MonitorStream(monitorData[i]);
     monitors[i].manageAvailablePlayers(cookiePlayer);
-    monitors[i].setButton('analyseBtn', analyseBtn);
     monitors[i].setStreamScale();
     monitors[i].show_analyse_frames(analyse_frames);
     monitors[i].start();

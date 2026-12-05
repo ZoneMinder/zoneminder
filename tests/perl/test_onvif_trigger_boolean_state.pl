@@ -14,6 +14,12 @@ close($fh);
 my ($sub) = $text =~ /^(sub handle_notification \{.*?^\})/ms;
 die "Could not extract sub handle_notification from $script\n" if !defined $sub;
 
+my ($value_sub) = $text =~ /^(sub onvif_value_is_inactive \{.*?^\})/ms;
+die "Could not extract sub onvif_value_is_inactive from $script\n" if !defined $value_sub;
+
+my ($name_sub) = $text =~ /^(sub onvif_state_item_name \{.*?^\})/ms;
+die "Could not extract sub onvif_state_item_name from $script\n" if !defined $name_sub;
+
 package main;
 
 our @calls;
@@ -21,7 +27,7 @@ our @calls;
 sub Debug { }
 sub Warning { }
 
-eval $sub;
+eval join("\n", $value_sub, $name_sub, $sub);
 die "Failed to eval handle_notification: $@" if $@;
 
 package FakeZm;
@@ -73,7 +79,9 @@ check( 'IsMotion 1',     'on:4',  '1',     { IsMotion => '1' } );
 check( 'IsMotion 0',     'off:4', '0',     { IsMotion => '0' } );
 check( 'IsMotion TRUE',  'on:4',  'TRUE',  { IsMotion => 'TRUE' } );
 check( 'State 1',        'on:4',  '1',     { State => '1' } );
-check( 'IsMotion unknown', undef, 'unknown', { IsMotion => 'unknown' } );
+# The C++ listener treats any value that is not an inactive word or all zeros
+# as active, so an unrecognised state still reports the detection.
+check( 'IsMotion unknown', 'on:4', 'unknown', { IsMotion => 'unknown' } );
 
 print "\n$passed passed, $failed failed\n";
 

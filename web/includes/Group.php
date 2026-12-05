@@ -10,7 +10,6 @@ class Group extends ZM_Object {
       'Name'            => array('type'=>'text','filter_regexp'=>'/[^\w\-\.\(\)\:\/ ]/u', 'default'=>'Group'),
       'ParentId'        =>  null,
       );
-  protected static $monitor_ids_cache = array();
 
   public static function find( $parameters = array(), $options = array() ) {
     return ZM_Object::_find(self::class, $parameters, $options);
@@ -93,23 +92,20 @@ class Group extends ZM_Object {
         return $this->{'MonitorIds'} = [];
       }
 
-      if (!isset(self::$monitor_ids_cache[$this->{'Id'}])) {
-        $monitor_ids = array();
-        $seen = array();
-        $groups = array($this);
-        while (count($groups)) {
-          $group = array_pop($groups);
-          $group_id = $group->Id();
-          if ($group_id === null or isset($seen[$group_id])) continue;
-          $seen[$group_id] = true;
-          $monitor_ids = array_merge($monitor_ids, dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($group_id)));
-          foreach ($group->Children() as $child) {
-            $groups[] = $child;
-          }
+      $monitor_ids = array();
+      $seen = array();
+      $groups = array($this);
+      while (count($groups)) {
+        $group = array_pop($groups);
+        $group_id = $group->Id();
+        if ($group_id === null or isset($seen[$group_id])) continue;
+        $seen[$group_id] = true;
+        $monitor_ids = array_merge($monitor_ids, dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($group_id)));
+        foreach ($group->Children() as $child) {
+          $groups[] = $child;
         }
-        self::$monitor_ids_cache[$this->{'Id'}] = array_values(array_unique($monitor_ids));
       }
-      $this->{'MonitorIds'} = &self::$monitor_ids_cache[$this->{'Id'}];
+      $this->{'MonitorIds'} = array_values(array_unique($monitor_ids));
     }
     return $this->{'MonitorIds'};
   }
@@ -277,10 +273,6 @@ class Group extends ZM_Object {
         $this->{'Monitors'} = Monitor::find(array('Id'=>$monitor_ids, 'Deleted'=>0));
       } else {
         $this->{'Monitors'} = array();
-      }
-      if (count($this->Children())) {
-        foreach ($this->Children() as $g)
-          $this->{'Monitors'} += $g->Monitors();
       }
     }
     return $this->{'Monitors'};

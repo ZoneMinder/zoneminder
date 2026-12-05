@@ -130,6 +130,22 @@ namespace {
   if (is_array($monitors)) sort($monitors);
   check('MonitorIds stops at a loop', $error === null and $monitors === array(10, 11));
 
+  list($monitors, $error) = guarded(function() {
+    return array_map(function($m) { return $m->Id(); }, (new ZM\Group(array('Id'=>4, 'ParentId'=>null)))->Monitors());
+  });
+  if (is_array($monitors)) sort($monitors);
+  check('Monitors includes every descendant', $error === null and $monitors === array(40, 50, 60));
+
+  list($count, $error) = guarded(function() { return count((new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->Monitors()); });
+  check('Monitors stops at a loop', $error === null and $count === 2);
+
+  $user = null;
+  list($view, $error) = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->canView(); });
+  check('canView returns for a group in a loop', $error === null and $view === true);
+
+  list($options, $error) = guarded(function() { return ZM\Group::get_dropdown_options(); });
+  check('the group dropdown is built with a looped pair present', $error === null and is_array($options));
+
   echo "\n$tests tests, $failures failures\n";
   exit($failures ? 1 : 0);
 }

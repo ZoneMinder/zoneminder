@@ -163,5 +163,15 @@ for (const rel of files) {
   });
 }
 
+
+// Stream URLs carry the credential too (auth=, token= or user/pass).
+test('MonitorStream does not print stream URLs', () => {
+  const src = fs.readFileSync(
+      path.join(__dirname, '../../web/js/MonitorStream.js'), 'utf8');
+  const offending = src.split('\n').filter((line) =>
+    /^[^/]*console\.\w+\(.*(\.src\b|[+,(] *src\b|newSrc|url_to_zms)/.test(line));
+  assert.deepStrictEqual(offending, []);
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

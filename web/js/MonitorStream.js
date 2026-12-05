@@ -480,7 +480,8 @@ function MonitorStream(monitorData) {
           if (-1 != stream.src.search('connkey') && -1 != stream.src.search('mode=single')) {
             this.streamCommand(CMD_QUIT);
           }
-          console.log("Changing src from " + stream.src + " to " + newSrc + 'refresh timeout:' + statusRefreshTimeout);
+          // The URL carries the auth credential, so it is not logged
+          console.log('Changing scale to ' + newscale + ', refresh timeout: ' + statusRefreshTimeout);
           stream.src = '';
           stream.src = newSrc;
           this.streamCmdTimer = setInterval(this.streamCmdQuery.bind(this), statusRefreshTimeout);
@@ -1653,7 +1654,7 @@ function MonitorStream(monitorData) {
 
       // Try to reload the image stream.
       let src = stream.src;
-      console.log('Reloading stream: ' + src);
+      console.log('Reloading stream for monitor ' + this.id);
       /* Make the old zms exit before we stop being able to address it.  Once
        * the connkey is replaced nothing can reach the old process, so if it
        * missed SIGPIPE it would linger and keep streaming forever.

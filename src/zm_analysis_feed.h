@@ -109,6 +109,11 @@ class AnalysisFeed : public SecondaryStreamSink {
   // The newest frame after `after_seq` read no later than `latest`, or null.
   // With camera_offset, a frame that has a camera time counts as read at
   // that time plus camera_offset (see FeedClockMatch).
+  // When frame `after_seq` or later ones have already aged out of the ring,
+  // the caller is further behind than the ring is long (a backlog on the
+  // main stream, or a main stream that lags the secondary by more). It then
+  // gets the oldest frame kept, so motion detection carries on with the
+  // nearest frame there is instead of waiting for ones that are gone.
   std::shared_ptr<const Frame> Select(SystemTimePoint latest, uint64_t after_seq,
                                       std::optional<Microseconds> camera_offset = std::nullopt) const;
 
@@ -171,6 +176,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   Settings settings_;
   std::deque<std::shared_ptr<const Frame>> ring_;
 
+  uint64_t evicted_seq_ = 0;          // newest frame dropped from the ring
   // Decode thread only
   AVCodecContext *context_ = nullptr;
   AVRational time_base_ = {1, 1};

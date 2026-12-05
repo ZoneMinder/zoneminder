@@ -175,8 +175,8 @@ class AnalysisFeed : public SecondaryStreamSink {
   std::thread thread_;
   Settings settings_;
   std::deque<std::shared_ptr<const Frame>> ring_;
-
   uint64_t evicted_seq_ = 0;          // newest frame dropped from the ring
+
   // Decode thread only
   AVCodecContext *context_ = nullptr;
   AVRational time_base_ = {1, 1};
@@ -186,6 +186,8 @@ class AnalysisFeed : public SecondaryStreamSink {
   unsigned int rejected_width_ = 0;
   unsigned int rejected_height_ = 0;
   bool aspect_warned_ = false;
+  // Decode thread: the pixel format last warned about, so it is said once
+  std::atomic<int> rejected_format_{-1};
 
   FeedClockMatch clock_;
 

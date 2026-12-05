@@ -18,6 +18,8 @@
 #include "zm_catch2.h"
 
 #include "zm_comms.h"
+#include "zm_config.h"
+#include "zm_monitor.h"
 #include "zm_secondary_stream.h"
 #include "zm_stream_socket.h"
 #include "zm_stream_socket_protocol.h"
@@ -261,6 +263,19 @@ class EndlessCamera : public TcpServer {
   std::atomic<bool> peer_gone_{false};
 };
 
+// A capture monitor with only the fields StartSecondaryStream reads, so a test
+// can change them the way a reload does.
+class RelayMonitor : public Monitor {
+ public:
+  RelayMonitor() {
+    id = 1;
+    purpose = CAPTURE;
+    type = FFMPEG;
+  }
+  void SetSecondPath(const std::string &path) { second_path = path; }
+  const SecondaryStream *Relay() const { return secondary_stream.get(); }
+};
+
 }  // namespace
 
 TEST_CASE("SecondaryStream leaves the camera alone until a consumer connects", "[secondary_stream]") {
@@ -500,6 +515,47 @@ TEST_CASE("SecondaryStream backs off from a stream that keeps ending", "[seconda
 
   stream.Stop();
   socket.Stop();
+}
+
+// zmc re-reads the monitor on a reload (SIGHUP) and calls StartSecondaryStream
+// again. A changed SecondPath has to reach the relay, and a cleared one has to
+// stop it, as a changed Path reaches the main camera.
+TEST_CASE("Monitor restarts the secondary relay when a reload changes SecondPath", "[secondary_stream]") {
+  if (!config.font_file_location) config.font_file_location = "";
+  if (!config.event_close_mode) config.event_close_mode = "idle";
+  char dir_template[] = "/tmp/zm.secondary_reload.XXXXXX";
+  REQUIRE(mkdtemp(dir_template));
+  const std::string dir = dir_template;
+  const std::string saved_socks = staticConfig.PATH_SOCKS;
+  staticConfig.PATH_SOCKS = dir;
+  const std::string sock = dir + "/stream_1_secondary.sock";
+
+  {
+    RelayMonitor monitor;
+    monitor.SetSecondPath("rtsp://127.0.0.1:1/first");
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.Relay());
+    REQUIRE(monitor.Relay()->GetConfig().path == "rtsp://127.0.0.1:1/first");
+    const SecondaryStream *first = monitor.Relay();
+
+    // Unchanged: the relay, and its consumers, are left alone
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.Relay() == first);
+
+    monitor.SetSecondPath("rtsp://127.0.0.1:1/second");
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.Relay());
+    REQUIRE(monitor.Relay()->GetConfig().path == "rtsp://127.0.0.1:1/second");
+    REQUIRE(std::filesystem::exists(sock));
+
+    monitor.SetSecondPath("");
+    monitor.StartSecondaryStream();
+    REQUIRE_FALSE(monitor.Relay());
+    REQUIRE_FALSE(std::filesystem::exists(sock));
+  }
+
+  staticConfig.PATH_SOCKS = saved_socks;
+  std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("SecondaryStream rescales pts and passes a missing one through", "[secondary_stream]") {

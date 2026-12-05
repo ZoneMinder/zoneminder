@@ -4775,8 +4775,29 @@ void Monitor::StartStreamSocket() {
 }
 
 void Monitor::StartSecondaryStream() {
-  // Only the capture daemon relays, and only a stream FfmpegCamera could open
-  if (secondary_stream or purpose != CAPTURE or type != FFMPEG or second_path.empty())
+  // Only the capture daemon relays
+  if (purpose != CAPTURE)
+    return;
+  SecondaryStream::Config config;
+  config.path = second_path;
+  config.user = user;
+  config.pass = pass;
+  if (!method.empty())
+    config.method = method;
+
+  if (secondary_stream) {
+    const SecondaryStream::Config &running = secondary_stream->GetConfig();
+    if (type == FFMPEG and running.path == config.path and running.user == config.user
+        and running.pass == config.pass and running.method == config.method)
+      return;
+    // A reload changed what the relay opens, or took it away
+    secondary_stream->Stop();
+    secondary_stream.reset();
+    secondary_stream_socket.reset();
+  }
+
+  // Only a stream FfmpegCamera could open
+  if (type != FFMPEG or second_path.empty())
     return;
   secondary_stream_socket = zm::make_unique<StreamSocket>(
       id,
@@ -4787,12 +4808,6 @@ void Monitor::StartSecondaryStream() {
     secondary_stream_socket.reset();
     return;
   }
-  SecondaryStream::Config config;
-  config.path = second_path;
-  config.user = user;
-  config.pass = pass;
-  if (!method.empty())
-    config.method = method;
   secondary_stream = zm::make_unique<SecondaryStream>(id, config, secondary_stream_socket.get());
   secondary_stream->Start();
 }

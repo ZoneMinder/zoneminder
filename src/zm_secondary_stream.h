@@ -64,6 +64,7 @@ class SecondaryStream {
   // Interrupts a blocking open or read; returns once the thread has exited.
   void Stop();
   bool IsRunning() const { return thread_.joinable(); }
+  const Config &GetConfig() const { return config_; }
 
   // The camera stream is open and being relayed.
   bool IsOpen() const { return open_; }

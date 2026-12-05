@@ -311,6 +311,13 @@ if ( empty($_REQUEST['path']) ) {
     return;
   }
 
+  if ( !is_scalar($_REQUEST['fid']) or (isset($_REQUEST['eid']) and !is_scalar($_REQUEST['eid'])) ) {
+    # An array would make the Event and Frame lookups match several rows
+    header('HTTP/1.0 400 Bad Request');
+    ZM\Error('Invalid event or frame id');
+    return;
+  }
+
   if ( !empty($_REQUEST['eid']) ) {
     $Event = ZM\Event::find_one(array('Id'=>$_REQUEST['eid']));
     if ( !$Event ) {
@@ -475,19 +482,20 @@ if ( empty($_REQUEST['path']) ) {
         $Frame->FrameId('snapshot');
       } # end if found snapshot.jpg
     } else {
-      $Frame = ZM\Frame::find_one(array('EventId'=>$_REQUEST['eid'], 'FrameId'=>$_REQUEST['fid']));
+      $fid = (int)$_REQUEST['fid'];
+      $Frame = ZM\Frame::find_one(array('EventId'=>$_REQUEST['eid'], 'FrameId'=>$fid));
       if (!$Frame) {
-        $Frame = $Event->find_virtual_frame($_REQUEST['fid']);
+        $Frame = $Event->find_virtual_frame($fid);
         if (!$Frame) {
           header('HTTP/1.0 404 Not Found');
-          ZM\Error('No Frame found for event('.$_REQUEST['eid'].') and frame id('.$_REQUEST['fid'].')');
+          ZM\Error('No Frame found for event('.$_REQUEST['eid'].') and frame id('.$fid.')');
           return;
         }
-        if ($Event->EndDateTime() and $Event->Frames() and $_REQUEST['fid'] > $Event->Frames()) {
+        if ($Event->EndDateTime() and $Event->Frames() and $fid > $Event->Frames()) {
           # A virtual frame past the end of a finished event does not exist, and
           # extracting it would store an image file for a frame number that is not there.
           header('HTTP/1.0 404 Not Found');
-          ZM\Error('Frame '.validInt($_REQUEST['fid']).' is beyond the last frame of event '.$_REQUEST['eid']);
+          ZM\Error('Frame '.validInt($fid).' is beyond the last frame of event '.$_REQUEST['eid']);
           return;
         }
       }  # end if !Frame
@@ -596,9 +604,17 @@ if ( $errorText ) {
   if (!$lock) ZM\Warning("Unable to get a read lock on $path, continuing.");
 
   header('Content-type: '.$media_type);
-  header('Cache-Control: max-age=86400');
-  header('Expires: '.gmdate('D, d M Y H:i:s \G\M\T', time() + (60 * 60))); // Default set to 1 hour
-  header('Pragma: cache');
+  $fid = $_REQUEST['fid'] ?? '';
+  if ($Event and ($fid == 'snapshot' or $fid == 'alarm') and !$Event->EndDateTime()) {
+    # Event is still recording, the file keeps being rewritten
+    header('Cache-Control: no-cache');
+    header('Expires: 0');
+    header('Pragma: no-cache');
+  } else {
+    header('Cache-Control: max-age=86400');
+    header('Expires: '.gmdate('D, d M Y H:i:s \G\M\T', time() + 86400));
+    header('Pragma: cache');
+  }
   if ((($scale==0 || $scale==100) && ($width==0) && ($height==0)) or !function_exists('imagecreatefromjpeg') or $media_type != 'image/jpeg') {
     # This is so that Save Image As give a useful filename
     if ($Event) {
@@ -662,13 +678,8 @@ ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $ol
         ob_start();
         $iScale = imagescale($i, $width, $height);
         imagejpeg($iScale);
-        if (PHP_MAJOR_VERSION < 8) { // imagedestroy() is deprecated since 8.0.0
-          imagedestroy($i);
-          imagedestroy($iScale);
-        } else {
-          unset($i);
-          unset($iScale);
-        }
+        unset($i);
+        unset($iScale);
         $scaled_jpeg_data = ob_get_clean();
         file_put_contents($scaled_path, $scaled_jpeg_data, LOCK_EX);
 

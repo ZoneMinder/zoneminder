@@ -19,38 +19,53 @@ if (!empty($_REQUEST['task'])) {
 }
 
 // Handle legacy action-based requests
+$action = (isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])) ? $_REQUEST['action'] : '';
 if ( canEdit('Monitors') ) {
-  switch ( $_REQUEST['action'] ) {
+  switch ( $action ) {
   case 'sort' :
   {
-    saveMonitorSequence($_POST['monitor_ids']);
+    if ( ! saveMonitorSequence($_POST['monitor_ids']) )
+      ajaxError('Unable to save the monitor order: '.dbLastError());
     return;
   } // end case sort
   default:
-    ZM\Warning('unknown action '.$_REQUEST['action']);
+    ZM\Warning('unknown action '.$action);
   }
 } else {
   ZM\Warning('Cannot edit monitors');
 }
 
-ajaxError('Unrecognised action '.$_REQUEST['action'].' or insufficient permissions for user ' . $user->Username());
+ajaxError('Unrecognised action '.validHtmlStr($action).' or insufficient permissions for user '.validHtmlStr($user->Username()));
 
 //
 // FUNCTION DEFINITIONS
 //
 
 function saveMonitorSequence($monitor_ids) {
+  if ( !is_array($monitor_ids) ) {
+    \ZM\Warning('The monitor order is not a list of monitor ids');
+    return false;
+  }
   # Two concurrent sorts could generate odd sorting... so lock the table.
   # LOCK TABLES commits any open transaction, so there is none to commit here.
   $dbConn = zmDbConn();
   $dbConn->exec('LOCK TABLES Monitors WRITE');
+  $ok = true;
   try {
     $ids = array();
     for ( $i = 0; $i < count($monitor_ids); $i += 1 ) {
       $monitor_id = $monitor_ids[$i];
+      if ( !is_scalar($monitor_id) ) {
+        \ZM\Warning('Ignoring a monitor id that is not a value');
+        continue;
+      }
       $monitor_id = preg_replace('/^monitor_id-/', '', $monitor_id);
       if ( ( !$monitor_id ) or ! ( is_integer($monitor_id) or ctype_digit($monitor_id) ) ) {
         \ZM\Warning('Got '.$monitor_id.' from '.$monitor_ids[$i]);
+        continue;
+      }
+      if ( !editableMonitor($monitor_id) ) {
+        \ZM\Warning('Not allowed to edit monitor '.$monitor_id.', skipping it in the sort');
         continue;
       }
       $ids[] = $monitor_id;
@@ -63,28 +78,41 @@ function saveMonitorSequence($monitor_ids) {
         $sequences = range($first, $first + count($ids) - 1);
       }
       foreach ( $ids as $i => $monitor_id ) {
-        dbQuery('UPDATE Monitors SET Sequence=? WHERE Id=?', array($sequences[$i], $monitor_id));
+        if ( ! dbQuery('UPDATE Monitors SET Sequence=? WHERE Id=?', array($sequences[$i], $monitor_id)) ) {
+          $ok = false;
+          break;
+        }
       }
     }
   } finally {
     $dbConn->exec('UNLOCK TABLES');
   }
+  return $ok;
 }
 
 // The legacy Function column is skipped: nothing maintains it any more.
 function monitorMatchesSearch($monitor, $search) {
-  foreach (array('Name', 'Path', 'Device', 'Host', 'Id', 'Status') as $field) {
+  foreach (array('Name', 'Device', 'Id', 'Status') as $field) {
     if (isset($monitor[$field]) && stripos($monitor[$field], $search) !== false)
       return true;
   }
-  return false;
+  // The raw Host and Path hold credentials: match what the Source column shows, as the Source filter does.
+  $Monitor = new ZM\Monitor($monitor);
+  return stripos($Monitor->Source(), $search) !== false || stripos(pathWithoutQuery($Monitor->Path()), $search) !== false;
+}
+
+// Cameras often take credentials as query parameters (user=, pwd=), and Path()
+// only strips user:pass@, so match the path without its query string.
+function pathWithoutQuery($path) {
+  $cut = strcspn((string)$path, '?#');
+  return substr((string)$path, 0, $cut);
 }
 
 // The Source filter matches what the Source column shows, or the Path, as the
 // filter bar does. The raw Host holds credentials and hides the port.
 function monitorMatchesSource($monitor, $regexp) {
   $Monitor = new ZM\Monitor($monitor);
-  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, $Monitor->Path());
+  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, pathWithoutQuery($Monitor->Path()));
 }
 
 // Source, Server, Storage and Function are display values, not row columns.
@@ -101,6 +129,18 @@ function monitorSortValue($monitor, $sort, $ServersById, $StorageById) {
   }
   if (isset($monitor[$sort])) return $monitor[$sort];
   return preg_match('/(Events|Count|Sequence)$/', $sort) ? 0 : '';
+}
+
+// Compare two sort values. Source holds host and port strings, where a plain
+// strcasecmp puts 192.168.1.10 before 192.168.1.9, so read embedded numbers.
+function compareMonitorSortValues($aVal, $bVal, $sort) {
+  if ($sort == 'Source') {
+    return strnatcasecmp((string)$aVal, (string)$bVal);
+  }
+  if (is_numeric($aVal) && is_numeric($bVal)) {
+    return $aVal <=> $bVal;
+  }
+  return strcasecmp($aVal, $bVal);
 }
 
 // A monitor with no events has NULL, or no Event_Summaries row at all.
@@ -124,8 +164,8 @@ function queryRequest() {
   // Get pagination parameters
   $offset = 0;
   if (isset($_REQUEST['offset']) and ($_REQUEST['offset'] != 'NaN')) {
-    if ((!is_int($_REQUEST['offset']) and !ctype_digit($_REQUEST['offset']))) {
-      ZM\Error('Invalid value for offset: ' . $_REQUEST['offset']);
+    if (!is_scalar($_REQUEST['offset']) or (!is_int($_REQUEST['offset']) and !ctype_digit((string)$_REQUEST['offset']))) {
+      ZM\Error('Invalid value for offset: ' . (is_scalar($_REQUEST['offset']) ? $_REQUEST['offset'] : gettype($_REQUEST['offset'])));
     } else {
       $offset = $_REQUEST['offset'];
     }
@@ -133,8 +173,8 @@ function queryRequest() {
   
   $limit = 0;
   if (isset($_REQUEST['limit']) and ($_REQUEST['limit'] != 'NaN')) {
-    if ((!is_int($_REQUEST['limit']) and !ctype_digit($_REQUEST['limit']))) {
-      ZM\Error('Invalid value for limit: ' . $_REQUEST['limit']);
+    if (!is_scalar($_REQUEST['limit']) or (!is_int($_REQUEST['limit']) and !ctype_digit((string)$_REQUEST['limit']))) {
+      ZM\Error('Invalid value for limit: ' . (is_scalar($_REQUEST['limit']) ? $_REQUEST['limit'] : gettype($_REQUEST['limit'])));
     } else {
       $limit = $_REQUEST['limit'];
     }
@@ -279,15 +319,11 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order) {
+  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
-    if (is_numeric($aVal) && is_numeric($bVal)) {
-      $result = $aVal <=> $bVal;
-    } else {
-      $result = strcasecmp($aVal, $bVal);
-    }
+    $result = compareMonitorSortValues($aVal, $bVal, $sort);
     
     return $order == 'ASC' ? $result : -$result;
   });
@@ -657,19 +693,33 @@ function queryRequest() {
     $data['footer'][$period.'Events'] = $footer_totals['event_totals'][$period]['events'];
     $data['footer'][$period.'EventDiskSpace'] = human_filesize($footer_totals['event_totals'][$period]['diskspace']);
 
-    // Generate filter querystring for footer (include monitor filter if monitors are filtered)
-    $filter = $eventCountsFooter[$period]['filter'];
-    if (count($all_filtered_monitors) > 0) {
-      $filter = addFilterTerm(
-        $filter,
-        count($filter['Query']['terms']),
-        array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => implode(',', array_column($all_filtered_monitors, 'Id')))
-      );
-    }
-    parseFilter($filter);
-    $data['footer'][$period.'FilterQuery'] = $filter['querystring'];
+    $data['footer'][$period.'FilterQuery'] = consoleFooterFilterQuery($eventCountsFooter[$period]['filter'], $all_filtered_monitors);
   }
   
+  return $data;
+}
+
+// The querystring a footer event total links to: the period's filter limited to the monitors
+// the console is listing. With none listed the term would have no value and drop out, and the
+// link would show every event, so it names monitor 0, which no event has.
+function consoleFooterFilterQuery($filter, $monitors) {
+  $filter = addFilterTerm(
+    $filter,
+    count($filter['Query']['terms']),
+    array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => count($monitors) ? implode(',', array_column($monitors, 'Id')) : '0')
+  );
+  parseFilter($filter);
+  return $filter['querystring'];
+}
+
+// Remove camera credentials from an exported monitor for users who cannot edit it.
+function exportStripCredentials(array $data) {
+  unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password']);
+  foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
+    if (isset($data[$field])) {
+      $data[$field] = ZM\removeUserinfo($data[$field]);
+    }
+  }
   return $data;
 }
 
@@ -741,6 +791,10 @@ function exportMonitorsJSON() {
         unset($zone_data[$field]);
       }
       $monitor_data['Zones'][] = $zone_data;
+    }
+
+    if (!editableMonitor($db_row['Id'])) {
+      $monitor_data = exportStripCredentials($monitor_data);
     }
 
     $export['monitors'][] = $monitor_data;

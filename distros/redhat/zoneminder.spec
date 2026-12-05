@@ -9,7 +9,7 @@
 %global ceb_version 1.0-zm
 
 # RtspServer is configured as a git submodule
-%global rtspserver_commit     24e6b7153aa561ecc4123cc7c8fc1b530cde0bc9
+%global rtspserver_commit     a8781ec608d0252d4752b64fe2b199b35bcc1695
 
 # CxxUrl is configured as a git submodule
 %global CxxUrl_version     eaf46c0207df24853a238d4499e7f4426d9d234c
@@ -114,7 +114,7 @@ ZoneMinder user base.
 Summary: Common files for ZoneMinder, not tied to a specific web server
 
 Requires: php-mysqli
-Requires: php-common
+Requires: php-common >= 8.0
 Requires: php-gd
 Requires: php-intl
 Requires: php-mbstring
@@ -225,8 +225,8 @@ rm -rf ./dep/CxxUrl
 mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
 
 # Change the following default values
-./utils/zmeditconfigdata.sh ZM_OPT_CONTROL yes
-./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES no
+./utils/zmeditconfigdata.sh ZM_OPT_CONTROL 1
+./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES 0
 
 %build
 # Disable LTO due to top level asm

@@ -7,6 +7,9 @@ App::uses('AppModel', 'Model');
  */
 class Zone extends AppModel {
 
+  // Set by beforeSave(), so a null sent for them is not refused.
+  public $serverSetColumns = array('NumCoords', 'Area');
+
 /**
  * Use table
  *
@@ -55,10 +58,16 @@ class Zone extends AppModel {
         'rule'       => 'validCoords',
         'message'    => 'Zone Coords must be at least 3 points written x,y x,y x,y',
       ),
+      // Zones.NumCoords is a tinyint unsigned.
+      'count' => array(
+        'rule'       => 'maxCoords',
+        'message'    => 'Zone Coords can have at most 255 points',
+      ),
     ),
     'Name' => array(
        'required' => array(
          'rule'       => 'notBlank',
+         'required'   => 'create',
          'message'    => 'Zone Name must be specified for creation',
        ),
      )
@@ -90,6 +99,14 @@ class Zone extends AppModel {
     return (bool)preg_match('/^\s*'.$number.','.$number.'(?:\s+'.$number.','.$number.'){2,}\s*$/', $value);
   }
 
+  public function maxCoords($check) {
+    $value = reset($check);
+    if (!is_string($value) or trim($value) === '') {
+      return true;
+    }
+    return count(preg_split('/\s+/', trim($value))) <= 255;
+  }
+
   // zmc reads coordinates with a decimal point as percentages and the rest as pixels, whatever
   // Units says, so percentages are written with decimals.
   public function beforeSave($options = array()) {
@@ -111,17 +128,29 @@ class Zone extends AppModel {
       }
       $data['NumCoords'] = $n;
       $data['Area'] = round(abs($sum) / 2.0);
-      // zmc reads thresholds as a percentage of the zone when Coords have decimals. A value
-      // over 100 is a pixel count, so convert it with the zone's size in pixels.
-      if (strpos($data['Coords'], '.') !== false and $data['Area'] > 0) {
+    }
+    // zmc reads thresholds as a percentage of the zone when Coords have decimals. A value
+    // over 100 is a pixel count, so convert it with the zone's size in pixels. An edit that
+    // sends no Coords is measured against the zone's stored Coords and Area.
+    $fields = array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels');
+    $pixelCounts = array_filter($fields, function($field) use ($data) {
+      return isset($data[$field]) and is_numeric($data[$field]) and floatval($data[$field]) > 100;
+    });
+    if (count($pixelCounts)) {
+      if (isset($data['Coords'])) {
+        $coords = $data['Coords'];
+        $area = isset($data['Area']) ? $data['Area'] : 0;
+      } else {
+        $coords = $this->id ? $this->field('Coords') : null;
+        $area = $this->id ? $this->field('Area') : 0;
+      }
+      if (is_string($coords) and strpos($coords, '.') !== false and $area > 0) {
         $monitorId = isset($data['MonitorId']) ? $data['MonitorId'] : ($this->id ? $this->field('MonitorId') : null);
         $monitor = $monitorId ? $this->Monitor->find('first', array('conditions' => array('Id' => $monitorId))) : null;
         if ($monitor and !empty($monitor['Monitor']['Width']) and !empty($monitor['Monitor']['Height'])) {
-          $pixels = $data['Area'] / 10000.0 * $monitor['Monitor']['Width'] * $monitor['Monitor']['Height'];
-          foreach (array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels') as $field) {
-            if (isset($data[$field]) and is_numeric($data[$field]) and floatval($data[$field]) > 100) {
-              $data[$field] = min(100, round(floatval($data[$field]) / $pixels * 100, 2));
-            }
+          $pixels = $area / 10000.0 * $monitor['Monitor']['Width'] * $monitor['Monitor']['Height'];
+          foreach ($pixelCounts as $field) {
+            $data[$field] = min(100, round(floatval($data[$field]) / $pixels * 100, 2));
           }
         }
       }

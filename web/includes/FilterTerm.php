@@ -27,6 +27,10 @@ class FilterTerm {
     WHEN E.Length > 0 THEN DATE_ADD(E.StartDateTime, INTERVAL FLOOR(E.Length) SECOND)
     ELSE E.StartDateTime END)';
 
+  // The value a term gets when what the request gave for it cannot be read as a value.
+  // A term with it matches no event, whatever its operator is.
+  const NO_MATCH_VAL = 'ZM_NO_MATCH';
+
   public $filter;
   public $index;
   public $attr;
@@ -74,7 +78,12 @@ class FilterTerm {
         # tablename is concatenated raw into SQL by sql_attr(), so it must be
         # restricted to the known table aliases used in the filter queries.
         # Anything else is rejected to prevent SQL injection.
-        $valid_tablenames = array('E', 'M', 'S', 'F', 'T', 'ET', 'Snapshots');
+        # M (Monitors) is left out: an attr the switch in sql_attr() doesn't
+        # know is used as a column name, so M.Path or M.Pass in a term let a
+        # user with Events=View test camera credentials character by character
+        # through the event counts. The monitor columns filters need have
+        # their own attrs (MonitorName, MonitorServerId).
+        $valid_tablenames = array('E', 'S', 'F', 'T', 'ET', 'Snapshots');
         if ( in_array($term['tablename'], $valid_tablenames, true) ) {
           $this->tablename = $term['tablename'];
         } else {
@@ -384,7 +393,11 @@ class FilterTerm {
       return 'weekday(E.EndDateTime)';
     case 'Notes':
     case 'Emailed':
+    case 'Executed':
     case 'Id':
+    case 'Messaged':
+    case 'Uploaded':
+    case 'Videoed':
     case 'Name':
     case 'DiskSpace':
     case 'MonitorId':
@@ -409,7 +422,7 @@ class FilterTerm {
 
   /* Some terms don't have related SQL */
   public function sql() {
-    if (!$this->attr) {
+    if (!$this->attr and !$this->no_match()) {
       return '';
     }
 
@@ -423,8 +436,8 @@ class FilterTerm {
     $sql .= ' ';
 
     // An unparsable date would become 1970-01-01 and match every event, so match none instead.
-    $this->sql_values();
-    if ($this->unparsable_date) {
+    if (!$this->no_match()) $this->sql_values();
+    if ($this->no_match() or $this->unparsable_date) {
       $sql .= '1=0';
       if ( isset($this->cbr) ) $sql .= ' '.str_repeat(')', $this->cbr);
       return $sql.PHP_EOL;
@@ -564,6 +577,12 @@ class FilterTerm {
       if ($op === 'IS NOT' || $op === '!=')    return "$column IS NOT NULL";
     }
 
+    // A list given with = or != means IN or NOT IN, as in the API filter builder.
+    if (count($values) > 1) {
+      if ($op === '=')       $op = 'IN';
+      else if ($op === '!=') $op = 'NOT IN';
+    }
+
     if ($op === 'IN' || $op === '=[]') {
       $ors = array();
       foreach ($values as $v) {
@@ -623,14 +642,19 @@ class FilterTerm {
     # attr should have been already validated, so shouldn't need htmlspecialchars
     $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][attr]" value="'.htmlspecialchars($this->attr).'"/>'.PHP_EOL;
     $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][op]" value="'.htmlspecialchars($this->op).'"/>'.PHP_EOL;
-    $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][val]" value="'.htmlspecialchars($this->val?$this->val:'').'"/>'.PHP_EOL;
+    $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][val]" value="'.htmlspecialchars((string)$this->val).'"/>'.PHP_EOL;
     if ( $this->cbr )
       $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][cbr]" value="'.$this->cbr.'"/>'.PHP_EOL;
 
     return $html;
   } # end public function hiddens_fields
 
+  public function no_match() {
+    return $this->val === self::NO_MATCH_VAL;
+  }
+
   public function test($event=null) {
+    if ($this->no_match()) return false;
     if ( !isset($event) ) {
       # Is a Pre Condition
       if ( $this->attr == 'DiskPercent' ) {
@@ -638,20 +662,7 @@ class FilterTerm {
         # The logic on this when there are multiple storage areas breaks.  We will just use the first.
         foreach ( $storage_areas as $storage ) {
           Debug($storage->disk_usage_percent(). ' '.$this->op.'? '.$this->val);
-          switch ($this->op) {
-          case '=':
-            return ($storage->disk_usage_percent() == $this->val);
-          case '>':
-            return ($storage->disk_usage_percent() > $this->val);
-          case '<':
-            return ($storage->disk_usage_percent() < $this->val);
-          case '<=':
-            return ($storage->disk_usage_percent() <= $this->val);
-          case '>=':
-            return ($storage->disk_usage_percent() >= $this->val);
-          default:
-            Warning('Invalid op '.$this->op .' for DiskPercent.');
-          }
+          return $this->compare($storage->disk_usage_percent(), $this->op, $this->val);
         } # end foreach Storage Area
       } else if ( $this->attr == 'DiskBlocks' ) {
         # As with DiskPercent, we will just use the first storage area.
@@ -726,6 +737,10 @@ class FilterTerm {
       'EventId',
       'ExistsInFileSystem',
       'Emailed',
+      'Executed',
+      'Messaged',
+      'Uploaded',
+      'Videoed',
       'DiskSpace',
       'DiskPercent',
       'DiskBlocks',
@@ -778,6 +793,8 @@ class FilterTerm {
   }
 
   public function valid() {
+    // Dropping it would leave the filter with one condition fewer, so it matches more.
+    if ($this->no_match()) return true;
     switch ($this->attr) {
     case 'AlarmFrames' :
       if (!(is_integer($this->val) or ctype_digit($this->val))) 
@@ -800,6 +817,11 @@ class FilterTerm {
       break;
     case 'Id' :
     case 'Archived' :
+    case 'Emailed' :
+    case 'Executed' :
+    case 'Messaged' :
+    case 'Uploaded' :
+    case 'Videoed' :
     case 'Tags' :
     case 'Monitor' :
     case 'MonitorId' :

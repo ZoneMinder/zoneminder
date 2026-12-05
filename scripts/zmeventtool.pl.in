@@ -108,6 +108,7 @@ my $dbh = zmDbConnect();
 foreach my $event_id (@ARGV) {
   if ( $event_id =~ /\D/ ) {
     # Assume path to event, strip it
+    $event_id =~ s/\/+$//;
     $event_id =~ s/.*\/(\d+)/$1/; 
   }
   my $event = ZoneMinder::Event->find_one(Id=>$event_id);
@@ -149,12 +150,18 @@ foreach my $event_id (@ARGV) {
     die "New path same as old path $old_path == $new_path!\n" if $old_path eq $new_path;
     Debug("Renaming event from $old_path to $new_path");
     rename($old_path, $new_path) or die "Failed to rename $old_path to $new_path\n";
-    zmDbDo('UPDATE Frames SET EventId=? WHERE EventId=?', $new_id, $event_id);
-    zmDbDo('UPDATE Stats SET EventId=? WHERE EventId=?', $new_id, $event_id);
-    zmDbDo('UPDATE Event_Data SET EventId=? WHERE EventId=?', $new_id, $event_id);
-    zmDbDo('UPDATE Events_Tags SET EventId=? WHERE EventId=?', $new_id, $event_id);
-    zmDbDo('UPDATE Snapshots_Events SET EventId=? WHERE EventId=?', $new_id, $event_id);
-    $event->delete();
+    my @updates = (
+      zmDbDo('UPDATE Frames SET EventId=? WHERE EventId=?', $new_id, $event_id),
+      zmDbDo('UPDATE Stats SET EventId=? WHERE EventId=?', $new_id, $event_id),
+      zmDbDo('UPDATE Event_Data SET EventId=? WHERE EventId=?', $new_id, $event_id),
+      zmDbDo('UPDATE Events_Tags SET EventId=? WHERE EventId=?', $new_id, $event_id),
+      zmDbDo('UPDATE Snapshots_Events SET EventId=? WHERE EventId=?', $new_id, $event_id),
+    );
+    if ( grep { !defined } @updates ) {
+      Warning("Not deleting event $event_id because not all related rows moved to $new_id");
+    } else {
+      $event->delete();
+    }
   }
 }
 

@@ -18,6 +18,8 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
+require_once(__DIR__.'/../../../includes/download_functions.php');
+
 function exportHeader($title) {
 ?>
 <!DOCTYPE html>
@@ -641,7 +643,7 @@ function exportEventImagesMaster($eids, $exportDetail, $exportFrames, $exportStr
 		<li class="active"><a href="#all"> All </a></li>
 		<?php
 		foreach ($monitors as $monitor) {
-			echo "<li><a href=\"#tab$monitor\">" . $monitorNames[$monitor] . '</a></li>';
+			echo "<li><a href=\"#tab$monitor\">" . validHtmlStr($monitorNames[$monitor]) . '</a></li>';
 		}
 		?>
 	</ul>
@@ -660,7 +662,7 @@ function exportEventImagesMaster($eids, $exportDetail, $exportFrames, $exportStr
 <?php
   foreach ($monitors as $monitor_id) {
 		echo '<div class="tab_content" id="tab'.$monitor_id.'">';
-		echo '<h2>Monitor: '.$monitorNames[$monitor_id].'</h2>';
+		echo '<h2>Monitor: '.validHtmlStr($monitorNames[$monitor_id]).'</h2>';
 		foreach ($events as $event) {
 			if ($event->MonitorId() == $monitor_id) {
 		    echo eventlist_html($event, $exportDetail, $exportFrames, $exportStructure);
@@ -911,6 +913,8 @@ function exportEvents(
   if (empty($export_root) or $export_root === '.' or $export_root === '..') $export_root = 'zmExport';
   $connkey = preg_replace('/[^\w\-.]/', '', $connkey);
   if ($connkey === '.' or $connkey === '..') $connkey = '';
+  // Name the archive after its owner so archive.php serves it only to that user.
+  $export_root = exportOwnerPrefix().$export_root;
 
   if (!($exportFormat == 'tar' or $exportFormat == 'zip')) {
     ZM\Error("None or invalid exportFormat specified $exportFormat.");

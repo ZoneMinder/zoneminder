@@ -44,6 +44,7 @@ class UsersController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
+    $this->requireScalarSort();
 		$users = $this->Paginator->paginate('User');
 
 		$this->set(compact('users'));
@@ -102,11 +103,7 @@ class UsersController extends AppController {
         $message = 'Saved';
         $id = $this->User->id;
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if (!$this->User->validates()) {
-          $message = $this->User->validationErrors;
-        }
+        $message = $this->User->validationErrors ? $this->User->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
@@ -142,6 +139,8 @@ class UsersController extends AppController {
 		}
 
     $this->request->allowMethod('post', 'put');
+    # save() takes the row from an Id in the data, so one in the body would edit another user.
+    $this->pinRequestId($this->User, $id);
     $message = 'Error';
     $data = $this->request->data;
     $fieldList = array();
@@ -168,10 +167,7 @@ class UsersController extends AppController {
 			} else if ( $this->User->save($data, true, $fieldList) ) {
 				$message = 'Saved';
 			} else {
-				$message = 'Error';
-      if (!$this->User->validates()) {
-        $message = $this->User->validationErrors;
-      }
+				$message = $this->User->validationErrors ? $this->User->validationErrors : 'Error';
 			}
     if ($message != 'Saved') $this->response->statusCode(400);
 
@@ -202,11 +198,15 @@ class UsersController extends AppController {
 		}
 		$this->request->allowMethod('post', 'delete');
 		# User_Preferences has no ON DELETE CASCADE, so the user can't be deleted while it has rows.
+		$ds = $this->User->getDataSource();
+		$ds->begin();
 		$this->loadModel('UserPreference');
 		$this->UserPreference->deleteAll(array('UserPreference.UserId' => $id), false);
 		if ($this->User->delete()) {
+			$ds->commit();
 			$message = 'The user has been deleted.';
 		} else {
+			$ds->rollback();
 			throw new InternalErrorException(__('The user could not be deleted.'));
 		}
 		$this->set(array(
@@ -231,7 +231,7 @@ class UsersController extends AppController {
     $fields = array_intersect_key($in, array('Password'=>'', 'Language'=>'', 'HomeView'=>''));
     if (empty($fields['Password'])) unset($fields['Password']);
     if (!empty($fields['Language']) and
-      (!is_string($fields['Language']) or !file_exists(ZM_PATH_WEB.'/lang/'.$fields['Language'].'.php'))) {
+      (!is_string($fields['Language']) or !preg_match('/^[\w\-]+$/', $fields['Language']) or !file_exists(ZM_PATH_WEB.'/lang/'.$fields['Language'].'.php'))) {
       throw new BadRequestException(__('Invalid Language'));
     }
     return array('User' => $fields);

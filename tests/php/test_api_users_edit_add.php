@@ -64,6 +64,7 @@ class FakeModel {
   }
   function validates() { return $this->valid; }
   function delete() { return true; }
+  function getDataSource() { return new class { function begin() {} function commit() {} function rollback() {} }; }
   function deleteAll($conditions, $cascade = true) { return true; }
 }
 class FakeRequest {
@@ -80,6 +81,8 @@ class FakePaginator { function paginate($m) { return array(); } }
 
 eval('class UsersHarness { public $request, $response, $User, $UserPreference, $Paginator, $vars;
   function set($v) { $this->vars = $v; } function loadModel($m) { $this->$m = new FakeModel(); }
+  // AppController::requireScalarSort() is covered by test_api_paginate_sort_list.php.
+  function requireScalarSort() {}
   // Copy of AppController::pinRequestId().
   function pinRequestId($model, $id) {
     $alias = $model->alias;
@@ -143,6 +146,12 @@ list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Username' => '
 check('empty Password is dropped on edit', array_key_exists('Password', $h->User->saved['User']), false);
 list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Password' => 'abc')));
 check('non-empty Password is kept on edit', $h->User->saved['User']['Password'], 'abc');
+
+// edit() of user 2 with another user's Id in the body must save user 2, as add() ignores the body Id.
+list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Id' => 3, 'Language' => 'en_gb')), true, 2);
+check('edit ignores an Id in the body', array(array_key_exists('Id', $h->User->saved['User']), $h->User->id), array(false, 2));
+list($r, $h) = run('edit', 'Edit', 'POST', array('Id' => 3, 'Language' => 'en_gb'), true, 2);
+check('edit ignores a bare Id in the body', array(array_key_exists('Id', $h->User->saved), $h->User->id), array(false, 2));
 
 list($r, $h) = runAdd('Edit', 'POST', array('User' => array('Username' => 'x')), false);
 check('add validation failure is 400', $h->response->code, 400);

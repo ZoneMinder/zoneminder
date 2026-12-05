@@ -54,6 +54,8 @@ namespace ZM {
   }
 
   class Monitor {
+    public function Id() { return 5; }
+    public function Deleted() { return false; }
     public function __construct($id = null) {}
     public function Type() { return 'Ffmpeg'; }
     public function Controllable() { return false; }

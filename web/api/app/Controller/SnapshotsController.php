@@ -1,5 +1,6 @@
 <?php
 App::uses('AppController', 'Controller');
+require_once __DIR__ . '/../../../includes/SnapshotCreate.php';
 /**
  * Snapshots Controller
  *
@@ -92,7 +93,36 @@ class SnapshotsController extends AppController {
         return;
       }
 
+      # MonitorIds takes the same path as the web action: force an alarm on each
+      # monitor, link the events it records and archive them.
+      $monitorIds = $this->requestField('Snapshot', 'MonitorIds');
+      if ( $monitorIds !== null ) {
+        if ( is_string($monitorIds) ) {
+          $monitorIds = trim($monitorIds) === '' ? array() : explode(',', $monitorIds);
+        } else if ( !is_array($monitorIds) ) {
+          $monitorIds = array($monitorIds);
+        }
+        $snapshotId = ZM\create_snapshot_from_monitors($monitorIds);
+        if ( $snapshotId ) {
+          $this->set(array(
+            'message' => 'Saved',
+            'id' => $snapshotId,
+            '_serialize' => array('message', 'id')
+          ));
+        } else {
+          ZM\Error('Failed to create Snapshot from monitors');
+          $this->response->statusCode(400);
+          $this->set(array(
+            'message' => 'Error',
+            'id' => null,
+            '_serialize' => array('message', 'id')
+          ));
+        }
+        return;
+      }
+
       $eventIds = $this->requestField('Snapshot', 'EventIds');
+      if ( is_array($eventIds) ) $eventIds = implode(',', array_filter($eventIds, 'is_numeric'));
       if ( is_string($eventIds) and $eventIds !== '' and ! isset($this->request->data['Event']) ) {
         $this->request->data['Event'] = explode(',', $eventIds);
         unset($this->request->data['EventIds']);
@@ -113,6 +143,7 @@ class SnapshotsController extends AppController {
         return;
       } else {
         ZM\Error("Failed to save Snapshot");
+        $this->response->statusCode(400);
         $this->set(array(
           'message' => $this->Snapshot->validationErrors ? $this->Snapshot->validationErrors : 'Error',
           'id' => null,
@@ -146,7 +177,7 @@ class SnapshotsController extends AppController {
         return;
       }
       $this->pinRequestId($this->Snapshot, $id);
-      $eventIds = $this->requestAssociatedIds('Snapshot', 'Event');
+      $eventIds = $this->requestAssociatedIds('Snapshot', 'Event', true);
       if ($eventIds !== null) {
         $this->request->data['Event'] = array('Event' => $this->eventLinksToSave('Snapshots_Events', 'SnapshotId', $id, $eventIds));
       }
@@ -154,6 +185,7 @@ class SnapshotsController extends AppController {
         $message = 'Saved';
       } else {
         $message = $this->Snapshot->validationErrors ? $this->Snapshot->validationErrors : 'Error';
+        $this->response->statusCode(400);
 			}
 		} # end if post/put
 

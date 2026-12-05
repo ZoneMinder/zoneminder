@@ -40,6 +40,16 @@ if ( $action == 'delete' ) {
   if ( isset($_REQUEST['object']) ) {
     if ( $_REQUEST['object'] == 'server' ) {
       if ( !empty($_REQUEST['markIds']) ) {
+        // Monitors, storage areas and cron jobs hold a ServerId with no foreign key: refuse rather than orphan them.
+        foreach ( $_REQUEST['markIds'] as $key => $Id ) {
+          $Id = validCardinal($Id);
+          $_REQUEST['markIds'][$key] = $Id;
+          $summary = ZM\Server::InUseSummary($Id);
+          if ( $summary ) {
+            $error_message .= 'Server '.validHtmlStr($Id).' is still used by '.$summary.' and cannot be deleted.<br/>';
+            unset($_REQUEST['markIds'][$key]);
+          }
+        }
         foreach ( $_REQUEST['markIds'] as $Id ) {
           if ( dbQuery('DELETE FROM Servers WHERE Id=?', array($Id)) === null ) {
             $error_message .= 'Error deleting server '.validHtmlStr($Id).': '.validHtmlStr(dbLastError()).'<br/>';
@@ -82,15 +92,23 @@ if ( $action == 'delete' ) {
     // deletes users
     foreach ($_REQUEST['markUids'] as $markUid) {
       # User_Preferences has no ON DELETE CASCADE, so the user can't be deleted while it has rows.
-      dbQuery('DELETE FROM User_Preferences WHERE UserId = ?', array($markUid));
-      dbQuery('DELETE FROM Users WHERE Id = ?', array($markUid));
+      if (dbQuery('DELETE FROM User_Preferences WHERE UserId = ?', array($markUid)) === null) {
+        $error_message .= 'Error deleting user '.validHtmlStr($markUid).': '.validHtmlStr(dbLastError()).'<br/>';
+        continue;
+      }
+      if (dbQuery('DELETE FROM Users WHERE Id = ?', array($markUid)) === null) {
+        $error_message .= 'Error deleting user '.validHtmlStr($markUid).': '.validHtmlStr(dbLastError()).'<br/>';
+        continue;
+      }
       ZM\AuditAction('delete', 'user', $markUid, '');
     }
-    if (in_array($user->Id(), $_REQUEST['markUids'])) {
-      userLogout();
-      $redirect = '?view=login';
-    } else {
-      $redirect = '?view=options&tab=users';
+    if ($error_message == '') {
+      if (in_array($user->Id(), $_REQUEST['markUids'])) {
+        userLogout();
+        $redirect = '?view=login';
+      } else {
+        $redirect = '?view=options&tab=users';
+      }
     }
   }
 } else if ( $action == 'options' && isset($_REQUEST['tab']) ) {
@@ -121,6 +139,14 @@ if ( $action == 'delete' ) {
     // Readonly rows are maintained by the daemons (version detection, telemetry),
     // so a posted value for one is not saved, and not counted as a change.
     if (!empty($config['Readonly'])) continue;
+    // System rows (paths the daemons execute, such as ZM_PATH_FFMPEG) are only changed in
+    // the config files, as the Options page already shows them.
+    if (!empty($config['System'])) continue;
+    // A list is not a value for an option; saved, it would become the text "Array".
+    if (isset($_REQUEST['newConfig'][$config['Name']]) and !is_scalar($_REQUEST['newConfig'][$config['Name']])) {
+      $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': a list is not a valid value.<br/>';
+      continue;
+    }
     if ( ($config['Type'] == 'boolean') and empty($_REQUEST['newConfig'][$config['Name']]) ) {
       // A checkbox disabled for unmet requirements isn't sent: not the user turning it off.
       if (!empty($config['Requires']) and !configRequirementsMet($config['Requires'], $effective)) continue;
@@ -141,8 +167,19 @@ if ( $action == 'delete' ) {
           continue;
         }
       }
+      if (($config['Name'] == 'ZM_AUTH_HASH_SECRET') and !authHashSecretValid($newValue)) {
+        $error_message .= 'Error setting ZM_AUTH_HASH_SECRET. New value not saved because it must be at least '.ZM_AUTH_HASH_SECRET_MIN_LENGTH.' characters long and not the shipped default.<br/>';
+        ZM\Error('Not saving ZM_AUTH_HASH_SECRET: shorter than '.ZM_AUTH_HASH_SECRET_MIN_LENGTH.' characters or the shipped default');
+        continue;
+      }
       if (!configValueIsValid($newValue, $config['Type'], (string)$config['DefaultValue'])) {
         $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': ' . htmlspecialchars($newValue) . ' is not a valid ' . $config['Type'] . '.<br/>';
+        continue;
+      }
+      $minimum = configOptionMinimum($config['Name']);
+      if ($minimum !== null and (float)$newValue < $minimum) {
+        $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': ' . htmlspecialchars($newValue) . ' is below the minimum of ' . $minimum . '.<br/>';
+        ZM\Error('Not saving '.$config['Name'].': '.$newValue.' is below the minimum of '.$minimum);
         continue;
       }
       if (dbQuery('UPDATE Config SET Value=? WHERE Name=?', array($newValue, $config['Name'])) === null) {
@@ -194,39 +231,10 @@ if ( $action == 'delete' ) {
   if (isset($_REQUEST['object'])) {
     if ($_REQUEST['object'] == 'dnsmasq') {
       $config = isset($_REQUEST['config']) ? $_REQUEST['config'] : [];
-      $conf = '';
-      foreach ($config as $name=>$value) {
-        if ($name == 'dhcp-host') {
-          foreach ($value as $mac=>$ip) {
-            $conf .= $name.'='.$mac.','.$ip.PHP_EOL;
-          }
-        } else if ($name == 'dhcp-option') {
-          foreach ($value as $option_name=>$option_value) {
-            $conf .= $name.'='.$option_name.','.$option_value.PHP_EOL;
-          }
-        } else if (
-            ($name == 'bind-interfaces')
-            or
-            ($name == 'dhcp-authoritative')
-            ) {
-          if ($value=='yes') {
-            $conf .= $name.PHP_EOL;
-          }
-        } else if ($name == 'dhcp-range') {
-          $conf .= $name.'='.$value['min'].','.$value['max'].','.$value['expires'].PHP_EOL;
-        } else {
-          if (is_array($value)) {
-            foreach ($value as $v) {
-            }
-          } else if ($value === '') {
-            # an option without a value, e.g. no-resolv
-            $conf .= $name.PHP_EOL;
-          } else {
-            $conf .= $name.'='.$value.PHP_EOL;
-          }
-        }
-      }
-      if (false===file_put_contents(ZM_PATH_DNSMASQ_CONF, $conf)) {
+      $conf = dnsmasqConfText($config);
+      if ($conf === false) {
+        ZM\Warning('Refusing to write the dnsmasq configuration: it names a directive that is not allowed or has a line break in it');
+      } else if (false===file_put_contents(ZM_PATH_DNSMASQ_CONF, $conf)) {
         ZM\Warning("Failed to writh to ".ZM_PATH_DNSMASQ_CONF);
       } else {
         exec('sudo -n /bin/systemctl restart dnsmasq.service');
@@ -267,21 +275,21 @@ if ( $action == 'delete' ) {
       // since the page loaded) must keep its settings, not be disabled.
       if (!isset($_REQUEST['items'][$id])) continue;
       $enabled = isset($_REQUEST['items'][$id]['Enabled']) ? 1 : 0;
-      $label = isset($_REQUEST['items'][$id]['Label']) ? trim($_REQUEST['items'][$id]['Label']) : null;
-      $sortOrder = isset($_REQUEST['items'][$id]['SortOrder']) ? intval($_REQUEST['items'][$id]['SortOrder']) : $item->SortOrder();
+      $label = isset($_REQUEST['items'][$id]['Label']) && is_string($_REQUEST['items'][$id]['Label']) ? trim($_REQUEST['items'][$id]['Label']) : null;
+      $sortOrder = isset($_REQUEST['items'][$id]['SortOrder']) && is_scalar($_REQUEST['items'][$id]['SortOrder']) ? intval($_REQUEST['items'][$id]['SortOrder']) : $item->SortOrder();
       if ($label === '') $label = null;
 
-      $iconType = isset($_REQUEST['items'][$id]['IconType']) ? $_REQUEST['items'][$id]['IconType'] : $item->IconType();
+      $iconType = isset($_REQUEST['items'][$id]['IconType']) && is_string($_REQUEST['items'][$id]['IconType']) ? $_REQUEST['items'][$id]['IconType'] : $item->IconType();
       if (!in_array($iconType, ['material', 'fontawesome', 'image', 'none'])) $iconType = 'material';
-      $icon = isset($_REQUEST['items'][$id]['Icon']) ? trim($_REQUEST['items'][$id]['Icon']) : $item->Icon();
+      $icon = isset($_REQUEST['items'][$id]['Icon']) && is_string($_REQUEST['items'][$id]['Icon']) ? trim($_REQUEST['items'][$id]['Icon']) : $item->Icon();
       if ($icon === '') $icon = null;
 
-      $link = isset($_REQUEST['items'][$id]['Link']) ? trim($_REQUEST['items'][$id]['Link']) : $item->Link();
+      $link = isset($_REQUEST['items'][$id]['Link']) && is_string($_REQUEST['items'][$id]['Link']) ? trim($_REQUEST['items'][$id]['Link']) : $item->Link();
       if ($link === '') $link = null;
 
       // The MenuKey is only editable for custom (non-built-in) entries, so it
       // is only present in the request for those rows; keep it otherwise.
-      $menuKey = isset($_REQUEST['items'][$id]['MenuKey']) ? trim($_REQUEST['items'][$id]['MenuKey']) : $item->MenuKey();
+      $menuKey = isset($_REQUEST['items'][$id]['MenuKey']) && is_string($_REQUEST['items'][$id]['MenuKey']) ? trim($_REQUEST['items'][$id]['MenuKey']) : $item->MenuKey();
       if ($menuKey === '') $menuKey = $item->MenuKey();
 
       if (!$item->save([
@@ -300,13 +308,19 @@ if ( $action == 'delete' ) {
     // Insert any new menu entries added via the "Add" button.
     if (isset($_REQUEST['newItems']) && is_array($_REQUEST['newItems'])) {
       foreach ($_REQUEST['newItems'] as $new) {
-        $menuKey = isset($new['MenuKey']) ? trim($new['MenuKey']) : '';
+        $menuKey = isset($new['MenuKey']) && is_string($new['MenuKey']) ? trim($new['MenuKey']) : '';
         if ($menuKey === '') continue;
+        foreach (array('Label', 'Icon', 'Link') as $field) {
+          if (isset($new[$field]) && !is_string($new[$field])) {
+            $error_message .= 'Menu entry ' . htmlspecialchars($menuKey) . ' not added: ' . $field . ' must be text.<br/>';
+            continue 2;
+          }
+        }
 
         $enabled = isset($new['Enabled']) ? 1 : 0;
         $label = isset($new['Label']) ? trim($new['Label']) : null;
         if ($label === '') $label = null;
-        $sortOrder = isset($new['SortOrder']) ? intval($new['SortOrder']) : 0;
+        $sortOrder = isset($new['SortOrder']) && is_scalar($new['SortOrder']) ? intval($new['SortOrder']) : 0;
 
         $iconType = isset($new['IconType']) ? $new['IconType'] : 'material';
         if (!in_array($iconType, ['material', 'fontawesome', 'image', 'none'])) $iconType = 'material';
@@ -338,7 +352,7 @@ if ( $action == 'delete' ) {
   if (!canEdit('System')) {
     ZM\Warning('Need System permission to delete menu items');
   } else if (!empty($_REQUEST['deleteIds']) && is_array($_REQUEST['deleteIds'])) {
-    $ids = array_values(array_filter(array_map('intval', $_REQUEST['deleteIds']), function($v) { return $v > 0; }));
+    $ids = array_values(array_filter(array_map('intval', array_filter($_REQUEST['deleteIds'], 'is_scalar')), function($v) { return $v > 0; }));
     if (count($ids)) {
       $placeholders = implode(',', array_fill(0, count($ids), '?'));
       if (dbQuery('DELETE FROM `Menu_Items` WHERE `Id` IN ('.$placeholders.')', $ids) === null) {

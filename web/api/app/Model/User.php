@@ -6,10 +6,14 @@ App::uses('AppModel', 'Model');
  */
 class User extends AppModel {
 
+  // Set by beforeSave(), so a null sent for them is not refused.
+  public $serverSetColumns = array('TokenMinExpiry');
+
     public $validate = array(
         'Username' => array(
             'required' => array(
-                'rule' => array('notEmpty'),
+                'rule' => array('notBlank'),
+                'required' => 'create',
                 'message' => 'A username is required'
             ),
             'unique' => array(
@@ -23,20 +27,50 @@ class User extends AppModel {
         ),
         'Password' => array(
             'required' => array(
-                'rule' => array('notEmpty'),
+                'rule' => array('notBlank'),
+                'required' => 'create',
                 'message' => 'A password is required'
             ),
             'acceptable' => array(
                 'rule' => array('acceptablePassword')
             )
+        ),
+        'RoleId' => array(
+            'exists' => array(
+                'rule' => array('roleExists'),
+                'message' => 'RoleId does not match a role'
+            )
         )
     );
+
+    # Users.RoleId is a foreign key to User_Roles, so a role that does not exist is refused here
+    # instead of by MySQL as a 500. Empty and null mean no role.
+    public function roleExists($check) {
+      $value = reset($check);
+      if ($value === null or $value === '') return true;
+      // AppModel::beforeValidate() already refuses a non-empty array.
+      if (!is_scalar($value)) return true;
+      return (bool)$this->Role->find('first', array('conditions' => array('Role.Id' => $value), 'recursive' => -1));
+    }
 
     # The same check as the web interface (passwordProblem() in includes/auth.php):
     # true, or the reason as the validation message.
     public function acceptablePassword($check) {
       $problem = passwordProblem(reset($check));
       return ($problem === null) ? true : passwordProblemText($problem);
+    }
+
+    # beforeSave() stores a hash, which fits the column whatever the length of the password, so the
+    # password is left out of AppModel's check of the column length.
+    public function beforeValidate($options = array()) {
+      if (!isset($this->data[$this->alias]['Password']) or !is_string($this->data[$this->alias]['Password'])) {
+        return parent::beforeValidate($options);
+      }
+      $password = $this->data[$this->alias]['Password'];
+      $this->data[$this->alias]['Password'] = '';
+      $result = parent::beforeValidate($options);
+      $this->data[$this->alias]['Password'] = $password;
+      return $result;
     }
 
     function beforeFind($query) {
@@ -46,6 +80,15 @@ class User extends AppModel {
 
         foreach (array_keys($schema) as $field) {
           $query['fields'][] = $this->alias . '.' . $field;
+        }
+        # A field list leaves out joined models unless they are named, so the Role went missing.
+        $recursive = isset($query['recursive']) ? $query['recursive'] : $this->recursive;
+        if ($recursive >= 0) {
+          foreach (array_keys($this->belongsTo) as $assoc) {
+            foreach (array_keys($this->{$assoc}->schema()) as $field) {
+              $query['fields'][] = $assoc . '.' . $field;
+            }
+          }
         }
         return $query;
       }

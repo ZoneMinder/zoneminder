@@ -102,15 +102,17 @@ function processRows(rows) {
         '<br/><div class="small text-muted">' + archived + emailed + '</div>';
     if ( typeof canView !== 'undefined' && canView.Events ) row.Monitor = '<a href="?view=event&amp;eid=' + eid + '">' + row.Monitor + '</a>';
     const notes = row.Notes || '';
-    if ( canEdit.Events ) row.Cause = '<a href="#" title="' + notes + '" class="eDetailLink" data-eid="' + eid + '">' + row.Cause + '</a>';
+    const notesTitle = notes.replace(/<br\s*\/?>/gi, '\n');
+    if ( canEdit.Events ) row.Cause = '<a href="#" title="' + notesTitle + '" class="eDetailLink" data-eid="' + eid + '">' + row.Cause + '</a>';
     if ( notes.indexOf('detected:') >= 0 ) {
       row.Cause = row.Cause + '<a href="#" class="objDetectLink" data-eid=' +eid+ '><div class="small text-muted"><u>' + notes + '</u></div></div></a>';
     } else if ( notes && notes != 'Forced Web: ' ) {
       row.Cause = row.Cause + '<br/><div class="small text-muted">' + notes + '</div>';
     }
-    row.Frames = '<a href="?view=frames&amp;eid=' + eid + '">' + row.Frames + '</a>';
-    row.AlarmFrames = '<a href="?view=frames&amp;eid=' + eid + '">' + row.AlarmFrames + '</a>';
-    row.MaxScore = '<a href="?view=frame&amp;eid=' + eid + '&amp;fid=0">' + row.MaxScore + '</a>';
+    // Frames, AlarmFrames and MaxScore are null until zmc first updates a new event
+    row.Frames = '<a href="?view=frames&amp;eid=' + eid + '">' + (row.Frames ?? 0) + '</a>';
+    row.AlarmFrames = '<a href="?view=frames&amp;eid=' + eid + '">' + (row.AlarmFrames ?? 0) + '</a>';
+    row.MaxScore = '<a href="?view=frame&amp;eid=' + eid + '&amp;fid=0">' + (row.MaxScore ?? 0) + '</a>';
     row.Location = (parseFloat(row.Latitude) || parseFloat(row.Longitude)) ? row.Latitude+', '+row.Longitude : '';
     row.DiskSpace = '<a href="?view=event&amp;eid=' + eid + filterQuery + sortQuery + '&amp;page=1">' + row.DiskSpace + '</a>';
     row.Storage = '<a href="?view=event&amp;eid=' + eid + filterQuery + sortQuery + '&amp;page=1">' + row.Storage + '</a>';
@@ -363,6 +365,25 @@ function initPage() {
   // Init the bootstrap-table
   table.bootstrapTable({icons: icons});
 
+  // Double-clicking a row opens the event, using the same URL as its Id/Name
+  // link. Controls inside the row keep their own click behaviour.
+  // bootstrap-table triggers dbl-click-row on the table element, so that event
+  // does not say what was clicked. This capture listener runs before the
+  // table's own cell handlers and notes whether the real target was a control.
+  let dblClickOnControl = false;
+  table[0].addEventListener('dblclick', function(evt) {
+    const target = evt.target;
+    dblClickOnControl = !!(target && target.closest &&
+      target.closest('a, button, input, select, textarea, label'));
+  }, true);
+  table.on('dbl-click-row.bs.table', function(evt, row) {
+    if (dblClickOnControl) return;
+    // row.Id holds the Id link's markup; only its number goes into the URL.
+    const eid = parseInt(strip_html(row.Id), 10);
+    if (!eid) return;
+    window.location.assign('?view=event&eid=' + eid + filterQuery + sortQuery + '&page=1');
+  });
+
   // Hide these columns on first run when no cookie is saved
   if (!getCookie('zmEventsTable.bs.table.hiddenColumns')) {
     // table.bootstrapTable('hideColumn', 'Archived');
@@ -379,7 +400,15 @@ function initPage() {
     // Columns the event view has no matching order for keep the previous one
     if (['Id', 'Name', 'Cause', 'MonitorName', 'StartDateTime', 'EndDateTime', 'Length', 'Frames',
       'AlarmFrames', 'TotScore', 'AvgScore', 'MaxScore', 'DiskSpace'].indexOf(sortField) < 0) return;
-    sortQuery = '&sort_field=' + sortField + '&sort_asc=' + (order == 'asc' ? '1' : '0');
+    const sortAsc = (order == 'asc');
+    sortQuery = '&sort_field=' + sortField + '&sort_asc=' + (sortAsc ? '1' : '0');
+    // filterQuery carries the Filter's own sort, and event.php gives
+    // filter[Query][sort_field] precedence over the top-level sort_field. Keep
+    // it on the clicked sort too, or the event view keeps the old one.
+    filterQuery = withQuerySort(filterQuery, sortField, sortAsc);
+    // A reload comes back to the address bar, so it has to carry the new sort too.
+    history.replaceState({filterQuery: filterQuery, sortQuery: sortQuery}, '',
+        '?view=events' + filterQuery + sortQuery);
   });
 
   // Don't enable the back button if there is no previous zm page to go back to
@@ -629,6 +658,15 @@ function initDatepickerEventsPage() {
       el.on('change', filterEvents);
     }
   });
+}
+
+// Replace the Filter's sort in filterQuery with the sort the table now shows.
+// whole param removal keeps it correct whether the page arrived with a sort in
+// the Filter or with only the top-level sort_field.
+function withQuerySort(query, sortField, sortAsc) {
+  return query.replace(/&(?:amp;)?filter(?:%5B|\[)Query(?:%5D|\])(?:%5B|\[)sort_(?:field|asc)(?:%5D|\])=[^&]*/g, '') +
+    '&filter%5BQuery%5D%5Bsort_asc%5D=' + (sortAsc ? '1' : '0') +
+    '&filter%5BQuery%5D%5Bsort_field%5D=' + encodeURIComponent(sortField);
 }
 
 // Build filterQuery string from current form field values

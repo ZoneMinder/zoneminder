@@ -76,7 +76,16 @@ echo getNavBarHTML();
         <input type="hidden" name="connkey" value="<?php echo $connkey; ?>"/>
 <?php
 
-$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId) WHERE';
+// The monitors the user may view go in the join condition, not the WHERE: the
+// request filter's SQL goes in the WHERE, and its own brackets (a ")" then
+// "or (") could step around a restriction placed there.
+$monJoinSql = '';
+if (count($user->unviewableMonitorIds())) {
+  // IN () is a syntax error, so a user who can view no monitor matches nothing
+  $viewableMonitorIds = $user->viewableMonitorIds();
+  $monJoinSql = ' AND M.Id IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
+}
+$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId'.$monJoinSql.') WHERE';
 $eventsValues = array();
 if (isset($_REQUEST['filter']) and !is_array($_REQUEST['filter'])) unset($_REQUEST['filter']);
 $filterQuery = '';
@@ -87,23 +96,31 @@ $limitQuery = '';
 $eventsWhere = array();
 $selectionQuery = '';
 $eventsLimit = '';
-if (count($user->unviewableMonitorIds())) {
-  // IN () is a syntax error, so a user who can view no monitor matches nothing
-  $viewableMonitorIds = $user->viewableMonitorIds();
-  $eventsWhere[] = 'M.Id IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
-}
 
 parseSort();
-if ( isset($_REQUEST['eid']) and $_REQUEST['eid'] ) {
+// The request names one event (eid), a list (eids), or neither, which lists what the filter finds,
+// or every event without one. Only a missing or empty eid or eids means neither. A selection that
+// is there but holds no usable id (eid[]=5, eid=0, eid=x, eids[][]=9) selects nothing: it must not
+// turn into every event, one click from an export. An id is a string of digits; 0 is one, matching no event.
+$eid = $_REQUEST['eid'] ?? '';
+$eids = $_REQUEST['eids'] ?? '';
+$isId = function($v) { return (is_string($v) or is_int($v)) and preg_match('/^[0-9]+$/', (string)$v); };
+$eidList = is_array($eids) ? array_map('strval', array_values(array_filter($eids, $isId))) : array();
+if ( $eid !== '' and $isId($eid) ) {
   $eventsWhere[] = 'E.Id=?';
-  $eventsValues[] = $_REQUEST['eid'];
-} else if ( isset($_REQUEST['eids']) and is_array($_REQUEST['eids']) and count($_REQUEST['eids']) > 0 ) {
-  $eventsWhere[] = 'E.Id IN ('.implode(',', array_map(function(){return '?';}, $_REQUEST['eids'])). ')';
-  $eventsValues = array_merge($eventsValues, array_values($_REQUEST['eids']));
+  $eventsValues[] = $eid;
+} else if ( $eid !== '' or (is_array($eids) ? !count($eidList) : ($eids !== '')) ) {
+  $eventsWhere[] = '0';
+  // The header links must keep it: the empty selection the events list sends, and an eid that is no id
+  $selectionQuery = 'eids%5B%5D=';
+  if ( $eid !== '' ) $_REQUEST['eid'] = '0';
+} else if ( count($eidList) > 0 ) {
+  $eventsWhere[] = 'E.Id IN ('.implode(',', array_map(function(){return '?';}, $eidList)). ')';
+  $eventsValues = array_merge($eventsValues, $eidList);
   // Keep the selection when a column header is clicked
   $selectionQuery = implode('&amp;', array_map(function($id) {
     return 'eids%5B%5D='.urlencode($id);
-  }, array_values($_REQUEST['eids'])));
+  }, $eidList));
 } else if ( isset($_REQUEST['filter']) ) {
   $filter = ZM\Filter::parse($_REQUEST['filter']);
   $filterQuery = $filter->querystring();
@@ -173,11 +190,11 @@ while ( $event_row = dbFetchNext($results) ) {
               <td class="colTime"><?php echo $dateTimeFormatter->format(strtotime($event->StartDateTime())) .
 ( $event->EndDateTime() ? ' until ' . $dateTimeFormatter->format(strtotime($event->EndDateTime())) : '' ) ?></td>
               <td class="colDuration"><?php $length = intval($event->Length()); echo sprintf('%02d:%02d:%02d', intdiv($length, 3600), intdiv($length, 60) % 60, $length % 60) ?></td>
-              <td class="colFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->Frames()) ?></td>
-              <td class="colAlarmFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->AlarmFrames()) ?></td>
+              <td class="colFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->Frames() ?? 0) ?></td>
+              <td class="colAlarmFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->AlarmFrames() ?? 0) ?></td>
               <td class="colTotScore"><?php echo $event->TotScore() ?></td>
               <td class="colAvgScore"><?php echo $event->AvgScore() ?></td>
-              <td class="colMaxScore"><?php echo $event->MaxScore() ?></td>
+              <td class="colMaxScore"><?php echo $event->MaxScore() ?? 0 ?></td>
 <?php
   if ( ZM_WEB_EVENT_DISK_SPACE ) {
     $disk_space_total += $event->DiskSpace();

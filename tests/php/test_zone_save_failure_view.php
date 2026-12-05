@@ -27,6 +27,7 @@ namespace ZM {
   class Monitor {
     public function __construct($id = null) {}
     public function Id() { return 5; }
+    public function Deleted() { return false; }
     public function Type() { return 'Ffmpeg'; }
     public function Controllable() { return false; }
     public function ViewWidth() { return 640; }

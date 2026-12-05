@@ -219,12 +219,15 @@ namespace {
   } else {
     $_REQUEST = ($case === 'filter-saved') ? array('Id' => '5') : array();
     $storageareas = null;
+    $actionStorageAreas = null;
     try {
       include $root.'/web/skins/classic/views/filter.php';
     } catch (ReachedStorageAreas $e) {
     }
 
-    $keys = array_map('strval', array_keys((array)$storageareas));
+    check('the StorageId term list still has the disabled area',
+      in_array('2', array_map('strval', array_keys((array)$storageareas)), true), true);
+    $keys = array_map('strval', array_keys((array)$actionStorageAreas));
     check('an enabled area is offered', in_array('1', $keys, true), true);
     if ($case === 'filter-unsaved') {
       check('a disabled area that no filter uses is not offered', in_array('2', $keys, true), false);

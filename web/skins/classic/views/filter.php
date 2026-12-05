@@ -126,12 +126,15 @@ if (isset($_REQUEST['executed'])) {
 
 $focusWindow = true;
 
-$storageareas = array('' => array('Name'=>'NULL Unspecified'), '0' => array('Name'=>'Zero')) + ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Storage', array('Enabled'=>true));
+// $storageareas also fills the StorageId term values (js/filter.js), where events on a
+// disabled area must stay findable. Only the Copy To and Move To actions skip those.
+$storageareas = array('' => array('Name'=>'NULL Unspecified'), '0' => array('Name'=>'Zero')) + ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Storage');
+$actionStorageAreas = array('' => array('Name'=>'NULL Unspecified'), '0' => array('Name'=>'Zero')) + ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Storage', array('Enabled'=>true));
 // Keep a disabled area the filter already uses selectable.
 foreach ( array($filter->AutoCopyTo(), $filter->AutoMoveTo()) as $storage_id ) {
-  if ( $storage_id and !isset($storageareas[$storage_id]) ) {
+  if ( $storage_id and !isset($actionStorageAreas[$storage_id]) ) {
     $storage = ZM\Storage::find_one(array('Id'=>$storage_id));
-    if ( $storage ) $storageareas[$storage_id] = $storage;
+    if ( $storage ) $actionStorageAreas[$storage_id] = $storage;
   }
 }
 
@@ -357,7 +360,7 @@ if ( canEdit('System') ) {
             <p>
               <label for="filter[AutoCopy]"><?php echo translate('FilterCopyEvents') ?></label>
               <input type="checkbox" id="filter[AutoCopy]" name="filter[AutoCopy]" value="1"<?php if ( $filter->AutoCopy() ) { ?> checked="checked"<?php } ?> data-on-click-this="click_autocopy"/>
-              <?php echo htmlSelect('filter[AutoCopyTo]', $storageareas, $filter->AutoCopyTo(), $filter->AutoCopy() ? null : array('style'=>'display:none;')); ?>
+              <?php echo htmlSelect('filter[AutoCopyTo]', $actionStorageAreas, $filter->AutoCopyTo(), $filter->AutoCopy() ? null : array('style'=>'display:none;')); ?>
             </p>
 <?php if (count($autoTagOptions)) { ?>
             <p>
@@ -369,7 +372,7 @@ if ( canEdit('System') ) {
             <p>
               <label for="filter[AutoMove]"><?php echo translate('FilterMoveEvents') ?></label>
               <input type="checkbox" id="filter[AutoMove]" name="filter[AutoMove]" value="1"<?php if ( $filter->AutoMove() ) { ?> checked="checked"<?php } ?> data-on-click-this="click_automove"/>
-              <?php echo htmlSelect('filter[AutoMoveTo]', $storageareas, $filter->AutoMoveTo(), $filter->AutoMove() ? null : array('style'=>'display:none;')); ?>
+              <?php echo htmlSelect('filter[AutoMoveTo]', $actionStorageAreas, $filter->AutoMoveTo(), $filter->AutoMove() ? null : array('style'=>'display:none;')); ?>
             </p>
           </fieldset>
         </div>

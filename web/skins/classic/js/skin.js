@@ -3657,6 +3657,8 @@ async function getTracksFromStream(videoFeedStream) {
 
   console.debug(`mediaStream for ID=${mid}:`, videoFeedStream.mediaStream);
   console.debug(`audioTrack for ID=${mid}:`, videoFeedStream.audioTrack);
+  // Without captureStream (Safari) the tracks cannot be seen, so there may be audio
+  videoFeedStream.audioPossible = !!(videoFeedStream.audioTrack || streamCaptureNotSupported);
   console.debug(`videoTrack for ID=${mid}:`, videoFeedStream.videoTrack);
   if (currentView == 'watch' || currentView == 'montage') {
     (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
@@ -3948,7 +3950,7 @@ const setVolumeControlsEnabled = function(mid, enabled) {
 const updateMontageGlobalVolumeControls = function() {
   if (typeof monitors === 'undefined') return;
   const hasAudio = monitors.some(function(monitor) {
-    return monitor && monitor.audioTrack;
+    return monitor && monitor.audioPossible;
   });
   const volumeControls = getVolumeControls();
   if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {

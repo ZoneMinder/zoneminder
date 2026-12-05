@@ -194,6 +194,23 @@ tests.push(test('montage enables the global volume control when a monitor gets a
   assert.strictEqual(elements.get('volumeSlider').noUiSlider.enabled, false);
 }));
 
+tests.push(test('montage enables the global volume control when tracks cannot be captured', async () => {
+  const {sandbox, elements} = loadSkin();
+  elements.set('volumeControls', makeElement('volumeControls'));
+  elements.get('volumeControls').classList.add('disabled');
+  elements.set('volumeSlider', makeElement('volumeSlider'));
+
+  // Safari: the element has neither captureStream nor its moz form
+  const feed = fakeFeed('liveStream7', []);
+  const video = {};
+  feed.querySelector = () => video;
+  feed.getElement = () => video;
+  sandbox.monitors = [feed];
+  await runTracks(sandbox, 'montage', feed);
+  assert.strictEqual(elements.get('volumeControls').classList.contains('disabled'), false,
+      'global control stayed disabled although there may be audio');
+}));
+
 Promise.all(tests).then(() => {
   console.log('');
   console.log(passed + ' passed, ' + failed + ' failed');

@@ -90,6 +90,10 @@ if (isset($_REQUEST['dupId'])) {
   $monitor->Id($mid);
   // Like a new monitor, the copy gets its own colour so the two can be told apart in graphs
   $monitor->WebColour(random_colour());
+  // The RTSP stream name is how a client reaches this monitor. A copy must not
+  // claim the source's name or the server and its authenticator cannot tell the
+  // two apart, so start from the same empty name a new monitor has.
+  $monitor->RTSPStreamName('');
 }
 
 if (ZM_OPT_X10 && empty($x10Monitor)) {

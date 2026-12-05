@@ -41,11 +41,9 @@ function test(name, fn) {
 console.log('install path agreement');
 
 test('AUDIO_MOTION_ENABLED probes the path the skin JS imports', () => {
-  const probe = functionsPhp.match(/define\("AUDIO_MOTION_ENABLED",\s*file_exists\("([^"]+)"\)\)/);
+  const probe = functionsPhp.match(/define\("AUDIO_MOTION_ENABLED",\s*trim\(output_script_if_exists\(array\('([^']+)'\)\)\)\s*!==\s*''\)/);
   assert.ok(probe, 'AUDIO_MOTION_ENABLED define not found in functions.php');
-  // skins/$skin/assets/... -> assets/...
-  const probed = probe[1].replace(/^skins\/\$skin\//, '');
-  assert.strictEqual(probed, INSTALL_PATH);
+  assert.strictEqual(probe[1], INSTALL_PATH);
 
   const imported = analyzerJs.match(/import\('([^']+audioMotion-analyzer\.js)'\)/);
   assert.ok(imported, 'dynamic import of the library not found in audioMotionAnalyzer.js');

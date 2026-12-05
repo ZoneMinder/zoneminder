@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 28;
+use Test::More tests => 30;
 
 # Load the umbrella first. ZoneMinder::Config connects on include, so requiring
 # ZoneMinder::Database on its own re-enters it before its subs are defined.
@@ -32,6 +32,13 @@ is($dsn->('mysql', {%plain, ZM_DB_HOST => 'localhost:/run/mysqld/mysqld.sock'}),
 is($dsn->('MariaDB', {%plain, ZM_DB_HOST => 'localhost:/run/mysqld/mysqld.sock'}),
   'DBI:MariaDB:database=zm;mariadb_socket=/run/mysqld/mysqld.sock',
   'DBD::MariaDB takes mariadb_socket, not mysql_socket which it would ignore');
+
+is($dsn->('mysql', {%plain, ZM_DB_HOST => 'localhost:/run/my:sock'}),
+  'DBI:mysql:database=zm;mysql_socket=/run/my:sock',
+  'a socket path may contain a colon');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[::1]:'}),
+  'DBI:mysql:database=zm;host=::1',
+  'an empty port is no port');
 
 # --- IPv6 literals keep their colons, brackets are only delimiters ----------
 

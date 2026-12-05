@@ -52,6 +52,13 @@ sub zmDbConnect { return $dbh; }
 $dbh = bless {}, 'FakeDbh';
 
 my ($subs) = $source =~ /(sub selectQuery.*?)\n1;\n__END__/s;
+# The host parser the script imports from ZoneMinder::Database
+{
+  open(my $db_pm, '<', "$FindBin::Bin/../../scripts/ZoneMinder/lib/ZoneMinder/Database.pm") or die $!;
+  local $/;
+  my ($parser) = <$db_pm> =~ /(sub zmDbHostAndPort \{.*?\n\})/s;
+  eval $parser.';1' or die "eval failed: $@";
+}
 eval $subs.';1' or die "eval failed: $@";
 
 my $dir = tempdir(CLEANUP => 1);

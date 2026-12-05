@@ -47,14 +47,19 @@ bool zmDbHostAndPort(const std::string &value, std::string &host,
       host = value.substr(1, close - 1);
       if (close + 1 < value.size() && value[close + 1] == ':') {
         portOrSocket = value.substr(close + 2);
-        return true;
+        return !portOrSocket.empty();
       }
       return false;
     }
   }
 
+  // A socket path may itself contain colons.
+  std::string::size_type first_colon = value.find(':');
+  bool has_socket = first_colon != std::string::npos
+      && value.compare(first_colon + 1, 1, "/") == 0;
+
   // A bare IPv6 literal has no port: every colon is part of the address.
-  if (std::count(value.begin(), value.end(), ':') > 1) {
+  if (!has_socket && std::count(value.begin(), value.end(), ':') > 1) {
     host = value;
     return false;
   }
@@ -67,7 +72,8 @@ bool zmDbHostAndPort(const std::string &value, std::string &host,
 
   host = value.substr(0, colon);
   portOrSocket = value.substr(colon + 1);
-  return true;
+  // An empty port is no port
+  return !portOrSocket.empty();
 }
 
 bool zmDbConnect() {

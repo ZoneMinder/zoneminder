@@ -39,6 +39,20 @@ TEST_CASE("ZM_DB_HOST keeps a socket path in one piece", "[DbHost]") {
   REQUIRE(port_or_socket == "/run/mysqld/mysqld.sock");
 }
 
+TEST_CASE("ZM_DB_HOST socket paths with colons and empty ports", "[DbHost]") {
+  std::string host;
+  std::string port_or_socket;
+
+  REQUIRE(zmDbHostAndPort("localhost:/run/my:sock", host, port_or_socket));
+  REQUIRE(host == "localhost");
+  REQUIRE(port_or_socket == "/run/my:sock");
+
+  REQUIRE_FALSE(zmDbHostAndPort("[::1]:", host, port_or_socket));
+  REQUIRE(host == "::1");
+  REQUIRE_FALSE(zmDbHostAndPort("db.example:", host, port_or_socket));
+  REQUIRE(host == "db.example");
+}
+
 TEST_CASE("ZM_DB_HOST keeps IPv6 literals in one piece", "[DbHost]") {
   std::string host;
   std::string port_or_socket;

@@ -417,7 +417,7 @@ if ( $version ) {
     }
 
     if ( $response =~ /^[yY]$/ ) {
-      my ( $host, $portOrSocket ) = ( $Config{ZM_DB_HOST} =~ /^([^:]+)(?::(.+))?$/ );
+      my ( $host, $portOrSocket ) = zmDbHostAndPort($Config{ZM_DB_HOST});
       my $command = findDbCommand('mysqldump');
       if ($super) {
         $command .= ' --defaults-file=/etc/mysql/debian.cnf';
@@ -1045,7 +1045,7 @@ sub patchDB {
   my $dbh = shift;
   my $version = shift;
 
-  my ( $host, $portOrSocket ) = ( $Config{ZM_DB_HOST} =~ /^([^:]+)(?::(.+))?$/ ) if $Config{ZM_DB_HOST};
+  my ( $host, $portOrSocket ) = zmDbHostAndPort($Config{ZM_DB_HOST});
   my $command = findDbCommand('mysql');
   if ($super) {
     $command .= ' --defaults-file=/etc/mysql/debian.cnf';

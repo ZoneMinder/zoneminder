@@ -53,6 +53,7 @@ our %EXPORT_TAGS = (
       zmSQLExecute
       zmDbFetchOne
       zmDbSupportsFeature
+      zmDbHostAndPort
       ) ]
     );
 push( @{$EXPORT_TAGS{all}}, @{$EXPORT_TAGS{$_}} ) foreach keys %EXPORT_TAGS;
@@ -100,15 +101,17 @@ sub zmDbHostAndPort {
   my ($host, $portOrSocket);
   if ( $value =~ /^\[([^\]]+)\](?::(.*))?$/ ) {
     ( $host, $portOrSocket ) = ( $1, $2 );
+  } elsif ( $value =~ m{^([^:]+):(/.*)$} ) {
+    # A socket path may itself contain colons
+    ( $host, $portOrSocket ) = ( $1, $2 );
+  } elsif ( ( () = $value =~ /:/g ) > 1 ) {
+    $host = $value;
   } else {
-    my $colons = () = $value =~ /:/g;
-    if ( $colons > 1 ) {
-      $host = $value;
-    } else {
-      ( $host, $portOrSocket ) = ( $value =~ /^([^:]+)(?::(.+))?$/ );
-      $host = $value unless defined $host;
-    }
+    ( $host, $portOrSocket ) = ( $value =~ /^([^:]+)(?::(.*))?$/ );
+    $host = $value unless defined $host;
   }
+  # An empty port is no port
+  undef $portOrSocket if defined($portOrSocket) and $portOrSocket eq '';
   return ( $host, $portOrSocket );
 }
 

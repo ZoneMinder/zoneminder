@@ -44,13 +44,17 @@ function dbDsn($type, $hostValue, $name) {
     if ( preg_match('/^\[([^\]]+)\](?::(.*))?$/', $host, $matches) ) {
       $host = $matches[1];
       $portOrSocket = isset($matches[2]) ? $matches[2] : null;
+    } elseif ( preg_match('#^([^:]+):(/.*)$#', $host, $matches) ) {
+      // A socket path may itself contain colons
+      $host = $matches[1];
+      $portOrSocket = $matches[2];
     } elseif ( substr_count($host, ':') > 1 ) {
       // A bare IPv6 literal has no port: every colon is part of the address.
     } elseif ( ($colon = strpos($host, ':')) !== false ) {
       $portOrSocket = substr($host, $colon + 1);
       $host = substr($host, 0, $colon);
     }
-    if ( $portOrSocket !== null ) {
+    if ( $portOrSocket !== null and $portOrSocket !== '' ) {
       if ( ctype_digit($portOrSocket) ) {
         $dsn .= ':host='.$host.';port='.$portOrSocket.';';
       } else {

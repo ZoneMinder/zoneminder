@@ -569,22 +569,7 @@ sub shellQuote {
 # Export camera controls & presets from the zoneminder dB to STDOUT
 sub exportsql {
 
-  # A bracketed IPv6 literal keeps its colons and loses the brackets, because
-  # the client takes the bare address; a bare IPv6 literal (two or more
-  # colons) is the host with no port.
-  my $db_host = $Config{ZM_DB_HOST} // '';
-  my ($host, $port);
-  if ( $db_host =~ /^\[([^\]]+)\](?::(.*))?$/ ) {
-    ( $host, $port ) = ( $1, $2 );
-  } else {
-    my $colons = () = $db_host =~ /:/g;
-    if ( $colons > 1 ) {
-      $host = $db_host;
-    } else {
-      ( $host, $port ) = ( $db_host =~ /^([^:]+)(?::(.+))?$/ );
-      $host = $db_host unless defined $host;
-    }
-  }
+  my ( $host, $port ) = zmDbHostAndPort($Config{ZM_DB_HOST});
   my $command = findDbCommand('mysqldump').' -t --skip-opt --compact -h'.$host;
   if ( defined($port) and $port =~ /^\// ) {
     # Database.pm treats host:/path as a unix socket, not a port

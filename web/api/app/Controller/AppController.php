@@ -215,14 +215,14 @@ class AppController extends Controller {
 
   # Monitor columns that hold, or can hold, camera credentials.
   protected function monitorCredentialColumns() {
-    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress');
+    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress', 'ControlDevice');
   }
 
   # Camera credentials are for users who can edit the monitor.
   protected function hideCredentials($row, $zm_monitor) {
     if ($zm_monitor->canEdit()) return $row;
     if (!function_exists('ZM\\removeUserinfo')) require_once __DIR__ .'/../../../includes/log_redact.php';
-    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password') as $field) {
+    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
       if (isset($row[$field])) $row[$field] = '';
     }
     foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {

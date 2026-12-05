@@ -213,6 +213,15 @@ function methodsWithSaved($methods, $saved) {
   return $methods;
 }
 
+// A saved blend percentage that the fast-blend list does not offer (10 from the
+// old schema, or any value written through the API) would show the first option
+// and be replaced on the next save, so keep it listed and selected.
+function percentOptionsWithSaved($options, $saved) {
+  if (is_scalar($saved) && $saved !== '' && !array_key_exists((string)$saved, $options))
+    $options[(string)$saved] = $saved.'%';
+  return $options;
+}
+
 if (ZM_HAS_V4L2) {
   $v4l2DeviceFormats = array(
     0x000000ff => 'PAL',
@@ -1140,11 +1149,11 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
 ?>
               <li class="RefBlendPerc">
                 <label><?php echo translate('RefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[RefBlendPerc]', $fastblendopts, $monitor->RefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[RefBlendPerc]', percentOptionsWithSaved($fastblendopts, $monitor->RefBlendPerc()), $monitor->RefBlendPerc()); ?>
               </li>
               <li class="AlarmRefBlendPerc">
                 <label><?php echo translate('AlarmRefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', $fastblendopts_alarm, $monitor->AlarmRefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', percentOptionsWithSaved($fastblendopts_alarm, $monitor->AlarmRefBlendPerc()), $monitor->AlarmRefBlendPerc()); ?>
               </li>
           <?php
         } else {

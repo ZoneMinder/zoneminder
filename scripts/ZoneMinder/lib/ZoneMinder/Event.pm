@@ -1319,6 +1319,8 @@ FROM `Frames` WHERE `EventId`=?';
     my $monitor = $self->Monitor();
     my $prefix = ZoneMinder::General::substituteFormat(
         $monitor->EventPrefix(), $monitor->{Name}, undef, $start);
+    # Events.Name is 64 characters, so the expanded prefix gives way to the Id and tag
+    $prefix = substr($prefix, 0, 64 - length($self->{Id}.$tag));
     $changes{Name} = sprintf('%s%d%s', $prefix, $self->{Id}, $tag);
   }
   return $self->save(\%changes);

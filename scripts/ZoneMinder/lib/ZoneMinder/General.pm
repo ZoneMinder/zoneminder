@@ -447,9 +447,10 @@ sub createEvent {
   Info( "Created event ".$event->{Id} );
 
   if ( $event->{EndDateTime} ) {
-    $event->{Name} = substituteFormat(
+    # Events.Name is 64 characters, so the expanded prefix gives way to the Id
+    $event->{Name} = substr(substituteFormat(
         $event->{monitor}->{EventPrefix}, $event->{monitor}->{Name},
-        undef, $event->{StartDateTime}).$event->{Id}
+        undef, $event->{StartDateTime}), 0, 64 - length($event->{Id})).$event->{Id}
       if ( $event->{Name} eq 'New Event' );
     my $sql = "update Events set Name = ? where Id = ?";
     my $sth = $dbh->prepare_cached( $sql )
@@ -530,9 +531,9 @@ sub updateEvent {
 
   my $dbh = zmDbConnect();
 
-  $event->{Name} = substituteFormat(
+  $event->{Name} = substr(substituteFormat(
       $event->{monitor}->{EventPrefix}, $event->{monitor}->{Name},
-      undef, $event->{StartDateTime}).$event->{Id}
+      undef, $event->{StartDateTime}), 0, 64 - length($event->{Id})).$event->{Id}
     if ( $event->{Name} eq 'New Event' );
 
   my %formats = (

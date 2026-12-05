@@ -123,5 +123,14 @@ sub event {
   check('a plain EventPrefix is unchanged', $TestEvent::saved->{Name}, 'Event-41(r)');
 }
 
+{
+  $TestEvent::saved = undef;
+  my $name = 'N' x 60;
+  my $event = event(Monitor => bless({Name => $name, EventPrefix => '%N-'}, 'TestMonitor'));
+  $event->Close();
+  check('a long expanded prefix leaves room for the Id and tag in 64 characters',
+    $TestEvent::saved->{Name}, ('N' x 59).'41(r)');
+}
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

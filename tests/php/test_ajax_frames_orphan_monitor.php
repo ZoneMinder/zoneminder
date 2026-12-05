@@ -105,6 +105,12 @@ namespace ZM {
     public function Path() { return '/nonexistent-zm-frames-test'; }
     public function Width() { return $GLOBALS['test_event_width']; }
     public function Height() { return $GLOBALS['test_event_height']; }
+    public function getThumbnailSrc($args = array(), $querySep = '&') {
+      $query = $args;
+      $query['eid'] = $this->id;
+      $query['view'] = 'image';
+      return '?'.http_build_query($query, '', $querySep);
+    }
   }
   function Error($m) { $GLOBALS['zm_errors'][] = $m; }
 }

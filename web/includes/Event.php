@@ -502,14 +502,22 @@ class Event extends ZM_Object {
       null);
 
     $args['eid'] = $this->{'Id'};
-    if (file_exists($this->Path().'/objdetect.jpg')) {
-      $args['fid'] = 'objdetect';
-    } else {
-      $args['fid'] = 'snapshot';
+    # Callers such as the object detection modal and the frames list know the
+    # frame they want and supply it, so only default it for plain thumbnails.
+    if (!isset($args['fid'])) {
+      if (file_exists($this->Path().'/objdetect.jpg')) {
+        $args['fid'] = 'objdetect';
+      } else {
+        $args['fid'] = 'snapshot';
+      }
     }
     $args['view'] = 'image';
-    $args['width'] = $this->ThumbnailWidth();
-    $args['height'] = $this->ThumbnailHeight();
+    # A null width or height asks for the image at its own size; http_build_query
+    # drops the null rather than sending an empty parameter.
+    if (!array_key_exists('width', $args))
+      $args['width'] = $this->ThumbnailWidth();
+    if (!array_key_exists('height', $args))
+      $args['height'] = $this->ThumbnailHeight();
 
     if ( ZM_OPT_USE_AUTH ) {
       if ( ZM_AUTH_RELAY == 'hashed' ) {

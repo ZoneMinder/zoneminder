@@ -300,6 +300,34 @@ TEST_CASE("AnalysisFeed gives the oldest frame kept when the ones wanted have ag
   feed.Stop();
 }
 
+// LumaImage() reads one byte a pixel, so a 10 bit stream is refused and
+// motion detection stays on the main stream.
+TEST_CASE("AnalysisFeed refuses a stream that is not 8 bit", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed feed(1, roomy());
+  feed.SetSettings(vga());
+  AVFormatContext *context = nullptr;
+  REQUIRE(avformat_open_input(&context, fixture("ten-bit.mp4").c_str(), nullptr, nullptr) == 0);
+  REQUIRE(avformat_find_stream_info(context, nullptr) >= 0);
+  const AVStream *video = context->streams[0];
+  REQUIRE(av_pix_fmt_desc_get(static_cast<AVPixelFormat>(video->codecpar->format))->comp[0].depth == 10);
+  feed.StreamOpened(video->codecpar, video->time_base);
+  av_packet_ptr packet{av_packet_alloc()};
+  int sent = 0;
+  while (av_read_frame(context, packet.get()) >= 0) {
+    feed.StreamPacket(packet.get(), std::chrono::system_clock::now());
+    av_packet_unref(packet.get());
+    ++sent;
+  }
+  avformat_close_input(&context);
+  REQUIRE(sent >= 10);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  REQUIRE(feed.FramesDecoded() == 0);
+  REQUIRE_FALSE(feed.Healthy());
+  REQUIRE(feed.Select(std::chrono::system_clock::now(), 0) == nullptr);
+  feed.Stop();
+}
+
 TEST_CASE("AnalysisFeed starts decoding at a keyframe", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, roomy());

@@ -47,6 +47,7 @@ void AnalysisFeed::SetSettings(const Settings &settings) {
   // Sizes are checked against the monitor again, and warned about again
   rejected_width_ = rejected_height_ = 0;
   aspect_warned_ = false;
+  rejected_format_ = -1;
 }
 
 void AnalysisFeed::Stop() {
@@ -215,11 +216,11 @@ std::shared_ptr<const AnalysisFeed::Frame> AnalysisFeed::Select(SystemTimePoint 
     if (ts <= latest)
       return *it;
   }
-  return nullptr;
   // Nothing matched, and the caller's last frame or ones after it have left
   // the ring: it is a whole ring behind
   if (evicted_seq_ and evicted_seq_ >= after_seq and !ring_.empty() and ring_.front()->seq > after_seq)
     return ring_.front();
+  return nullptr;
 }
 
 void AnalysisFeed::MainPacket(SystemTimePoint arrival, int64_t camera_us) {
@@ -347,9 +348,14 @@ void AnalysisFeed::Decode(Item &item) {
 
 void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
   const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(frame->format));
-  if (!desc or (desc->flags & AV_PIX_FMT_FLAG_RGB) or !(desc->flags & AV_PIX_FMT_FLAG_PLANAR)) {
-    Warning("Monitor %u: the secondary stream decodes to %s, which has no luma plane",
-            monitor_id_, desc ? desc->name : "an unknown format");
+  // LumaImage() reads plane 0 as one byte a pixel
+  if (!desc or (desc->flags & AV_PIX_FMT_FLAG_RGB) or !(desc->flags & AV_PIX_FMT_FLAG_PLANAR)
+      or desc->comp[0].depth != 8) {
+    if (rejected_format_.exchange(frame->format) != frame->format) {
+      Warning("Monitor %u: the secondary stream decodes to %s, which has no 8 bit luma plane;"
+              " motion detection stays on the main stream",
+              monitor_id_, desc ? desc->name : "an unknown format");
+    }
     fresh_frames_ = 0;
     return;
   }
@@ -406,13 +412,13 @@ void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
            or (ring_.size() > 1 and now - ring_.front()->ts > options_.ring_age)) {
       evicted_seq_ = ring_.front()->seq;
       ring_.pop_front();
+    }
   }
   last_frame_ns_ = SteadyNs(std::chrono::steady_clock::now());
   ++frames_decoded_;
   if (fresh_frames_ < options_.healthy_after)
     ++fresh_frames_;
 }
-    }
 
 void AnalysisFeed::Orient(Image *image, Orientation orientation) {
   switch (orientation) {

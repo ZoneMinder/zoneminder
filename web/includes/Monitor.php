@@ -1390,7 +1390,7 @@ class Monitor extends ZM_Object {
 
     if ($this->Type() == 'WebSite') {
       $html .= getWebSiteUrl(
-        'liveStream'.$this->Id(), $this->Path(),
+        'liveStream'.$this->Id(), $this->canEdit() ? $this->Path() : removeUserinfo($this->Path()),
         ( isset($options['width']) ? $options['width'] : NULL ),
         ( isset($options['height']) ? $options['height'] : NULL ),
         $this->Name()

@@ -30,6 +30,8 @@ if ($action == 'save') {
   $newMonitor = array_filter($_REQUEST['newMonitor'], function($value) {
     return $value !== 'unchanged';
   });
+  // A posted Id would pick the row save() writes, past the permission check on each mid
+  unset($newMonitor['Id']);
   foreach ($_REQUEST['mids'] as $mid) {
     $mid = ValidInt($mid);
     if (!canEdit('Monitors', $mid)) {

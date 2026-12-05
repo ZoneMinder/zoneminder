@@ -1,5 +1,5 @@
 --
--- This updates a 1.39.59 database to 1.39.61
+-- This updates a 1.39.59 database to 1.39.60
 --
 
 --

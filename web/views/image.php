@@ -637,8 +637,17 @@ if ( $errorText ) {
         $oldWidth = imagesx($i);
         $oldHeight = imagesy($i);
         if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
-          $width = intval($oldWidth  * $scale / 100.0);
-          $height= intval($oldHeight * $scale / 100.0);
+          // An analysis image from the smaller secondary stream is scaled as a
+          // percentage of the event's size, like the frames around it, not of
+          // its own.
+          $baseWidth = $oldWidth;
+          $baseHeight = $oldHeight;
+          if ( $Event and $Event->Width() > $oldWidth and $Event->Height() > 0 ) {
+            $baseWidth = $Event->Width();
+            $baseHeight = $Event->Height();
+          }
+          $width = intval($baseWidth  * $scale / 100.0);
+          $height= intval($baseHeight * $scale / 100.0);
         } elseif ( $width == 0 && $height != 0 ) {
           $width = intval(($height * $oldWidth) / $oldHeight);
         } elseif ( $width != 0 && $height == 0 ) {

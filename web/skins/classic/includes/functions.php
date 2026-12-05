@@ -18,7 +18,7 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
-define("AUDIO_MOTION_ENABLED", file_exists("skins/$skin/assets/audioMotion-analyzer/src/audioMotion-analyzer.js"));
+define("AUDIO_MOTION_ENABLED", trim(output_script_if_exists(array('assets/audioMotion-analyzer/src/audioMotion-analyzer.js'))) !== '');
 
 function xhtmlHeaders($file, $title) {
   xhtmlHeadersStart($file, $title);

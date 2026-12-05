@@ -13,7 +13,7 @@ function checkAudioMotionEnabled() {
 }
 
 if (checkAudioMotionEnabled()) {
-  import('../assets/audioMotion-analyzer/src/audioMotion-analyzer.js').then((module) => {
+  importSkinModule('assets/audioMotion-analyzer/src/audioMotion-analyzer.js').then((module) => {
     // The ES module in the upstream src/ directory exports the class both by
     // name and as its default. The UMD bundle from dist/ has no ES exports at
     // all and assigns window.AudioMotionAnalyzer instead, so accept all three.

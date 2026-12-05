@@ -1,0 +1,485 @@
+/*
+ * This file is part of the ZoneMinder Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "zm_catch2.h"
+
+#include "zm_comms.h"
+#include "zm_secondary_stream.h"
+#include "zm_stream_socket.h"
+#include "zm_stream_socket_protocol.h"
+
+#include <arpa/inet.h>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <netinet/in.h>
+#include <string>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+using namespace zm::stream_socket;
+using namespace std::chrono_literals;
+
+namespace {
+
+const std::string kSockPath =
+    "/tmp/zm.secondary_stream.unittest." + std::to_string(getpid()) + ".sock";
+
+std::string fixture(const std::string &name) {
+  return (std::filesystem::path(ZM_SOURCE_DIR) / "tests" / "data" / "mp4" / name).string();
+}
+
+struct Received {
+  Header header;
+  std::vector<uint8_t> payload;
+};
+
+class Viewer {
+ public:
+  bool Connect() { return sock_.connect(kSockPath.c_str()); }
+
+  bool Read(Received &message, std::chrono::milliseconds timeout = 5s) {
+    uint8_t header[kHeaderSize];
+    if (!ReadExact(header, kHeaderSize, timeout) or !ParseHeader(header, message.header))
+      return false;
+    message.payload.resize(message.header.payload_size());
+    return message.payload.empty() or
+           ReadExact(message.payload.data(), message.payload.size(), timeout);
+  }
+
+  // Reads until a message matches or the time runs out.
+  template<typename Pred>
+  bool ReadUntil(Received &message, Pred pred, std::chrono::seconds limit = 10s) {
+    auto end = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < end) {
+      if (!Read(message))
+        return false;
+      if (pred(message))
+        return true;
+    }
+    return false;
+  }
+
+ private:
+  bool ReadExact(uint8_t *out, size_t len, std::chrono::milliseconds timeout) {
+    timeval tv = {};
+    tv.tv_sec = timeout.count() / 1000;
+    tv.tv_usec = (timeout.count() % 1000) * 1000;
+    setsockopt(sock_.getDesc(), SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    size_t done = 0;
+    while (done < len) {
+      ssize_t bytes = ::recv(sock_.getDesc(), out + done, len - done, 0);
+      if (bytes <= 0)
+        return false;
+      done += bytes;
+    }
+    return true;
+  }
+
+  zm::TcpUnixClient sock_;
+};
+
+bool is_type(const Received &message, MessageType type, StreamId stream) {
+  return message.header.type == static_cast<uint8_t>(type)
+         and message.header.stream == static_cast<uint8_t>(stream);
+}
+
+bool is_event(const Received &message, uint16_t code) {
+  if (message.header.type != static_cast<uint8_t>(MessageType::Event))
+    return false;
+  MonitorEvent event;
+  return ParseEvent(message.payload.data(), message.payload.size(), event) and event.code == code;
+}
+
+template<typename Pred>
+bool wait_for(Pred pred, std::chrono::milliseconds limit) {
+  auto end = std::chrono::steady_clock::now() + limit;
+  while (std::chrono::steady_clock::now() < end) {
+    if (pred())
+      return true;
+    std::this_thread::sleep_for(10ms);
+  }
+  return pred();
+}
+
+SecondaryStream::Config file_config() {
+  SecondaryStream::Config config;
+  config.path = fixture("sidx-moof.mp4");
+  config.protocol_whitelist = "file";
+  config.poll_interval = 10ms;
+  return config;
+}
+
+// A TCP port on the loopback. What it does with a connection is up to serve.
+class TcpServer {
+ public:
+  TcpServer() {
+    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    REQUIRE(fd_ >= 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    REQUIRE(::bind(fd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0);
+    REQUIRE(::listen(fd_, 4) == 0);
+    socklen_t len = sizeof(addr);
+    REQUIRE(::getsockname(fd_, reinterpret_cast<sockaddr *>(&addr), &len) == 0);
+    port_ = ntohs(addr.sin_port);
+  }
+  virtual ~TcpServer() { Shutdown(); }
+
+  int Port() const { return port_; }
+
+ protected:
+  void Run() { thread_ = std::thread([this] { Accept(); }); }
+  void Shutdown() {
+    stop_ = true;
+    if (fd_ >= 0)
+      ::shutdown(fd_, SHUT_RDWR);
+    if (thread_.joinable())
+      thread_.join();
+    if (fd_ >= 0)
+      ::close(fd_);
+    fd_ = -1;
+  }
+  virtual void Serve(int client) = 0;
+
+  std::atomic<bool> stop_{false};
+
+ private:
+  void Accept() {
+    while (!stop_) {
+      int client = ::accept(fd_, nullptr, nullptr);
+      if (client < 0)
+        return;
+      Serve(client);
+      ::close(client);
+    }
+  }
+
+  int fd_ = -1;
+  int port_ = 0;
+  std::thread thread_;
+};
+
+// Accepts and never answers, so an RTSP open against it blocks until it is
+// interrupted.
+class SilentServer : public TcpServer {
+ public:
+  SilentServer() { Run(); }
+  ~SilentServer() override { Shutdown(); }
+
+ protected:
+  void Serve(int client) override {
+    char byte;
+    while (!stop_ and ::recv(client, &byte, 1, MSG_DONTWAIT) != 0)
+      std::this_thread::sleep_for(10ms);
+  }
+};
+
+// A camera that never stops: sends a fragmented mp4's header once, then its
+// fragments over and over at about the rate they play. The timestamps start
+// again on each pass, which a consumer sees as a stream that keeps coming.
+class EndlessCamera : public TcpServer {
+ public:
+  explicit EndlessCamera(const std::string &path) {
+    std::ifstream file(path, std::ios::binary);
+    data_.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    // Top-level boxes: u32 big-endian size, then a four character type
+    size_t pos = 0;
+    fragments_end_ = data_.size();
+    while (pos + 8 <= data_.size()) {
+      const unsigned char *box = reinterpret_cast<const unsigned char *>(data_.data()) + pos;
+      size_t size = (size_t{box[0]} << 24) | (size_t{box[1]} << 16) | (size_t{box[2]} << 8) | box[3];
+      std::string type(data_.data() + pos + 4, 4);
+      if (type == "moof" and fragments_begin_ == 0)
+        fragments_begin_ = pos;
+      if (type == "mfra")
+        fragments_end_ = pos;
+      if (size < 8)
+        break;
+      pos += size;
+    }
+    REQUIRE(fragments_begin_ > 0);
+    REQUIRE(fragments_end_ > fragments_begin_);
+    Run();
+  }
+  ~EndlessCamera() override { Shutdown(); }
+
+  int Connections() const { return connections_; }
+  bool PeerGone() const { return peer_gone_; }
+
+ protected:
+  void Serve(int client) override {
+    ++connections_;
+    peer_gone_ = false;
+    if (!Send(client, 0, fragments_begin_))
+      return;
+    while (!stop_) {
+      for (size_t pos = fragments_begin_; pos < fragments_end_ and !stop_; pos += kStep) {
+        if (!Send(client, pos, std::min(pos + kStep, fragments_end_)))
+          return;
+        std::this_thread::sleep_for(50ms);
+      }
+    }
+  }
+
+ private:
+  bool Send(int client, size_t begin, size_t end) {
+    if (::send(client, data_.data() + begin, end - begin, MSG_NOSIGNAL)
+        == static_cast<ssize_t>(end - begin))
+      return true;
+    peer_gone_ = true;
+    return false;
+  }
+
+  static constexpr size_t kStep = 1200;
+
+  std::vector<char> data_;
+  size_t fragments_begin_ = 0;
+  size_t fragments_end_ = 0;
+  std::atomic<int> connections_{0};
+  std::atomic<bool> peer_gone_{false};
+};
+
+}  // namespace
+
+TEST_CASE("SecondaryStream leaves the camera alone until a consumer connects", "[secondary_stream]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream stream(1, file_config(), &socket);
+  stream.Start();
+
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 0);
+  REQUIRE_FALSE(stream.IsOpen());
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+  REQUIRE(wait_for([&] { return stream.Opens() == 1; }, 5s));
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream relays video and audio on the socket's own stream ids", "[secondary_stream]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream stream(1, file_config(), &socket);
+  stream.Start();
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+
+  // Connected before the camera stream is open: the snapshot comes first and
+  // says nothing is wrong.
+  Received message;
+  REQUIRE(viewer.Read(message));
+  REQUIRE(is_event(message, kEventSnapshot));
+  MonitorEvent snapshot;
+  REQUIRE(ParseEvent(message.payload.data(), message.payload.size(), snapshot));
+  REQUIRE_FALSE(snapshot.has_health_code);
+
+  bool audio_hello = false;
+  bool video_hello = false;
+  bool audio_before_video = false;
+  bool video_media = false;
+  bool audio_media = false;
+  HelloInfo video_info;
+  REQUIRE(viewer.ReadUntil(message, [&](const Received &m) {
+    if (is_type(m, MessageType::Hello, StreamId::Audio)) {
+      audio_hello = true;
+      audio_before_video = !video_hello;
+    } else if (is_type(m, MessageType::Hello, StreamId::Video)) {
+      video_hello = true;
+      REQUIRE(ParseHello(m.payload.data(), m.payload.size(), video_info));
+    } else if (is_type(m, MessageType::Media, StreamId::Video)) {
+      video_media = true;
+      // Nothing is relayed before it is announced
+      REQUIRE(video_hello);
+    } else if (is_type(m, MessageType::Media, StreamId::Audio)) {
+      audio_media = true;
+      REQUIRE(audio_hello);
+    }
+    return video_media and audio_media;
+  }));
+  REQUIRE(audio_before_video);
+  REQUIRE(video_info.codec_name == "h264");
+  REQUIRE(video_info.width > 0);
+  REQUIRE(video_info.height > 0);
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream relays a SecondPath that only has video", "[secondary_stream]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config = file_config();
+  config.path = fixture("video-only.mp4");
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+  Received message;
+  REQUIRE(viewer.ReadUntil(message, [&](const Received &m) {
+    REQUIRE_FALSE(is_type(m, MessageType::Hello, StreamId::Audio));
+    return is_type(m, MessageType::Media, StreamId::Video);
+  }));
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream closes the camera stream once nobody is connected", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.linger = 300ms;
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  {
+    Viewer viewer;
+    REQUIRE(viewer.Connect());
+    REQUIRE(wait_for([&] { return stream.IsOpen(); }, 10s));
+    // Well past the linger with a consumer connected: it stays open
+    Received message;
+    auto until = std::chrono::steady_clock::now() + 1s;
+    while (std::chrono::steady_clock::now() < until)
+      viewer.Read(message, 100ms);
+    REQUIRE(stream.IsOpen());
+  }  // the consumer leaves
+
+  REQUIRE(wait_for([&] { return !stream.IsOpen(); }, 10s));
+  // The camera, still sending, sees the session end
+  REQUIRE(wait_for([&] { return camera.PeerGone(); }, 5s));
+
+  // and it is not opened again until somebody asks
+  std::this_thread::sleep_for(500ms);
+  REQUIRE(stream.Opens() == 1);
+  REQUIRE(camera.Connections() == 1);
+
+  Viewer again;
+  REQUIRE(again.Connect());
+  REQUIRE(wait_for([&] { return stream.Opens() == 2; }, 10s));
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream keeps the camera stream through a short gap between consumers", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.linger = 30s;
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  {
+    Viewer viewer;
+    REQUIRE(viewer.Connect());
+    REQUIRE(wait_for([&] { return stream.IsOpen(); }, 10s));
+  }
+  std::this_thread::sleep_for(500ms);
+  REQUIRE(stream.IsOpen());
+
+  // The next consumer is primed from the stream that stayed open
+  Viewer next;
+  REQUIRE(next.Connect());
+  Received message;
+  REQUIRE(next.ReadUntil(message, [&](const Received &m) {
+    return is_type(m, MessageType::Hello, StreamId::Video);
+  }));
+  REQUIRE(stream.Opens() == 1);
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream refuses a protocol outside its whitelist", "[secondary_stream]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config;
+  config.path = fixture("sidx-moof.mp4");  // a file, with the default network-only whitelist
+  config.poll_interval = 10ms;
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+  Received message;
+  REQUIRE(viewer.ReadUntil(message, [&](const Received &m) {
+    return is_event(m, kEventConnectionFailed);
+  }));
+  REQUIRE(stream.Opens() == 0);
+
+  // A consumer that connects now learns of the fault from its snapshot
+  Viewer late;
+  REQUIRE(late.Connect());
+  REQUIRE(late.Read(message));
+  REQUIRE(is_event(message, kEventSnapshot));
+  MonitorEvent snapshot;
+  REQUIRE(ParseEvent(message.payload.data(), message.payload.size(), snapshot));
+  REQUIRE(snapshot.has_health_code);
+  REQUIRE(snapshot.health_code == kEventConnectionFailed);
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream::Stop returns promptly while the camera does not answer", "[secondary_stream]") {
+  SilentServer camera;
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config;
+  config.path = "rtsp://127.0.0.1:" + std::to_string(camera.Port()) + "/sub";
+  config.poll_interval = 10ms;
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+  std::this_thread::sleep_for(500ms);  // now blocked in the open
+
+  auto begin = std::chrono::steady_clock::now();
+  stream.Stop();
+  REQUIRE(std::chrono::steady_clock::now() - begin < 2s);
+  REQUIRE(stream.Opens() == 0);
+
+  socket.Stop();
+}
+
+TEST_CASE("SecondaryStream rescales pts and passes a missing one through", "[secondary_stream]") {
+  REQUIRE(SecondaryStream::RescalePts(90000, {1, 90000}) == AV_TIME_BASE);
+  REQUIRE(SecondaryStream::RescalePts(-45000, {1, 90000}) == -AV_TIME_BASE / 2);
+  REQUIRE(SecondaryStream::RescalePts(AV_NOPTS_VALUE, {1, 90000}) == AV_NOPTS_VALUE);
+}

@@ -57,6 +57,14 @@ AnalysisFeed::Options roomy() {
   return options;
 }
 
+// And keeps every frame, for tests that ask about the first ones
+AnalysisFeed::Options keeps_all() {
+  AnalysisFeed::Options options = roomy();
+  options.ring_frames = 100000;
+  options.ring_age = std::chrono::hours(24);
+  return options;
+}
+
 AnalysisFeed::Settings vga() {
   AnalysisFeed::Settings settings;
   settings.monitor_width = 640;
@@ -97,7 +105,7 @@ TEST_CASE("AnalysisFeed decodes the stream into numbered, stamped frames", "[ana
   // Packets straight from the file: the relay opens its input unbuffered, so
   // the packets read while probing (this short clip's first keyframe among
   // them) never reach a sink.
-  auto feed = std::make_shared<AnalysisFeed>(1, roomy());
+  auto feed = std::make_shared<AnalysisFeed>(1, keeps_all());
   feed->SetSettings(vga());
   Demuxer demuxer;
   feed->StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
@@ -137,11 +145,7 @@ TEST_CASE("AnalysisFeed decodes the stream into numbered, stamped frames", "[ana
 
 TEST_CASE("AnalysisFeed keeps each frame's read time through the decoder", "[analysis_feed]") {
   EnsureConfig();
-  AnalysisFeed::Options options;
-  options.queue_limit = 10000;
-  options.ring_frames = 1000;
-  options.ring_age = std::chrono::hours(1);
-  AnalysisFeed feed(1, options);
+  AnalysisFeed feed(1, keeps_all());
   feed.SetSettings(vga());
 
   Demuxer demuxer;
@@ -235,6 +239,66 @@ TEST_CASE("AnalysisFeed matches frames by camera time when asked", "[analysis_fe
   feed.Stop();
 }
 #endif
+
+// Analysis that is further behind than the ring is long still gets a frame:
+// the oldest one kept, not nothing.
+TEST_CASE("AnalysisFeed gives the oldest frame kept when the ones wanted have aged out", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed::Options options;
+  options.queue_limit = 10000;
+  options.ring_frames = 5;
+  options.ring_age = std::chrono::hours(2);
+  AnalysisFeed feed(1, options);
+  feed.SetSettings(vga());
+
+  Demuxer demuxer;
+  feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+  const SystemTimePoint base = std::chrono::system_clock::now() - std::chrono::hours(1);
+  av_packet_ptr packet{av_packet_alloc()};
+
+  // Nothing has left the ring yet: a time before every frame matches nothing
+  int sent = 0;
+  while (sent < 4 and demuxer.Next(packet.get())) {
+    feed.StreamPacket(packet.get(), base + std::chrono::seconds(sent));
+    av_packet_unref(packet.get());
+    ++sent;
+  }
+  REQUIRE(eventually([&] { return feed.FramesDecoded() >= 3; }));
+  REQUIRE(feed.Select(base - std::chrono::seconds(1), 0) == nullptr);
+
+  while (sent < 25 and demuxer.Next(packet.get())) {
+    feed.StreamPacket(packet.get(), base + std::chrono::seconds(sent));
+    av_packet_unref(packet.get());
+    ++sent;
+  }
+  REQUIRE(eventually([&] { return feed.FramesDecoded() >= 20; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  const uint64_t decoded = feed.FramesDecoded();
+
+  // Frames 1 to decoded-5 are gone. Asked for one of those times, the feed
+  // gives the oldest of the five it has.
+  std::shared_ptr<const AnalysisFeed::Frame> oldest = feed.Select(base + std::chrono::seconds(2), 0);
+  REQUIRE(oldest);
+  REQUIRE(oldest->seq == decoded - 4);
+  // The ones after it are still in the ring, so they wait for their time
+  REQUIRE(feed.Select(base + std::chrono::seconds(2), oldest->seq) == nullptr);
+  // until the one just scored has left the ring too
+  REQUIRE(demuxer.Next(packet.get()));
+  feed.StreamPacket(packet.get(), base + std::chrono::seconds(sent));
+  av_packet_unref(packet.get());
+  REQUIRE(eventually([&] { return feed.FramesDecoded() == decoded + 1; }));
+  std::shared_ptr<const AnalysisFeed::Frame> next = feed.Select(base + std::chrono::seconds(2), oldest->seq);
+  REQUIRE(next);
+  REQUIRE(next->seq == oldest->seq + 1);
+  // A caller that is not behind is not affected: it has scored frames newer
+  // than any that left the ring
+  REQUIRE(feed.Select(base - std::chrono::seconds(1), decoded - 1) == nullptr);
+  // And a frame at or before the time asked for is still preferred
+  std::shared_ptr<const AnalysisFeed::Frame> newest = feed.Select(base + std::chrono::hours(1), 0);
+  REQUIRE(newest);
+  REQUIRE(newest->seq == decoded + 1);
+  feed.Stop();
+}
 
 TEST_CASE("AnalysisFeed starts decoding at a keyframe", "[analysis_feed]") {
   EnsureConfig();

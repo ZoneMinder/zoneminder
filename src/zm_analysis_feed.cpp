@@ -216,6 +216,10 @@ std::shared_ptr<const AnalysisFeed::Frame> AnalysisFeed::Select(SystemTimePoint 
       return *it;
   }
   return nullptr;
+  // Nothing matched, and the caller's last frame or ones after it have left
+  // the ring: it is a whole ring behind
+  if (evicted_seq_ and evicted_seq_ >= after_seq and !ring_.empty() and ring_.front()->seq > after_seq)
+    return ring_.front();
 }
 
 void AnalysisFeed::MainPacket(SystemTimePoint arrival, int64_t camera_us) {
@@ -399,7 +403,8 @@ void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
     std::lock_guard<std::mutex> lock(mutex_);
     ring_.push_back(std::move(published));
     while (ring_.size() > options_.ring_frames
-           or (ring_.size() > 1 and now - ring_.front()->ts > options_.ring_age))
+           or (ring_.size() > 1 and now - ring_.front()->ts > options_.ring_age)) {
+      evicted_seq_ = ring_.front()->seq;
       ring_.pop_front();
   }
   last_frame_ns_ = SteadyNs(std::chrono::steady_clock::now());
@@ -407,6 +412,7 @@ void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
   if (fresh_frames_ < options_.healthy_after)
     ++fresh_frames_;
 }
+    }
 
 void AnalysisFeed::Orient(Image *image, Orientation orientation) {
   switch (orientation) {

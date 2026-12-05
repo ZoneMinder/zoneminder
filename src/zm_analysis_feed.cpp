@@ -75,6 +75,8 @@ void AnalysisFeed::StreamOpened(const AVCodecParameters *par, AVRational time_ba
     return;
   }
   item.time_base = time_base;
+  // A new session of the secondary stream: its camera time starts again
+  clock_.ResetSecondary();
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_) {
@@ -91,6 +93,8 @@ void AnalysisFeed::StreamOpened(const AVCodecParameters *par, AVRational time_ba
 
 void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received) {
   const bool keyframe = packet->flags & AV_PKT_FLAG_KEY;
+  const int64_t camera_us = PacketCameraTimeUs(packet);
+  clock_.AddSecondary(Us(received), camera_us);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ or !thread_.joinable())
@@ -124,6 +128,7 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
     if (!item.packet or av_packet_ref(item.packet.get(), packet) < 0)
       return;
     item.received = received;
+    item.camera_us = camera_us;
     queue_.push_back(std::move(item));
     ++queued_packets_;
   }
@@ -131,6 +136,7 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
 }
 
 void AnalysisFeed::StreamClosed() {
+  clock_.ResetSecondary();
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ or !thread_.joinable())
@@ -195,16 +201,25 @@ void AnalysisFeed::ResetHealth() {
 }
 
 std::shared_ptr<const AnalysisFeed::Frame> AnalysisFeed::Select(SystemTimePoint latest,
-                                                                 uint64_t after_seq) const {
+                                                                 uint64_t after_seq,
+                                                                 std::optional<Microseconds> camera_offset) const {
   std::lock_guard<std::mutex> lock(mutex_);
   for (auto it = ring_.rbegin(); it != ring_.rend(); ++it) {
     const Frame &frame = **it;
     if (frame.seq <= after_seq)
       break;  // older ones are scored already
-    if (frame.ts <= latest)
+    SystemTimePoint ts = frame.ts;
+    if (camera_offset and frame.camera_us > 0)
+      ts = SystemTimePoint(std::chrono::duration_cast<SystemTimePoint::duration>(
+                             Microseconds(frame.camera_us) + *camera_offset));
+    if (ts <= latest)
       return *it;
   }
   return nullptr;
+}
+
+void AnalysisFeed::MainPacket(SystemTimePoint arrival, int64_t camera_us) {
+  clock_.AddMain(Us(arrival), camera_us);
 }
 
 void AnalysisFeed::Run() {
@@ -287,7 +302,7 @@ void AnalysisFeed::Decode(Item &item) {
     return;
   // Decoders reorder and delay frames, so each frame finds its read time by
   // pts. Entries for frames that never come out age away.
-  pending_.emplace_back(item.packet->pts, item.received);
+  pending_.push_back({item.packet->pts, item.received, item.camera_us});
   while (pending_.size() > 64)
     pending_.pop_front();
 
@@ -305,13 +320,13 @@ void AnalysisFeed::Decode(Item &item) {
     if (ret < 0)
       return;  // EAGAIN, EOF or an error: wait for more input
 
-    SystemTimePoint ts = item.received;
+    Pending times = {AV_NOPTS_VALUE, item.received, item.camera_us};
     int64_t pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
     bool found = false;
     if (pts != AV_NOPTS_VALUE) {
       for (auto it = pending_.begin(); it != pending_.end(); ++it) {
-        if (it->first == pts) {
-          ts = it->second;
+        if (it->pts == pts) {
+          times = *it;
           pending_.erase(it);
           found = true;
           break;
@@ -319,14 +334,14 @@ void AnalysisFeed::Decode(Item &item) {
       }
     }
     if (!found and !pending_.empty()) {
-      ts = pending_.front().second;
+      times = pending_.front();
       pending_.pop_front();
     }
-    Publish(std::move(frame), ts);
+    Publish(std::move(frame), times);
   }
 }
 
-void AnalysisFeed::Publish(av_frame_ptr frame, SystemTimePoint ts) {
+void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
   const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(frame->format));
   if (!desc or (desc->flags & AV_PIX_FMT_FLAG_RGB) or !(desc->flags & AV_PIX_FMT_FLAG_PLANAR)) {
     Warning("Monitor %u: the secondary stream decodes to %s, which has no luma plane",
@@ -372,7 +387,8 @@ void AnalysisFeed::Publish(av_frame_ptr frame, SystemTimePoint ts) {
 
   auto published = std::make_shared<Frame>();
   published->seq = ++seq_;
-  published->ts = ts;
+  published->ts = times.received;
+  published->camera_us = times.camera_us;
   published->width = width;
   published->height = height;
   published->orientation = settings.orientation;

@@ -3491,6 +3491,9 @@ int Monitor::Capture() {
       if (stream_socket)
         stream_socket->SendMedia(packet->packet.get(), zm::stream_socket::StreamId::Video,
                                  packet->keyframe, packet->pts);
+      // The main stream's camera time, for matching secondary frames to packets
+      if (analysis_feed)
+        analysis_feed->MainPacket(packet->timestamp, PacketCameraTimeUs(packet->packet.get()));
     } else if (packet->codec_type == AVMEDIA_TYPE_AUDIO) {
       if (stream_socket)
         stream_socket->SendMedia(packet->packet.get(), zm::stream_socket::StreamId::Audio,
@@ -4726,10 +4729,25 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
   // pre-event buffer covers the difference.
   double fps = get_capture_fps();
   Microseconds slack = fps > 0 ? Microseconds(static_cast<int64>(1000000 / fps)) : Microseconds(100000);
+  // When both streams carry the camera's clock, a frame counts as read when a
+  // main packet captured at the same moment was
+  const FeedClockMatch::Decision match = analysis_feed->MatchMode(std::chrono::system_clock::now());
+  if (match.changed) {
+    Info("Monitor %u: matching secondary stream frames to main stream packets by %s: %s", id,
+         match.camera_time ? "camera time" : "arrival time", match.reason.c_str());
+  }
+  std::optional<Microseconds> camera_offset;
+  if (match.camera_time)
+    camera_offset = Microseconds(match.main_offset_us);
   std::shared_ptr<const AnalysisFeed::Frame> frame =
-    analysis_feed->Select(packet->timestamp + slack, feed_analysis.last_seq);
+    analysis_feed->Select(packet->timestamp + slack, feed_analysis.last_seq, camera_offset);
   if (!frame)
     return -1;
+  if (camera_offset and frame->camera_us > 0) {
+    Debug(2, "Secondary frame %" PRIu64 " matched by camera time, %+" PRId64 " ms from its arrival time",
+          frame->seq, static_cast<int64>((frame->camera_us + match.main_offset_us
+                                          - std::chrono::duration_cast<Microseconds>(frame->ts.time_since_epoch()).count()) / 1000));
+  }
   if (analysis_fps_limit > 0 and feed_analysis.last_seq
       and frame->ts - feed_analysis.last_scored_ts < std::chrono::duration<double>(1.0 / analysis_fps_limit))
     return -1;
@@ -5451,6 +5469,9 @@ int Monitor::Close() {
   // prime a consumer that connects mid-reconnect with it.
   if (stream_socket)
     stream_socket->InvalidateKeyframe();
+  // The next capture session brings its own camera time
+  if (analysis_feed)
+    analysis_feed->MainReset();
 
   return 1;
 } // end Monitor::Close()

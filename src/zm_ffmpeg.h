@@ -268,6 +268,11 @@ void zm_sws_set_ranges(struct SwsContext *ctx,
 // is RTSP. Returns false for an unknown method; other URLs are left alone.
 bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::string &method);
 
+// The camera's wall clock time for this packet, in microseconds since the
+// Unix epoch, or 0 if it has none. FFmpeg's RTP reader attaches it
+// (AV_PKT_DATA_PRFT) once the stream's first RTCP sender report is in.
+int64_t PacketCameraTimeUs(const AVPacket *packet);
+
 bool is_video_stream(const AVStream *);
 bool is_audio_stream(const AVStream *);
 bool is_video_context(const AVCodec *);

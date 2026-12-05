@@ -170,11 +170,12 @@ if ( $daemon and !startedInteractively() ) {
 }
 
 my @filters;
-# The filter editor accepts 0, which would run the filter again without pausing.
+# A stored 0 would run the filter again without pausing. One second is the least
+# sleep() can wait.
 sub execute_interval {
   my $value = shift;
   return $value if defined($value) and $value =~ /^\d+$/ and $value >= 1;
-  return 60; # the column default
+  return 1;
 }
 # The Options page accepts 0, which would reload filters and spin every pass.
 sub filter_reload_delay {
@@ -278,6 +279,10 @@ FILTER: while( my $db_filter = $sth->fetchrow_hashref() ) {
     if ( !$filter_sql ) {
       Error("Error parsing Sql. skipping filter '$db_filter->{Name}'");
       next FILTER;
+    }
+    my $interval = $$filter{ExecuteInterval};
+    if ( defined($interval) and execute_interval($interval) ne $interval ) {
+      Warning("Filter '$db_filter->{Name}' has ExecuteInterval '$interval', which is below the minimum of 1, using 1 second.");
     }
     push @filters, $filter;
   }

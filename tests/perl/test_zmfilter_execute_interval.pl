@@ -2,7 +2,7 @@
 # The filter editor accepts an Execute Interval of 0, and zmfilter slept for
 # that long between passes, so a background filter ran again and again without
 # pausing. The main loop must take the interval through execute_interval(),
-# which uses the column default of 60 below 1.
+# which waits at least 1 second, and loading such a filter logs a warning.
 use strict;
 use warnings;
 use FindBin;
@@ -30,11 +30,14 @@ sub delay_for {
 1' or die $@;
 
 # last_ran is the current second, so elapsed is 0, or 1 across a second boundary
-foreach my $case ([0, 60], [1, 1], [3600, 3600]) {
+foreach my $case ([0, 1], [1, 1], [3600, 3600]) {
   my ($interval, $want) = @$case;
   my $delay = delay_for($interval);
-  check("ExecuteInterval $interval sleeps about $want seconds (got $delay)", ($delay <= $want and $delay >= $want - 1));
+  check("ExecuteInterval $interval sleeps about $want seconds (got $delay)", ($delay <= $want and $delay >= ($want > 1 ? $want - 1 : 1)));
 }
+
+check("loading a filter with an interval below 1 logs a warning",
+  $src =~ /^sub getFilters .*?Warning\([^;]*below the minimum of 1.*?^\} # end sub getFilters/ms);
 
 print "\n", ($failures ? "$failures failed\n" : "all passed\n");
 exit($failures ? 1 : 0);

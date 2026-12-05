@@ -90,7 +90,7 @@ class FeedClockMatch {
   struct Options {
     CameraClock::Options clock;
     int64_t same_clock_us = 3000000;   // the offsets of one clock differ by less
-    int64_t retry_us = 30000000;       // after falling back, wait this long
+    int64_t retry_us = 30000000;       // after a time that froze, jumped or differed, wait this long
   };
   struct Decision {
     bool camera_time = false;
@@ -113,7 +113,8 @@ class FeedClockMatch {
   std::string Describe();
 
  private:
-  bool Usable(char *why, size_t size) const;
+  // unsteady: the time is not just missing or settling, it misbehaved
+  bool Usable(char *why, size_t size, bool *unsteady) const;
   Options options_;
   std::mutex mutex_;
   CameraClock main_;

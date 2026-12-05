@@ -809,7 +809,8 @@ function initPage() {
   }
 
   createVolumeSlider(getVolumeSlider());
-  updateMontageGlobalVolumeControls();
+  const volumeControl = getVolumeControls();
+  if (volumeControl) volumeControl.classList.remove("disabled");
   controlMute(null, 'on');
   window.addEventListener('resize', on_scroll);
 } // end initPage

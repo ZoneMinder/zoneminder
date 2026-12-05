@@ -575,17 +575,12 @@ bool VideoStore::open() {
           if (!audio_out_ctx) {
             Error("could not allocate codec ctx for AAC");
           } else {
-            audio_out_stream = avformat_new_stream(oc, audio_out_codec);
-            if (!audio_out_stream) {
-              Error("Could not allocate new audio stream");
-            } else {
-              audio_out_stream->time_base = audio_in_stream->time_base;
-              if (!setup_resampler()) {
-                Error("Failed to set up the audio resampler; recording without audio");
-                audio_out_stream = nullptr;
-                avcodec_free_context(&audio_out_ctx);
-                audio_out_codec = nullptr;
-              }
+            // setup_resampler() adds the output stream once the encoder is open
+            if (!setup_resampler()) {
+              Error("Failed to set up the audio resampler; recording without audio");
+              audio_out_stream = nullptr;
+              avcodec_free_context(&audio_out_ctx);
+              audio_out_codec = nullptr;
             }
           } // end fail to alloc audio_out_ctx
         } // codec opened
@@ -995,7 +990,7 @@ bool VideoStore::setup_resampler() {
       0, (const void **) &sample_fmts,
       &num_sample_fmts);
   if (ret < 0)
-    return ret;
+    return false;
   if (sample_fmts) {
     int i;
     for (i = 0; i < num_sample_fmts; i++) {
@@ -1025,7 +1020,7 @@ bool VideoStore::setup_resampler() {
       0, (const void **) &supported_samplerates,
       &num_samplerates);
   if (ret < 0)
-    return ret;
+    return false;
   if (supported_samplerates) {
     int i;
     for (i = 0; i < num_samplerates; i++)
@@ -1083,11 +1078,16 @@ bool VideoStore::setup_resampler() {
           ret, av_make_error_string(ret).c_str());
     audio_out_codec = nullptr;
     avcodec_free_context(&audio_out_ctx);
-    audio_out_stream = nullptr;
     return false;
   }
   zm_dump_codec(audio_out_ctx);
 
+  // Added only now: a stream without codec parameters makes the muxer refuse the header
+  audio_out_stream = avformat_new_stream(oc, audio_out_codec);
+  if (!audio_out_stream) {
+    Error("Could not allocate new audio stream");
+    return false;
+  }
   audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
   if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
     Error("Could not initialize stream parameters");

@@ -1082,27 +1082,6 @@ bool VideoStore::setup_resampler() {
   }
   zm_dump_codec(audio_out_ctx);
 
-  // Added only now: a stream without codec parameters makes the muxer refuse the header
-  audio_out_stream = avformat_new_stream(oc, audio_out_codec);
-  if (!audio_out_stream) {
-    Error("Could not allocate new audio stream");
-    return false;
-  }
-  audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
-  if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
-    Error("Could not initialize stream parameters");
-    return false;
-  }
-  zm_dump_codecpar(audio_out_stream->codecpar);
-
-  Debug(3,
-        "Time bases: AUDIO in stream (%d/%d) in codec: (%d/%d) out "
-        "stream: (%d/%d) out codec (%d/%d)",
-        audio_in_stream->time_base.num, audio_in_stream->time_base.den,
-        audio_in_ctx->time_base.num, audio_in_ctx->time_base.den,
-        audio_out_stream->time_base.num, audio_out_stream->time_base.den,
-        audio_out_ctx->time_base.num, audio_out_ctx->time_base.den);
-
 #if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
   Debug(1,
         "Audio in bit_rate (%" AV_PACKET_DURATION_FMT ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
@@ -1128,17 +1107,6 @@ bool VideoStore::setup_resampler() {
 #endif
         audio_out_ctx->sample_fmt,
         audio_out_ctx->frame_size);
-
-  Debug(1,
-        "Audio out stream bit_rate (%" PRIi64 ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
-        audio_out_stream->codecpar->bit_rate, audio_out_stream->codecpar->sample_rate,
-#if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
-        audio_out_stream->codecpar->ch_layout.nb_channels,
-#else
-        audio_out_stream->codecpar->channels,
-#endif
-        audio_out_stream->codecpar->format,
-        audio_out_stream->codecpar->frame_size);
 
   /** Create a new frame to store the audio samples. */
   if (!in_frame) {
@@ -1247,6 +1215,39 @@ bool VideoStore::setup_resampler() {
     Error("Could not allocate converted in sample pointers");
     return false;
   }
+
+  // Added last, so a failure above leaves no stream in the output: one without codec
+  // parameters makes the muxer refuse the header, and one with them is an empty track
+  audio_out_stream = avformat_new_stream(oc, audio_out_codec);
+  if (!audio_out_stream) {
+    Error("Could not allocate new audio stream");
+    return false;
+  }
+  audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
+  if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
+    Error("Could not initialize stream parameters");
+    return false;
+  }
+  zm_dump_codecpar(audio_out_stream->codecpar);
+
+  Debug(3,
+        "Time bases: AUDIO in stream (%d/%d) in codec: (%d/%d) out "
+        "stream: (%d/%d) out codec (%d/%d)",
+        audio_in_stream->time_base.num, audio_in_stream->time_base.den,
+        audio_in_ctx->time_base.num, audio_in_ctx->time_base.den,
+        audio_out_stream->time_base.num, audio_out_stream->time_base.den,
+        audio_out_ctx->time_base.num, audio_out_ctx->time_base.den);
+
+  Debug(1,
+        "Audio out stream bit_rate (%" PRIi64 ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
+        audio_out_stream->codecpar->bit_rate, audio_out_stream->codecpar->sample_rate,
+#if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
+        audio_out_stream->codecpar->ch_layout.nb_channels,
+#else
+        audio_out_stream->codecpar->channels,
+#endif
+        audio_out_stream->codecpar->format,
+        audio_out_stream->codecpar->frame_size);
 
   return true;
 }  // end bool VideoStore::setup_resampler()

@@ -257,10 +257,9 @@ TEST_CASE("FeedClockMatch falls back when camera time goes, and returns later", 
   camera.changes = 0;
   REQUIRE_FALSE(camera.Run(50).camera_time);
 
-  // Back: usable after a short run, but not before retry_us since the fall back
+  // Back as soon as the stream has settled: a reconnect is not held back
   camera.secondary_time = true;
-  REQUIRE_FALSE(camera.Run(30).camera_time);   // 8 s after the fall back
-  REQUIRE(camera.Run(30).camera_time);
+  REQUIRE(camera.Run(30).camera_time);   // 8 s after the fall back, under retry_us
   REQUIRE(camera.changes == 1);
 
   // The main stream reconnecting starts its estimate again too
@@ -269,6 +268,25 @@ TEST_CASE("FeedClockMatch falls back when camera time goes, and returns later", 
   REQUIRE(d.changed);
   REQUIRE_FALSE(d.camera_time);
   REQUIRE(d.reason.find("main") != std::string::npos);
+}
+
+TEST_CASE("FeedClockMatch waits before trusting a clock that jumped", "[camera_clock]") {
+  FeedClockMatch::Options options;
+  options.retry_us = 10 * kSec;
+  Camera camera(options);
+  REQUIRE(camera.Run(40).camera_time);
+
+  // The secondary stream's time steps an hour: no longer the main stream's clock
+  camera.secondary_skew_us = 1 * kHour;
+  camera.changes = 0;
+  REQUIRE_FALSE(camera.Run(10).camera_time);
+  REQUIRE(camera.changes == 1);
+
+  // It steps back. Steady again within a few seconds, but held for retry_us
+  camera.secondary_skew_us = 0;
+  REQUIRE_FALSE(camera.Run(60).camera_time);   // 7 s after the fall back
+  REQUIRE(camera.Run(40).camera_time);
+  REQUIRE(camera.changes == 2);
 }
 
 TEST_CASE("FeedClockMatch does not flap on a camera that sends junk", "[camera_clock]") {

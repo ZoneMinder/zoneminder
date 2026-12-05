@@ -117,12 +117,19 @@ void FeedClockMatch::ResetSecondary() {
   secondary_.Reset();
 }
 
-bool FeedClockMatch::Usable(char *why, size_t size) const {
+bool FeedClockMatch::Usable(char *why, size_t size, bool *unsteady) const {
+  const auto bad = [](const CameraClock &clock) {
+    return clock.GetState() == CameraClock::State::Frozen or clock.GetState() == CameraClock::State::Jumped;
+  };
+  if (unsteady)
+    *unsteady = bad(main_) or bad(secondary_);
   if (!main_.Usable()) {
     snprintf(why, size, "main stream: %s", CameraClock::StateName(main_.GetState()));
   } else if (!secondary_.Usable()) {
     snprintf(why, size, "secondary stream: %s", CameraClock::StateName(secondary_.GetState()));
   } else if (std::llabs(main_.Offset() - secondary_.Offset()) > options_.same_clock_us) {
+    if (unsteady)
+      *unsteady = true;
     snprintf(why, size, "the two streams' camera clocks differ by %.1f s",
              std::llabs(main_.Offset() - secondary_.Offset()) / 1000000.0);
   } else {
@@ -135,20 +142,25 @@ bool FeedClockMatch::Usable(char *why, size_t size) const {
 std::string FeedClockMatch::Describe() {
   std::lock_guard<std::mutex> lock(mutex_);
   char why[128];
-  Usable(why, sizeof(why));
+  Usable(why, sizeof(why), nullptr);
   return why;
 }
 
 FeedClockMatch::Decision FeedClockMatch::Decide(int64_t now_us) {
   std::lock_guard<std::mutex> lock(mutex_);
   char why[128];
-  const bool usable = Usable(why, sizeof(why));
+  bool unsteady = false;
+  const bool usable = Usable(why, sizeof(why), &unsteady);
 
   Decision decision;
   if (camera_time_ and !usable) {
     camera_time_ = false;
-    fell_back_ = true;
-    fell_back_us_ = now_us;
+    // A stream that reconnected has to settle again, which is wait enough.
+    // A time that froze, jumped or left the other stream's clock may do it again.
+    if (unsteady) {
+      fell_back_ = true;
+      fell_back_us_ = now_us;
+    }
     decision.changed = true;
     decision.reason = why;
   } else if (!camera_time_ and usable

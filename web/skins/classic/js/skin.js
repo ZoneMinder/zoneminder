@@ -730,6 +730,25 @@ function submitThisForm(param = null) {
 }
 
 /**
+ * Keep a select-all checkbox in line with the rows it describes.
+ * @param {Element} headerCheckbox The select all/none checkbox.
+ */
+function syncFormCheckboxHeader( headerCheckbox ) {
+  const name = headerCheckbox.getAttribute("data-checkbox-name");
+  const form = headerCheckbox.form;
+  let count = 0;
+  let checked = 0;
+  for (let i = 0, len=form.elements.length; i < len; i++) {
+    if (form.elements[i].name.indexOf(name) == 0) {
+      count++;
+      if (form.elements[i].checked) checked++;
+    }
+  }
+  headerCheckbox.checked = count > 0 && checked == count;
+  headerCheckbox.indeterminate = checked > 0 && checked < count;
+}
+
+/**
  * @param {Element} headerCheckbox The select all/none checkbox that was just toggled.
  * @param {DOMString} name The name of the checkboxes to toggle.
  */
@@ -737,9 +756,12 @@ function updateFormCheckboxesByName( headerCheckbox ) {
   const name = headerCheckbox.getAttribute("data-checkbox-name");
   const form = headerCheckbox.form;
   const checked = headerCheckbox.checked;
-  for (let i = 0, len=form.elements.length; i < len; i++) {
-    if (form.elements[i].name.indexOf(name) == 0) {
-      form.elements[i].checked = checked;
+  // Rows are only actionable for a user allowed to delete them.
+  if (typeof canEdit == 'undefined' || canEdit.System) {
+    for (let i = 0, len=form.elements.length; i < len; i++) {
+      if (form.elements[i].name.indexOf(name) == 0) {
+        form.elements[i].checked = checked;
+      }
     }
   }
   setButtonStates(headerCheckbox);

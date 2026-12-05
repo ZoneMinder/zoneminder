@@ -23,6 +23,8 @@ if (!canView('Events')) {
   return;
 }
 
+$canEditSystem = canEdit('System');
+
 $storage_areas = ZM\Storage::find();
 $storage_areas_by_path = array_to_hash_by_key('Path', $storage_areas);
 $path = (!empty($_REQUEST['path'])) ? detaintPathAllowAbsolute($_REQUEST['path']) : '';
@@ -141,7 +143,7 @@ if ($path) {
             <table id="contentTable" class="major table-striped">
               <thead class="thead-highlight">
                 <tr>
-                  <th class="colSelect"><input type="checkbox" name="toggleCheck" value="1" data-checkbox-name="files[]" data-on-click-this="updateFormCheckboxesByName"></th>
+                  <th class="colSelect"><input type="checkbox" name="toggleCheck" value="1" data-checkbox-name="files[]" data-on-click-this="updateFormCheckboxesByName"<?php if (!$canEditSystem) echo ' disabled="disabled"' ?>></th>
                   <th class="colName"><?php echo translate('Filename') ?></th>
                   <th class="colMtime"><?php echo translate('Last Modified') ?></th>
                   <th class="colSize"><?php echo translate('Size') ?></th>

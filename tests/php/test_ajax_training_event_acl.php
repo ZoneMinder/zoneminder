@@ -39,7 +39,10 @@ namespace {
   function validHtmlStr($v) { return htmlspecialchars($v); }
   function detaintPath($p) { return $p; }
   function translate($s) { return $s; }
-  class StubUser { function Username() { return 'u'; } }
+  class StubUser {
+    function Username() { return 'u'; }
+    function unviewableMonitorIds() { return getenv('ZM_TEST_RESTRICTED') ? array(2) : array(); }
+  }
 
   $root = isset($argv[1]) ? $argv[1] : __DIR__.'/../../web';
 
@@ -136,6 +139,19 @@ namespace {
     !file_exists($work.'/training/images/all/event_1_frame_alarm.jpg') && !file_exists($work.'/training/labels/all/event_1_frame_alarm.txt'), true);
   check('delete_all kept the denied event files',
     file_exists($work.'/training/images/all/event_2_frame_alarm.jpg') && file_exists($work.'/training/labels/all/event_2_frame_alarm.txt'), true);
+
+  // A sample outlives its event (event 9 does not exist). A user with no denied
+  // monitor can still manage it, a restricted user cannot.
+  $orphan = $work.'/training/labels/all/event_9_frame_alarm.txt';
+  file_put_contents($orphan, "0 0.5 0.5 0.2 0.2\n");
+  putenv('ZM_TEST_RESTRICTED=1');
+  check('a restricted user cannot delete a sample whose event is gone',
+    strpos(req($root, $work, array('action' => 'delete', 'eid' => 9, 'fid' => 'alarm')), 'error:') === 0 && file_exists($orphan), true);
+  putenv('ZM_TEST_RESTRICTED');
+  check('browse_file of a sample whose event is gone works',
+    req($root, $work, array('action' => 'browse_file', 'path' => 'labels/all/event_9_frame_alarm.txt')), 'ok');
+  check('delete of a sample whose event is gone works',
+    req($root, $work, array('action' => 'delete', 'eid' => 9, 'fid' => 'alarm')) === 'ok' && !file_exists($orphan), true);
 
   shell_exec('rm -rf '.escapeshellarg($work));
   echo $failures ? "\n$failures failed\n" : "\nall passed\n";

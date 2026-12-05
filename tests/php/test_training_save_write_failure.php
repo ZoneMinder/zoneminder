@@ -110,6 +110,17 @@ check('a failed data.yaml write leaves no image behind',
 check('a failed data.yaml write leaves no label behind',
   file_exists(ZM_TRAINING_DATA_DIR.'/labels/all/event_7_frame_alarm.txt'), false);
 
+// A failed save of an existing sample keeps what was there.
+reset_data();
+save(array(box('car')));
+$label = data('labels/all/event_7_frame_alarm.txt');
+unlink(ZM_TRAINING_DATA_DIR.'/data.yaml');
+mkdir(ZM_TRAINING_DATA_DIR.'/data.yaml', 0700);
+check('re-saving with an unwritable data.yaml is an error', save(array(box('bike'), box('car'))), 'error');
+check('the existing image is kept',
+  file_exists(ZM_TRAINING_DATA_DIR.'/images/all/event_7_frame_alarm.jpg'), true);
+check('the existing label is put back', data('labels/all/event_7_frame_alarm.txt'), $label);
+
 exec('rm -rf '.escapeshellarg($tmp));
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";
 exit($failures ? 1 : 0);

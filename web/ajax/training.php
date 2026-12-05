@@ -127,7 +127,12 @@ function canAccessTrainingStem($stem) {
   static $cache = [];
   if (isset($cache[$eid])) return $cache[$eid];
   $Event = ZM\Event::find_one(['Id' => $eid]);
-  if (!$Event) return $cache[$eid] = false;
+  if (!$Event) {
+    // Samples outlive their events. With the event gone its monitor is unknown,
+    // so only a user who is not denied any monitor may manage the sample.
+    global $user;
+    return $cache[$eid] = (!$user or !count($user->unviewableMonitorIds()));
+  }
   return $cache[$eid] = $Event->canView();
 }
 
@@ -658,11 +663,23 @@ switch ($action) {
       break;
     }
 
+    // What a failed save must put back: an existing sample is kept, new files go
+    $hadImage = file_exists($paths['img']);
+    $oldLabel = is_file($paths['lbl']) ? file_get_contents($paths['lbl']) : false;
+    $discardSave = function() use ($paths, $hadImage, $oldLabel) {
+      if (!$hadImage and file_exists($paths['img'])) unlink($paths['img']);
+      if ($oldLabel !== false) {
+        file_put_contents($paths['lbl'], $oldLabel, LOCK_EX);
+      } else if (is_file($paths['lbl'])) {
+        unlink($paths['lbl']);
+      }
+    };
+
     ZM\Debug('Training: copying '.$srcImage.' to '.$paths['img']);
     if (!copy($srcImage, $paths['img'])) {
       ZM\Error('Training: failed to copy image from '.$srcImage.' to '.$paths['img']);
       // copy() can leave a truncated destination behind.
-      if (file_exists($paths['img'])) unlink($paths['img']);
+      if (!$hadImage and file_exists($paths['img'])) unlink($paths['img']);
       ajaxError('Failed to copy image');
       break;
     }
@@ -698,18 +715,15 @@ switch ($action) {
     }
     if (file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX) === false) {
       ZM\Error('Training: failed to write '.$paths['lbl']);
-      // Do not leave an image whose label could not be written, or a stale label
-      // that describes the pixels the image used to hold.
-      if (file_exists($paths['img'])) unlink($paths['img']);
-      if (file_exists($paths['lbl']) && !is_dir($paths['lbl'])) unlink($paths['lbl']);
+      // Do not leave a new image whose label could not be written
+      $discardSave();
       ajaxError('Failed to write label file');
       break;
     }
 
     // Write data.yaml with the current label list (only if we have labels)
     if (!empty($labels) && !writeDataYaml($labels)) {
-      if (file_exists($paths['img'])) unlink($paths['img']);
-      if (file_exists($paths['lbl']) && !is_dir($paths['lbl'])) unlink($paths['lbl']);
+      $discardSave();
       ajaxError('Failed to write data.yaml');
       break;
     }
@@ -741,12 +755,8 @@ switch ($action) {
       break;
     }
 
-    $Event = ZM\Event::find_one(['Id' => $eid]);
-    if (!$Event) {
-      ajaxError('Event not found');
-      break;
-    }
-    if (!$Event->canView()) {
+    // The sample may outlive its event, so check the sample rather than the event
+    if (!canAccessTrainingStem('event_'.$eid.'_frame_'.$fid)) {
       ajaxError('Insufficient permissions for event '.$eid);
       break;
     }

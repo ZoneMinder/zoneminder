@@ -19,8 +19,9 @@ if (!empty($_REQUEST['task'])) {
 }
 
 // Handle legacy action-based requests
+$action = (isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])) ? $_REQUEST['action'] : '';
 if ( canEdit('Monitors') ) {
-  switch ( $_REQUEST['action'] ) {
+  switch ( $action ) {
   case 'sort' :
   {
     if ( ! saveMonitorSequence($_POST['monitor_ids']) )
@@ -28,13 +29,13 @@ if ( canEdit('Monitors') ) {
     return;
   } // end case sort
   default:
-    ZM\Warning('unknown action '.$_REQUEST['action']);
+    ZM\Warning('unknown action '.$action);
   }
 } else {
   ZM\Warning('Cannot edit monitors');
 }
 
-ajaxError('Unrecognised action '.validHtmlStr($_REQUEST['action']).' or insufficient permissions for user '.validHtmlStr($user->Username()));
+ajaxError('Unrecognised action '.validHtmlStr($action).' or insufficient permissions for user '.validHtmlStr($user->Username()));
 
 //
 // FUNCTION DEFINITIONS
@@ -128,6 +129,18 @@ function monitorSortValue($monitor, $sort, $ServersById, $StorageById) {
   }
   if (isset($monitor[$sort])) return $monitor[$sort];
   return preg_match('/(Events|Count|Sequence)$/', $sort) ? 0 : '';
+}
+
+// Compare two sort values. Source holds host and port strings, where a plain
+// strcasecmp puts 192.168.1.10 before 192.168.1.9, so read embedded numbers.
+function compareMonitorSortValues($aVal, $bVal, $sort) {
+  if ($sort == 'Source') {
+    return strnatcasecmp((string)$aVal, (string)$bVal);
+  }
+  if (is_numeric($aVal) && is_numeric($bVal)) {
+    return $aVal <=> $bVal;
+  }
+  return strcasecmp($aVal, $bVal);
 }
 
 // A monitor with no events has NULL, or no Event_Summaries row at all.
@@ -306,15 +319,11 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order) {
+  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
-    if (is_numeric($aVal) && is_numeric($bVal)) {
-      $result = $aVal <=> $bVal;
-    } else {
-      $result = strcasecmp($aVal, $bVal);
-    }
+    $result = compareMonitorSortValues($aVal, $bVal, $sort);
     
     return $order == 'ASC' ? $result : -$result;
   });

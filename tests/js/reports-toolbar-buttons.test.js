@@ -22,7 +22,7 @@ function button() {
 let selected = [];
 const handlers = {};
 const table = {
-  bootstrapTable: (cmd) => (cmd === 'getSelections' ? selected : undefined),
+  bootstrapTable: (cmd) => (cmd === 'getSelections' ? selected : cmd === 'getOptions' ? {searchText: ''} : undefined),
   on(names, fn) {
     names.split(/\s+/).forEach((n) => handlers[n] = fn);
     return table;

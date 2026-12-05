@@ -569,7 +569,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
           ob_end_clean();
           break;
       case 'raw' :
-          if ( (!isset($values[$key])) or ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) or scalar_values_differ($values[$key], $value) ) {
             $changes[$key] = $key . ' = '.dbEscape($value);
           }
           break;
@@ -589,7 +589,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
         }
         break;
       default :
-          if ( !isset($values[$key]) || ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) || scalar_values_differ($values[$key], $value) ) {
             if ( ! isset($value) || $value == '' ) {
               $changes[$key] = "`$key` = NULL";
             } else {
@@ -2499,7 +2499,7 @@ function get_subnets($interface) {
       ZM\Error("Unable to list network interfaces, status is '$status'. Output was:<br/><br/>$html_output");
     } else {
       foreach ($output as $line) {
-        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev ([[:alnum:]]+)/', $line, $matches)) {
+        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev (\S+)/', $line, $matches)) {
           if ($matches[1] == '169.254.0.0/16') {
             # Ignore mdns
           } else if ($matches[2] == $interface) {

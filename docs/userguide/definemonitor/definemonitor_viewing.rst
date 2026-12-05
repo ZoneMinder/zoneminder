@@ -8,7 +8,7 @@ Viewing Tab
     Monitor Viewing Tab
 
 - **RTSP Server**: Makes the Monitor video stream available to the ZoneMinder RTSP Server.
-- **RTSPStreamName**: The path part of the RTSP URL used for this Monitor. Must be unique. For example, if this is Monitor ID 6, **MIN_RTSP_PORT** =20000 and RTSPStreamName is set to 'my_camera', the stream can be accessed at ``rtsp://ZM_HOST:20006/my_camera``.
+- **RTSPStreamName**: The path part of the RTSP URL used for this Monitor. Must be unique. For example, if **MIN_RTSP_PORT** =20000 and RTSPStreamName is set to 'my_camera', the stream can be accessed at ``rtsp://ZM_HOST:20000/my_camera``. All monitors are served as paths on the single MIN_RTSP_PORT, so the path is the stream name and does not include the monitor ID.
 - **Go2RTC Live Stream**: Attempt to use the Go2RTC streaming server for live view.
 - **RTSP2Web Live Stream**: Attempt to use RTSP2Web streaming server for h.264/h.265 live view. Experimental, but allows for significantly better performance.
 - **Janus Live Stream**: Enables Janus re-streaming of the video content. This uses WebRTC to view the stream in h.264 instead of a stream of JPEG images. It also enables audio in the live feed.

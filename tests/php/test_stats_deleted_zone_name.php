@@ -13,6 +13,18 @@ function ajaxResponse($r) { $GLOBALS['out'] = $r; throw new Done(); }
 function i18n() { return 'en-US'; }
 function translate($s) { return $s; }
 function validHtmlStr($s) { return is_null($s) ? '' : htmlspecialchars((string)$s, ENT_QUOTES); }
+// Copied from web/includes/functions.php; stats.php reduces the eid with it.
+function validCardinal($input) {
+  if (!is_scalar($input)) return '';
+  return preg_replace('/\D/', '', $input);
+}
+// stats.php checks the event is viewable (#7449) with require_once('includes/Event.php');
+// a stub on the include path stands in for it: event 5 exists and may be viewed.
+$stubdir = sys_get_temp_dir().'/zm_stats_deleted_zone_stubs_'.getmypid();
+@mkdir($stubdir.'/includes', 0700, true);
+file_put_contents($stubdir.'/includes/Event.php', "<?php\nnamespace ZM; class Event { public function __construct(\$id) {} public function Id() { return 5; } public function canView() { return true; } }\n");
+set_include_path($stubdir.PATH_SEPARATOR.get_include_path());
+register_shutdown_function(function() use ($stubdir) { @unlink($stubdir.'/includes/Event.php'); @rmdir($stubdir.'/includes'); @rmdir($stubdir); });
 function dbFetchAll($sql, $col = null, $args = array()) {
   return array(array(
     'EventId' => 5, 'FrameId' => 7, 'ZoneId' => 3, 'Width' => 640, 'Height' => 480,

@@ -186,7 +186,7 @@ function run_action($file, $action, $request) {
 }
 
 echo "ai_dataset.php\n";
-$s = run_action('ai_dataset.php', 'save', array('newDataset' => array('Name' => 'COCO')));
+$s = run_action('ai_dataset.php', 'save', array('newDataset' => array('Name' => 'COCO', 'NumClasses' => '1')));
 check('an existing dataset name is refused with a message', strpos($s['error_message'], 'already exists') !== false, true);
 check('the raw database error is not shown', strpos($s['error_message'], 'Duplicate entry') === false, true);
 check('the refused insert runs no write', count($s['queries']), 0);
@@ -196,17 +196,17 @@ check('the refused insert renders the options page', $s['view'], 'options');
 check('the refused insert shows the datasets tab', $s['tab'], 'ai_datasets');
 check('the refused insert raises no warnings', $s['problems'], array());
 
-$s = run_action('ai_dataset.php', 'save', array('id' => '1', 'newDataset' => array('Name' => 'LISA')));
+$s = run_action('ai_dataset.php', 'save', array('id' => '1', 'newDataset' => array('Name' => 'LISA', 'NumClasses' => '1')));
 check('renaming to another dataset name is refused with a message', strpos($s['error_message'], 'already exists') !== false, true);
 check('the refused rename runs no write', count($s['queries']), 0);
 check('the refused rename does not redirect', $s['redirect'], null);
 
-$s = run_action('ai_dataset.php', 'save', array('id' => '1', 'newDataset' => array('Name' => 'COCO')));
+$s = run_action('ai_dataset.php', 'save', array('id' => '1', 'newDataset' => array('Name' => 'COCO', 'NumClasses' => '1')));
 check('saving a dataset with its own name is accepted', $s['error_message'], '');
 check('saving a dataset with its own name runs one UPDATE', count($s['queries']) === 1 && strpos($s['queries'][0], 'UPDATE') === 0, true);
 check('saving a dataset with its own name redirects', $s['redirect'], '?view=options&tab=ai_datasets');
 
-$s = run_action('ai_dataset.php', 'save', array('newDataset' => array('Name' => 'LISA2')));
+$s = run_action('ai_dataset.php', 'save', array('newDataset' => array('Name' => 'LISA2', 'NumClasses' => '1')));
 check('a new dataset name is accepted', $s['error_message'], '');
 check('a new dataset name runs one INSERT', count($s['queries']) === 1 && strpos($s['queries'][0], 'INSERT') === 0, true);
 

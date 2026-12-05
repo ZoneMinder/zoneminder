@@ -113,10 +113,11 @@ while ( $event = $result->fetch(PDO::FETCH_ASSOC) ) {
 #Debug(print_r($last_event,true));
     // A missing EndDateTime falls back to StartDateTime + Length when Length
     // is known; only an event with neither has no end to measure a gap from.
+    // EndTimeSecs is the query column, so it is null without an end.
     $lastEndSecs = $last_event->EndTimeSecs();
-    if ( $lastEndSecs === false and (float)($last_event->{'Length'} ?? 0) > 0 )
+    if ( !$lastEndSecs and (float)($last_event->{'Length'} ?? 0) > 0 )
       $lastEndSecs = $last_event->StartDateTimeSecs() + (int)floor((float)$last_event->{'Length'});
-    if ( $lastEndSecs !== false ) {
+    if ( $lastEndSecs ) {
       $gap = $event['StartTimeSecs'] - $lastEndSecs;
       if ( $EventsByMonitor[$event['MonitorId']]['MinGap'] === null or $gap < $EventsByMonitor[$event['MonitorId']]['MinGap'] )
         $EventsByMonitor[$event['MonitorId']]['MinGap'] = $gap;

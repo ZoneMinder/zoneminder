@@ -59,22 +59,19 @@ if ( $block !== null ) {
   }
 }
 
-// Part 2: the gap calculation.
-class AuditEvent {
-  public $StartDateTime;
-  public $EndDateTime;
-  public $Length;
-  public function __construct($start, $end, $length) {
-    $this->StartDateTime = $start;
-    $this->EndDateTime = $end;
-    $this->Length = $length;
-  }
-  public function EndTimeSecs() {
-    return empty($this->EndDateTime) ? false : strtotime($this->EndDateTime);
-  }
-  public function StartDateTimeSecs() {
-    return empty($this->StartDateTime) ? false : strtotime($this->StartDateTime);
-  }
+// Part 2: the gap calculation, with real ZM\Event objects built from rows as the
+// view builds them. EndTimeSecs is then a column read through __call, not a method.
+$stubdir = sys_get_temp_dir().'/zm_audit_gap_'.getmypid();
+@mkdir($stubdir, 0700);
+file_put_contents($stubdir.'/logger.php', "<?php\nnamespace ZM;\nfunction Debug(\$s){}\nfunction Warning(\$s){}\nfunction Error(\$s){}\n");
+file_put_contents($stubdir.'/database.php', "<?php\n");
+file_put_contents($stubdir.'/functions.php', "<?php\n");
+set_include_path($stubdir.PATH_SEPARATOR.__DIR__.'/../../web/includes'.PATH_SEPARATOR.get_include_path());
+require_once __DIR__.'/../../web/includes/Event.php';
+
+function audit_event($start, $end, $length) {
+  return new ZM\Event(array('Id'=>1, 'MonitorId'=>5, 'StartDateTime'=>$start, 'EndDateTime'=>$end,
+    'StartTimeSecs'=>strtotime($start), 'EndTimeSecs'=>$end === null ? null : strtotime($end), 'Length'=>$length));
 }
 
 $gapBlock = null;
@@ -84,7 +81,7 @@ check('found the audit gap block', $gapBlock !== null, true);
 if ( $gapBlock !== null ) {
   $monitorId = 5;
   $EventsByMonitor = array($monitorId => array(
-    'Events' => array(new AuditEvent('2026-01-01 09:00:00', null, 600)),
+    'Events' => array(audit_event('2026-01-01 09:00:00', null, 600)),
     'MinGap' => null,
     'MaxGap' => null,
   ));
@@ -96,7 +93,7 @@ if ( $gapBlock !== null ) {
   check('the maximum gap uses the same end', $EventsByMonitor[$monitorId]['MaxGap'], 6600);
 
   // An event that is genuinely still recording (no Length) has no end to measure.
-  $EventsByMonitor[$monitorId]['Events'][] = new AuditEvent('2026-01-01 13:00:00', null, 0);
+  $EventsByMonitor[$monitorId]['Events'][] = audit_event('2026-01-01 13:00:00', null, 0);
   $event = array('MonitorId' => $monitorId, 'StartTimeSecs' => strtotime('2026-01-01 14:00:00'));
   $Event = new stdClass();
   eval($gapBlock);
@@ -104,5 +101,7 @@ if ( $gapBlock !== null ) {
   check('an open event with no Length does not change the maximum gap', $EventsByMonitor[$monitorId]['MaxGap'], 6600);
 }
 
+foreach (glob($stubdir.'/*') as $f) unlink($f);
+rmdir($stubdir);
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";
 exit($failures ? 1 : 0);

@@ -1933,14 +1933,30 @@ function cache_bust($file) {
   global $css;
   $dirname = str_replace('/', '_', $parts['dirname']);
   $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($file).'.'.$parts['extension'];
-  if (
-    @symlink(ZM_PATH_WEB.'/'.$file, ZM_DIR_CACHE.'/'.$cacheFile)
-    or
-    file_exists(ZM_DIR_CACHE.'/'.$cacheFile)
-  ) {
+  $srcPath = ZM_PATH_WEB.'/'.$file;
+  $dstPath = ZM_DIR_CACHE.'/'.$cacheFile;
+
+  if (file_exists($dstPath)) {
+    return 'cache/'.$cacheFile;
+  }
+
+  $ext = strtolower($parts['extension'] ?? '');
+  if (($ext === 'js' || $ext === 'css') && !file_exists($srcPath.'.map')) {
+    $content = @file_get_contents($srcPath);
+    if ($content !== false) {
+      $content = preg_replace('~/[/*]#\s*sourceMappingURL=[^\r\n*]+(?:\s*\*/)?~', '', $content);
+      if (@file_put_contents($dstPath, $content) !== false) {
+        return 'cache/'.$cacheFile;
+      }
+    }
+  } else if (file_exists($srcPath.'.map')) {
+    @symlink($srcPath.'.map', ZM_DIR_CACHE.'/'.$parts['basename'].'.map');
+  }
+
+  if (@symlink($srcPath, $dstPath)) {
     return 'cache/'.$cacheFile;
   } else {
-    ZM\Warning('Failed linking '.ZM_PATH_WEB.'/'.$file.' to '.ZM_DIR_CACHE.'/'.$cacheFile);
+    ZM\Warning('Failed linking '.$srcPath.' to '.$dstPath);
   }
   return $file;
 }

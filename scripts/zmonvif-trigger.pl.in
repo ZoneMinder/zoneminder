@@ -263,6 +263,32 @@ sub xs_duration {
     }
   }
 
+  # The daemon that receives notifications and the one that renews subscriptions
+  # are separate processes, so a raised alarm is recorded as a file.
+  sub alarm_marker {
+    my ($monitorId) = @_;
+    my ($id) = $monitorId =~ /^(\d+)$/ or return;
+    return $ZoneMinder::Config::Config{ZM_PATH_SOCKS}."/zmonvif-trigger.$id.alarm";
+  }
+
+  sub raised {
+    my ($self, $monitorId) = @_;
+    my $marker = alarm_marker($monitorId);
+    return ($marker and -e $marker) ? 1 : 0;
+  }
+
+  sub mark_raised {
+    my ($monitorId, $raised) = @_;
+    my $marker = alarm_marker($monitorId) or return;
+    if ( !$raised ) {
+      unlink($marker);
+    } elsif ( open(my $fh, '>', $marker) ) {
+      close($fh);
+    } else {
+      Warning("Can't create $marker: $!");
+    }
+  }
+
   sub eventOn {
     my ($self, $monitorId, $score, $cause, $text, $showtext) = @_;
     #	Info( "Trigger '$trigger'\n" );
@@ -273,6 +299,7 @@ sub xs_duration {
       Warning("Can't find monitor $monitorId");
       return;
     }
+    mark_raised($monitorId, 1);
     if ( defined $script ) {
       #      eval {
       system($script, 'On', $monitor->{Name}, $monitor->{Path}, $cause);
@@ -299,6 +326,7 @@ sub xs_duration {
       Warning("Can't find monitor $monitorId");
       return;
     }
+    mark_raised($monitorId, 0);
     if ( defined $script ) {
       #      eval {
       system($script, 'Off', $monitor->{Name}, $monitor->{Path}, $cause);
@@ -625,10 +653,9 @@ sub subscribe_monitor {
   if ( !$submgr_svc ) {
     Warning('Subscription failed for monitor #'.$monitor->{Id}.($@ ? ": $@" : ''));
     delete $monitor->{submgr_svc};
-    return 0;
+    return;
   }
   $monitor->{submgr_svc} = $submgr_svc;
-  return 1;
 }
 
 sub renew_monitor {
@@ -642,9 +669,10 @@ sub renew_monitor {
     my $error = $@;
     Warning('Renewal failed for monitor #'.$monitor->{Id}.": $error");
     # A subscription that could not be renewed is gone, and nothing is left to
-    # report the end of an alarm that is up. Clear it before resubscribing, as
+    # report the end of an alarm we raised. Clear it before resubscribing, as
     # the C++ listener does, unless the camera said Renew is not supported.
-    if ( $error !~ /ActionNotSupported/ ) {
+    # eventOff ends whatever alarm is running, so only for one of ours.
+    if ( $error !~ /ActionNotSupported/ and $zm->raised($monitor->{Id}) ) {
       $zm->eventOff($monitor->{Id}, 100, 'ONVIF subscription lost', '');
     }
   }

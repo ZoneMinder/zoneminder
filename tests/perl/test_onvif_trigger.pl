@@ -82,6 +82,7 @@ sub new { return bless { calls => [] }, shift; }
 sub monitors { return (1 => { Id => 1 }); }
 sub eventOn { my $s = shift; push @{$s->{calls}}, join('/', 'on', @_); }
 sub eventOff { my $s = shift; push @{$s->{calls}}, join('/', 'off', @_); }
+sub raised { return $_[0]{raised}; }
 package main;
 
 sub notify {
@@ -126,12 +127,35 @@ $fail_renew = 1;
 my $before = $sub_calls;
 $handler_called = 0;
 my $zm = FakeZM->new();
+$zm->{raised} = 1;
 $ok = eval { call_renew($zm, $m, 'a:1', $transport); 1 };
 check('failed renewal survives', $ok ? 1 : 0, 1);
 check('die handler not triggered by renewal', $handler_called, 0);
 check('failed renewal resubscribes', $sub_calls, $before + 1);
 check('failed renewal clears the alarm', join(',', @{$zm->{calls}}),
   'off/3/100/ONVIF subscription lost/');
+
+# Without an alarm of ours, eventOff would end whatever else is running
+$zm = FakeZM->new();
+$zm->{raised} = 0;
+call_renew($zm, $m, 'a:1', $transport);
+check('failed renewal with no alarm raised makes no call', join(',', @{$zm->{calls}}), '');
+
+# The record of a raised alarm is visible to the other process
+{
+  require File::Temp;
+  local $ZoneMinder::Config::Config{ZM_PATH_SOCKS} = File::Temp::tempdir(CLEANUP => 1);
+  eval join("\n", map { $src =~ /^  (sub \Q$_\E \{.*?^  \})/ms ? $1 : die "sub $_ not found" }
+    qw(alarm_marker raised mark_raised)) . "\n1;" or die $@;
+  check('nothing raised at first', raised(undef, 3), 0);
+  mark_raised(3, 1);
+  check('a raised alarm is recorded', raised(undef, 3), 1);
+  check('only for its monitor', raised(undef, 4), 0);
+  mark_raised(3, 0);
+  check('and cleared when it ends', raised(undef, 3), 0);
+}
+$src =~ /sub eventOn \{.*?mark_raised\(\$monitorId, 1\);.*?sub eventOff \{.*?mark_raised\(\$monitorId, 0\);/s
+  ? check('eventOn and eventOff keep the record', 1, 1) : check('eventOn and eventOff keep the record', 0, 1);
 
 $fail_renew = 1;
 $renew_error = "ActionNotSupported\n";

@@ -259,6 +259,49 @@ TEST_CASE("AnalysisFeed is healthy only while frames keep coming", "[analysis_fe
   feed.Stop();
 }
 
+// The "no frames yet" warning is for a secondary stream that never delivered.
+// One that was healthy and then stopped has already logged that it stopped.
+// On a live stream the wrong warning followed the first loss of the stream,
+// once zmc had been running 30 s.
+TEST_CASE("AnalysisFeed warns of no frames only when none ever came", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed::Options options = roomy();
+  options.stale_after = std::chrono::milliseconds(300);
+  options.healthy_after = 5;
+  options.never_healthy_warning = std::chrono::milliseconds(200);
+
+  SECTION("never delivered") {
+    AnalysisFeed feed(1, options);
+    feed.Lease(std::chrono::steady_clock::now());
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    REQUIRE_FALSE(feed.Healthy());
+    REQUIRE(feed.NoFramesWarnings() == 1);
+    REQUIRE_FALSE(feed.Healthy());
+    REQUIRE(feed.NoFramesWarnings() == 1);  // once
+  }
+
+  SECTION("delivered, then stopped") {
+    AnalysisFeed feed(1, options);
+    feed.SetSettings(vga());
+    feed.Lease(std::chrono::steady_clock::now());
+    Demuxer demuxer;
+    feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+    av_packet_ptr packet{av_packet_alloc()};
+    for (int i = 0; i < 10 and demuxer.Next(packet.get()); ++i) {
+      feed.StreamPacket(packet.get(), std::chrono::system_clock::now());
+      av_packet_unref(packet.get());
+    }
+    REQUIRE(eventually([&] { return feed.Healthy(); }));
+    feed.StreamClosed();
+    feed.Lease(std::chrono::steady_clock::now());
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    REQUIRE_FALSE(feed.Healthy());  // logs that it stopped
+    REQUIRE_FALSE(feed.Healthy());
+    REQUIRE(feed.NoFramesWarnings() == 0);
+    feed.Stop();
+  }
+}
+
 TEST_CASE("AnalysisFeed turns frames to the monitor's orientation", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, roomy());

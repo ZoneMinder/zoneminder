@@ -94,12 +94,14 @@ class AnalysisFeed : public SecondaryStreamSink {
   void Lease(std::chrono::steady_clock::time_point now);
   // Frames have kept arriving: healthy_after in a row, the last within
   // stale_after. Analysis uses the feed only while this holds. Logs each
-  // change, and warns once if it is still not healthy never_healthy_warning
-  // after the lease started.
+  // change, and warns once if it has not been healthy at all by
+  // never_healthy_warning after the lease started.
   bool Healthy(std::chrono::steady_clock::time_point now) const;
   bool Healthy() const { return Healthy(std::chrono::steady_clock::now()); }
   // Frames published since the feed started.
   uint64_t FramesDecoded() const { return frames_decoded_; }
+  // Times the "no frames from the secondary stream yet" warning was logged.
+  int NoFramesWarnings() const { return no_frames_warnings_; }
 
   // The newest frame after `after_seq` read no later than `latest`, or null.
   std::shared_ptr<const Frame> Select(SystemTimePoint latest, uint64_t after_seq) const;
@@ -165,6 +167,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   // Transition logging: 0 not yet reported, 1 healthy, 2 not healthy
   mutable std::atomic<int> reported_{0};
   mutable std::atomic<bool> never_healthy_warned_{false};
+  mutable std::atomic<int> no_frames_warnings_{0};
 };
 
 #endif  // ZM_ANALYSIS_FEED_H

@@ -174,12 +174,17 @@ bool AnalysisFeed::Healthy(std::chrono::steady_clock::time_point now) const {
               " motion detection is using the main stream", monitor_id_);
     }
   }
+  // Frames have come since the lease started, so "no frames yet" no longer
+  // applies; losing them is logged above
+  if (healthy)
+    never_healthy_warned_ = true;
   if (!healthy and previous != 1 and !never_healthy_warned_) {
     int64_t since = wanted_since_ns_;
     if (since and now_ns - since > std::chrono::duration_cast<std::chrono::nanoseconds>(options_.never_healthy_warning).count()
         and !never_healthy_warned_.exchange(true)) {
       Warning("Monitor %u: no frames from the secondary stream yet,"
               " motion detection is using the main stream", monitor_id_);
+      ++no_frames_warnings_;
     }
   }
   return healthy;

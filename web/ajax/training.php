@@ -104,6 +104,39 @@ function resolveTrainingPath($reqPath) {
 }
 
 /**
+ * Return the event Id embedded in a training sample stem ("event_<eid>_frame_<fid>").
+ * Returns null for a file that does not belong to an event, such as data.yaml.
+ */
+function trainingStemEventId($stem) {
+  if (preg_match('/^event_(\d+)_frame_/', $stem, $m)) {
+    return intval($m[1]);
+  }
+  return null;
+}
+
+/**
+ * Whether the current user may read or remove the training sample with this stem.
+ * A per-event sample is guarded by the event it was taken from, so a user denied
+ * the event's monitor cannot reach the sample by naming it. Shared dataset
+ * metadata has no event and stays available to everyone who may use training.
+ */
+function canAccessTrainingStem($stem) {
+  $eid = trainingStemEventId($stem);
+  if ($eid === null) return true;
+  if ($eid <= 0) return false;
+  static $cache = [];
+  if (isset($cache[$eid])) return $cache[$eid];
+  $Event = ZM\Event::find_one(['Id' => $eid]);
+  if (!$Event) {
+    // Samples outlive their events. With the event gone its monitor is unknown,
+    // so only a user who is not denied any monitor may manage the sample.
+    global $user;
+    return $cache[$eid] = (!$user or !count($user->unviewableMonitorIds()));
+  }
+  return $cache[$eid] = $Event->canView();
+}
+
+/**
  * Build the stem filename for a training data pair (e.g. "event_123_frame_alarm").
  */
 function getFrameStem($eid, $fid) {
@@ -552,6 +585,13 @@ switch ($action) {
       break;
     }
 
+    $stem = pathinfo(basename($fullPath), PATHINFO_FILENAME);
+    if (!canAccessTrainingStem($stem)) {
+      ZM\Warning('Training: browse_file refused a sample of event '.trainingStemEventId($stem).' for user '.validHtmlStr($user->Username()));
+      ajaxError('Insufficient permissions for this training sample');
+      break;
+    }
+
     $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
 
     if (in_array($ext, ['jpg', 'jpeg', 'png'])) {
@@ -642,9 +682,23 @@ switch ($action) {
       break;
     }
 
+    // What a failed save must put back: an existing sample is kept, new files go
+    $hadImage = file_exists($paths['img']);
+    $oldLabel = is_file($paths['lbl']) ? file_get_contents($paths['lbl']) : false;
+    $discardSave = function() use ($paths, $hadImage, $oldLabel) {
+      if (!$hadImage and file_exists($paths['img'])) unlink($paths['img']);
+      if ($oldLabel !== false) {
+        file_put_contents($paths['lbl'], $oldLabel, LOCK_EX);
+      } else if (is_file($paths['lbl'])) {
+        unlink($paths['lbl']);
+      }
+    };
+
     ZM\Debug('Training: copying '.$srcImage.' to '.$paths['img']);
     if (!copy($srcImage, $paths['img'])) {
       ZM\Error('Training: failed to copy image from '.$srcImage.' to '.$paths['img']);
+      // copy() can leave a truncated destination behind.
+      if (!$hadImage and file_exists($paths['img'])) unlink($paths['img']);
       ajaxError('Failed to copy image');
       break;
     }
@@ -680,12 +734,15 @@ switch ($action) {
     }
     if (file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX) === false) {
       ZM\Error('Training: failed to write '.$paths['lbl']);
+      // Do not leave a new image whose label could not be written
+      $discardSave();
       ajaxError('Failed to write label file');
       break;
     }
 
     // Write data.yaml with the current label list (only if we have labels)
     if (!empty($labels) && !writeDataYaml($labels)) {
+      $discardSave();
       ajaxError('Failed to write data.yaml');
       break;
     }
@@ -714,6 +771,12 @@ switch ($action) {
 
     if (!validFrameId($fid)) {
       ajaxError('Invalid frame ID');
+      break;
+    }
+
+    // The sample may outlive its event, so check the sample rather than the event
+    if (!canAccessTrainingStem('event_'.$eid.'_frame_'.$fid)) {
+      ajaxError('Insufficient permissions for event '.$eid);
       break;
     }
 
@@ -752,16 +815,25 @@ switch ($action) {
     }
     $deleted = 0;
     $failed = 0;
+    $skipped = 0;
     foreach (['images/all', 'labels/all'] as $sub) {
       $dir = $base.'/'.$sub;
       if (is_dir($dir)) {
         foreach (glob($dir.'/*') as $file) {
-          if (is_file($file)) { if (unlink($file)) { $deleted++; } else { $failed++; } }
+          if (!is_file($file)) continue;
+          $stem = pathinfo(basename($file), PATHINFO_FILENAME);
+          if (!canAccessTrainingStem($stem)) {
+            $skipped++;
+            continue;
+          }
+          if (unlink($file)) { $deleted++; } else { $failed++; }
         }
       }
     }
+    // data.yaml names the classes of every sample, including the ones left for
+    // events the user cannot view, so keep it unless nothing remains.
     $yamlFile = $base.'/data.yaml';
-    if (file_exists($yamlFile)) { if (unlink($yamlFile)) { $deleted++; } else { $failed++; } }
+    if ($skipped === 0 && file_exists($yamlFile)) { if (unlink($yamlFile)) { $deleted++; } else { $failed++; } }
 
     if ($failed > 0) {
       ZM\Warning('Training: failed to delete '.$failed.' training data files');
@@ -769,9 +841,10 @@ switch ($action) {
       break;
     }
 
-    ZM\Warning('Training: deleted ALL training data ('.$deleted.' files)');
+    ZM\Warning('Training: deleted '.$deleted.' training data files ('.$skipped.' samples of events the user cannot view were kept)');
     ajaxResponse([
       'deleted' => $deleted,
+      'skipped' => $skipped,
       'stats' => getTrainingStats(),
     ]);
     break;
@@ -792,6 +865,11 @@ switch ($action) {
     // Determine the stem and delete both image + label
     $base = getTrainingDataDir();
     $stem = pathinfo(basename($fullPath), PATHINFO_FILENAME);
+    if (!canAccessTrainingStem($stem)) {
+      ZM\Warning('Training: browse_delete refused a sample of event '.trainingStemEventId($stem).' for user '.validHtmlStr($user->Username()));
+      ajaxError('Insufficient permissions for this training sample');
+      break;
+    }
     $imgFile = $base.'/images/all/'.$stem.'.jpg';
     $lblFile = $base.'/labels/all/'.$stem.'.txt';
 

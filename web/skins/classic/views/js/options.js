@@ -31,6 +31,17 @@ function enableServerModal() {
   });
 }
 
+// A DHCP lease IP cell holds an input, so the table's markup text sorter sees
+// only empty text. Sort by the input's value, with the numbers in the address
+// compared as numbers so 192.168.1.9 comes before 192.168.1.10.
+function dnsmasqIpSorter(a, b) {
+  function address(cell) {
+    const match = String(cell ?? '').match(/<input[^>]*\bvalue="([^"]*)"/i);
+    return match ? match[1] : String(cell ?? '');
+  }
+  return address(a).localeCompare(address(b), undefined, {numeric: true});
+}
+
 // Load the Storage Modal HTML via Ajax call
 function getStorageModal(sid) {
   $j.getJSON(thisUrl + '?request=modal&modal=storage&id=' + sid)

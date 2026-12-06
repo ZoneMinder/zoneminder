@@ -328,8 +328,13 @@ int Monitor::JanusManager::add_to_janus() {
       janus_handle = "";
       return -2;
     }
-    // Any other error means Janus rejected the create (mountpoint already
-    // exists, wrong admin key, unsupported profile, ...). It is not a mount.
+    // Any other core error: a bad API secret or token, a missing plugin or malformed JSON.
+    Warning("JANUS Failed to add stream %u: %s", parent->id, response.c_str());
+    return -1;
+  }
+  // The streaming plugin answers a create it rejects (an ID that already exists, a wrong
+  // admin_key, an invalid profile) with janus "success" and the error in plugindata.data.
+  if (response.find("\"error_code\"") != std::string::npos) {
     Warning("JANUS Failed to add stream %u: %s", parent->id, response.c_str());
     return -1;
   }

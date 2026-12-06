@@ -89,11 +89,16 @@ void RestoreConfig() {
 
 }  // namespace
 
+// What the streaming plugin sends for a create it refuses: janus "success" with the error in plugindata.
+const char *kPluginError =
+    "{\"janus\": \"success\", \"session_id\": 1, \"sender\": 2, \"plugindata\": {\"plugin\": \"janus.plugin.streaming\", "
+    "\"data\": {\"streaming\": \"event\", \"error_code\": 456, \"error\": \"A stream with the provided ID already exists\"}}}";
+
 // A create that Janus rejects for any reason other than a dead session or
 // handle is not a successful mount. It used to fall through to "Added stream"
 // and return 0, so the caller believed the mountpoint existed.
-TEST_CASE("JanusManager: a rejected create is reported as a failure", "[Janus]") {
-  g_create_reply = "{\"janus\": \"error\", \"error\": {\"reason\": \"Mountpoint already exists\"}}";
+TEST_CASE("JanusManager: a create the plugin rejects is reported as a failure", "[Janus]") {
+  g_create_reply = kPluginError;
   FakeHttpServer server(JanusHandler);
   g_endpoint = server.Url() + "/janus";
   SaveConfig();
@@ -103,6 +108,24 @@ TEST_CASE("JanusManager: a rejected create is reported as a failure", "[Janus]")
   int result = monitor.Add();
   monitor.Destroy();
   RestoreConfig();
+
+  g_create_reply.clear();
+  REQUIRE(result < 0);
+}
+
+// A core error, such as a bad API secret, is also not a mount.
+TEST_CASE("JanusManager: a create that Janus itself refuses is reported as a failure", "[Janus]") {
+  g_create_reply = "{\"janus\": \"error\", \"error\": {\"code\": 403, \"reason\": \"Unauthorized request\"}}";
+  FakeHttpServer server(JanusHandler);
+  g_endpoint = server.Url() + "/janus";
+  SaveConfig();
+
+  JanusMonitor monitor;
+  monitor.Create();
+  int result = monitor.Add();
+  monitor.Destroy();
+  RestoreConfig();
+  g_create_reply.clear();
 
   REQUIRE(result < 0);
 }
@@ -126,6 +149,7 @@ TEST_CASE("JanusManager: a dead session also drops its handle", "[Janus]") {
 
   // Each Add must attach a handle to its session. The second Add attaching a
   // new handle is what proves the dead one was discarded.
+  g_create_reply.clear();
   INFO("attach requests: " << attaches);
   REQUIRE(attaches == 2);
 }
@@ -146,6 +170,7 @@ TEST_CASE("JanusManager: a dead session found by check drops its handle", "[Janu
   monitor.Destroy();
   RestoreConfig();
 
+  g_info_reply.clear();
   INFO("attach requests: " << attaches);
   REQUIRE(attaches == 2);
 }

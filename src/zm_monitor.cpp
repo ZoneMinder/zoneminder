@@ -1298,8 +1298,8 @@ bool Monitor::connect() {
   // mis-interpret any slot whose actual format differs from the placeholder.
 
   // We set these here because otherwise the first fps calc is meaningless
-  last_fps_time = std::chrono::system_clock::now();
-  last_analysis_fps_time = std::chrono::system_clock::now();
+  last_fps_time = std::chrono::steady_clock::now();
+  last_analysis_fps_time = std::chrono::steady_clock::now();
   last_capture_image_count = 0;
   last_fps_report_count = 0;
   fps_reported = false;
@@ -2102,7 +2102,7 @@ void Monitor::CheckAction() {
 }
 
 void Monitor::UpdateFPS() {
-  SystemTimePoint now = std::chrono::system_clock::now();
+  TimePoint now = std::chrono::steady_clock::now();
   FPSeconds elapsed = now - last_fps_time;
 
   // If we are too fast, we get div by zero. This seems to happen in the case of audio packets.
@@ -2162,7 +2162,7 @@ void Monitor::UpdateFPS() {
 
 // Time spent connecting and priming is not capture time: count from here
 void Monitor::ResetFPSBaseline() {
-  last_fps_time = std::chrono::system_clock::now();
+  last_fps_time = std::chrono::steady_clock::now();
   last_capture_image_count = shared_data->image_count;
   last_motion_frame_count = motion_frame_count;
   last_camera_bytes = camera->Bytes();

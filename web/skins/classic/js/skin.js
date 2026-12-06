@@ -1202,6 +1202,18 @@ function stateStuff(action, runState, newState) {
     dataType: 'html',
     timeout: 0
   }).done(function(data) {
+    // A refused save renders its message in the returned console page. Show it
+    // in the modal rather than reloading, which would drop it.
+    var error = null;
+    if (data && data.indexOf('id="error"') !== -1) {
+      var doc = new DOMParser().parseFromString(String(data), 'text/html');
+      error = doc.getElementById('error');
+    }
+    if (error) {
+      $j('#pleasewait').addClass('hidden');
+      $j('#stateError').text(error.textContent || '').removeClass('hidden');
+      return;
+    }
     location.reload();
   }).fail(function(jqxhr, textStatus, error) {
     // Put the modal back so the user can see it failed and try again.

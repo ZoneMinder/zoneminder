@@ -2656,6 +2656,12 @@ function check_datetime($x) {
   return (date('Y-m-d H:i:s', strtotime($x)) == $x);
 }
 
+// A view switched off by an option cannot be the home view, or every login would
+// land on its error page.
+function homeViewDisabled($view) {
+  return ($view == 'map') and !(defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION);
+}
+
 function getHomeView() {
   global $user;
   global $skin;
@@ -2664,7 +2670,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist at '.$path);
       }
@@ -2677,7 +2683,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist at '.$path);
       }

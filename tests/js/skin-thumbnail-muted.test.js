@@ -57,6 +57,10 @@ function load(name, cookie, extras) {
     getCookie: (n) => (n === 'zmWatchMuted' ? cookie : null),
   }, extras);
   vm.createContext(globals);
+  // createGo2rtcStream() calls this helper
+  if (name === 'createGo2rtcStream') {
+    vm.runInContext(sliceFunction('go2rtcStreamName'), globals, {filename: 'skin.js'});
+  }
   vm.runInContext(sliceFunction(name), globals, {filename: 'skin.js'});
   return globals;
 }

@@ -5,7 +5,7 @@
 # Snapshots_Events) to the new Id before deleting the old event. If one of
 # those updates fails, deleting the old event drops the row the unmoved
 # related rows still reference. The old event must be kept unless every
-# update succeeded.
+# update succeeded, and the copy undone so the footage is not listed twice.
 #
 # Runs the whole script under -T with stubbed ZoneMinder modules. A failed
 # update is injected for one command, and the stub Event records deletion.
@@ -70,6 +70,9 @@ sub zmDbConnect { return 1; }
 sub zmDbDisconnect { return 1; }
 sub zmDbDo {
   my (\$sql, \$new_id, \$old_id) = \@_;
+  open(my \$log, '>>', '$dir/sql.log') or die \$!;
+  print \$log join(' ', \$sql, grep { defined } \$new_id, \$old_id), "\\n";
+  close(\$log);
   return undef if \$sql =~ /Events_Tags/ and -e \$fail_file;
   return 1;
 }
@@ -140,8 +143,13 @@ make_path("$storage/1/7");
 my ($status, $out) = run('renumber', 7);
 check('a failed related-row update keeps the old event',
   -e "$marker/deleted.7" ? 'deleted' : 'kept', 'kept');
-check('a failed related-row update still moves the event files',
-  -d "$storage/1/1007" ? 'moved' : "not moved: $out", 'moved');
+check('a failed related-row update puts the event files back',
+  (-d "$storage/1/7" and !-e "$storage/1/1007") ? 'restored' : "not restored: $out", 'restored');
+my $log = do { open(my $fh, '<', "$dir/sql.log") or die $!; local $/; <$fh> };
+check('the rows already moved are moved back',
+  scalar(() = $log =~ /^UPDATE (?:Frames|Stats|Event_Data) SET EventId=\? WHERE EventId=\? 7 1007$/mg), 3);
+check('the copied event row is removed',
+  $log =~ /^DELETE FROM Events WHERE Id=\? 1007$/m ? 'removed' : $log, 'removed');
 
 # With every update succeeding the old event is still deleted.
 unlink("$dir/fail");

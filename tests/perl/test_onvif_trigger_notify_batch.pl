@@ -28,10 +28,12 @@ my $notify_sub = $1;
 
 my @calls;
 sub handle_notification {
-  my ($zm, $id, $topic, $time, $source, $data) = @_;
-  push @calls, join('|', $id, $topic, $time,
+  my ($zm, $id, $topic, $time, $source, $data, $operation) = @_;
+  my $line = join('|', $id, $topic, $time,
     join(',', map { "$_=$source->{$_}" } sort keys %$source),
     join(',', map { "$_=$data->{$_}" } sort keys %$data));
+  $line .= "|op=$operation" if defined $operation;
+  push @calls, $line;
 }
 
 {
@@ -60,9 +62,10 @@ sub check {
 }
 
 sub message {
-  my ($topic, $time, $rule, $name, $value) = @_;
+  my ($topic, $time, $rule, $name, $value, $operation) = @_;
+  my $op = defined $operation ? qq{ PropertyOperation="$operation"} : '';
   return qq{<wsnt:NotificationMessage><wsnt:Topic Dialect="http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet">$topic</wsnt:Topic>}
-    .qq{<wsnt:Message><tt:Message UtcTime="$time"><tt:Source><tt:SimpleItem Name="Rule" Value="$rule"/></tt:Source>}
+    .qq{<wsnt:Message><tt:Message UtcTime="$time"$op><tt:Source><tt:SimpleItem Name="Rule" Value="$rule"/></tt:Source>}
     .qq{<tt:Data><tt:SimpleItem Name="$name" Value="$value"/></tt:Data></tt:Message></wsnt:Message></wsnt:NotificationMessage>};
 }
 
@@ -97,6 +100,10 @@ check('each message keeps its own topic, rule and data',
     message('tns1:RuleEngine/TamperDetector/Tamper', 'T2', 'MyTamper', 'IsTamper', 'false')),
   "4|tns1:RuleEngine/CellMotionDetector/Motion|T1|Rule=MyMotion|IsMotion=true\n"
   ."4|tns1:RuleEngine/TamperDetector/Tamper|T2|Rule=MyTamper|IsTamper=false");
+
+check('a Deleted message carries its operation to the handler',
+  notify(message('tns1:RuleEngine/CellMotionDetector/Motion', 'T3', 'MyMotion', 'State', 'false', 'Deleted')),
+  '4|tns1:RuleEngine/CellMotionDetector/Motion|T3|Rule=MyMotion|State=false|op=Deleted');
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

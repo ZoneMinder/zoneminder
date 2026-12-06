@@ -146,3 +146,34 @@ TEST_CASE("EventNameOnCloseSql escapes the event prefix") {
   REQUIRE(EventNameOnCloseSql("a\\", 7) ==
           "IF(Name='New Event', CONCAT(LEFT('a\\\\', 63), '7'), Name)");
 }
+
+TEST_CASE("EventNameOnCloseSql replaces bytes that are not UTF-8") {
+  // A trigger's text is not always UTF-8, and the database refuses the whole close query over it.
+  REQUIRE(EventNameOnCloseSql("Caf\xC3\xA9-", 12) ==
+          "IF(Name='New Event', CONCAT(LEFT('Caf\xC3\xA9-', 62), '12'), Name)");
+  REQUIRE(EventNameOnCloseSql("Caf\xE9-", 12) ==
+          "IF(Name='New Event', CONCAT(LEFT('Caf?-', 62), '12'), Name)");
+  REQUIRE(EventNameOnCloseSql("door \xE2\x82", 12) ==
+          "IF(Name='New Event', CONCAT(LEFT('door ?" "?', 62), '12'), Name)");
+}
+
+TEST_CASE("EventNotesUpdateSql") {
+  REQUIRE(EventNotesUpdateSql("Motion: Zone1", 12) ==
+          "UPDATE `Events` SET `Notes` = 'Motion: Zone1' WHERE `Id` = 12");
+  REQUIRE(EventNotesUpdateSql("Joe's door", 12) ==
+          "UPDATE `Events` SET `Notes` = 'Joe\\'s door' WHERE `Id` = 12");
+  REQUIRE(EventNotesUpdateSql("", 12) == "UPDATE `Events` SET `Notes` = '' WHERE `Id` = 12");
+
+  SECTION("valid UTF-8 is kept") {
+    REQUIRE(EventNotesUpdateSql("K\xC3\xBC" "che: \xF0\x9F\x98\x80", 12) ==
+            "UPDATE `Events` SET `Notes` = 'K\xC3\xBC" "che: \xF0\x9F\x98\x80' WHERE `Id` = 12");
+  }
+
+  SECTION("bytes that are not UTF-8 are replaced, as for the insert") {
+    // ISO-8859-1 text from a trigger, and text cut in the middle of a character
+    REQUIRE(EventNotesUpdateSql("Trigger: Caf\xE9", 12) ==
+            "UPDATE `Events` SET `Notes` = 'Trigger: Caf?' WHERE `Id` = 12");
+    REQUIRE(EventNotesUpdateSql("Trigger: ab\xE2\x82", 12) ==
+            "UPDATE `Events` SET `Notes` = 'Trigger: ab?" "?' WHERE `Id` = 12");
+  }
+}

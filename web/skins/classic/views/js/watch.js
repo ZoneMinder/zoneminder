@@ -704,9 +704,17 @@ function updatePresetLabels() {
 
 function changeControl(e) {
   const input = e.target;
+  // Where the slider goes back to if zmu could not apply the change
+  const previous = ('zmApplied' in input) ? input.zmApplied : input.defaultValue;
   $j.getJSON(zmAuth.appendTo(monitorUrl+'?request=v4l2_settings&mid='+monitorId+'&'+input.name+'='+input.value))
       .done(function(evt) {
+        if (evt.result == 'Error') {
+          alert(evt.message);
+          input.value = previous;
+          return;
+        }
         if (evt.result == 'Ok') {
+          input.zmApplied = input.value;
           evt.controls.forEach(function(control) {
             // zmu printed nothing, so nothing was applied; keep the slider where it is
             if (control.value === '') return;
@@ -812,8 +820,12 @@ function controlSetClicked() {
   console.log("Clicked");
   // Always reload: the modal is rendered for one monitor and the page can switch monitors.
   // Load the PTZ Preset modal into the DOM
-  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + monitorId))
+  const mid = monitorId;
+  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + mid))
       .done(function(data) {
+        // The page switched monitors while loading; its hidden mid and labels
+        // belong to the old monitor.
+        if (mid != monitorId) return;
         insertModalHtml('ctrlPresetModal', data.html);
         // The page's labels are those of the monitor it was loaded for; use this monitor's.
         labels = JSON.parse($j('#ctrlPresetForm').attr('data-labels') || '{}');

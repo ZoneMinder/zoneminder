@@ -342,9 +342,8 @@ function initPage() {
   function manageSaveConfirmModalBtns() {
     const href = '?view=zones&mid='+mid;
     document.getElementById('saveConfirmBtn').addEventListener('click', function onSaveConfirmClick(evt) {
-      document.getElementById('saveConfirmBtn').disabled = true; // prevent double click
       evt.preventDefault();
-      saveMonitorDataPrepare(document.getElementById('contentForm'), true, href);
+      saveMonitorDataPrepare(document.getElementById('contentForm'), true, href, this);
     });
 
     // Manage the Don't SAVE modal button
@@ -361,19 +360,29 @@ function initPage() {
 
   // Manage the SAVE Button
   document.getElementById("saveBtn").addEventListener("click", function onSaveClick(evt) {
-    saveMonitorDataPrepare(document.getElementById('contentForm'), true);
+    saveMonitorDataPrepare(document.getElementById('contentForm'), true, null, this);
   });
 
   // Manage the SAVE AND CLOSE Button - use AJAX instead of native form
   // submit so Chrome doesn't trigger its "save password" prompt.
   document.getElementById("saveAndCloseBtn").addEventListener("click", function onSaveAndCloseClick(evt) {
-    saveMonitorDataPrepare(document.getElementById('contentForm'), true, '?view=console');
+    saveMonitorDataPrepare(document.getElementById('contentForm'), true, '?view=console', this);
   });
 
   /*
   * href - Link to follow after saving
+  * saveButton - the button that started the save, held until the save is done
   */
-  function saveMonitorDataPrepare(form, formValidation, href = null) {
+  function saveMonitorDataPrepare(form, formValidation, href = null, saveButton = null) {
+    // A second click lands while the first name check or save is still in
+    // flight, and used to insert the monitor again.
+    if (saveButton && saveButton.disabled) return;
+    if (saveButton) saveButton.disabled = true;
+
+    function saveFailed() {
+      if (saveButton) saveButton.disabled = false;
+    }
+
     $j.getJSON(thisUrl, {
       request: "monitor",
       action: "validateName",
@@ -382,22 +391,31 @@ function initPage() {
     })
         .done(function(data) {
           if (data.response === false) {
+            saveFailed();
             alert(data.messageBadNameChars.replace(/~~/, '\r\n'));
           } else if (data.result === 'Error') {
+            saveFailed();
             alert(data.message);
           } else {
             const successfulFormValidation = (formValidation) ? validateForm(form) : true;
             if (successfulFormValidation) {
+              let request;
               if (!href || href === '') {
-                saveMonitorData();
+                request = saveMonitorData();
               } else {
                 $j('#contentButtons').hide();
-                saveMonitorData(href);
+                request = saveMonitorData(href);
               }
+              if (request && request.always) request.always(saveFailed);
+            } else {
+              saveFailed();
             }
           }
         })
-        .fail(logAjaxFail);
+        .fail(function() {
+          saveFailed();
+          logAjaxFail.apply(this, arguments);
+        });
   }
 
   const form = document.getElementById('contentForm');
@@ -631,7 +649,7 @@ function saveMonitorData(href = '') {
   const form_data = $j("#contentForm").serializeArray();
   alertBlock.fadeIn({duration: 'fast'});
   form_data.push({name: "action", value: "save"});
-  $j.ajax({
+  const request = $j.ajax({
     type: "POST",
     url: "?view=monitor",
     data: form_data,
@@ -662,6 +680,7 @@ function saveMonitorData(href = '') {
     }
   });
   $j('#saveConfirm').modal('hide');
+  return request;
 }
 
 function ll2dms() {

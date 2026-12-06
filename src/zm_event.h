@@ -106,6 +106,11 @@ inline int EventNamePrefixLength(uint64_t id) {
 // expanded from the monitor's EventPrefix, so it can hold quotes, and it is escaped for the query.
 std::string EventNameOnCloseSql(const std::string &prefix, uint64_t id);
 
+// The UPDATE that stores an event's notes. They hold the trigger's cause and text and the camera's
+// ONVIF notes, which can be bytes the database refuses unless they are replaced first, as they are
+// for the insert.
+std::string EventNotesUpdateSql(const std::string &notes, uint64_t id);
+
 inline bool EventCountsFrameStats(SystemTimePoint timestamp, SystemTimePoint boundary) {
   return boundary == SystemTimePoint() or timestamp >= boundary;
 }

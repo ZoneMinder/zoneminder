@@ -37,7 +37,7 @@ class UserPreferenceController extends AppController {
   private function assertOwned($id) {
     global $user;
     if (!$user) return;
-    if ($user->System() == 'Edit') return;
+    if ($user->canEdit('System')) return;
     $row = $this->UserPreference->find('first', array(
       'conditions' => array('UserPreference.'.$this->UserPreference->primaryKey => $id)
     ));
@@ -61,7 +61,7 @@ class UserPreferenceController extends AppController {
     }
 
     global $user;
-    if ($user and ($user->System() != 'Edit')) {
+    if ($user and (!$user->canEdit('System'))) {
       $conditions['UserPreference.UserId'] = $user->Id();
     }
 
@@ -172,13 +172,20 @@ class UserPreferenceController extends AppController {
 			if (!is_array($data)) {
 				throw new BadRequestException(__('UserPreference must be an object'));
 			}
-			// The row is the one in the URL, whatever Id the body names.
-			$data['Id'] = $id;
-			global $user;
-			if ($user and ($user->System() != 'Edit')) {
-				$data['UserId'] = $user->Id();
+			// Save a row built here: Cake's set() takes a nested UserPreference entry
+			// in place of the flat keys, so one left in the body would replace the Id
+			// and UserId set here and write somebody else's row.
+			$row = array();
+			foreach (array('UserId', 'Name', 'Value') as $field) {
+				if (array_key_exists($field, $data)) $row[$field] = $data[$field];
 			}
-			if ($this->UserPreference->save($data)) {
+			// The row is the one in the URL, whatever Id the body names.
+			$row['Id'] = $id;
+			global $user;
+			if ($user and (!$user->canEdit('System'))) {
+				$row['UserId'] = $user->Id();
+			}
+			if ($this->UserPreference->save($row)) {
 				$message = 'Saved';
 			} else {
 				$this->response->statusCode(400);

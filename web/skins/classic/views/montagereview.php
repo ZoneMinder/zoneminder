@@ -73,11 +73,13 @@ if ($preference) {
   foreach (explode(',', $preference->Value()) as $id) {
     if (isset($monitors_by_id[$id])) {
       $sorted_monitors[] = $monitors_by_id[$id];
+      unset($monitors_by_id[$id]);
     } else {
       ZM\Debug("Ordered monitor not found in monitorsById $id");
     }
   }
-  if (count($sorted_monitors)) $displayMonitors = $sorted_monitors;
+  // A monitor the saved order does not list (added since) goes after the listed ones.
+  if (count($sorted_monitors)) $displayMonitors = array_merge($sorted_monitors, array_values($monitors_by_id));
 }
 
 $liveMode = 0; // default to live

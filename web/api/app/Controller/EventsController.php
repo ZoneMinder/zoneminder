@@ -305,6 +305,14 @@ class EventsController extends AppController {
     $this->Paginator->settings = $settings;
     if ($this->request->query('limit') or $this->request->query('page')) {
       $this->requireScalarSort();
+      // Paginator replaces this order with the bare request sort, so keep the sort from
+      // hiding the Id tiebreak that stops tied events repeating across pages.
+      if (isset($this->Paginator->settings['order'])) {
+        if (!isset($this->Paginator->settings['order']['Event.Id'])) {
+          $this->Paginator->settings['order']['Event.Id'] = 'asc';
+        }
+        unset($this->request->query['sort'], $this->request->query['direction']);
+      }
       $events = $this->Paginator->paginate('Event');
     } else {
       $events = $this->Event->find('all', $settings);
@@ -627,6 +635,11 @@ class EventsController extends AppController {
     } 
     array_push($conditions, array("StartDateTime >= DATE_SUB(NOW(), $interval_sql)"));
     array_push($conditions, $this->viewableMonitorCondition('Event.MonitorId'));
+    # The monitor list and the web console leave out deleted monitors, so their
+    # events are not counted here either.
+    # A subquery rather than a join: the named filter writes bare column names, and
+    # Name, StorageId and others exist on Monitors too, so a join makes them ambiguous.
+    array_push($conditions, array('Event.MonitorId IN (SELECT Id FROM Monitors WHERE Deleted = 0)'));
     $query = $this->Event->find('all', array(
       'fields' => array('MonitorId', 'COUNT(*) AS Count'),
       'conditions' => $conditions,

@@ -39,7 +39,8 @@ sub run_zmtrigger {
   my $dir = tempdir(CLEANUP => 1);
   make_path("$dir/lib/ZoneMinder/Trigger/Channel");
 
-  open(my $in, '<', "$repo/scripts/zmtrigger.pl.in") or die "Can't read zmtrigger.pl.in: $!";
+  my $src_path = $ENV{ZMT_SRC} // "$repo/scripts/zmtrigger.pl.in";
+  open(my $in, '<', $src_path) or die "Can't read $src_path: $!";
   my $src = do { local $/; <$in> };
   close($in);
   $src =~ s/^#!.*\n//;

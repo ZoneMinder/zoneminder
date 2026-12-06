@@ -1,7 +1,7 @@
 <?php
 // The API monitor view returns the camera credentials (User, Pass, ONVIF_Username,
-// ONVIF_Password and the user:pass@ part of Host, Path, SecondPath, ONVIF_URL and
-// ControlAddress)
+// ONVIF_Password, ControlDevice and the user:pass@ part of Host, Path, SecondPath,
+// ONVIF_URL and ControlAddress)
 // only to a user who can edit that monitor.
 // Run as: php tests/php/test_api_monitors_hide_credentials.php [root]
 
@@ -56,6 +56,7 @@ $row = array(
   'Host' => 'root:s3cret@cam.example', 'Path' => 'rtsp://admin:hunter2@10.0.0.9:554/live?x=a@b',
   'SecondPath' => 'rtsp://u:p@10.0.0.9/sub', 'ONVIF_URL' => 'http://o:q@10.0.0.9/onvif',
   'ControlAddress' => 'user:pw@192.168.1.5:80',
+  'ControlDevice' => 'usr=admin&pwd=hunter2',
 );
 
 class FakeModel {
@@ -95,9 +96,11 @@ foreach (array(false, true) as $canEdit) {
   check("$who gets no credentials in SecondPath", $m['SecondPath'], 'rtsp://10.0.0.9/sub');
   check("$who gets no credentials in ONVIF_URL", $m['ONVIF_URL'], 'http://10.0.0.9/onvif');
   check("$who gets no credentials in ControlAddress", $m['ControlAddress'], '192.168.1.5:80');
+  check("$who gets no ControlDevice", $m['ControlDevice'], '');
   check("$who still gets the name", $m['Name'], 'Porch');
 }
 check('credential columns include ControlAddress', in_array('ControlAddress', (new FakeCtlColumns())->credentialColumns(), true), true);
+check('credential columns include ControlDevice', in_array('ControlDevice', (new FakeCtlColumns())->credentialColumns(), true), true);
 
 // A raw / or # in a password does not leave it in the row
 ZM\Monitor::$canEdit = false;
@@ -111,5 +114,11 @@ check('a / in the Path password is hidden', $m['Path'], 'rtsp://10.0.0.9:554/liv
 check('a # in the SecondPath password is hidden', $m['SecondPath'], 'rtsp://10.0.0.9/sub');
 check('a / in the ControlAddress password is hidden', $m['ControlAddress'], '192.168.1.5:80');
 check('a user name alone is still hidden', $m['Host'], 'cam.example');
+check('a usr=...&pwd=... ControlDevice is hidden', $m['ControlDevice'], '');
+$c = new FakeCtl();
+$c->Monitor = new FakeModel();
+$c->Monitor->row = array_merge($row, array('ControlDevice' => 'admin:hunter2'));
+$c->view(7);
+check('a user:pass ControlDevice is hidden', $c->out['monitor']['Monitor']['ControlDevice'], '');
 unlink($empty);
 exit($failures ? 1 : 0);

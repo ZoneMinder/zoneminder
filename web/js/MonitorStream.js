@@ -17,6 +17,28 @@ function streamErrorIsFatal(reason) {
   return reason == 'no_socket';
 }
 
+/* The Scale select can hold fit_to_width or a maximum size such as 640px.
+ * Turn either into a size in pixels, like the watch view does.
+ */
+function monitorStreamIsNamedScale(scale) {
+  return (scale == 'fit_to_width') || /^\d+px$/.test(scale);
+}
+
+function monitorStreamNamedScaleSize(scale, baseWidth, baseHeight, fit) {
+  let width;
+  if (scale == 'fit_to_width') {
+    width = fit.width;
+  } else if (baseWidth / baseHeight > 1) {
+    width = Math.min(parseInt(scale), fit.width);
+  } else {
+    width = Math.min(parseInt(scale), fit.height) * baseWidth / baseHeight;
+  }
+  return {
+    width: Math.round(width),
+    height: Math.round(width * baseHeight / baseWidth)
+  };
+}
+
 function MonitorStream(monitorData) {
   this.id = monitorData.id;
   this.name = monitorData.name;
@@ -371,6 +393,15 @@ function MonitorStream(monitorData) {
       return;
     }
 
+    if (monitorStreamIsNamedScale(newscale)) {
+      const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
+      if (fit) {
+        const size = monitorStreamNamedScaleSize(newscale, this.width, this.height, fit);
+        width = size.width+'px';
+        height = size.height+'px';
+      }
+    }
+
     if (((newscale == '0') || (newscale == 0) || (newscale=='auto')) && (width=='auto' || !width)) {
       if (!this.bottomElement) {
         if (param.scaleImg) {
@@ -455,6 +486,15 @@ function MonitorStream(monitorData) {
       return;
     }
     const stream_frame = $j('#monitor'+this.id);
+    if (monitorStreamIsNamedScale(newscale)) {
+      const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
+      if (fit) {
+        const size = monitorStreamNamedScaleSize(newscale, this.width, this.height, fit);
+        newscale = Math.round(size.width / this.width * 100);
+      } else {
+        newscale = 100;
+      }
+    }
     if (!newscale) {
       newscale = parseInt(100*parseInt(stream_frame.width())/this.width);
     }
@@ -916,6 +956,9 @@ function MonitorStream(monitorData) {
     // A pending reconnect would otherwise start a new zms on the stopped stream.
     this.authRefreshTimer = clearTimeout(this.authRefreshTimer);
     this.mediaStream = this.audioTrack = this.videoTrack = null;
+    this.audioPossible = false;
+    // The montage toolbar control follows what is still playing
+    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     if (-1 !== this.activePlayer.indexOf('zms')) {
       // Icon: My current thought is to just tell zms to stop. Don't go to single.
@@ -975,6 +1018,9 @@ function MonitorStream(monitorData) {
       stream.srcObject = null;
     }
     this.mediaStream = this.audioTrack = this.videoTrack = null;
+    this.audioPossible = false;
+    // The montage toolbar control follows what is still playing
+    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     // ZMS MJPEG uses <img>, which doesn't implement pause() or load()
     stream.pause?.();
@@ -1147,6 +1193,7 @@ function MonitorStream(monitorData) {
     console.log('play');
     if ((this.activePlayer) && (-1 !== this.activePlayer.indexOf('go2rtc'))) {
       this.element.play(); // go2rtc player will handle mute
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     } else if ((this.activePlayer) && (-1 !== this.activePlayer.indexOf('rtsp2web'))) {
       /* HLS does not have "src", WebRTC and MSE have "src" */
@@ -1158,6 +1205,7 @@ function MonitorStream(monitorData) {
           console.warn(er);
         }
       });
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     } else if ((-1 !== this.activePlayer.indexOf('zms')) && this.connKey) {
       this.streamCommand(CMD_PLAY);
@@ -1167,6 +1215,7 @@ function MonitorStream(monitorData) {
       } else {
         console.log('The "Play" method cannot be called on the element', this.element);
       }
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     }
     if (this.audioMotion && this.audioMotion.init) this.audioMotion.init();
@@ -1539,7 +1588,7 @@ function MonitorStream(monitorData) {
             if (this.onplay) this.onplay();
           } // end if paused or delayed
 
-          if ((this.status.scale !== undefined) && (this.status.scale !== undefined) && (this.status.scale != this.scale)) {
+          if ((this.status.scale !== undefined) && !monitorStreamIsNamedScale(this.scale) && (this.status.scale != this.scale)) {
             if (this.status.scale != 0) {
               console.log("Stream not scaled, re-applying want:", this.scale, "current:", this.status.scale);
               this.streamCommand({command: CMD_SCALE, scale: this.scale});

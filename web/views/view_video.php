@@ -86,11 +86,16 @@ if ($Event && !$errorText) {
   }
   if ($shouldUseMp4Fallback) {
     $dir = $Event->Path();
-    // Look for the final renamed mp4 first, then incomplete
-    $candidates = glob($dir.'/'.$Event->Id().'-video.*.mp4');
-    if (!$candidates) $candidates = glob($dir.'/incomplete.*.mp4');
-    if ($candidates) {
-      $path = $candidates[0];
+    // Look for the final renamed recording first, then incomplete, in any
+    // container a monitor can record
+    foreach (array($Event->Id().'-video', 'incomplete') as $name) {
+      foreach (array('mp4', 'mkv', 'webm') as $extension) {
+        $candidates = glob($dir.'/'.$name.'.*.'.$extension);
+        if ($candidates) {
+          $path = $candidates[0];
+          break 2;
+        }
+      }
     }
   }
 }

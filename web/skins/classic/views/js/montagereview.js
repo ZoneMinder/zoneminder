@@ -1104,7 +1104,12 @@ function clicknav(minSecs, maxSecs, live) {// we use the current time if we can
   var currentStr = "";
   if ( minSecs > 0 ) {
     if ( maxSecs > now ) {
+      // Slide the whole window back instead of shrinking it, as the timeline
+      // does. Shift the playhead with it so it stays at the same position.
+      var shift = maxSecs - now;
       maxSecs = parseInt(now);
+      minSecs -= shift;
+      currentTimeSecs -= shift;
     }
     maxStr = "&maxTime=" + secs2inputstr(maxSecs);
     minStr = "&minTime=" + secs2inputstr(minSecs);

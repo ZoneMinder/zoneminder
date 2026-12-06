@@ -85,7 +85,11 @@ if ( count($selected_monitor_ids) ) {
   $eventsSql .= ' AND MonitorId IN ('.implode(',', array_map('intval', $selected_monitor_ids)).')';
 }
 if ( isset($minTime) && isset($maxTime) ) {
-  $eventsSql .= " AND (EndDateTime IS NULL OR EndDateTime > '" . $minTime . "') AND StartDateTime < '" . $maxTime . "'";
+  // A missing EndDateTime ends at StartDateTime + Length, as the events list,
+  // montage review and timeline range compute it. With no Length it ends at
+  // StartDateTime, so an orphan left by a crash does not match later windows.
+  $eventsSql .= " AND COALESCE(EndDateTime, DATE_ADD(StartDateTime, INTERVAL FLOOR(COALESCE(Length, 0)) SECOND)) > '" . $minTime . "'
+    AND StartDateTime < '" . $maxTime . "'";
 }
 $eventsSql .= ' ORDER BY Id ASC';
 
@@ -103,9 +107,14 @@ while ( $event = $result->fetch(PDO::FETCH_ASSOC) ) {
   if ( count($EventsByMonitor[$event['MonitorId']]['Events']) ) {
     $last_event = end($EventsByMonitor[$event['MonitorId']]['Events']);
 #Debug(print_r($last_event,true));
-    // An event still recording has no end to measure a gap from
-    if ( $last_event->EndTimeSecs() !== null ) {
-      $gap = $event['StartTimeSecs'] - $last_event->EndTimeSecs();
+    // A missing EndDateTime falls back to StartDateTime + Length when Length
+    // is known; only an event with neither has no end to measure a gap from.
+    // EndTimeSecs is the query column, so it is null without an end.
+    $lastEndSecs = $last_event->EndTimeSecs();
+    if ( !$lastEndSecs and (float)($last_event->{'Length'} ?? 0) > 0 )
+      $lastEndSecs = $last_event->StartDateTimeSecs() + (int)floor((float)$last_event->{'Length'});
+    if ( $lastEndSecs ) {
+      $gap = $event['StartTimeSecs'] - $lastEndSecs;
       if ( $EventsByMonitor[$event['MonitorId']]['MinGap'] === null or $gap < $EventsByMonitor[$event['MonitorId']]['MinGap'] )
         $EventsByMonitor[$event['MonitorId']]['MinGap'] = $gap;
       if ( $EventsByMonitor[$event['MonitorId']]['MaxGap'] === null or $gap > $EventsByMonitor[$event['MonitorId']]['MaxGap'] )

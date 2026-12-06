@@ -18,7 +18,7 @@ class StorageController extends AppController {
   public function beforeFilter() {
     parent::beforeFilter();
     global $user;
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if ( !$canView ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -38,7 +38,7 @@ class StorageController extends AppController {
       $this->FilterComponent = $this->Components->load('Filter');
       global $user;
       $fields = array_keys($this->Storage->schema());
-      if ($user && $user->System() != 'Edit') {
+      if ($user && !$user->canEdit('System')) {
         $fields = array_values(array_diff($fields, array('Url')));
       }
       $conditions = $this->FilterComponent->buildFilter($named_params, $fields);
@@ -107,7 +107,7 @@ class StorageController extends AppController {
     }
 
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if ( !$canEdit ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -142,7 +142,7 @@ class StorageController extends AppController {
     $this->Storage->id = $id;
 
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if ( !$canEdit ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -177,7 +177,7 @@ class StorageController extends AppController {
  */
   public function delete($id = null) {
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if ( !$canEdit ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;

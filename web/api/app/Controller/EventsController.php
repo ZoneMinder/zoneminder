@@ -232,6 +232,7 @@ class EventsController extends AppController {
         ),
       );
       $settings['contain'][] = 'Group';
+      $settings['group'] = 'Event.Id';
     }
     if ($tag_filter_value !== null) {
       #$settings['contain'][] = 'Tag';

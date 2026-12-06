@@ -43,7 +43,10 @@ if ( isset($_REQUEST['id']) ) {
   if ( ($action == 'save') ) {
     if ( canEdit('Events') or $snapshot->CreatedBy() == $user->Id() ) {
 
-      $changes = $snapshot->changes(isset($_REQUEST['snapshot']) && is_array($_REQUEST['snapshot']) ? $_REQUEST['snapshot'] : array());
+      $posted = isset($_REQUEST['snapshot']) && is_array($_REQUEST['snapshot']) ? $_REQUEST['snapshot'] : array();
+      // The row written is the one named by the request's id, which was checked above
+      unset($posted['Id']);
+      $changes = $snapshot->changes($posted);
       if ( count($changes) ) {
         $snapshot->save($changes);
         ZM\AuditAction('update', 'snapshot', $snapshot->Id(), 'Changed: '.implode(', ', array_keys($changes)));

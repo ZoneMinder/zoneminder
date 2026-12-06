@@ -58,6 +58,11 @@ class Zone extends AppModel {
         'rule'       => 'validCoords',
         'message'    => 'Zone Coords must be at least 3 points written x,y x,y x,y',
       ),
+      // Zones.NumCoords is a tinyint unsigned.
+      'count' => array(
+        'rule'       => 'maxCoords',
+        'message'    => 'Zone Coords can have at most 255 points',
+      ),
     ),
     'Name' => array(
        'required' => array(
@@ -92,6 +97,14 @@ class Zone extends AppModel {
     }
     $number = '-?\d+(?:\.\d+)?';
     return (bool)preg_match('/^\s*'.$number.','.$number.'(?:\s+'.$number.','.$number.'){2,}\s*$/', $value);
+  }
+
+  public function maxCoords($check) {
+    $value = reset($check);
+    if (!is_string($value) or trim($value) === '') {
+      return true;
+    }
+    return count(preg_split('/\s+/', trim($value))) <= 255;
   }
 
   // zmc reads coordinates with a decimal point as percentages and the rest as pixels, whatever

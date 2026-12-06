@@ -704,9 +704,17 @@ function updatePresetLabels() {
 
 function changeControl(e) {
   const input = e.target;
+  // Where the slider goes back to if zmu could not apply the change
+  const previous = ('zmApplied' in input) ? input.zmApplied : input.defaultValue;
   $j.getJSON(zmAuth.appendTo(monitorUrl+'?request=v4l2_settings&mid='+monitorId+'&'+input.name+'='+input.value))
       .done(function(evt) {
+        if (evt.result == 'Error') {
+          alert(evt.message);
+          input.value = previous;
+          return;
+        }
         if (evt.result == 'Ok') {
+          input.zmApplied = input.value;
           evt.controls.forEach(function(control) {
             // zmu printed nothing, so nothing was applied; keep the slider where it is
             if (control.value === '') return;

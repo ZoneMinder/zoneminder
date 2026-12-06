@@ -536,6 +536,7 @@ class MonitorsController extends AppController {
     // Logged without the credentials.
     ZM\Debug("Command: $shellcmd output: ".implode(PHP_EOL, $output)." rc: $rc");
     if ($rc) {
+      $this->response->statusCode(500);
       $this->set(array(
         'status'=>'false',
         'code' => $rc,

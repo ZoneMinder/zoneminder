@@ -82,6 +82,7 @@ struct FakeV4L2 {
   int queued = 0;
   int fail_input = -1;
   bool fail_enum_std = false;
+  int last_fd = -1;  // the descriptor the driver was last asked about
   unsigned fmt_width = 64;
 };
 FakeV4L2 g_fake;
@@ -100,6 +101,7 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     errno = ENOTTY;
     return -1;
   }
+  g_fake.last_fd = fd;
 
   switch (static_cast<uint32_t>(request)) {
   case VIDIOC_QUERYCAP: {
@@ -373,12 +375,13 @@ TEST_CASE("LocalCamera::GetCurrentSettings closes the device when a query fails"
 
   REQUIRE_FALSE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, true));
 
-  const int fd = LocalCamera::vid_fd;
+  // The device was opened and is closed again, and the static does not keep its number
+  const int fd = g_fake.last_fd;
   REQUIRE(fd >= 0);
   errno = 0;
   REQUIRE(fcntl(fd, F_GETFD) == -1);
   REQUIRE(errno == EBADF);
-  LocalCamera::vid_fd = -1;
+  REQUIRE(LocalCamera::vid_fd == -1);
 }
 
 TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts", "[local_camera]") {

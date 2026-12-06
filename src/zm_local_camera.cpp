@@ -1029,6 +1029,7 @@ bool LocalCamera::GetCurrentSettings(
         }
         if (!device.empty()) {
           close(vid_fd);
+          vid_fd = -1;
           return false;
         }
       }
@@ -1092,6 +1093,7 @@ bool LocalCamera::GetCurrentSettings(
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
             // Why return? Why not continue trying other things?
             close(vid_fd);
+            vid_fd = -1;
             return false;
           }
         }
@@ -1120,6 +1122,7 @@ bool LocalCamera::GetCurrentSettings(
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
             close(vid_fd);
+            vid_fd = -1;
             return false;
           }
         }
@@ -1213,6 +1216,7 @@ bool LocalCamera::GetCurrentSettings(
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
           close(vid_fd);
+          vid_fd = -1;
           return false;
         }
       } while ( inputIndex++ >= 0 );
@@ -1235,6 +1239,7 @@ bool LocalCamera::GetCurrentSettings(
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
           close(vid_fd);
+          vid_fd = -1;
           return false;
         }
 
@@ -1245,6 +1250,7 @@ bool LocalCamera::GetCurrentSettings(
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
           close(vid_fd);
+          vid_fd = -1;
           return false;
         }
 
@@ -1286,6 +1292,7 @@ bool LocalCamera::GetCurrentSettings(
     }
 
     close(vid_fd);
+    vid_fd = -1;
     if (!device.empty()) {
       break;
     }

@@ -1,11 +1,11 @@
 #!/usr/bin/perl
 #
-# ZoneMinder::Control::FOSCAMR2C creates its user agent with MyAgent->new and
+# ZoneMinder::Control::FOSCAMR2C created its own user agent and
 # never set a timeout, so a camera that accepts the TCP connection but stops
 # answering made sendCmd's request wait LWP's 180 second default, while its
 # parent FoscamHD and the other control modules cap requests at HTTP_TIMEOUT.
 #
-# The test replaces MyAgent->new to record how open() builds the agent.
+# The test replaces LWP::UserAgent->new to record how open() builds the agent.
 #
 # Run as: perl tests/perl/test_foscamr2c_http_timeout.pl
 #
@@ -69,10 +69,11 @@ sub agent { return 1 }
 
 package main;
 
+require LWP::UserAgent;
 my @new_args;
 {
   no warnings ('redefine', 'once');
-  local *MyAgent::new = sub {
+  local *LWP::UserAgent::new = sub {
     my ($class, %args) = @_;
     push @new_args, { %args };
     return bless { args => { %args } }, 'FakeUA';

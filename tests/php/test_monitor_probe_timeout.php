@@ -84,6 +84,14 @@ namespace {
   }
   eval($fn);
 
+  // wget() is the probe's other fetch path; run it with exec() recorded
+  $wgetStart = strpos($src, 'function wget(');
+  $wgetEnd = strpos($src, "\nfunction ", $wgetStart);
+  $wgetFn = substr($src, $wgetStart, $wgetEnd - $wgetStart);
+  $wgetFn = preg_replace('/\bexec\s*\(/', 'probe_exec(', $wgetFn);
+  function probe_exec($cmd, &$output, &$code) { $GLOBALS['wget_command'] = $cmd; $output = array('x'); $code = 0; }
+  eval($wgetFn);
+
   function reset_probe($exec_results) {
     $GLOBALS['probe_handles'] = 0;
     $GLOBALS['probe_options'] = array();
@@ -114,6 +122,10 @@ namespace {
   check_bounded($GLOBALS['probe_options'][2], 'the retry request');
   check('the retry request still skips verification', $GLOBALS['probe_options'][2][CURLOPT_SSL_VERIFYPEER], false);
   check('the retry request still skips the host check', $GLOBALS['probe_options'][2][CURLOPT_SSL_VERIFYHOST], 0);
+
+  wget('GET', 'http://192.0.2.1/', 'u', 'p');
+  check('wget has a timeout', (bool)preg_match('/ --timeout=([1-9]\d?) /', $GLOBALS['wget_command'], $m) && $m[1] <= 30, true);
+  check('wget does not retry', strpos($GLOBALS['wget_command'], '--tries=1') !== false, true);
 
   echo "\n".($failures ? "$failures failed" : 'all passed')."\n";
   exit($failures ? 1 : 0);

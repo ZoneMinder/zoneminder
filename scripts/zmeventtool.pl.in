@@ -150,17 +150,23 @@ foreach my $event_id (@ARGV) {
     die "New path same as old path $old_path == $new_path!\n" if $old_path eq $new_path;
     Debug("Renaming event from $old_path to $new_path");
     rename($old_path, $new_path) or die "Failed to rename $old_path to $new_path\n";
-    my @updates = (
-      zmDbDo('UPDATE Frames SET EventId=? WHERE EventId=?', $new_id, $event_id),
-      zmDbDo('UPDATE Stats SET EventId=? WHERE EventId=?', $new_id, $event_id),
-      zmDbDo('UPDATE Event_Data SET EventId=? WHERE EventId=?', $new_id, $event_id),
-      zmDbDo('UPDATE Events_Tags SET EventId=? WHERE EventId=?', $new_id, $event_id),
-      zmDbDo('UPDATE Snapshots_Events SET EventId=? WHERE EventId=?', $new_id, $event_id),
-    );
-    if ( grep { !defined } @updates ) {
-      Warning("Not deleting event $event_id because not all related rows moved to $new_id");
-    } else {
+    my @tables = qw(Frames Stats Event_Data Events_Tags Snapshots_Events);
+    my @moved;
+    foreach my $table (@tables) {
+      last if !defined zmDbDo("UPDATE $table SET EventId=? WHERE EventId=?", $new_id, $event_id);
+      push @moved, $table;
+    }
+    if (@moved == @tables) {
       $event->delete();
+    } else {
+      # Put everything back, or the same footage is left in two events
+      my @stuck = grep { !defined zmDbDo("UPDATE $_ SET EventId=? WHERE EventId=?", $event_id, $new_id) } @moved;
+      if (!@stuck and rename($new_path, $old_path)) {
+        zmDbDo('DELETE FROM Events WHERE Id=?', $new_id);
+        Warning("Event $event_id was not renumbered because not all related rows could be moved");
+      } else {
+        Error("Renumbering event $event_id to $new_id failed part way and could not be undone, keeping both");
+      }
     }
   }
 }

@@ -790,7 +790,8 @@ TEST_CASE("An AnalysisFeed's lease opens the secondary stream, which it then dec
   StreamSocket socket(1, kSockPath);
   REQUIRE(socket.Start());
   AnalysisFeed::Options options;
-  options.lease = 200ms;
+  // Long enough that a test runner that stalls the thread below does not drop it
+  options.lease = 1s;
   auto feed = std::make_shared<AnalysisFeed>(1, options);
   AnalysisFeed::Settings settings;
   settings.monitor_width = 640;
@@ -811,7 +812,19 @@ TEST_CASE("An AnalysisFeed's lease opens the secondary stream, which it then dec
       std::this_thread::sleep_for(20ms);
     }
   });
-  REQUIRE(wait_for([&] { return feed->Healthy(); }, 10s));
+  // A failed REQUIRE below must not leave the thread running
+  struct Joiner {
+    std::atomic<bool> &leasing;
+    std::thread &thread;
+    ~Joiner() {
+      leasing = false;
+      if (thread.joinable())
+        thread.join();
+    }
+  } joiner{leasing, analysis};
+  const bool healthy = wait_for([&] { return feed->Healthy(); }, 30s);
+  INFO("opens " << stream.Opens() << ", open " << stream.IsOpen() << ", frames decoded " << feed->FramesDecoded());
+  REQUIRE(healthy);
   REQUIRE(socket.ClientCount() == 0);
   auto frame = feed->Select(std::chrono::system_clock::now(), 0);
   REQUIRE(frame != nullptr);

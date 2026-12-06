@@ -273,6 +273,22 @@ function DeleteRole() {
   getDelConfirmModal('ConfirmDeleteRole', 'ConfirmDeleteRoleTitle', 'roleForm');
 }
 
+// The Dataset filter only hides the rows of the other datasets. A class marked
+// before the filter stays checked but invisible, so Delete would submit it too.
+// Clear the marks on the rows being hidden and re-evaluate Delete against what
+// is still shown.
+function filterAiClassesByDataset(datasetId) {
+  $j('#contentTable tbody tr').each(function() {
+    const $row = $j(this);
+    const visible = (datasetId === '') || ($row.data('dataset-id') == datasetId);
+    $row.toggle(visible);
+    if (!visible) {
+      $row.find('input[name="markIds[]"]').prop('checked', false);
+    }
+  });
+  updateDeleteButton(document.forms.classesForm, 'markIds[]');
+}
+
 function initPage() {
   const NewStorageBtn = $j('#NewStorageBtn');
   const NewServerBtn = $j('#NewServerBtn');
@@ -294,21 +310,7 @@ function initPage() {
 
   // Dataset filter functionality for AI Classes tab
   $j('#datasetFilter').change(function() {
-    var datasetId = $j(this).val();
-    var $rows = $j('#contentTable tbody tr');
-    if (datasetId === '') {
-      $rows.show();
-    } else {
-      $rows.each(function() {
-        var $row = $j(this);
-        var rowDatasetId = $row.data('dataset-id');
-        if (rowDatasetId == datasetId) {
-          $row.show();
-        } else {
-          $row.hide();
-        }
-      });
-    }
+    filterAiClassesByDataset($j(this).val());
   });
 
   $j('.bootstraptable').bootstrapTable({icons: icons}).show();

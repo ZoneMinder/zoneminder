@@ -101,7 +101,10 @@ sub module_methods {
 sub flag {
   my ($row, $name) = @_;
   return '' if !$row or !defined $row->{$name};
-  return $row->{$name};
+  # The seed values are split on commas, so some keep a leading space, and the string " 0" is true.
+  my $value = $row->{$name};
+  $value =~ s/^\s+|\s+$//g;
+  return $value =~ /^-?\d+$/ ? $value + 0 : $value;
 }
 
 sub missing_methods {
@@ -156,6 +159,17 @@ foreach my $row (@rows) {
   my $methods = module_methods($protocol);
   check_move_mode($name, $row, $methods, 'CanMoveRel', 'moveRel') if !$allowed{"$name/CanMoveRel"};
   check_move_mode($name, $row, $methods, 'CanMoveCon', 'moveCon') if !$allowed{"$name/CanMoveCon"};
+  # The mode the web ui picks for the direction buttons: Con, then Rel, then Abs (Control::commands()).
+  if (flag($row, 'CanMove')) {
+    my ($mode, $prefix) = flag($row, 'CanMoveCon') ? ('CanMoveCon', 'moveCon')
+      : flag($row, 'CanMoveRel') ? ('CanMoveRel', 'moveRel')
+      : flag($row, 'CanMoveAbs') ? ('CanMoveAbs', 'moveAbs') : ();
+    if ($mode and !$allowed{"$name/move"}) {
+      my @wanted = map { $prefix.$_ } @move_directions;
+      check("$name direction buttons use $prefix and the module implements it",
+        missing_methods($methods, @wanted), '');
+    }
+  }
   foreach my $capability (sort keys %buttons) {
     next if !flag($row, $capability) or $allowed{"$name/$capability"};
     check("$name $capability commands are implemented",

@@ -15,11 +15,6 @@ UPDATE `Controls` SET `CanMoveRel` = 0
      OR (`Name` = 'ONVIF' AND `Protocol` = 'ONVIF')
      OR (`Name` = 'Maginon Supra IPC' AND `Protocol` = 'MaginonIPC');
 
-UPDATE `Controls` SET `CanMoveRel` = 0, `CanAutoZoom` = 0, `CanAutoFocus` = 0, `CanAutoIris` = 0, `CanAutoWhite` = 0
-  WHERE (`Name` = 'Wanscam HW0025' AND `Protocol` = 'WanscamHW0025')
-     OR (`Name` = 'IPCC 7210W' AND `Protocol` = 'IPCC7210W')
-     OR (`Name` = 'Keekoon' AND `Protocol` = 'Keekoon');
-
 UPDATE `Controls` SET `CanAutoFocus` = 0, `CanAutoIris` = 0
   WHERE (`Name` = 'Floureon 1080P' AND `Protocol` = 'Floureon');
 

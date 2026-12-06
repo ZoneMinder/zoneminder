@@ -642,9 +642,28 @@ switch ($action) {
       break;
     }
 
+    // What a failed save must put back: an existing sample is kept as it was, new files go
+    $hadImage = file_exists($paths['img']);
+    $oldImage = $hadImage ? file_get_contents($paths['img']) : false;
+    $oldLabel = is_file($paths['lbl']) ? file_get_contents($paths['lbl']) : false;
+    $discardSave = function() use ($paths, $hadImage, $oldImage, $oldLabel) {
+      if ($hadImage and $oldImage !== false) {
+        file_put_contents($paths['img'], $oldImage, LOCK_EX);
+      } else if (!$hadImage and file_exists($paths['img'])) {
+        unlink($paths['img']);
+      }
+      if ($oldLabel !== false) {
+        file_put_contents($paths['lbl'], $oldLabel, LOCK_EX);
+      } else if (is_file($paths['lbl'])) {
+        unlink($paths['lbl']);
+      }
+    };
+
     ZM\Debug('Training: copying '.$srcImage.' to '.$paths['img']);
     if (!copy($srcImage, $paths['img'])) {
       ZM\Error('Training: failed to copy image from '.$srcImage.' to '.$paths['img']);
+      // copy() can leave a truncated destination behind.
+      $discardSave();
       ajaxError('Failed to copy image');
       break;
     }
@@ -680,12 +699,15 @@ switch ($action) {
     }
     if (file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX) === false) {
       ZM\Error('Training: failed to write '.$paths['lbl']);
+      // Do not leave a new image whose label could not be written
+      $discardSave();
       ajaxError('Failed to write label file');
       break;
     }
 
     // Write data.yaml with the current label list (only if we have labels)
     if (!empty($labels) && !writeDataYaml($labels)) {
+      $discardSave();
       ajaxError('Failed to write data.yaml');
       break;
     }

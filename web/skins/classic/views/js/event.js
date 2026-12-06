@@ -1257,7 +1257,8 @@ function updateProgressBar() {
     progressDate.setTime(progressDate.getTime() + (streamStatus.progress*1000));
   }
   const progressBox = $j("#progressBox");
-  let curWidth = (currentTime / parseFloat(eventData.Length)) * 100;
+  const eventLength = parseFloat(eventData.Length);
+  let curWidth = (eventLength > 0) ? (currentTime / eventLength) * 100 : 0;
   if (curWidth > 100) curWidth = 100;
 
   progressBox.css('width', curWidth + '%');

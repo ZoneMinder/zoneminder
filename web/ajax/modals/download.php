@@ -49,8 +49,9 @@ if ($filter) {
 $total_size = 0;
 if ($filter and !$eids) {
   # Handles montageReview filter
-  $eventsSql = 'SELECT E.Id, E.DiskSpace FROM Events AS E WHERE ';
-  $eventsSql .= $filter->sql();
+  $filter_sql = $filter->sql();
+  $eventsSql = 'SELECT E.Id, E.DiskSpace FROM Events AS E INNER JOIN Monitors AS M ON E.MonitorId = M.Id WHERE M.Deleted = false';
+  if ($filter_sql) $eventsSql .= ' AND ('.$filter_sql.')';
   $results = dbQuery($eventsSql);
   while ($event_row = dbFetchNext($results)) {
     array_push($eids, $event_row['Id']);
@@ -130,7 +131,7 @@ if ($exportFileName == 'zmDownload') $exportFileName .= '-'.$connkey;
     # human_filesize() does not scale a negative size, so a download larger than the free space showed as bytes.
     $remaining = disk_free_space(ZM_DIR_EXPORTS) - $total_size;
     $result .= '<br>Will remain free: ' . ($remaining < 0 ? '-' : '') . human_filesize(abs($remaining)).PHP_EOL;
-    if (count($eids) > 1000 and !$filter) {
+    if ($viewable_count > 1000 and !$filter) {
       $result .= '<span class="warning">Warning: Too many recordings specified.  Download may fail.  Please select fewer recordings</span>';
     }
   } else {

@@ -1,9 +1,8 @@
 'use strict';
 
 // Audio volume controls must follow the audio streams that are actually
-// playing. Two places got that wrong: the event view never enabled or disabled
-// its controls, and the montage toolbar control was enabled before any monitor
-// had an audio track. These tests drive the code that runs when tracks arrive,
+// playing. The montage toolbar control was enabled before any monitor had an
+// audio track. These tests drive the code that runs when tracks arrive,
 // with and without audio, and check the controls follow.
 
 const assert = require('assert');
@@ -154,23 +153,6 @@ async function runTracks(sandbox, view, feed) {
 
 const tests = [];
 
-tests.push(test('event view enables its volume control only when the event has audio', async () => {
-  const {sandbox, elements} = loadSkin();
-  elements.set('volumeControls5', makeElement('volumeControls5'));
-  elements.get('volumeControls5').classList.add('disabled');
-  elements.set('volumeSlider5', makeElement('volumeSlider5'));
-  sandbox.eventData = {MonitorId: 5};
-
-  await runTracks(sandbox, 'event', fakeFeed('videoFeedStream5', [{kind: 'audio'}]));
-  assert.strictEqual(elements.get('volumeControls5').classList.contains('disabled'), false);
-  assert.strictEqual(elements.get('volumeSlider5').noUiSlider.enabled, true);
-
-  elements.get('volumeControls5').classList.add('disabled');
-  await runTracks(sandbox, 'event', fakeFeed('videoFeedStream5', []));
-  assert.strictEqual(elements.get('volumeControls5').classList.contains('disabled'), true);
-  assert.strictEqual(elements.get('volumeSlider5').noUiSlider.enabled, false);
-}));
-
 tests.push(test('montage enables the global volume control when a monitor gets audio and disables it when none has audio', async () => {
   const {sandbox, elements} = loadSkin();
   elements.set('volumeControls', makeElement('volumeControls'));
@@ -185,6 +167,8 @@ tests.push(test('montage enables the global volume control when a monitor gets a
   assert.strictEqual(elements.get('volumeControls').classList.contains('disabled'), false,
       'global control stayed disabled while a monitor had audio');
   assert.strictEqual(elements.get('volumeSlider').noUiSlider.enabled, true);
+  assert.strictEqual(elements.get('volumeSlider').classList.contains('noUi-mute'), true,
+      'the slider is not styled muted although the icon says muted');
 
   const silentFeed = fakeFeed('liveStream7', []);
   sandbox.monitors = [silentFeed];

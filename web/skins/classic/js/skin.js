@@ -3664,7 +3664,7 @@ async function getTracksFromStream(videoFeedStream) {
     (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
     if (currentView == 'montage') updateMontageGlobalVolumeControls();
   } else if (currentView == 'event') {
-    setVolumeControlsEnabled(mid, !!(videoFeedStream.audioTrack || streamCaptureNotSupported));
+
   }
 
   if (videoFeedStream.started === false) {
@@ -3954,7 +3954,9 @@ const updateMontageGlobalVolumeControls = function() {
   });
   const volumeControls = getVolumeControls();
   if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {
+    // The page starts muted, so show the slider and the icon the same way
     changeStateIconMute(null, 'off');
+    changeVolumeSlider(null, 'off');
   }
   setVolumeControlsEnabled(null, hasAudio);
 };

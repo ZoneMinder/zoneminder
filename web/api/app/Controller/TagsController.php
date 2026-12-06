@@ -96,11 +96,23 @@ class TagsController extends AppController {
       $visibleCounts[$row['Tag']['Id']] = (int)$row[0]['VisibleEvents'];
     }
 
-    if (isset($conditions['Events.Id'])) {
+    # buildFilter() puts an operator into the key and writes a list as array('Events.Id IN' => list)
+    # under a numeric key, so look for the field in the keys rather than for the bare key.
+    $references_events = function($conds) use (&$references_events) {
+      foreach ($conds as $key => $value) {
+        if (is_string($key) and preg_match('/^Events\.Id(\s|$)/', $key)) {
+          return true;
+        }
+        if (is_array($value) and $references_events($value)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    if ($references_events($conditions)) {
       // Support comma-separated Event IDs for querying tags across multiple events
-      $event_id_value = $conditions['Events.Id'];
-      if (!is_array($event_id_value) && strpos($event_id_value, ',') !== false) {
-        $conditions['Events.Id'] = array_map('intval', explode(',', $event_id_value));
+      if (isset($conditions['Events.Id']) && is_string($conditions['Events.Id']) && strpos($conditions['Events.Id'], ',') !== false) {
+        $conditions['Events.Id'] = array_map('intval', explode(',', $conditions['Events.Id']));
       }
 
       // Include EventId in the results
@@ -322,7 +334,7 @@ class TagsController extends AppController {
         return;
       }
       $this->pinRequestId($this->Tag, $id);
-      $eventIds = $this->requestAssociatedIds('Tag', 'Event');
+      $eventIds = $this->requestAssociatedIds('Tag', 'Event', true);
       if ($eventIds !== null) {
         $this->request->data['Event'] = array('Event' => $this->eventLinksToSave('Events_Tags', 'TagId', $id, $eventIds));
       }

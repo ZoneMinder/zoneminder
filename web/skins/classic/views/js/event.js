@@ -156,7 +156,7 @@ function vjsReplay() {
           streamNext(true);
           return;
         }
-        const endTime = Date.parse(eventData.EndDateTime);
+        const endTime = Date.parse(String(eventData.EndDateTime).replace(' ', 'T'));
         if (isNaN(endTime)) {
           console.error('Got no date from ', eventData);
           streamNext(true);
@@ -217,7 +217,7 @@ function renderAlarmCues(containerEl) {
 
   const label_count = 10;
   const label_seconds = parseFloat(event_length / label_count);
-  const date = new Date(eventData.StartDateTime);
+  const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   const labels = [];
   for (let i = 0; i < label_count; i += 1) {
     labels.push({t: i * label_seconds, text: date.toLocaleTimeString()});
@@ -516,7 +516,7 @@ function getCmdResponse(respObj, respText) {
     streamPlay();
   }
   $j('#progressValue').html(secsToTime(parseInt(streamStatus.progress)));
-  var clockTime = new Date(eventData.StartDateTime);
+  var clockTime = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   clockTime.setTime(clockTime.getTime() + (streamStatus.progress * 1000));
   $j('#currentTimeValue').html(clockTime.toLocaleTimeString());
   //$j('#zoomValue').html(streamStatus.zoom);
@@ -1100,8 +1100,8 @@ function getNearEventsResponse(respObj, respText) {
   }
   prevEventId = parseInt(respObj.nearevents.PrevEventId);
   nextEventId = parseInt(respObj.nearevents.NextEventId);
-  prevEventStartTime = Date.parse(respObj.nearevents.PrevEventStartTime);
-  nextEventStartTime = Date.parse(respObj.nearevents.NextEventStartTime);
+  prevEventStartTime = Date.parse(String(respObj.nearevents.PrevEventStartTime).replace(' ', 'T'));
+  nextEventStartTime = Date.parse(String(respObj.nearevents.NextEventStartTime).replace(' ', 'T'));
   PrevEventDefVideoPath = respObj.nearevents.PrevEventDefVideoPath;
   NextEventDefVideoPath = respObj.nearevents.NextEventDefVideoPath;
 
@@ -1248,12 +1248,12 @@ function updateProgressBar() {
     if (videoDuration && isFinite(videoDuration) && videoDuration > parseFloat(eventData.Length)) {
       eventData.Length = videoDuration;
     }
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (currentTime * 1000));
   } else {
     if (!streamStatus) return;
     var currentTime = streamStatus.progress;
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (streamStatus.progress*1000));
   }
   const progressBox = $j("#progressBox");
@@ -1319,7 +1319,7 @@ function progressBarNav() {
     if (x<0) x=0;
     const seekTime = (x / $j('#progressBar').width()) * parseFloat(eventData.Length);
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
     console.log("mouseovered at ", x, seekTime, date.toLocaleTimeString(), "from pageX", e.pageX, "offsetleft", $j(this).offset().left );
 
@@ -1344,7 +1344,7 @@ function progressBarNav() {
 
     const indicator = document.getElementById('indicator');
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
 
     indicator.innerHTML = indicatorText(date, seekTime);
@@ -1595,6 +1595,11 @@ function getStat() {
         break;
       case 'DiskSpace':
         // The page prints a formatted size; the status request answers with bytes.
+        // A new event has no size yet, so leave the cell empty rather than "null on <storage>".
+        if (eventData[key] == null) {
+          tdString = '';
+          break;
+        }
         tdString = escapeHTML(/^\d+$/.test(String(eventData[key])) ? human_filesize(parseInt(eventData[key])) : eventData[key]) + ' on ' + escapeHTML(eventData['Storage']);
         break;
       case 'Path':
@@ -1784,7 +1789,7 @@ function initPage() {
       }
     }
   } // end if videojs or mjpeg stream
-  $j('#currentTimeValue').html(new Date(eventData.StartDateTime).toLocaleTimeString());
+  $j('#currentTimeValue').html(new Date(String(eventData.StartDateTime).replace(' ', 'T')).toLocaleTimeString());
   nearEventsQuery(eventData.Id);
   initialAlarmCues(eventData.Id); //call ajax+renderAlarmCues
   document.querySelectorAll('select[name="rate"]').forEach(function(el) {

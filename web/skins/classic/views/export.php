@@ -190,11 +190,11 @@ while ( $event_row = dbFetchNext($results) ) {
               <td class="colTime"><?php echo $dateTimeFormatter->format(strtotime($event->StartDateTime())) .
 ( $event->EndDateTime() ? ' until ' . $dateTimeFormatter->format(strtotime($event->EndDateTime())) : '' ) ?></td>
               <td class="colDuration"><?php $length = intval($event->Length()); echo sprintf('%02d:%02d:%02d', intdiv($length, 3600), intdiv($length, 60) % 60, $length % 60) ?></td>
-              <td class="colFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->Frames()) ?></td>
-              <td class="colAlarmFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->AlarmFrames()) ?></td>
+              <td class="colFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->Frames() ?? 0) ?></td>
+              <td class="colAlarmFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->AlarmFrames() ?? 0) ?></td>
               <td class="colTotScore"><?php echo $event->TotScore() ?></td>
               <td class="colAvgScore"><?php echo $event->AvgScore() ?></td>
-              <td class="colMaxScore"><?php echo $event->MaxScore() ?></td>
+              <td class="colMaxScore"><?php echo $event->MaxScore() ?? 0 ?></td>
 <?php
   if ( ZM_WEB_EVENT_DISK_SPACE ) {
     $disk_space_total += $event->DiskSpace();

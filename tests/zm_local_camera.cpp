@@ -82,6 +82,7 @@ struct FakeV4L2 {
   int queued = 0;
   int fail_input = -1;
   unsigned fmt_width = 64;
+  unsigned bytesused = 128 * 48;
 };
 FakeV4L2 g_fake;
 
@@ -165,7 +166,7 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     g_fake.queued--;
     auto *b = static_cast<v4l2_buffer *>(arg);
     b->index = 0;
-    b->bytesused = 128 * 48;
+    b->bytesused = g_fake.bytesused;
     return 0;
   }
   case VIDIOC_STREAMON:
@@ -269,6 +270,46 @@ TEST_CASE("LocalCamera: Capture requeues the buffer when it fails after dequeue"
   }
   camera->Close();
   other.reset();
+  camera.reset();
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}
+
+TEST_CASE("LocalCamera: a JPEG frame that does not decode is dropped", "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+  auto camera = std::make_unique<LocalCamera>(
+                  &monitor, "/dev/zero", 0, V4L2_STD_UNKNOWN, false, 1, "v4l2",
+                  64, 48, ZM_COLOUR_RGB24, V4L2_PIX_FMT_MJPEG, -1, -1, -1, -1, true, false);
+  REQUIRE(camera->conversion_type == 3);
+  REQUIRE(camera->Initialise() == 0);
+  REQUIRE(camera->PrimeCapture() == 1);
+  const int queued_after_prime = g_fake.queued;
+
+  // The fake driver's buffer is all zero bytes, which is not a JPEG.
+  auto bad = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(bad) == 0);
+  REQUIRE(g_fake.queued == queued_after_prime);
+
+  // The next frame is a good JPEG, so the camera is still usable.
+  Image source(64, 48, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  source.Fill(0x00406080);
+  std::vector<JOCTET> jpeg(1 << 16);
+  size_t jpeg_size = 0;
+  REQUIRE(source.EncodeJpeg(jpeg.data(), &jpeg_size, 75));
+  REQUIRE(jpeg_size > 0);
+  REQUIRE(jpeg_size <= 128 * 48);
+  memcpy(LocalCamera::v4l2_data.buffers[0].start, jpeg.data(), jpeg_size);
+  g_fake.bytesused = jpeg_size;
+
+  auto good = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(good) == 1);
+  REQUIRE(good->image->Width() == 64);
+  REQUIRE(good->image->Height() == 48);
+
+  camera->Close();
   camera.reset();
   LocalCamera::camera_count = 0;
   LocalCamera::channel_count = 0;

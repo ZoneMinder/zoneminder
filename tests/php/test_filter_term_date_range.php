@@ -107,6 +107,34 @@ function assert_sql($name, $sql, $regex, $should_match) {
   assert_sql('Date IN includes second', $sql, "/E\.StartDateTime\s*>=\s*'2026-05-08 00:00:00'/", true);
 }
 
+// Date = list: a list given with = is IN, matching the API filter builder
+{
+  $sql = make_term('Date', '=', '2024-01-01,2024-01-02')->sql();
+  assert_sql('Date = list covers first day', $sql,
+    "/E\.StartDateTime\s*>=\s*'2024-01-01 00:00:00'\s*AND\s*E\.StartDateTime\s*<\s*'2024-01-02 00:00:00'/", true);
+  assert_sql('Date = list covers second day', $sql,
+    "/E\.StartDateTime\s*>=\s*'2024-01-02 00:00:00'\s*AND\s*E\.StartDateTime\s*<\s*'2024-01-03 00:00:00'/", true);
+  assert_sql('Date = list joins days with OR', $sql, '/\)\s*OR\s*\(/', true);
+}
+
+// Date != list: a list given with != is NOT IN, so exclude every listed day
+{
+  $sql = make_term('Date', '!=', '2024-01-01,2024-01-02')->sql();
+  assert_sql('Date != list excludes first day', $sql,
+    "/E\.StartDateTime\s*<\s*'2024-01-01 00:00:00'\s*OR\s*E\.StartDateTime\s*>=\s*'2024-01-02 00:00:00'/", true);
+  assert_sql('Date != list excludes second day', $sql,
+    "/E\.StartDateTime\s*<\s*'2024-01-02 00:00:00'\s*OR\s*E\.StartDateTime\s*>=\s*'2024-01-03 00:00:00'/", true);
+  assert_sql('Date != list joins days with AND', $sql, '/\)\s*AND\s*\(/', true);
+}
+
+// StartDate and EndDate lists take the same path and column
+{
+  $sql = make_term('StartDate', '=', '2024-01-01,2024-01-02')->sql();
+  assert_sql('StartDate = list second day', $sql, "/E\.StartDateTime\s*>=\s*'2024-01-02 00:00:00'/", true);
+  $sql = make_term('EndDate', '=', '2024-01-01,2024-01-02')->sql();
+  assert_sql('EndDate = list second day', $sql, "/E\.EndDateTime\s*>=\s*'2024-01-02 00:00:00'/", true);
+}
+
 // Date = CURDATE()
 {
   $sql = make_term('Date', '=', 'CURDATE()')->sql();

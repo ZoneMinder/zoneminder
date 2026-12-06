@@ -29,6 +29,7 @@
 #include "zm_remote_camera.h"
 #include "zm_remote_camera_http.h"
 #include "zm_signal.h"
+#include "zm_secondary_stream.h"
 #include "zm_stream_socket.h"
 #include "zm_time.h"
 #include "zm_uri.h"
@@ -1386,6 +1387,11 @@ bool Monitor::disconnect() {
 }  // end bool Monitor::disconnect()
 
 Monitor::~Monitor() {
+  // First: the relay writes to its socket from a thread of its own
+  if (secondary_stream)
+    secondary_stream->Stop();
+  secondary_stream.reset();
+  secondary_stream_socket.reset();
 #if MOSQUITTOPP_FOUND
   if (mqtt) {
     mqtt->send("offline");
@@ -4768,6 +4774,44 @@ void Monitor::StartStreamSocket() {
   RefreshStreamSnapshot();
 }
 
+void Monitor::StartSecondaryStream() {
+  // Only the capture daemon relays
+  if (purpose != CAPTURE)
+    return;
+  SecondaryStream::Config config;
+  config.path = second_path;
+  config.user = user;
+  config.pass = pass;
+  if (!method.empty())
+    config.method = method;
+
+  if (secondary_stream) {
+    const SecondaryStream::Config &running = secondary_stream->GetConfig();
+    if (type == FFMPEG and running.path == config.path and running.user == config.user
+        and running.pass == config.pass and running.method == config.method)
+      return;
+    // A reload changed what the relay opens, or took it away
+    secondary_stream->Stop();
+    secondary_stream.reset();
+    secondary_stream_socket.reset();
+  }
+
+  // Only a stream FfmpegCamera could open
+  if (type != FFMPEG or second_path.empty())
+    return;
+  secondary_stream_socket = zm::make_unique<StreamSocket>(
+      id,
+      stringtf("%s/stream_%u_secondary.sock", staticConfig.PATH_SOCKS.c_str(), id),
+      StreamSocket::ConfigFromStatic());
+  if (!secondary_stream_socket->Start()) {
+    Error("Unable to start secondary stream socket for monitor %u", id);
+    secondary_stream_socket.reset();
+    return;
+  }
+  secondary_stream = zm::make_unique<SecondaryStream>(id, config, secondary_stream_socket.get());
+  secondary_stream->Start();
+}
+
 void Monitor::SendStreamHealthEvent(uint16_t code, const std::string &message, int detail) {
   // A *_failed code records the active fault; any other (restored/resumed)
   // clears it for the snapshot. Recorded even when the socket is not up yet so
@@ -4933,6 +4977,7 @@ int Monitor::PrimeCapture() {
   // it before the first connect (so startup faults are observable); this is
   // the fallback for the first successful prime.
   StartStreamSocket();
+  StartSecondaryStream();
   if (stream_socket) {
     // Apply both streams in one step so a re-prime that changes audio and
     // video costs a single generation, and no consumer ever sees (or is handed

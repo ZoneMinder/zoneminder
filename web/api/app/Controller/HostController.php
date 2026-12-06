@@ -8,7 +8,7 @@ class HostController extends AppController {
   public function daemonCheck($daemon=false, $args=false) {
     # Same rule as daemonControl() for check and status: System View or Edit.
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient privileges'));
     }
     # To try to prevent abuse here, we are only going to allow certain characters in the daemon and args.
@@ -44,7 +44,7 @@ class HostController extends AppController {
     } else {
       $permission = 'Edit';
     }
-    $allowed = (!$user) || ($user->System() == 'Edit') || ($permission == 'View' && $user->System() == 'View');
+    $allowed = (!$user) || ($user->canEdit('System')) || ($permission == 'View' && $user->canView('System'));
     if ( !$allowed ) {
       throw new UnauthorizedException(__("Insufficient privileges"));
       return;
@@ -66,7 +66,7 @@ class HostController extends AppController {
     # getSysLoadHTML() in the web ui renders nothing without canView('System'),
     # so the same figure is not handed out here to an account without it.
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
     $load = sys_getloadavg();

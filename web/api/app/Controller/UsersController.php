@@ -19,7 +19,7 @@ class UsersController extends AppController {
 
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if (!$canView and $this->isSelfEdit()) {
       # view() and edit() check what a user may see and change about themselves
       $canView = true;
@@ -40,7 +40,7 @@ class UsersController extends AppController {
 
     global $user;
     # We should actually be able to list our own user, but I'm not bothering at this time.
-    if ($user and $user->System() == 'None' ) {
+    if ($user and !$user->canView('System') ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -62,7 +62,7 @@ class UsersController extends AppController {
 
     global $user;
     # We can view ourselves when ZM_USER_SELF_EDIT allows us to edit ourselves
-    $canView = (!$user) || ($user->System() != 'None') || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
+    $canView = (!$user) || ($user->canView('System')) || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -89,7 +89,7 @@ class UsersController extends AppController {
 	public function add() {
 		if ($this->request->is('post')) {
       global $user;
-      if ($user and $user->System() != 'Edit') {
+      if ($user and !$user->canEdit('System')) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
       }
@@ -127,8 +127,8 @@ class UsersController extends AppController {
 		$this->User->id = $id;
 
     global $user;
-    $selfEdit = ($user and $user->System() != 'Edit');
-    $canEdit = (!$user) || ($user->System() == 'Edit') || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
+    $selfEdit = ($user and !$user->canEdit('System'));
+    $canEdit = (!$user) || ($user->canEdit('System')) || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -189,7 +189,7 @@ class UsersController extends AppController {
 
     global $user;
     # Can't delete ourselves
-    if ( $user and (($user->System() != 'Edit') or ($user->Id() == $id)) ) {
+    if ( $user and ((!$user->canEdit('System')) or ($user->Id() == $id)) ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }

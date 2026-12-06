@@ -207,7 +207,7 @@ class MonitorsController extends AppController {
     }
 
     global $user;
-    $canAdd = (!$user) || ($user->System() == 'Edit' || $user->Monitors() == 'Create' );
+    $canAdd = (!$user) || ($user->canEdit('System') || $user->canCreate('Monitors') );
     if ( !$canAdd ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -398,7 +398,7 @@ class MonitorsController extends AppController {
       throw new NotFoundException(__('Invalid monitor'));
     }
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if ( !$canEdit ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;

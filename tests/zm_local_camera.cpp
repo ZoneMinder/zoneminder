@@ -81,6 +81,8 @@ struct FakeV4L2 {
   std::vector<std::pair<unsigned, int>> ctrl_sets;
   int queued = 0;
   int fail_input = -1;
+  bool fail_enum_std = false;
+  int last_fd = -1;  // the descriptor the driver was last asked about
   unsigned fmt_width = 64;
   unsigned bytesused = 128 * 48;
 };
@@ -100,6 +102,7 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     errno = ENOTTY;
     return -1;
   }
+  g_fake.last_fd = fd;
 
   switch (static_cast<uint32_t>(request)) {
   case VIDIOC_QUERYCAP: {
@@ -126,6 +129,10 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     g_fake.set_inputs.push_back(*static_cast<int *>(arg));
     return 0;
   case VIDIOC_ENUMSTD:
+    if (g_fake.fail_enum_std) {
+      errno = EIO;
+      return -1;
+    }
     errno = ENOTTY;
     return -1;
   case VIDIOC_ENUM_FMT: {
@@ -400,6 +407,22 @@ TEST_CASE("LocalCamera::GetCurrentSettings lists formats separated by slash", "[
   REQUIRE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, false));
   std::string text(out);
   REQUIRE(text.find("F:0x56595559/0x47504a4d|") != std::string::npos);
+}
+
+TEST_CASE("LocalCamera::GetCurrentSettings closes the device when a query fails", "[local_camera]") {
+  FakeGuard fake;
+  g_fake.fail_enum_std = true;
+  static char out[0x10000];
+
+  REQUIRE_FALSE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, true));
+
+  // The device was opened and is closed again, and the static does not keep its number
+  const int fd = g_fake.last_fd;
+  REQUIRE(fd >= 0);
+  errno = 0;
+  REQUIRE(fcntl(fd, F_GETFD) == -1);
+  REQUIRE(errno == EBADF);
+  REQUIRE(LocalCamera::vid_fd == -1);
 }
 
 TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts", "[local_camera]") {

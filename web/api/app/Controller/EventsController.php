@@ -305,6 +305,14 @@ class EventsController extends AppController {
     $this->Paginator->settings = $settings;
     if ($this->request->query('limit') or $this->request->query('page')) {
       $this->requireScalarSort();
+      // Paginator replaces this order with the bare request sort, so keep the sort from
+      // hiding the Id tiebreak that stops tied events repeating across pages.
+      if (isset($this->Paginator->settings['order'])) {
+        if (!isset($this->Paginator->settings['order']['Event.Id'])) {
+          $this->Paginator->settings['order']['Event.Id'] = 'asc';
+        }
+        unset($this->request->query['sort'], $this->request->query['direction']);
+      }
       $events = $this->Paginator->paginate('Event');
     } else {
       $events = $this->Event->find('all', $settings);

@@ -577,6 +577,12 @@ class FilterTerm {
       if ($op === 'IS NOT' || $op === '!=')    return "$column IS NOT NULL";
     }
 
+    // A list given with = or != means IN or NOT IN, as in the API filter builder.
+    if (count($values) > 1) {
+      if ($op === '=')       $op = 'IN';
+      else if ($op === '!=') $op = 'NOT IN';
+    }
+
     if ($op === 'IN' || $op === '=[]') {
       $ors = array();
       foreach ($values as $v) {

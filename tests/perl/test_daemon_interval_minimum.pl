@@ -1,7 +1,8 @@
 #!/usr/bin/perl
-# ZM_AUDIT_CHECK_INTERVAL and ZM_FILTER_RELOAD_DELAY accept 0 on the Options
-# page, which made zmaudit and zmfilter loop without pausing. Each script must
-# read the option through a helper that falls back to the default below 1.
+# ZM_AUDIT_CHECK_INTERVAL, ZM_FILTER_RELOAD_DELAY and ZM_WATCH_CHECK_INTERVAL
+# accept 0 on the Options page, which made zmaudit, zmfilter and zmwatch loop
+# without pausing. Each script must read the option through a helper that falls
+# back to the default below 1.
 use strict;
 use warnings;
 use FindBin;
@@ -27,6 +28,7 @@ sub slurp {
 foreach my $case (
   ['zmaudit.pl.in',  'audit_interval',       'ZM_AUDIT_CHECK_INTERVAL', 900],
   ['zmfilter.pl.in', 'filter_reload_delay', 'ZM_FILTER_RELOAD_DELAY',  300],
+  ['zmwatch.pl.in',  'check_interval',       'ZM_WATCH_CHECK_INTERVAL', 10],
 ) {
   my ($script, $sub, $option, $default) = @$case;
   my $src = slurp("$FindBin::Bin/../../scripts/$script");

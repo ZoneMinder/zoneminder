@@ -17,7 +17,7 @@ class User extends AppModel {
                 'message' => 'A username is required'
             ),
             'unique' => array(
-                'rule' => array('isUnique'),
+                'rule' => array('uniqueUsername'),
                 'message' => 'This username is already in use'
             ),
             'length' => array(
@@ -51,6 +51,20 @@ class User extends AppModel {
       // AppModel::beforeValidate() already refuses a non-empty array.
       if (!is_scalar($value)) return true;
       return (bool)$this->Role->find('first', array('conditions' => array('Role.Id' => $value), 'recursive' => -1));
+    }
+
+    # Login compares usernames with LOWER() when ZM_CASE_INSENSITIVE_USERNAMES is on, so the API
+    # must refuse a name that differs from an existing one only by case. With the option off the
+    # column comparison is kept exactly as it was.
+    public function uniqueUsername($check) {
+      if (!defined('ZM_CASE_INSENSITIVE_USERNAMES') or !ZM_CASE_INSENSITIVE_USERNAMES) {
+        return $this->isUnique($check);
+      }
+      $username = reset($check);
+      if (!is_scalar($username)) return true;
+      $rows = $this->query('SELECT Id FROM Users WHERE LOWER(Username) = LOWER(?) AND Id != ? LIMIT 1',
+        array($username, $this->id ? $this->id : 0));
+      return !$rows;
     }
 
     # The same check as the web interface (passwordProblem() in includes/auth.php):

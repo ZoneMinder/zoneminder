@@ -51,8 +51,15 @@ class StorageController extends AppController {
 
     foreach ($storage_areas as &$s) {
       $storage = new ZM\Storage($s['Storage']);
-      $s['Storage']['DiskTotalSpace'] = $storage->disk_total_space();
-      $s['Storage']['DiskUsedSpace'] = $storage->disk_used_space();
+      // Disk figures come from this web server's filesystem, so only measure
+      // areas owned by this server or not assigned to any server.
+      if (!defined('ZM_SERVER_ID') or !ZM_SERVER_ID or !$storage->ServerId() or ($storage->ServerId() == ZM_SERVER_ID)) {
+        $s['Storage']['DiskTotalSpace'] = $storage->disk_total_space();
+        $s['Storage']['DiskUsedSpace'] = $storage->disk_used_space();
+      } else {
+        $s['Storage']['DiskTotalSpace'] = null;
+        $s['Storage']['DiskUsedSpace'] = null;
+      }
       $s['Storage'] = $this->hideStorageSecrets($s['Storage']);
     }
 

@@ -86,9 +86,9 @@ if ( !$snapshot->Id() ) {
     $events = $snapshot->Events();
     $width = 100 / ( count($events) < 2 ? 1 : ( ( count($events) < 4 ) ? count($events) : 4 ) )-1;
     foreach ( $snapshot->Events() as $event ) {
-      $imgSrc = $event->getThumbnailSrc(array(), '&amp;');
+      $imgSrc = $event->getThumbnailSrc(array('fid'=>'snapshot', 'width'=>null, 'height'=>null), '&amp;');
       $eid = validInt($event->Id());
-      $img = '<img src="?view=image&eid='.$eid.'&fid=snapshot" width="'.$width.'%"/>';
+      $img = '<img src="'.$imgSrc.'" width="'.$width.'%"/>';
       if ( $event->canView() ) {
         echo '<a href="?view=event&amp;eid='.$eid.'">'.$img.'</a>';
       } else {

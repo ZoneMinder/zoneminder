@@ -74,19 +74,25 @@ switch ( $_REQUEST['action'] ) {
   case 'gettags' :
     // Every tag with the number of events it is on, counting only events on
     // monitors the user can see. A tag whose events are all hidden from this
-    // user is left out, as a hidden event lists none of its tags.
+    // user is left out, as a hidden event lists none of its tags. Events of
+    // deleted monitors are not counted, but their tags stay listed so they can
+    // still be renamed or deleted.
     $counts = array();
     $used = array();
-    foreach (dbFetchAll('SELECT ET.TagId, E.MonitorId, COUNT(*) AS Events FROM Events_Tags AS ET INNER JOIN Events AS E ON E.Id = ET.EventId GROUP BY ET.TagId, E.MonitorId') as $row) {
+    $visible = array();
+    foreach (dbFetchAll('SELECT ET.TagId, E.MonitorId, M.Deleted AS MonitorDeleted, COUNT(*) AS Events FROM Events_Tags AS ET INNER JOIN Events AS E ON E.Id = ET.EventId LEFT JOIN Monitors AS M ON M.Id = E.MonitorId GROUP BY ET.TagId, E.MonitorId, M.Deleted') as $row) {
       $used[$row['TagId']] = true;
       if (visibleMonitor($row['MonitorId'])) {
-        $counts[$row['TagId']] = ($counts[$row['TagId']] ?? 0) + $row['Events'];
+        $visible[$row['TagId']] = true;
+        if (empty($row['MonitorDeleted'])) {
+          $counts[$row['TagId']] = ($counts[$row['TagId']] ?? 0) + $row['Events'];
+        }
       }
     }
     $tags = array();
     foreach (dbFetchAll('SELECT Id, Name, CreateDate, LastAssignedDate FROM Tags ORDER BY Name') as $tag) {
       $tag['Events'] = $counts[$tag['Id']] ?? 0;
-      if (!$tag['Events'] and isset($used[$tag['Id']])) continue;
+      if (isset($used[$tag['Id']]) and !isset($visible[$tag['Id']])) continue;
       $tags[] = $tag;
     }
     ajaxResponse(array('response'=>$tags));

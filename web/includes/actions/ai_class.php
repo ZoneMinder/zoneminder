@@ -59,6 +59,21 @@ if ($action == 'save') {
       validHtmlStr($taken)).'<br/>';
   }
 
+  // ClassName is unique within a dataset, so another class with the name is refused
+  // here instead of by MySQL as a duplicate key error.
+  if (isset($_REQUEST['newClass']['ClassName']) and is_scalar($_REQUEST['newClass']['ClassName'])) {
+    $takenName = dbFetchOne(
+      'SELECT ClassName AS Taken FROM AI_Object_Classes WHERE DatasetId=? AND ClassName=? AND Id!=?',
+      'Taken', [
+        (int)validCardinal($_REQUEST['newClass']['DatasetId'] ?? 0),
+        $_REQUEST['newClass']['ClassName'],
+        (int)validCardinal($_REQUEST['id'] ?? 0)]);
+    if ($takenName !== false) {
+      $error_message .= sprintf(translate('ClassNameInUse'),
+        validHtmlStr($_REQUEST['newClass']['ClassName'])).'<br/>';
+    }
+  }
+
   $types = array();
   $changes = $error_message ? array() : getFormChanges($dbClass, $_REQUEST['newClass'], $types);
 

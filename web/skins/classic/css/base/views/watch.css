@@ -193,16 +193,16 @@ span.alert {
   width: 100%;
 }
 
-#viewingFPS,
-#captureFPS,
-#analysisFPS
+.viewingFPS,
+.captureFPS,
+.analysisFPS
 {
   display: inline-block;
 }
-#stateValue,
-#viewingFPSValue,
-#captureFPSValue,
-#analysisFPSValue
+[id^="stateValue"],
+[id^="viewingFPSValue"],
+[id^="captureFPSValue"],
+[id^="analysisFPSValue"]
 {
   display: inline-block;
   min-width: 40px;

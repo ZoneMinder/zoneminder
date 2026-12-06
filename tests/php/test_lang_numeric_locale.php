@@ -28,21 +28,23 @@ function active_setlocale_categories($file) {
 $fail = 0;
 function check($ok, $msg) { global $fail; echo ($ok ? 'ok' : 'FAIL')." - $msg\n"; if (!$ok) $fail++; }
 
-$file = $root.'/lang/ro_ro.php';
-check(file_exists($file), 'ro_ro.php exists');
-$categories = active_setlocale_categories($file);
-$bad = array_diff($categories, array('LC_CTYPE', 'LC_TIME'));
-check(!$bad, 'ro_ro.php does not set numeric locale categories ('.implode(', ', $categories).')');
-check((bool)array_intersect($categories, array('LC_CTYPE', 'LC_TIME')),
-  'ro_ro.php still sets the character and time locale');
+// Every language file: a global setlocale() in one of them is run for every user of that language
+foreach (glob($root.'/lang/*.php') as $file) {
+  if (basename($file) === 'updateLangs.php') continue;
+  $categories = active_setlocale_categories($file);
+  $bad = array_diff($categories, array('LC_CTYPE', 'LC_TIME'));
+  check(!$bad, basename($file).' sets no category beyond character and time ('.implode(', ', $categories).')');
+}
 
-$before = setlocale(LC_NUMERIC, 0);
-ob_start();
-include $file;
-ob_end_clean();
-$after = setlocale(LC_NUMERIC, 0);
-check($after === $before, "ro_ro.php leaves LC_NUMERIC at $before (got $after)");
-check(strpos(sprintf('%.6f', 0.123456), ',') === false, 'a float formats with a dot after ro_ro.php');
+// Loading each file that sets a locale leaves LC_NUMERIC at C. Each runs in its own
+// process because every language file declares the same functions.
+foreach (array('ro_ro', 'zh_cn', 'he_il', 'big5_big5') as $lang) {
+  $file = $root.'/lang/'.$lang.'.php';
+  check(file_exists($file), "$lang.php exists");
+  $code = 'ob_start(); include '.var_export($file, true).'; ob_end_clean(); echo setlocale(LC_NUMERIC, 0), "|", sprintf("%.6f", 0.123456);';
+  $out = trim((string)shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($code).' 2>/dev/null'));
+  check($out === 'C|0.123456', "$lang.php leaves the numeric locale at C and floats with a dot (got $out)");
+}
 
 echo $fail ? "$fail failed\n" : "all passed\n";
 exit($fail ? 1 : 0);

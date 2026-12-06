@@ -237,18 +237,21 @@ sub axisOptions {
   return $options;
 }
 
+my $return_flags_warned = 0;
+
 sub Return {
   my $monitor = shift;
 
-  # A saved ReturnLocation can outlive the control that offered it (a control
-  # type change or a smaller NumPresets), so only send a location the current
-  # control implements, the same list the monitor form builds its options from.
+  # The command is sent whatever the control's flags say: several shipped controls
+  # leave HasHomePreset or NumPresets at 0 although the module implements the
+  # command, and the monitor form has always offered these locations. The flags
+  # are only worth a hint when the camera does not return.
   my $location = $monitor->{ReturnLocation};
-  return if !defined($location) or $location < 0;
-  if ( $location > 0 ) {
-    return if !$monitor->{NumPresets} or $location > $monitor->{NumPresets};
-  } else {
-    return if !$monitor->{HasHomePreset};
+  if ( !$return_flags_warned
+       and ( ($location > 0 and (!$monitor->{NumPresets} or $location > $monitor->{NumPresets}))
+             or ($location == 0 and !$monitor->{HasHomePreset}) ) ) {
+    Warning("ReturnLocation $location is not listed by the control of monitor $monitor->{Id} (HasHomePreset/NumPresets); sending it anyway");
+    $return_flags_warned = 1;
   }
 
   my $ctrlCommand = $Config{ZM_PATH_BIN}

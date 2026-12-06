@@ -5,8 +5,9 @@
 # The monitor form keeps a saved return location even when the control no
 # longer offers it (587f2bb9a), so a control-type change or a smaller preset
 # count can leave ReturnLocation=0 without HasHomePreset, or a preset above
-# NumPresets.  Return() used to send presetHome/presetGoto unconditionally;
-# zmcontrol then rejected the command and the camera never returned.
+# NumPresets.  zmcontrol does not check those flags and several shipped
+# controls under-report them while implementing the command, so Return() sends
+# the command anyway and only warns once that the control does not list it.
 #
 # Run as: perl tests/perl/test_zmtrack_return_location.pl
 #
@@ -56,7 +57,7 @@ sub import {
   *{$caller.'::logDebugging'} = sub { 0 };
   *{$caller.'::Debug'} = sub { 1 };
   *{$caller.'::Info'} = sub { 1 };
-  *{$caller.'::Warning'} = sub { 1 };
+  *{$caller.'::Warning'} = sub { print "WARN: $_[0]\n"; 1 };
   *{$caller.'::Fatal'} = sub { die "FATAL: $_[0]\n"; };
   *{$caller.'::zmDbConnect'} = sub { return bless {}, 'MockDBH'; };
   *{$caller.'::zmMemVerify'} = sub { 1 };
@@ -102,10 +103,12 @@ $source =~ s/\@ZM_SCRIPT_PATH\@/\/usr\/bin:\/bin/g;
 write_file("$dir/zmtrack.pl", $source);
 
 # Returns the zmcontrol options zmtrack sent at startup, or '' if it sent nothing.
+my $last_output = '';
 sub run {
   my ($row) = @_;
   local $ENV{TEST_ROW} = $row // '';
   my $out = qx($^X -T -I$dir/lib $dir/zmtrack.pl --monitor=1 2>&1);
+  $last_output = $out;
   return 'exit '.($? >> 8).": $out" if $?;
   my ($cmd) = $out =~ m{^CMD: /bin/zmcontrol\.pl -i 1 (.*)$}m;
   return $cmd // '';
@@ -114,20 +117,23 @@ sub run {
 check('home is used when the control has a home preset',
   run('ReturnLocation=0;HasHomePreset=1'), '--command=presetHome');
 
-check('no command when the control has no home preset',
-  run('ReturnLocation=0;HasHomePreset=0'), '');
+check('home is still sent when the control does not list a home preset',
+  run('ReturnLocation=0;HasHomePreset=0'), '--command=presetHome');
+check('and a hint names the setting, once', scalar(() = $last_output =~ /WARN: ReturnLocation 0 is not listed/g), 1);
 
 check('a preset within NumPresets is used',
   run('ReturnLocation=2;NumPresets=3'), '--command=presetGoto --preset=2');
+check('and gives no hint', $last_output =~ /WARN/ ? 'warned' : 'quiet', 'quiet');
 
 check('the last preset within NumPresets is used',
   run('ReturnLocation=3;NumPresets=3'), '--command=presetGoto --preset=3');
 
-check('no command for a preset above NumPresets',
-  run('ReturnLocation=3;NumPresets=2'), '');
+check('a preset above NumPresets is still sent',
+  run('ReturnLocation=3;NumPresets=2'), '--command=presetGoto --preset=3');
+check('with a hint', $last_output =~ /WARN: ReturnLocation 3 is not listed/ ? 'warned' : 'quiet', 'warned');
 
-check('no command for a preset when the control has none',
-  run('ReturnLocation=1;NumPresets=0'), '');
+check('a preset is still sent when the control lists none',
+  run('ReturnLocation=1;NumPresets=0'), '--command=presetGoto --preset=1');
 
 check('no command when the return location is none',
   run('ReturnLocation=-1'), '');

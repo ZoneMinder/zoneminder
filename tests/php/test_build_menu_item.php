@@ -50,6 +50,12 @@ namespace {
   $failures = 0;
   $passes = 0;
 
+  function cache_bust($file) { return $file; }
+  function getSkinFile($file) {
+    global $skin;
+    return 'skins/'.$skin.'/'.$file;
+  }
+
   function check($name, $got, $want) {
     global $failures, $passes;
     if ($got === $want) {

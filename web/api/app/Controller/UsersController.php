@@ -19,7 +19,7 @@ class UsersController extends AppController {
 
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if (!$canView and $this->isSelfEdit()) {
       # view() and edit() check what a user may see and change about themselves
       $canView = true;
@@ -40,7 +40,7 @@ class UsersController extends AppController {
 
     global $user;
     # We should actually be able to list our own user, but I'm not bothering at this time.
-    if ($user and $user->System() == 'None' ) {
+    if ($user and !$user->canView('System') ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -62,7 +62,7 @@ class UsersController extends AppController {
 
     global $user;
     # We can view ourselves when ZM_USER_SELF_EDIT allows us to edit ourselves
-    $canView = (!$user) || ($user->System() != 'None') || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
+    $canView = (!$user) || ($user->canView('System')) || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -89,7 +89,7 @@ class UsersController extends AppController {
 	public function add() {
 		if ($this->request->is('post')) {
       global $user;
-      if ($user and $user->System() != 'Edit') {
+      if ($user and !$user->canEdit('System')) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
       }
@@ -127,8 +127,8 @@ class UsersController extends AppController {
 		$this->User->id = $id;
 
     global $user;
-    $selfEdit = ($user and $user->System() != 'Edit');
-    $canEdit = (!$user) || ($user->System() == 'Edit') || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
+    $selfEdit = ($user and !$user->canEdit('System'));
+    $canEdit = (!$user) || ($user->canEdit('System')) || (ZM_USER_SELF_EDIT && ($user->Id() == $id));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -139,6 +139,8 @@ class UsersController extends AppController {
 		}
 
     $this->request->allowMethod('post', 'put');
+    # save() takes the row from an Id in the data, so one in the body would edit another user.
+    $this->pinRequestId($this->User, $id);
     $message = 'Error';
     $data = $this->request->data;
     $fieldList = array();
@@ -155,8 +157,8 @@ class UsersController extends AppController {
     if (!$selfEdit) {
       # As in the web UI, an empty Password means "leave it unchanged"
       if (isset($data['User']) and is_array($data['User'])) {
-        if (empty($data['User']['Password'])) unset($data['User']['Password']);
-      } else if (is_array($data) and empty($data['Password'])) {
+        if (!isset($data['User']['Password']) or ($data['User']['Password'] === '')) unset($data['User']['Password']);
+      } else if (is_array($data) and (!isset($data['Password']) or ($data['Password'] === ''))) {
         unset($data['Password']);
       }
     }
@@ -187,7 +189,7 @@ class UsersController extends AppController {
 
     global $user;
     # Can't delete ourselves
-    if ( $user and (($user->System() != 'Edit') or ($user->Id() == $id)) ) {
+    if ( $user and ((!$user->canEdit('System')) or ($user->Id() == $id)) ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -227,7 +229,7 @@ class UsersController extends AppController {
     $in = (isset($data['User']) and is_array($data['User'])) ? $data['User'] : $data;
     if (!is_array($in)) $in = array();
     $fields = array_intersect_key($in, array('Password'=>'', 'Language'=>'', 'HomeView'=>''));
-    if (empty($fields['Password'])) unset($fields['Password']);
+    if (!isset($fields['Password']) or ($fields['Password'] === '')) unset($fields['Password']);
     if (!empty($fields['Language']) and
       (!is_string($fields['Language']) or !preg_match('/^[\w\-]+$/', $fields['Language']) or !file_exists(ZM_PATH_WEB.'/lang/'.$fields['Language'].'.php'))) {
       throw new BadRequestException(__('Invalid Language'));

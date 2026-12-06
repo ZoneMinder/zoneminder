@@ -27,6 +27,9 @@ $encoders = array(
   'h264_vaapi' => 'h264_vaapi',
   'hevc_vaapi' => 'hevc_vaapi',
 );
+// Keep a stored encoder the list does not offer selectable, so a save does not replace it.
+if ($tmpl && is_scalar($tmpl['Encoder']) && (string)$tmpl['Encoder'] !== '' && !isset($encoders[(string)$tmpl['Encoder']]))
+  $encoders[(string)$tmpl['Encoder']] = (string)$tmpl['Encoder'];
 ?>
 <div class="modal fade" id="EncoderTemplateModal" tabindex="-1" aria-labelledby="encoderTemplateModalTitle" aria-hidden="true">
   <div class="modal-dialog">
@@ -47,7 +50,7 @@ $encoders = array(
           <select id="EtEncoder" name="EtEncoder"<?php if ($tmpl) echo ' disabled' ?>>
 <?php foreach ($encoders as $val => $label) {
   $selected = ($tmpl && $tmpl['Encoder'] == $val) ? ' selected="selected"' : '';
-?>            <option value="<?php echo $val ?>"<?php echo $selected ?>><?php echo $label ?></option>
+?>            <option value="<?php echo validHtmlStr($val) ?>"<?php echo $selected ?>><?php echo validHtmlStr($label) ?></option>
 <?php } ?>
           </select>
         </div>

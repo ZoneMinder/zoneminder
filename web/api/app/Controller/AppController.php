@@ -117,6 +117,9 @@ class AppController extends Controller {
               zm_session_persist();
             }
             $_SESSION['username'] = $user->Username();
+            // Remember the password hash so a password change ends this session,
+            // as it does for the web login (userFromSession()).
+            if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
             // No password in the session: zmu gets a token (zmuCredentials()).
             generateAuthHash(ZM_AUTH_HASH_IPS);
           }
@@ -182,7 +185,7 @@ class AppController extends Controller {
   protected function hideStorageSecrets($row) {
     global $user;
     if (!is_array($row) or empty($row['Url'])) return $row;
-    if (!$user or $user->System() == 'Edit') return $row;
+    if (!$user or $user->canEdit('System')) return $row;
     require_once __DIR__ .'/../../../includes/log_redact.php';
     $row['Url'] = ZM\removeUserinfo($row['Url']);
     return $row;
@@ -212,17 +215,21 @@ class AppController extends Controller {
 
   # Monitor columns that hold, or can hold, camera credentials.
   protected function monitorCredentialColumns() {
-    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress');
+    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress', 'ControlDevice');
   }
 
   # Camera credentials are for users who can edit the monitor.
   protected function hideCredentials($row, $zm_monitor) {
     if ($zm_monitor->canEdit()) return $row;
-    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password') as $field) {
+    if (!function_exists('ZM\\removeUserinfo')) require_once __DIR__ .'/../../../includes/log_redact.php';
+    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
       if (isset($row[$field])) $row[$field] = '';
     }
     foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {
-      if (!empty($row[$field])) $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', $row[$field]);
+      if (empty($row[$field])) continue;
+      # removeUserinfo() knows passwords with a raw /, ? or #; the second pass
+      # takes a user name without a password and no scheme.
+      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUserinfo($row[$field]));
     }
     return $row;
   }
@@ -244,6 +251,16 @@ class AppController extends Controller {
       $data = is_array($data[$alias]) ? $data[$alias] : array();
     }
     return isset($data[$field]) ? $data[$field] : null;
+  }
+
+  # The password sent with the request, from pass or password in the query or the body.
+  # A password of "0" is a password: only a missing or empty one is not.
+  protected function requestPassword() {
+    foreach (array(array('query', 'pass'), array('data', 'pass'), array('query', 'password'), array('data', 'password')) as $source) {
+      $value = $this->request->{$source[0]}($source[1]);
+      if (is_string($value) && $value !== '') return $value;
+    }
+    return null;
   }
 
   # Throw unless the user may view monitor $monitorId.

@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_logger.h"
 #include "zm_regexp.h"
 #include "zm_image.h"
 #include "zm_packet.h"
@@ -29,6 +30,8 @@
 #include <unistd.h>
 #include <atomic>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
@@ -110,10 +113,12 @@ TEST_CASE("RemoteCameraHttp::QuoteRegex matches a multipart boundary literally",
 
 namespace {
 
-// Answers one request with the given bytes, then closes the connection.
+// Answers one request with the given bytes, then closes the connection. With several chunks it
+// pauses between them, so the camera reads each one on its own.
 class OneShotServer {
  public:
-  explicit OneShotServer(std::string reply) : reply_(std::move(reply)) {
+  explicit OneShotServer(std::string reply) : OneShotServer(std::vector<std::string>{std::move(reply)}) {}
+  explicit OneShotServer(std::vector<std::string> chunks) : chunks_(std::move(chunks)) {
     fd_ = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in addr = {};
     addr.sin_family = AF_INET;
@@ -133,7 +138,10 @@ class OneShotServer {
         if (n <= 0) break;
         req.append(buf, n);
       }
-      send(c, reply_.data(), reply_.size(), MSG_NOSIGNAL);
+      for (size_t i = 0; i < chunks_.size(); i++) {
+        if (i) std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        send(c, chunks_[i].data(), chunks_[i].size(), MSG_NOSIGNAL);
+      }
       close(c);
     });
   }
@@ -145,19 +153,19 @@ class OneShotServer {
   std::string Port() const { return std::to_string(port_); }
 
  private:
-  std::string reply_;
+  std::vector<std::string> chunks_;
   int fd_;
   int port_;
   std::thread thread_;
 };
 
 // GetResponse() result for the reply, with a watchdog that sets zm_terminate if it never returns.
-int HttpResponseFor(const std::string &reply, bool &watchdog_fired, const char *method = "simple") {
+int HttpResponseFor(const std::vector<std::string> &chunks, bool &watchdog_fired, const char *method = "simple") {
   config.http_timeout = 300;
   config.watch_max_delay = 1;
   config.http_version = "1.0";
   config.http_ua = "test";
-  OneShotServer server(reply);
+  OneShotServer server(chunks);
   RemoteCameraHttp camera(nullptr, method, "127.0.0.1", server.Port(), "/", "", "",
                           4, 4, 3, 0, 0, 0, 0, false, false);
   camera.Initialise();
@@ -178,6 +186,10 @@ int HttpResponseFor(const std::string &reply, bool &watchdog_fired, const char *
   zm_terminate = false;
   camera.Disconnect();
   return result;
+}
+
+int HttpResponseFor(const std::string &reply, bool &watchdog_fired, const char *method = "simple") {
+  return HttpResponseFor(std::vector<std::string>{reply}, watchdog_fired, method);
 }
 
 // An HTTP reply carrying a w x h JPEG.
@@ -211,6 +223,15 @@ int HttpCaptureFor(const std::string &reply, unsigned int *w = nullptr, unsigned
   if (h) *h = packet->image ? packet->image->Height() : 0;
   camera.Disconnect();
   return result;
+}
+
+std::string ReadFile(const std::string &path) {
+  std::ifstream in(path);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+std::string TestLogPath(const char *name) {
+  return std::string(name) + "_" + std::to_string(getpid()) + ".log";
 }
 
 }  // namespace
@@ -248,6 +269,42 @@ TEST_CASE("HTTP camera: an empty single image body is an error, not an endless r
   }
 }
 
+TEST_CASE("HTTP camera simple parser: a part without Content-Length ends at the boundary line", "[RemoteCamera]") {
+  bool watchdog_fired = false;
+  // The image holds CRLF and two dashes by chance, as encoded image data can.
+  const std::string body = std::string("\xff\xd8") + "AB\r\n--CD" + "\xff\xd9";
+  const std::string head =
+    "HTTP/1.0 200 OK\r\nContent-Type: multipart/x-mixed-replace;boundary=frame\r\n\r\n"
+    "--frame\r\nContent-Type: image/jpeg\r\n\r\n";
+  const std::string next = "\r\n--frame\r\nContent-Type: image/jpeg\r\n\r\n";
+  int r = HttpResponseFor(std::vector<std::string>{head, body + next}, watchdog_fired);
+  REQUIRE_FALSE(watchdog_fired);
+  REQUIRE(r == static_cast<int>(body.size()));
+}
+
+TEST_CASE("RemoteCameraHttp::FindPartEnd skips CRLF and dashes that are not a boundary", "[RemoteCameraHttp]") {
+  const std::string boundary = "frame";
+  const std::string body = std::string("\xff\xd8") + "AB";
+  const std::string chance = std::string("\xff\xd8") + "A\r\n--B" + "\xff\xd9";
+  auto end_of = [&](const std::string &data) -> long {
+    const char *end = RemoteCameraHttp::FindPartEnd(data.data(), data.size(), boundary.c_str(), boundary.size());
+    return end ? end - data.data() : -1;
+  };
+
+  REQUIRE(end_of(body + "\r\n--frame\r\n") == static_cast<long>(body.size()));
+  REQUIRE(end_of(body + "\r\n---frame\r\n") == static_cast<long>(body.size()));
+  REQUIRE(end_of(body + "\r\n--FRAME\r\n") == static_cast<long>(body.size()));
+  // Image data that happens to hold CRLF and two dashes
+  REQUIRE(end_of(chance + "\r\n--frame\r\n") == static_cast<long>(chance.size()));
+  REQUIRE(end_of(chance + "\r\n--fra") == static_cast<long>(chance.size()));
+  REQUIRE(end_of(chance) == -1);
+  REQUIRE(end_of(body + "\r\n-frame\r\n") == -1);
+  // A boundary cut off by the end of the data is on its way
+  REQUIRE(end_of(body + "\r\n--") == static_cast<long>(body.size()));
+  REQUIRE(end_of(body + "\r\n-") == -1);
+  REQUIRE(end_of("") == -1);
+}
+
 #if HAVE_LIBPCRE
 TEST_CASE("HTTP camera regexp parser: a single image without Content-Length ends when the camera closes", "[RemoteCamera]") {
   bool watchdog_fired = false;
@@ -262,5 +319,31 @@ TEST_CASE("HTTP camera regexp parser: a single image without Content-Length ends
     REQUIRE_FALSE(watchdog_fired);
     REQUIRE(r < 0);
   }
+}
+
+TEST_CASE("HTTP camera regexp parser: an error status log is bounded to the response buffer", "[RemoteCamera]") {
+  const std::string path = TestLogPath("zm_test_http_status");
+  unlink(path.c_str());
+  Logger::Options options(Logger::NOLOG, Logger::NOLOG, Logger::ERROR, Logger::NOLOG);
+  options.mLogFile = path;
+  logInit("zm_test_http_status", options);
+  Logger::fetch()->level(Logger::ERROR);
+
+  // No NUL in the body or the header. An unbound %s reads past the buffer once
+  // it runs out of bytes that were read from the camera.
+  std::string reply = "HTTP/1.0 403 Forbidden\r\n\r\n";
+  reply.append(512, 'x');
+  reply += "END-OF-ERROR-BODY";
+
+  bool watchdog_fired = false;
+  int r = HttpResponseFor(reply, watchdog_fired, "regexp");
+  logTerm();
+  const std::string log = ReadFile(path);
+  unlink(path.c_str());
+
+  REQUIRE_FALSE(watchdog_fired);
+  REQUIRE(r < 0);
+  REQUIRE(log.find("Invalid response status 403: Forbidden") != std::string::npos);
+  REQUIRE(log.find("END-OF-ERROR-BODY]\n") != std::string::npos);
 }
 #endif

@@ -13,7 +13,8 @@ $root = isset($argv[1]) ? $argv[1] : realpath(__DIR__.'/../..');
 
 if ($argc < 3) {
   $cases = array(
-    'bad-start', 'bad-end-with-level', 'unknown-level', 'level-list-nested', 'serverid-array',
+    'bad-start', 'bad-end-with-level', 'normalised-start', 'normalised-end',
+    'unknown-level', 'level-list-nested', 'serverid-array',
     'component-nested', 'delete-bad-start-with-component', 'delete-serverid-array',
     'no-filter', 'blank-filter', 'valid-level', 'valid-dates', 'epoch-start', 'serverid-zero',
     'component-empty-list', 'component-mixed', 'delete-valid-component',
@@ -93,6 +94,12 @@ switch ($case) {
   case 'bad-end-with-level':
     $_REQUEST = $q + array('level' => array('ERR'), 'EndDateTime' => 'not a date');
     break;
+  case 'normalised-start':
+    $_REQUEST = $q + array('StartDateTime' => '2026-02-30 00:00:00');
+    break;
+  case 'normalised-end':
+    $_REQUEST = $q + array('EndDateTime' => '2026-02-30 00:00:00');
+    break;
   case 'unknown-level':
     $_REQUEST = $q + array('level' => array('NOPE'));
     break;
@@ -161,6 +168,14 @@ switch ($case) {
   case 'bad-end-with-level':
     ok('an unparseable end date lists no rows beside a valid level', $matchesNothing);
     ok('the level condition is still there', strpos($listing, 'Level IN') !== false);
+    break;
+  case 'normalised-start':
+    ok('an impossible start day lists no rows', $matchesNothing);
+    ok('and is not shifted into 2 March', strpos($listing, 'TimeKey >= ?') === false);
+    break;
+  case 'normalised-end':
+    ok('an impossible end day lists no rows', $matchesNothing);
+    ok('and is not shifted into 2 March', strpos($listing, 'TimeKey < ?') === false);
     break;
   case 'unknown-level':
     ok('a level nobody has lists no rows', $matchesNothing);

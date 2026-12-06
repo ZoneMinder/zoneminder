@@ -213,6 +213,17 @@ jobs:
           RTSP_COMMIT=$(grep '%global rtspserver_commit' distros/redhat/zoneminder.spec | awk '{print $3}')
           CXXURL_VERSION=$(grep '%global CxxUrl_version' distros/redhat/zoneminder.spec | awk '{print $3}')
 
+          # The spec builds from tarballs of these commits rather than the
+          # submodules, so a submodule bump that skips the spec builds against
+          # old sources. Fail here, before a long build, if they disagree.
+          for pin in "dep/RtspServer ${RTSP_COMMIT}" "dep/CxxUrl ${CXXURL_VERSION}"; do
+            set -- $pin
+            if [ "$(git rev-parse "HEAD:$1")" != "$2" ]; then
+              echo "::error file=distros/redhat/zoneminder.spec::$1 is at $(git rev-parse "HEAD:$1") but the spec pins $2"
+              exit 1
+            fi
+          done
+
           # Download main ZoneMinder source tarball
           git archive --format=tar.gz --prefix=zoneminder-${VERSION}/ HEAD > ~/rpmbuild/SOURCES/zoneminder-${VERSION}.tar.gz
 
@@ -329,6 +340,6 @@ jobs:
           path: dist
 
       - name: Create release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: dist/**/*

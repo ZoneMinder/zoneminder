@@ -207,7 +207,7 @@ class MonitorsController extends AppController {
     }
 
     global $user;
-    $canAdd = (!$user) || ($user->System() == 'Edit' || $user->Monitors() == 'Create' );
+    $canAdd = (!$user) || ($user->canEdit('System') || $user->canCreate('Monitors') );
     if ( !$canAdd ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -239,6 +239,9 @@ class MonitorsController extends AppController {
       ))['Monitor']);
       if ($saved->Capturing() != 'None' and $saved->Type() != 'WebSite') {
         $saved->zmcControl('start');
+        if ($saved->Controllable()) {
+          $saved->sendControlCommand('start');
+        }
         $saved->zmtrackControl('start');
       }
       //return $this->flash(__('The monitor has been saved.'), array('action' => 'index'));
@@ -395,7 +398,7 @@ class MonitorsController extends AppController {
       throw new NotFoundException(__('Invalid monitor'));
     }
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if ( !$canEdit ) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -513,17 +516,27 @@ class MonitorsController extends AppController {
     if (!(($cmd == 'status') ? $zm_monitor->canView() : $zm_monitor->canEdit())) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
+    // A monitor assigned to another server records its alarms there, so the local
+    // zmu cannot reach it. Answer as daemonStatus() does instead of running zmu.
+    if (defined('ZM_SERVER_ID') and ($zm_monitor->ServerId() != ZM_SERVER_ID)) {
+      $this->set(array(
+        'status' => false,
+        'statustext' => 'Monitor is assigned to a different server',
+        '_serialize' => array('status','statustext'),
+      ));
+      return;
+    }
 
     $shellcmd = ZM_PATH_BIN.'/zmu'
       .($verbose ? " $verbose" : '')
       .' -m'.escapeshellarg($id)
       ." $q";
-    $password = $this->request->query('pass') ? $this->request->query('pass') : $this->request->data('pass');
-    if (!$password) $password = $this->request->query('password') ? $this->request->query('password') : $this->request->data('password');
-    $status = exec($shellcmd.zmuCredentials($password ? $password : null), $output, $rc);
+    $password = $this->requestPassword();
+    $status = exec($shellcmd.zmuCredentials($password), $output, $rc);
     // Logged without the credentials.
     ZM\Debug("Command: $shellcmd output: ".implode(PHP_EOL, $output)." rc: $rc");
     if ($rc) {
+      $this->response->statusCode(500);
       $this->set(array(
         'status'=>'false',
         'code' => $rc,

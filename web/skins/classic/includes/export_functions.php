@@ -771,6 +771,22 @@ function loadintoIframe(iframeid, url) {
   return ob_get_clean();
 }
 
+// Writes one generated page into the event directory. A page that cannot be written must
+// fail the export, not leave it handing back an archive without the pages that were asked for.
+function exportWritePage($path, $html_fn) {
+  if (!($fp = @fopen($path, 'w'))) {
+    ZM\Error("Can't open export file '$path', is the event directory writable? ".(is_writable(dirname($path)) ? 'yes' : 'no'));
+    return false;
+  }
+  $html = $html_fn();
+  $written = fwrite($fp, $html);
+  if (!fclose($fp) or $written !== strlen($html)) {
+    ZM\Error("Can't write export file '$path'");
+    return false;
+  }
+  return true;
+}
+
 function exportFileList(
   $event,
   $exportDetail,
@@ -805,26 +821,20 @@ function exportFileList(
 
   if ($exportDetail) {
     $file = 'zmEventDetail.html';
-    if ($fp = fopen($eventPath.'/'.$file, 'w')) {
-      fwrite($fp, exportEventDetail($event, $exportFrames, $exportImages));
-      fclose($fp);
-      $exportFileList[$file] = $file;
-    } else {
-      ZM\Error("Can't open event detail export file '$eventPath/$file'");
-    }
+    if (!exportWritePage($eventPath.'/'.$file, function() use ($event, $exportFrames, $exportImages) {
+      return exportEventDetail($event, $exportFrames, $exportImages);
+    })) return false;
+    $exportFileList[$file] = $file;
   } else {
     ZM\Debug('Not including detail');
   }
 
   if ($exportFrames) {
     $file = 'zmEventFrames.html';
-    if ($fp = fopen($eventPath.'/'.$file, 'w')) {
-      fwrite($fp, exportEventFrames($event, $exportDetail, $exportImages));
-      fclose($fp);
-      $exportFileList[$file] = $file;
-    } else {
-      ZM\Error("Can't open event frames export file '$eventPath/$file' is writable? ".is_writable($eventPath));
-    }
+    if (!exportWritePage($eventPath.'/'.$file, function() use ($event, $exportDetail, $exportImages) {
+      return exportEventFrames($event, $exportDetail, $exportImages);
+    })) return false;
+    $exportFileList[$file] = $file;
   } else {
     ZM\Debug('Not including frames');
   }
@@ -835,7 +845,7 @@ function exportFileList(
     foreach ($files as $file) {
       if (preg_match('/-(?:capture|analyse).jpg$/', $file)) {
         $myfilelist[$file] = $exportFileList[$file] = $file;
-      } else if ($exportVideo and preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|avi|asf|3gp)$/', $file)) {
+      } else if ($exportVideo and preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|webm|avi|asf|3gp)$/', $file)) {
         $exportFileList[$file] = $file;
       } else {
         $filesLeft[$file] = $file;
@@ -845,13 +855,10 @@ function exportFileList(
 
     // create an image slider
     $file = 'zmEventImages.html';
-    if ($fp = fopen($eventPath.'/'.$file, 'w')) {
-      fwrite($fp, exportEventImages($event, $exportDetail, $exportFrames, $myfilelist));
-      fclose($fp);
-      $exportFileList[$file] = $file;
-    } else {
-      ZM\Error("Can't open event images export file '$file'");
-    }
+    if (!exportWritePage($eventPath.'/'.$file, function() use ($event, $exportDetail, $exportFrames, $myfilelist) {
+      return exportEventImages($event, $exportDetail, $exportFrames, $myfilelist);
+    })) return false;
+    $exportFileList[$file] = $file;
   } else {
     ZM\Debug('Not including frame images');
   } # end if exportImages
@@ -859,7 +866,7 @@ function exportFileList(
   if ($exportVideo) {
     $filesLeft = array();
     foreach ($files as $file) {
-      if (preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|avi|asf|3gp)$/', $file)) {
+      if (preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|webm|avi|asf|3gp)$/', $file)) {
         $exportFileList[$file] = $file;
       } else {
         $filesLeft[$file] = $file;
@@ -979,6 +986,10 @@ function exportEvents(
       }
     }
     $event_exportFileList = exportFileList($event, $exportDetail, $exportFrames, $exportImages, $exportVideo, $exportMisc);
+    if ($event_exportFileList === false) {
+      $copy_failed = true;
+      continue;
+    }
     #$exportFileList = array_merge($exportFileList, $event_exportFileList);
     foreach ($event_exportFileList as $file) {
      #if ( preg_match('/\.html$/', $file) )

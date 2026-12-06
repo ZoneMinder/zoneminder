@@ -1068,7 +1068,9 @@ sub sendSummaryEmail {
     Error('No email address defined, not sending email');
     return 0;
   }
-  my $subject = substituteTags($$filter{EmailSubject}, $filter);
+  # The summary covers several events; use the first for the tags that need
+  # one, as sendEmail does for the per-event subject, so no tag is left in it.
+  my $subject = substituteTags($$filter{EmailSubject}, $filter, $events[0]);
   return 0 if !$subject;
 
   my $html = $$filter{EmailBody} =~ /<html/ ? !undef : undef;

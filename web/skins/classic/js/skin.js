@@ -850,6 +850,9 @@ function formatLabel(LabelFormat, monitorName, dt) {
   return LabelFormat.replace(/%(.)|%$/g, (m, k) => {
     if (k === 'N') return monitorName;
     if (k === '%') return '%';
+    // zmc fills %Q with the trigger show text, which the event page does not
+    // have; leave it out rather than printing the code into the caption.
+    if (k === 'Q') return '';
     // strftime counts Sunday as 0, luxon as 7
     if (k === 'w') return String(dt.weekday % 7);
     // zmc's %f is hundredths of a second

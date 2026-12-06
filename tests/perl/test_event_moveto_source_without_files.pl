@@ -105,5 +105,29 @@ check('the real event arrives at the new storage',
 check('the real event record now points at the new storage',
   ($event2->{saved} and $event2->{saved}{StorageId} == 2));
 
+# Storage paths from the database are character strings, file names from
+# readdir() are bytes. Every file has to arrive before the source is deleted.
+{
+  my $tmp = tempdir(CLEANUP => 1);
+  my $dir = "$tmp/old\xc3\xa9/1/2024-01-01/7";
+  make_path($dir);
+  for my $name ('00001-capture.jpg', "Vid\xc3\xa9.mp4") {
+    open(my $fh, '>', "$dir/$name") or die;
+    print $fh 'x' x 100;
+    close($fh);
+  }
+  my ($old_path, $new_path) = ("$tmp/old\xc3\xa9", "$tmp/new\xc3\xa9");
+  utf8::decode($_) foreach ($old_path, $new_path);
+  no warnings 'redefine';
+  local *ZoneMinder::Event::Path = sub { $_[0]{Storage}->Path().'/'.$_[0]{RelativePath} };
+  local *ZoneMinder::Event::DiskSpace = sub { 200 };
+  my $old = FakeStorage->new(Id => 1, Path => $old_path);
+  my $new = FakeStorage->new(Id => 2, Path => $new_path);
+  my $error = make_event($old, $tmp)->MoveTo($new);
+  check('non-ASCII: no error', !$error);
+  check('non-ASCII: every file arrives under its name',
+    -f "$tmp/new\xc3\xa9/1/2024-01-01/7/00001-capture.jpg" && -f "$tmp/new\xc3\xa9/1/2024-01-01/7/Vid\xc3\xa9.mp4");
+}
+
 print "\n", ($failures ? "$failures failed\n" : "all passed\n");
 exit($failures ? 1 : 0);

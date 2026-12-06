@@ -24,7 +24,7 @@ class LogsController extends AppController {
     parent::beforeFilter();
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -84,7 +84,7 @@ class LogsController extends AppController {
  */
 	public function add() {
     global $user;
-    $canAdd = (!$user) || (($user->System() == 'Edit') || ZM_LOG_INJECT);
+    $canAdd = (!$user) || (($user->canEdit('System')) || ZM_LOG_INJECT);
     if (!$canAdd) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -122,7 +122,7 @@ class LogsController extends AppController {
  */
 	public function edit($id = null) {
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -159,7 +159,7 @@ class LogsController extends AppController {
  */
 	public function delete($id = null) {
     global $user;
-    $canDelete = (!$user) || ($user->System() == 'Edit');
+    $canDelete = (!$user) || ($user->canEdit('System'));
     if (!$canDelete) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;

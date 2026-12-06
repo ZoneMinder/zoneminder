@@ -518,7 +518,9 @@ function getSidebarTopHTML() {
       <!-- Start of scrolling menu -->
       <div class="sidebar-content">
 ' . buildSidebarMenu() . '
-      </div>
+      </div>';
+  if (!defined('ZM_OPT_USE_AUTH') || !ZM_OPT_USE_AUTH || !empty($user)) {
+    $block .= '
       <div class="sidebar-footer hidden-for-collapsed">
         <div class="footer-box">
           <div>
@@ -537,7 +539,9 @@ function getSidebarTopHTML() {
             </ul>
           </div>
         </div>
-      </div>
+      </div>';
+  }
+  $block .= '
     </div>
   </aside>
   <div id="overlay" class="overlay"></div>

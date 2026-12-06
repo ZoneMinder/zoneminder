@@ -3679,9 +3679,12 @@ async function getTracksFromStream(videoFeedStream) {
 
   console.debug(`mediaStream for ID=${mid}:`, videoFeedStream.mediaStream);
   console.debug(`audioTrack for ID=${mid}:`, videoFeedStream.audioTrack);
+  // Without captureStream (Safari) the tracks cannot be seen, so there may be audio
+  videoFeedStream.audioPossible = !!(videoFeedStream.audioTrack || streamCaptureNotSupported);
   console.debug(`videoTrack for ID=${mid}:`, videoFeedStream.videoTrack);
   if (currentView == 'watch' || currentView == 'montage') {
     (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
+    if (currentView == 'montage') updateMontageGlobalVolumeControls();
   } else if (currentView == 'event') {
 
   }
@@ -3945,6 +3948,39 @@ const getAVStream = function(mid) {
   This.getElement() may need to be changed, but the implications of such a change need to be analyzed
   */
   return (document.querySelector('#liveStream'+mid + ' video') || document.getElementById('liveStream'+mid));
+};
+
+const setVolumeControlsEnabled = function(mid, enabled) {
+  const volumeControls = getVolumeControls(mid);
+  if (volumeControls) {
+    if (enabled) {
+      volumeControls.classList.remove('disabled');
+    } else {
+      volumeControls.classList.add('disabled');
+    }
+  }
+  const volumeSlider = getVolumeSlider(mid);
+  if (volumeSlider && volumeSlider.noUiSlider) {
+    if (enabled) {
+      volumeSlider.noUiSlider.enable();
+    } else {
+      volumeSlider.noUiSlider.disable();
+    }
+  }
+};
+
+const updateMontageGlobalVolumeControls = function() {
+  if (typeof monitors === 'undefined') return;
+  const hasAudio = monitors.some(function(monitor) {
+    return monitor && monitor.audioPossible;
+  });
+  const volumeControls = getVolumeControls();
+  if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {
+    // The page starts muted, so show the slider and the icon the same way
+    changeStateIconMute(null, 'off');
+    changeVolumeSlider(null, 'off');
+  }
+  setVolumeControlsEnabled(null, hasAudio);
 };
 
 const replaceDoubleTildeToBR = function(str) {

@@ -8,7 +8,7 @@ class HostController extends AppController {
   public function daemonCheck($daemon=false, $args=false) {
     # Same rule as daemonControl() for check and status: System View or Edit.
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient privileges'));
     }
     # To try to prevent abuse here, we are only going to allow certain characters in the daemon and args.
@@ -44,7 +44,7 @@ class HostController extends AppController {
     } else {
       $permission = 'Edit';
     }
-    $allowed = (!$user) || ($user->System() == 'Edit') || ($permission == 'View' && $user->System() == 'View');
+    $allowed = (!$user) || ($user->canEdit('System')) || ($permission == 'View' && $user->canView('System'));
     if ( !$allowed ) {
       throw new UnauthorizedException(__("Insufficient privileges"));
       return;
@@ -66,7 +66,7 @@ class HostController extends AppController {
     # getSysLoadHTML() in the web ui renders nothing without canView('System'),
     # so the same figure is not handed out here to an account without it.
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
     $load = sys_getloadavg();
@@ -93,16 +93,15 @@ class HostController extends AppController {
     $username = $this->request->query('user') ? $this->request->query('user') : $this->request->data('user');
     if ( !$username )
       $username = $this->request->query('username') ? $this->request->query('username') : $this->request->data('username');
-    $password = $this->request->query('pass') ? $this->request->query('pass') : $this->request->data('pass');
-    if ( !$password )
-      $password = $this->request->query('password') ? $this->request->query('password') : $this->request->data('password');
+    $password = $this->requestPassword();
+    $hasPassword = $password !== null;
 
     $token = $this->request->query('token') ? $this->request->query('token') : $this->request->data('token');
 
-    if ( !($username && $password) && !$token ) {
+    if ( !($username && $hasPassword) && !$token ) {
       throw new UnauthorizedException(__('No identity provided'));
     }
-    if ( $username && $password && $token ) {
+    if ( $username && $hasPassword && $token ) {
       // beforeFilter() authenticates the token after the password and keeps the token's
       // user, so the refresh token minted below would be issued to whoever the token
       // belongs to. A login takes one or the other.
@@ -111,7 +110,7 @@ class HostController extends AppController {
 
     $cred = [];
 
-    if ( $username && $password ) {
+    if ( $username && $hasPassword ) {
       // Mint the token for the account that actually authenticated, never for
       // a name taken from the request. beforeFilter() authenticates from
       // user=/pass= (and zm_authenticate_request() from username=/password=),
@@ -133,7 +132,7 @@ class HostController extends AppController {
       $login_array['access_token'] = $cred[0];
       $login_array['access_token_expires'] = $cred[1];
 
-      if ( $username && $password ) {
+      if ( $username && $hasPassword ) {
         $login_array['refresh_token'] = $cred[2];
         $login_array['refresh_token_expires'] = $cred[3];
       }

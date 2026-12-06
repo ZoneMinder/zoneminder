@@ -161,6 +161,7 @@ function MonitorStream(monitorData) {
   this.buttons = {}; // index by name
   this.setButton = function(name, element) {
     this.buttons[name] = element;
+    if (name === 'analyseBtn') this.updateAnalyseBtn();
   };
   this.gridstack = null;
   this.setGridStack = function(gs) {
@@ -1648,27 +1649,9 @@ function MonitorStream(monitorData) {
 
         // Update analyse_frames and button to reflect what zms is actually sending
         if (streamStatus.analysisimage !== undefined) {
-          const got_analysis = !!streamStatus.analysisimage;
-          if (this.analyse_frames != got_analysis) {
-            console.log('Analysis image state changed: requested=' + this.analyse_frames + ' actual=' + got_analysis);
-            this.analyse_frames = got_analysis;
-            if ('analyseBtn' in this.buttons) {
-              if (got_analysis) {
-                this.buttons.analyseBtn.addClass('btn-primary');
-                this.buttons.analyseBtn.removeClass('btn-secondary');
-                if (typeof translate !== 'undefined') {
-                  this.buttons.analyseBtn.prop('title', translate['Showing Analysis']);
-                }
-              } else {
-                this.buttons.analyseBtn.removeClass('btn-primary');
-                this.buttons.analyseBtn.addClass('btn-secondary');
-                if (typeof translate !== 'undefined') {
-                  this.buttons.analyseBtn.prop('title', translate['Not Showing Analysis']);
-                }
-              }
-            }
-          }
+          this.analyse_frames = !!streamStatus.analysisimage;
         }
+        this.updateAnalyseBtn();
 
         // Don't reload the stream because it causes annoying flickering. Wait until the stream breaks.
         if (zmAuth.update(this.status)) {
@@ -1999,15 +1982,32 @@ function MonitorStream(monitorData) {
     };
   }
   this.analyse_frames = false;
+  this.updateAnalyseBtn = function() {
+    const btn = this.buttons.analyseBtn;
+    if (!btn) return;
+    const isZms = (this.activePlayer && this.activePlayer.indexOf('zms') !== -1);
+    const canAnalyse = isZms && (this.status.analysing !== ANALYSING_NONE);
+    btn.prop('disabled', !canAnalyse);
+    btn.toggleClass('unavail', !canAnalyse);
+    const isActive = canAnalyse && this.analyse_frames;
+    btn.toggleClass('active', isActive);
+    btn.toggleClass('inactive', canAnalyse && !this.analyse_frames);
+    if (typeof translate !== 'undefined') {
+      btn.prop('title', translate[isActive ? 'Showing Analysis' : 'Show Analysis']);
+    }
+  };
+
   this.show_analyse_frames = function(toggle) {
+    this.analyse_frames = toggle;
     const streamImage = this.getElement();
-    if (streamImage.nodeName == 'IMG') {
-      this.analyse_frames = toggle;
+    if (streamImage && streamImage.nodeName == 'IMG') {
       this.streamCmdParms.command = this.analyse_frames ? CMD_ANALYZE_ON : CMD_ANALYZE_OFF;
       this.streamCmdReq(this.streamCmdParms);
-    } else {
+    } else if (this.activePlayer) {
+      this.analyse_frames = false;
       console.log("Not streaming from zms, can't show analysis frames");
     }
+    this.updateAnalyseBtn();
   };
 
   this.setMaxFPS = function(maxfps) {
@@ -2141,6 +2141,7 @@ function MonitorStream(monitorData) {
 
       if (typeof observerMontage !== 'undefined') observerMontage.observe(stream);
       this.activePlayer = 'go2rtc';
+      this.updateAnalyseBtn();
     } else {
       alert("ZM_GO2RTC_PATH is empty. Go to Options->System and set ZM_GO2RTC_PATH accordingly.");
     }
@@ -2270,6 +2271,7 @@ function MonitorStream(monitorData) {
         startRTSP2WebPlay(stream, webrtcUrl.href, this);
         this.activePlayer = 'rtsp2web_webrtc';
       }
+      this.updateAnalyseBtn();
       clearInterval(this.statusCmdTimer); // Fix for issues in Chromium when quickly hiding/showing a page. Doesn't clear statusCmdTimer when minimizing a page https://stackoverflow.com/questions/9501813/clearinterval-not-working
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
       this.started = true;
@@ -2333,6 +2335,7 @@ function MonitorStream(monitorData) {
     this.started = true;
     this.handlerEventListener['killStream'] = this.streamListenerBind();
     this.activePlayer = 'janus';
+    this.updateAnalyseBtn();
     this.updateStreamInfo('Janus', 'loading');
   };
 
@@ -2464,6 +2467,7 @@ function MonitorStream(monitorData) {
     this.started = true;
     this.handlerEventListener['killStream'] = this.streamListenerBind();
     this.activePlayer = 'zms';
+    this.updateAnalyseBtn();
     this.stoppedPlayer = '';
     this.updateStreamInfo('ZMS MJPEG');
     hideAudioMotion(this.id);

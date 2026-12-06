@@ -1011,7 +1011,10 @@ function setCookie(name, value, seconds) {
   }
   // Encoded so a ';' or '%' in a typed filter value is not cut off or decoded
   // twice; PHP decodes $_COOKIE and getCookie() below decodes it again.
-  document.cookie = name + "=" + encodeURIComponent(newValue || "") + expires + "; path=/; samesite=strict";
+  // Secure matches zm_setcookie(), which adds it on the same https request, so
+  // JS does not downgrade a web cookie the server set with the flag.
+  const secure = (typeof window !== 'undefined' && window.location && window.location.protocol === 'https:') ? '; secure' : '';
+  document.cookie = name + "=" + encodeURIComponent(newValue || "") + expires + "; path=/; samesite=strict" + secure;
 }
 
 /*

@@ -71,6 +71,11 @@ namespace {
   function canView($area) { return true; }
   function canEdit($area) { return true; }
   function translate($string) { return $string; }
+  function cache_bust($file) { return $file; }
+  function getSkinFile($file) {
+    global $skin;
+    return 'skins/'.$skin.'/'.$file;
+  }
   function validHtmlStr($input) {
     if (is_null($input)) return '';
     return htmlspecialchars($input, ENT_QUOTES);

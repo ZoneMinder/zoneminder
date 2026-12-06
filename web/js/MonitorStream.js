@@ -2558,6 +2558,17 @@ function MonitorStream(monitorData) {
 
   this.streamErrorRegistration = function(fatal = false) {
     const currentPlayer = this.player;
+    // Go2RTC Auto is plain 'go2rtc' until a mode reports itself, and no name
+    // below is contained in it. Count the error against every go2rtc mode, or
+    // a failure before the mode is known never reaches the limit.
+    if (currentPlayer === 'go2rtc') {
+      for (const key in this.playerPriority) {
+        if (this.playerPriority[key]['name'].indexOf('go2rtc') === 0) {
+          this.playerPriority[key]['countErrors'] = parseInt(this.playerPriority[key]['countErrors'], 10) + (fatal ? this.limitCountErrors : 1);
+        }
+      }
+      return;
+    }
     for (const key in this.playerPriority) {
       if (-1 !== currentPlayer.indexOf(this.playerPriority[key]['name'])) {
         this.playerPriority[key]['countErrors'] = parseInt(this.playerPriority[key]['countErrors'], 10) + (fatal ? this.limitCountErrors : 1);
@@ -2569,6 +2580,14 @@ function MonitorStream(monitorData) {
   this.getCountStreamErrors = function(player) {
     if (!player) return 0;
     let countErrors = 0;
+    if (player === 'go2rtc') {
+      for (const key in this.playerPriority) {
+        if (this.playerPriority[key]['name'].indexOf('go2rtc') === 0) {
+          countErrors = Math.max(countErrors, parseInt(this.playerPriority[key]['countErrors'], 10));
+        }
+      }
+      return countErrors;
+    }
     for (const key in this.playerPriority) {
       if (-1 !== player.indexOf(this.playerPriority[key]['name'])) {
         countErrors = parseInt(this.playerPriority[key]['countErrors'], 10);

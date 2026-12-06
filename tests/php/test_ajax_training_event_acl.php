@@ -30,9 +30,9 @@ namespace ZM {
 
 namespace {
   class AjaxError extends Exception {}
-  class AjaxDone extends Exception {}
+  class AjaxDone extends Exception { public $data; }
   function ajaxError($m, $c = 0, $r = '') { throw new AjaxError($m); }
-  function ajaxResponse($d = array()) { throw new AjaxDone(); }
+  function ajaxResponse($d = array()) { $e = new AjaxDone(); $e->data = $d; throw $e; }
   function canView($r) { return true; }
   function canEdit($r) { return true; }
   function validCardinal($v) { return (int)$v; }
@@ -61,7 +61,7 @@ namespace {
     set_include_path($work.'/inc');
     try { include $work.'/inc/ajax/training.php'; echo "RESULT fell-through\n"; }
     catch (AjaxError $e) { echo 'RESULT error:'.$e->getMessage()."\n"; }
-    catch (AjaxDone $e) { echo "RESULT ok\n"; }
+    catch (AjaxDone $e) { echo "RESULT ok\n"; echo 'DATA '.json_encode($e->data)."\n"; }
     exit(0);
   }
 
@@ -88,6 +88,13 @@ namespace {
     $out = shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($root).' '
       .escapeshellarg(json_encode($r)).' '.escapeshellarg($work).' 2>/dev/null');
     return preg_match('/^RESULT (.*)$/m', (string)$out, $m) ? $m[1] : 'no result';
+  }
+
+  // The JSON a request answered with
+  function reqData($root, $work, $r) {
+    $out = shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($root).' '
+      .escapeshellarg(json_encode($r)).' '.escapeshellarg($work).' 2>/dev/null');
+    return preg_match('/^DATA (.*)$/m', (string)$out, $m) ? $m[1] : '';
   }
 
   $save = array('action' => 'save', 'fid' => 'alarm', 'annotations' => '[]', 'width' => 100, 'height' => 100);
@@ -121,6 +128,15 @@ namespace {
     req($root, $work, array('action' => 'browse_file', 'path' => 'labels/all/event_1_frame_alarm.txt')), 'ok');
   check('browse_file of shared data.yaml works',
     req($root, $work, array('action' => 'browse_file', 'path' => 'data.yaml')), 'ok');
+
+  // The listings leave out samples of events the caller cannot view
+  $tree = reqData($root, $work, array('action' => 'browse'));
+  check('browse lists the viewable event sample', strpos($tree, 'event_1_frame_alarm') !== false, true);
+  check('browse lists the shared data.yaml', strpos($tree, 'data.yaml') !== false, true);
+  check('browse leaves out the denied event sample', strpos($tree, 'event_2_frame_alarm'), false);
+  $objects = reqData($root, $work, array('action' => 'browse_objects'));
+  check('browse_objects groups the viewable event sample', strpos($objects, 'event_1_frame_alarm') !== false, true);
+  check('browse_objects leaves out the denied event sample', strpos($objects, 'event_2_frame_alarm'), false);
 
   $deniedDelete = req($root, $work, array('action' => 'browse_delete', 'path' => 'images/all/event_2_frame_alarm.jpg'));
   check('browse_delete of a denied event is refused', strpos($deniedDelete, 'error:Insufficient permissions') === 0, true);

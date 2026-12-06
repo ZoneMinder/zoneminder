@@ -119,6 +119,8 @@ function trainingStemEventId($stem) {
  * A per-event sample is guarded by the event it was taken from, so a user denied
  * the event's monitor cannot reach the sample by naming it. Shared dataset
  * metadata has no event and stays available to everyone who may use training.
+ * A file that is not named event_<id>_frame_<frame>, such as an imported dataset,
+ * is treated as shared metadata, so the per-event check does not cover it.
  */
 function canAccessTrainingStem($stem) {
   $eid = trainingStemEventId($stem);
@@ -334,6 +336,8 @@ function buildTree($dir, $base, $depth = 0) {
         'children' => buildTree($fullPath, $base, $depth + 1),
       ];
     } else if (is_file($fullPath)) {
+      // A sample of an event the user cannot view is not listed
+      if (!canAccessTrainingStem(pathinfo($item, PATHINFO_FILENAME))) continue;
       $entries[] = [
         'name' => $item,
         'path' => $relPath,
@@ -543,6 +547,7 @@ switch ($action) {
     $backgrounds = [];
     foreach (glob($labelsDir.'/*.txt') as $file) {
       $stem = pathinfo(basename($file), PATHINFO_FILENAME);
+      if (!canAccessTrainingStem($stem)) continue;
       $imgPath = 'images/all/'.$stem.'.jpg';
       if (!file_exists($base.'/'.$imgPath)) continue;
       $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -682,23 +687,9 @@ switch ($action) {
       break;
     }
 
-    // What a failed save must put back: an existing sample is kept, new files go
-    $hadImage = file_exists($paths['img']);
-    $oldLabel = is_file($paths['lbl']) ? file_get_contents($paths['lbl']) : false;
-    $discardSave = function() use ($paths, $hadImage, $oldLabel) {
-      if (!$hadImage and file_exists($paths['img'])) unlink($paths['img']);
-      if ($oldLabel !== false) {
-        file_put_contents($paths['lbl'], $oldLabel, LOCK_EX);
-      } else if (is_file($paths['lbl'])) {
-        unlink($paths['lbl']);
-      }
-    };
-
     ZM\Debug('Training: copying '.$srcImage.' to '.$paths['img']);
     if (!copy($srcImage, $paths['img'])) {
       ZM\Error('Training: failed to copy image from '.$srcImage.' to '.$paths['img']);
-      // copy() can leave a truncated destination behind.
-      if (!$hadImage and file_exists($paths['img'])) unlink($paths['img']);
       ajaxError('Failed to copy image');
       break;
     }
@@ -734,15 +725,12 @@ switch ($action) {
     }
     if (file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX) === false) {
       ZM\Error('Training: failed to write '.$paths['lbl']);
-      // Do not leave a new image whose label could not be written
-      $discardSave();
       ajaxError('Failed to write label file');
       break;
     }
 
     // Write data.yaml with the current label list (only if we have labels)
     if (!empty($labels) && !writeDataYaml($labels)) {
-      $discardSave();
       ajaxError('Failed to write data.yaml');
       break;
     }

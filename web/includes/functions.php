@@ -1943,9 +1943,10 @@ function cache_bust($file) {
   if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
     $content = @file_get_contents($srcPath);
     if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
-      $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*\r?$)/m';
+      $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
       $webRoot = realpath(ZM_PATH_WEB);
-      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webRoot) {
+      $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix) {
         $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
         if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
           return $matches[0];
@@ -1957,8 +1958,8 @@ function cache_bust($file) {
           dirname($mapClean) === '.' &&
           $mapBase !== '' &&
           $mapSrcPath !== false &&
-          $webRoot !== false &&
-          strpos($mapSrcPath, $webRoot.DIRECTORY_SEPARATOR) === 0 &&
+          $webPrefix !== false &&
+          strpos($mapSrcPath, $webPrefix) === 0 &&
           is_file($mapSrcPath)
         ) {
           $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
@@ -1988,6 +1989,9 @@ function cache_bust($file) {
     }
   }
 
+  if (is_link($dstPath) && !file_exists($dstPath)) {
+    @unlink($dstPath);
+  }
   if (@symlink($srcPath, $dstPath) or file_exists($dstPath)) {
     return 'cache/'.$cacheFile;
   } else {

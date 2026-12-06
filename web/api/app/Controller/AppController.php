@@ -185,7 +185,7 @@ class AppController extends Controller {
   protected function hideStorageSecrets($row) {
     global $user;
     if (!is_array($row) or empty($row['Url'])) return $row;
-    if (!$user or $user->System() == 'Edit') return $row;
+    if (!$user or $user->canEdit('System')) return $row;
     require_once __DIR__ .'/../../../includes/log_redact.php';
     $row['Url'] = ZM\removeUserinfo($row['Url']);
     return $row;

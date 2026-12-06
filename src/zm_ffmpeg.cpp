@@ -1095,6 +1095,45 @@ void zm_sws_set_ranges(struct SwsContext *ctx,
                            brightness, contrast, saturation);
 }
 
+bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::string &method) {
+  if (StringToUpper(url.substr(0, 4)) != "RTSP")
+    return true;
+  const char *transport = nullptr;
+  if (method == "rtpMulti") {
+    transport = "udp_multicast";
+  } else if (method == "rtpRtsp") {
+    transport = "tcp";
+  } else if (method == "rtpRtspHttp") {
+    transport = "http";
+  } else if (method == "rtpUni") {
+    transport = "udp";
+  } else {
+    Warning("Unknown method (%s)", method.c_str());
+    return false;
+  }
+  if (av_dict_set(opts, "rtsp_transport", transport, 0) < 0) {
+    Warning("Could not set rtsp_transport method '%s'", method.c_str());
+    return false;
+  }
+  return true;
+}
+
+int64_t PacketCameraTimeUs(const AVPacket *packet) {
+#if LIBAVCODEC_VERSION_CHECK(58, 66, 100, 66, 100)
+  if (!packet)
+    return 0;
+  for (int i = 0; i < packet->side_data_elems; i++) {
+    const AVPacketSideData &side_data = packet->side_data[i];
+    if (side_data.type == AV_PKT_DATA_PRFT and side_data.size >= sizeof(AVProducerReferenceTime)) {
+      AVProducerReferenceTime prft;
+      memcpy(&prft, side_data.data, sizeof(prft));
+      return prft.wallclock > 0 ? prft.wallclock : 0;
+    }
+  }
+#endif
+  return 0;
+}
+
 bool is_video_stream(const AVStream * stream) {
   if (stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
     return true;

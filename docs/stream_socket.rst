@@ -30,6 +30,43 @@ built on it) announce a media stream. Sources that hand zmc decoded images
 (V4L2, MJPEG over HTTP, VNC) have no encoded stream to forward, so their
 socket sends no HELLO or MEDIA and carries lifecycle events only.
 
+Secondary stream
+----------------
+
+A monitor with a **Source Second Path**, usually the camera's low-resolution
+sub stream, gets a second socket that carries that stream::
+
+    ZM_PATH_SOCKS/stream_{monitor_id}_secondary.sock
+
+It speaks the same protocol as the main socket, with video on stream 0 and
+audio on stream 1, so a consumer chooses a stream by choosing which socket
+it connects to. A consumer showing many monitors at once, or one on a slow
+link, takes the secondary socket; no transcoding is involved. The socket
+exists only while the monitor has a Second Path, so fall back to the main
+socket when it is missing.
+
+``zmc`` relays the stream as the camera sends it and never records it. It
+opens the camera stream when the first consumer connects and closes it 30
+seconds after the last one leaves, so an unwatched monitor holds no extra
+camera session. The exception is a monitor with **Analysis Source** set to
+Secondary: ``zmc`` then decodes the stream for motion detection and keeps it
+open while the monitor is analysing, whether or not a consumer is connected.
+The secondary socket differs from the main socket in three ways a consumer
+must allow for:
+
+- The first consumer waits for the camera to connect, and then for its next
+  keyframe before it can show a picture. Its HELLOs arrive when the stream
+  is open, not on connect.
+- Timestamps belong to the secondary camera session. They are unrelated to
+  the main socket's, and each time the stream is opened again it arrives in
+  a new generation.
+- The only events are the ``snapshot`` on connect and
+  ``connection_failed`` / ``connection_restored`` for the secondary stream
+  itself. Analysis state and the main stream's capture faults stay on the
+  main socket.
+
+Access control and the queue limits below apply to both sockets.
+
 Access control
 --------------
 

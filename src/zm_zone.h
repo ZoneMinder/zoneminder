@@ -116,6 +116,10 @@ class Zone {
 
   int         overload_count;
   int         extend_alarm_count;
+  // Size of the frames this zone is checked against: the monitor's, or the
+  // secondary stream's when motion detection runs on that.
+  unsigned int width_;
+  unsigned int height_;
   std::string diag_path;
 
  protected:
@@ -141,6 +145,46 @@ class Zone {
   void std_alarmedpixels(const Image* pdelta_image, Image* pmask_image, const Image* ppoly_image, unsigned int* pixel_count, unsigned int* pixel_sum, Box* alarmed_box);
 
  public:
+  // The frame size a zone is set up for: the monitor's, or the secondary
+  // stream's when motion detection runs on that.
+  struct Dimensions {
+    unsigned int width;
+    unsigned int height;
+  };
+
+  Zone(
+    const std::shared_ptr<Monitor> &p_monitor,
+    Dimensions p_size,
+    unsigned int p_id,
+    const char *p_label,
+    ZoneType p_type,
+    const Polygon &p_polygon,
+    const Rgb p_alarm_rgb,
+    CheckMethod p_check_method,
+    int p_min_pixel_threshold,
+    int p_max_pixel_threshold,
+    int p_min_alarm_pixels,
+    int p_max_alarm_pixels,
+    const Vector2 &p_filter_box,
+    int p_min_filter_pixels,
+    int p_max_filter_pixels,
+    int p_min_blob_pixels,
+    int p_max_blob_pixels,
+    int p_min_blobs,
+    int p_max_blobs,
+    int p_overload_frames,
+    int p_extend_alarm_frames)
+    :
+    monitor(p_monitor),
+    id(p_id),
+    label(p_label),
+    blob_stats{},
+    stats(p_id),
+    width_(p_size.width),
+    height_(p_size.height) {
+    Setup(p_type, p_polygon, p_alarm_rgb, p_check_method, p_min_pixel_threshold, p_max_pixel_threshold, p_min_alarm_pixels, p_max_alarm_pixels, p_filter_box, p_min_filter_pixels, p_max_filter_pixels, p_min_blob_pixels, p_max_blob_pixels, p_min_blobs, p_max_blobs, p_overload_frames, p_extend_alarm_frames );
+  }
+
   Zone(
     const std::shared_ptr<Monitor> &p_monitor,
     unsigned int p_id,
@@ -163,31 +207,27 @@ class Zone {
     int p_overload_frames=0,
     int p_extend_alarm_frames=0)
     :
-    monitor(p_monitor),
-    id(p_id),
-    label(p_label),
-    blob_stats{},
-    stats(p_id) {
-    Setup(p_type, p_polygon, p_alarm_rgb, p_check_method, p_min_pixel_threshold, p_max_pixel_threshold, p_min_alarm_pixels, p_max_alarm_pixels, p_filter_box, p_min_filter_pixels, p_max_filter_pixels, p_min_blob_pixels, p_max_blob_pixels, p_min_blobs, p_max_blobs, p_overload_frames, p_extend_alarm_frames );
+    Zone(p_monitor, MonitorDimensions(p_monitor), p_id, p_label, p_type, p_polygon, p_alarm_rgb,
+         p_check_method, p_min_pixel_threshold, p_max_pixel_threshold, p_min_alarm_pixels,
+         p_max_alarm_pixels, p_filter_box, p_min_filter_pixels, p_max_filter_pixels,
+         p_min_blob_pixels, p_max_blob_pixels, p_min_blobs, p_max_blobs, p_overload_frames,
+         p_extend_alarm_frames) {
   }
 
+  // An inactive or privacy zone: only its polygon matters.
+  Zone(const std::shared_ptr<Monitor> &p_monitor, Dimensions p_size, unsigned int p_id,
+       const char *p_label, ZoneType p_type, const Polygon &p_polygon)
+    :
+    Zone(p_monitor, p_size, p_id, p_label, p_type, p_polygon, kRGBBlack, (Zone::CheckMethod)0,
+         0, 0, 0, 0, Vector2(0, 0), 0, 0, 0, 0, 0, 0, 0, 0) {
+  }
   Zone(const std::shared_ptr<Monitor>&p_monitor, unsigned int p_id, const char *p_label, const Polygon &p_polygon)
     :
-    monitor(p_monitor),
-    id(p_id),
-    label(p_label),
-    blob_stats{},
-    stats(p_id) {
-    Setup(Zone::INACTIVE, p_polygon, kRGBBlack, (Zone::CheckMethod)0, 0, 0, 0, 0, Vector2(0, 0), 0, 0, 0, 0, 0, 0, 0, 0);
+    Zone(p_monitor, MonitorDimensions(p_monitor), p_id, p_label, Zone::INACTIVE, p_polygon) {
   }
   Zone(const std::shared_ptr<Monitor>&p_monitor, unsigned int p_id, const char *p_label, ZoneType p_type, const Polygon &p_polygon)
     :
-    monitor(p_monitor),
-    id(p_id),
-    label(p_label),
-    blob_stats{},
-    stats(p_id) {
-    Setup(p_type, p_polygon, kRGBBlack, (Zone::CheckMethod)0, 0, 0, 0, 0, Vector2(0, 0), 0, 0, 0, 0, 0, 0, 0, 0 );
+    Zone(p_monitor, MonitorDimensions(p_monitor), p_id, p_label, p_type, p_polygon) {
   }
 
   Zone(const Zone &z);
@@ -251,6 +291,49 @@ class Zone {
   static std::string LoadColumnsSql() { return Join(kLoadColumns); }
   static bool LoadRow(const std::shared_ptr<Monitor> &monitor, const char *const *dbrow,
                       std::vector<Zone> &zones);
+
+  // A Zones row as stored: coordinates and thresholds before they are turned
+  // into pixels for a particular frame size.
+  struct Spec {
+    unsigned int id = 0;
+    std::string name;
+    ZoneType type = ACTIVE;
+    std::string coords;
+    int alarm_rgb = 0;           // as stored, BGR
+    CheckMethod check_method = ALARMED_PIXELS;
+    int min_pixel_threshold = 0;
+    int max_pixel_threshold = 0;
+    // Percent of the zone's area when coords are percentages, else pixels
+    double min_alarm_pixels = 0;
+    double max_alarm_pixels = 0;
+    int filter_x = 0;
+    int filter_y = 0;
+    double min_filter_pixels = 0;
+    double max_filter_pixels = 0;
+    double min_blob_pixels = 0;
+    double max_blob_pixels = 0;
+    int min_blobs = 0;
+    int max_blobs = 0;
+    int overload_frames = 0;
+    int extend_alarm_frames = 0;
+  };
+  // One row in kLoadColumns order.
+  static Spec SpecFromRow(const char *const *dbrow);
+  static std::vector<Spec> LoadSpecs(const std::shared_ptr<Monitor> &monitor);
+  // Appends the zone for spec, set up for frames of the given size; false when
+  // the polygon cannot be parsed. Coordinates and pixel thresholds are drawn
+  // for the monitor's size and scaled when size differs, so the zone covers
+  // the same part of the picture on a smaller stream.
+  static bool Build(const std::shared_ptr<Monitor> &monitor, const Spec &spec, Dimensions size,
+                    std::vector<Zone> &zones);
+  static std::vector<Zone> Build(const std::shared_ptr<Monitor> &monitor,
+                                 const std::vector<Spec> &specs, Dimensions size);
+  static Dimensions MonitorDimensions(const std::shared_ptr<Monitor> &monitor);
+  inline Dimensions Size() const { return {width_, height_}; }
+  // Stats measured on frames of size `from`, restated for frames of size `to`:
+  // pixel counts by the area ratio, positions by each side. Scores, blob
+  // counts and the pixel difference do not depend on size.
+  static ZoneStats ScaleStats(const ZoneStats &stats, Dimensions from, Dimensions to);
   //=================================================
   bool CheckOverloadCount();
   int GetOverloadCount();

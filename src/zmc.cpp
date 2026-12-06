@@ -45,7 +45,7 @@ possible, this should run at more or less constant speed.
 
  -d, --device <device_path>         - For local cameras, device to access. e.g /dev/video0 etc
  -f, --file <file_path>           - For local images, jpg file to access.
- -m, --monitor_id             - ID of the monitor to analyse
+ -m, --monitor <monitor_id>     - ID of the monitor to analyse
  -h, --help                 - Display usage information
  -v, --version              - Print the installed version of ZoneMinder
 

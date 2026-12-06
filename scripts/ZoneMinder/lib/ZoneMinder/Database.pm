@@ -53,6 +53,7 @@ our %EXPORT_TAGS = (
       zmSQLExecute
       zmDbFetchOne
       zmDbSupportsFeature
+      zmDbHostAndPort
       ) ]
     );
 push( @{$EXPORT_TAGS{all}}, @{$EXPORT_TAGS{$_}} ) foreach keys %EXPORT_TAGS;
@@ -91,6 +92,29 @@ sub zmDbDriver {
   return $db_driver;
 }
 
+# Split ZM_DB_HOST into a host and an optional port or socket path. A bracketed
+# IPv6 literal keeps its colons and loses the brackets, because DBI takes the
+# bare address; a bare IPv6 literal (two or more colons) is the host with no
+# port.
+sub zmDbHostAndPort {
+  my $value = shift // '';
+  my ($host, $portOrSocket);
+  if ( $value =~ /^\[([^\]]+)\](?::(.*))?$/ ) {
+    ( $host, $portOrSocket ) = ( $1, $2 );
+  } elsif ( $value =~ m{^([^:]+):(/.*)$} ) {
+    # A socket path may itself contain colons
+    ( $host, $portOrSocket ) = ( $1, $2 );
+  } elsif ( ( () = $value =~ /:/g ) > 1 ) {
+    $host = $value;
+  } else {
+    ( $host, $portOrSocket ) = ( $value =~ /^([^:]+)(?::(.*))?$/ );
+    $host = $value unless defined $host;
+  }
+  # An empty port is no port
+  undef $portOrSocket if defined($portOrSocket) and $portOrSocket eq '';
+  return ( $host, $portOrSocket );
+}
+
 # Build the DBI dsn for $driver from a hash of ZM_DB_* values. The two drivers
 # differ by more than the scheme: DBD::MariaDB spells DBD::mysql's mysql_*
 # parameters mariadb_*, and ignores parameters it does not recognise, so a dsn
@@ -102,7 +126,7 @@ sub zmDbDsn {
 
   my $dsn = 'DBI:'.$driver.':database='.$$config{ZM_DB_NAME};
 
-  my ( $host, $portOrSocket ) = ( $$config{ZM_DB_HOST} =~ /^([^:]+)(?::(.+))?$/ );
+  my ( $host, $portOrSocket ) = zmDbHostAndPort($$config{ZM_DB_HOST});
   if ( defined($portOrSocket) ) {
     if ( $portOrSocket =~ /^\// ) {
       $dsn .= ';'.$prefix.'_socket='.$portOrSocket;
@@ -110,7 +134,7 @@ sub zmDbDsn {
       $dsn .= ';host='.$host.';port='.$portOrSocket;
     }
   } else {
-    $dsn .= ';host='.$$config{ZM_DB_HOST};
+    $dsn .= ';host='.$host;
   }
 
   if ( $$config{ZM_DB_SSL_CA_CERT} ) {

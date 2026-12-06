@@ -277,6 +277,22 @@ AnnotationEditor.prototype.close = function() {
 };
 
 /**
+ * Order a detector box's corners and clip them to the image, as save does.
+ * @param {Object} ann annotation with x1, y1, x2, y2
+ */
+AnnotationEditor.prototype._clipToImage = function(ann) {
+  const w = this.imageNaturalW || (this.canvas ? this.canvas.width : 0);
+  const h = this.imageNaturalH || (this.canvas ? this.canvas.height : 0);
+  const clip = (v, max) => Math.max(0, Math.min(max, v));
+  if (w > 0) {
+    [ann.x1, ann.x2] = [clip(Math.min(ann.x1, ann.x2), w), clip(Math.max(ann.x1, ann.x2), w)];
+  }
+  if (h > 0) {
+    [ann.y1, ann.y2] = [clip(Math.min(ann.y1, ann.y2), h), clip(Math.max(ann.y1, ann.y2), h)];
+  }
+};
+
+/**
  * Convert objects.json detection data into the annotations array.
  * @param {Object} data  Parsed objects.json content
  */
@@ -320,6 +336,7 @@ AnnotationEditor.prototype._loadDetectionData = function(data) {
       ann.y2 = obj.y2;
     }
 
+    this._clipToImage(ann);
     this.annotations.push(ann);
   }
 
@@ -1273,6 +1290,7 @@ AnnotationEditor.prototype.detect = function() {
         ann.x2 = det.bbox[2];
         ann.y2 = det.bbox[3];
       }
+      self._clipToImage(ann);
       self.annotations.push(ann);
     }
 

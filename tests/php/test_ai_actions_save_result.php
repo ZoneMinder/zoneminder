@@ -29,6 +29,7 @@ function getFormChanges($old, $new, &$types) { return array("Name='COCO'"); }
 function dbFetchOne($sql, $col = NULL, $args = array()) {
   if ($col == 'NextIndex') return 7;
   if ($col == 'ClassName') return $GLOBALS['taken'] ?? false;
+  if ($col == 'Taken') return false;
   return array();
 }
 function validCardinal($v) { return is_scalar($v) ? (int)$v : 0; }

@@ -334,7 +334,7 @@ class TagsController extends AppController {
         return;
       }
       $this->pinRequestId($this->Tag, $id);
-      $eventIds = $this->requestAssociatedIds('Tag', 'Event');
+      $eventIds = $this->requestAssociatedIds('Tag', 'Event', true);
       if ($eventIds !== null) {
         $this->request->data['Event'] = array('Event' => $this->eventLinksToSave('Events_Tags', 'TagId', $id, $eventIds));
       }

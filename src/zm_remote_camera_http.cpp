@@ -490,7 +490,8 @@ int RemoteCameraHttp::GetResponse() {
             }
 
           } else if ( status_code < 200 || status_code > 299 ) {
-            Error( "Invalid response status %d: %s\n%s", status_code, status_mesg, (char *)buffer );
+            Error( "Invalid response status %d: %s\n%.*s", status_code, status_mesg,
+                   static_cast<int>(buffer.size()), (const char *)buffer );
             return( -1 );
           } else {
             mNeedAuth = false;

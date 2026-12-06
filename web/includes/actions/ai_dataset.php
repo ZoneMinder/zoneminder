@@ -41,8 +41,19 @@ if ($action == 'save') {
     $dbDataset = array();
   }
 
+  // AI_Datasets.Name is unique, so a name another dataset already has is refused
+  // here instead of by MySQL as a duplicate key error.
+  if (isset($_REQUEST['newDataset']['Name']) and is_scalar($_REQUEST['newDataset']['Name'])) {
+    $taken = dbFetchOne('SELECT Name AS Taken FROM AI_Datasets WHERE Name=? AND Id!=?',
+      'Taken', array($_REQUEST['newDataset']['Name'], (int)validCardinal($_REQUEST['id'] ?? 0)));
+    if ($taken !== false) {
+      $error_message .= sprintf(translate('DatasetNameInUse'),
+        validHtmlStr($_REQUEST['newDataset']['Name'])).'<br/>';
+    }
+  }
+
   $types = array();
-  $changes = getFormChanges($dbDataset, $_REQUEST['newDataset'], $types);
+  $changes = $error_message ? array() : getFormChanges($dbDataset, $_REQUEST['newDataset'], $types);
 
   if (count($changes)) {
     if (!empty($_REQUEST['id'])) {

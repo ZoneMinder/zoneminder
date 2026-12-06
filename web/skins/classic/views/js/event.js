@@ -541,9 +541,7 @@ function getCmdResponse(respObj, respText) {
     updateProgressBar();
   }
 
-  if (zmAuth.update(streamStatus)) {
-    console.log("Changed auth to " + zmAuth.hash);
-  }
+  zmAuth.update(streamStatus);
 } // end function getCmdResponse( respObj, respText )
 
 function pauseClicked() {

@@ -419,6 +419,16 @@ function isTextEntryTarget(target) {
   return !!target.isContentEditable;
 }
 
+/* The replay controls shown by Zone Test own the Left/Right arrow keys (see
+ * handleKeydownGeneral in skin.js), so the zone editor must not take them too. */
+function replayControlsVisible() {
+  const controls = document.getElementById('replayControls');
+  if ( !controls ) return false;
+  if ( typeof isElementReallyVisible == 'function' ) return isElementReallyVisible(controls);
+  // skin.js provides the check above; this keeps the handler testable alone.
+  return !!(controls.offsetWidth || controls.offsetHeight);
+}
+
 function nudgeSelectedPoint(dx, dy) {
   const index = activePointIndex;
   if ( index < 0 || index >= zone['Points'].length ) return;
@@ -450,6 +460,9 @@ function onZoneKeydown(event) {
   if ( event.ctrlKey || event.altKey || event.metaKey ) return;
   if ( isTextEntryTarget(event.target) ) return;
   if ( zoneModalOpen() ) return;
+  // While the replay controls are up, skin.js steps the recording; nudging
+  // the selected vertex as well would silently edit the zone.
+  if ( replayControlsVisible() ) return;
 
   const step = event.shiftKey ? 10 : 1;
   let dx = 0;

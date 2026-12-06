@@ -7,6 +7,10 @@
 // Run as: php tests/php/test_training_delete_rebuild_failure.php [root]   (root defaults to the repo)
 
 namespace ZM {
+  class Event {
+    static function find_one($f) { return in_array((int)$f['Id'], array(7, 8)) ? new Event() : null; }
+    function canView() { return true; }
+  }
   function Debug($m) {}
   function Warning($m) {}
   function Error($m) {}

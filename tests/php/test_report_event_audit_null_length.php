@@ -35,7 +35,7 @@ if ( $block !== null ) {
   // Translate the MySQL date arithmetic so SQLite can run the same condition.
   $where = substr($eventsSql, strpos($eventsSql, 'WHERE 1 > 0') + strlen('WHERE 1 > 0'));
   $where = preg_replace(
-    '/DATE_ADD\(\s*(?:E\.)?StartDateTime\s*,\s*INTERVAL\s+FLOOR\(\s*(?:E\.)?Length\s*\)\s+SECOND\s*\)/i',
+    '/DATE_ADD\(\s*(?:E\.)?StartDateTime\s*,\s*INTERVAL\s+FLOOR\(\s*COALESCE\(\s*(?:E\.)?Length\s*,\s*0\s*\)\s*\)\s+SECOND\s*\)/i',
     "datetime(StartDateTime, '+' || CAST(CAST(Length AS INTEGER) AS TEXT) || ' seconds')",
     $where
   );
@@ -49,6 +49,7 @@ if ( $block !== null ) {
     $insert->execute(array(1, 5, '2026-01-01 09:00:00', null, 600)); // crashed, ended 09:10
     $insert->execute(array(2, 5, '2026-01-01 11:00:00', '2026-01-01 11:05:00', 300));
     $insert->execute(array(3, 5, '2026-01-01 11:30:00', null, 0)); // still recording
+    $insert->execute(array(4, 5, '2025-06-01 08:00:00', null, 0)); // orphan from a crash long ago
     $selected = array_map('intval', $pdo->query(
       'SELECT Id FROM Events AS E WHERE 1 > 0 '.$where.' ORDER BY Id'
     )->fetchAll(PDO::FETCH_COLUMN));
@@ -56,6 +57,7 @@ if ( $block !== null ) {
     check('a crashed event that ended before the window is not selected', in_array(1, $selected), false);
     check('a closed event inside the window is selected', in_array(2, $selected), true);
     check('a still recording event with no Length is selected', in_array(3, $selected), true);
+    check('an old orphan with no end and no Length is not selected', in_array(4, $selected), false);
   }
 }
 

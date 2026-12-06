@@ -85,15 +85,11 @@ if ( count($selected_monitor_ids) ) {
   $eventsSql .= ' AND MonitorId IN ('.implode(',', array_map('intval', $selected_monitor_ids)).')';
 }
 if ( isset($minTime) && isset($maxTime) ) {
-  // A missing EndDateTime only means open-ended when Length is not known. With
-  // a Length the recorded end is StartDateTime + Length, as the events list,
-  // montage review and timeline range compute it.
-  $eventsSql .= " AND (
-      (EndDateTime IS NOT NULL AND EndDateTime > '" . $minTime . "')
-      OR (EndDateTime IS NULL AND COALESCE(Length, 0) > 0
-          AND DATE_ADD(StartDateTime, INTERVAL FLOOR(Length) SECOND) > '" . $minTime . "')
-      OR (EndDateTime IS NULL AND COALESCE(Length, 0) <= 0)
-    ) AND StartDateTime < '" . $maxTime . "'";
+  // A missing EndDateTime ends at StartDateTime + Length, as the events list,
+  // montage review and timeline range compute it. With no Length it ends at
+  // StartDateTime, so an orphan left by a crash does not match later windows.
+  $eventsSql .= " AND COALESCE(EndDateTime, DATE_ADD(StartDateTime, INTERVAL FLOOR(COALESCE(Length, 0)) SECOND)) > '" . $minTime . "'
+    AND StartDateTime < '" . $maxTime . "'";
 }
 $eventsSql .= ' ORDER BY Id ASC';
 

@@ -11,11 +11,13 @@ namespace ZM {
   class Monitor {
     public static $known = array();
     private $id = null;
+    public static $deletedIds = array(4, 8);
     public function __construct($id = 0) {
       $id = (int)$id;
       if (isset(self::$known[$id])) $this->id = $id;
     }
     public function Id() { return $this->id; }
+    public function Deleted() { return in_array($this->id, self::$deletedIds); }
   }
 }
 
@@ -36,7 +38,7 @@ namespace {
   }
 
   function canView($a, $mid = null) { return true; }
-  function visibleMonitor($mid) { return true; }
+  function visibleMonitor($mid) { return $mid != 5; }
   function validInt($v) { return preg_replace('/[^0-9\-]/', '', $v); }
   function translate($s) { return $s; }
   function getSkinIncludes($f) { return array(); }
@@ -66,11 +68,13 @@ namespace {
   }
 
   $monitorRows = array(array('Id' => 3, 'Name' => 'Front'));
-  ZM\Monitor::$known = array(3 => true);
+  ZM\Monitor::$known = array(3 => true, 4 => true, 5 => true);
 
   check('a mid that is not a monitor shows the error view', run_view('99'), 'error');
   check('an existing mid does not show the error view', run_view('3'), 'control');
   check('an existing mid loads that monitor\'s PTZ controls', $GLOBALS['ptzMonitorId'], 3);
+  check('a deleted monitor shows the error view', run_view('4'), 'error');
+  check('a monitor the user cannot see shows the error view', run_view('5'), 'error');
   check('no mid picks the first controllable monitor', run_view(null), 'control');
   check('no mid loads the first monitor\'s PTZ controls', $GLOBALS['ptzMonitorId'], 3);
 

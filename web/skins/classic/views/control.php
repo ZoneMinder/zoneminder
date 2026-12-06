@@ -47,8 +47,8 @@ foreach ( getSkinIncludes('includes/control_functions.php') as $includeFile )
   require_once $includeFile;
 
 $monitor = new ZM\Monitor($mid);
-if ( $mid and !$monitor->Id() ) {
-  // A stale link to a monitor that does not exist
+if ( $mid and ( !$monitor->Id() or $monitor->Deleted() or !visibleMonitor($mid) ) ) {
+  // A stale link to a monitor that does not exist or was deleted, or one this user may not see
   $view = 'error';
   return;
 }

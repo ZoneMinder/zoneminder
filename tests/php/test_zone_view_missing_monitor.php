@@ -12,11 +12,13 @@ namespace ZM {
   class Monitor {
     public static $known = array();
     private $id = null;
+    public static $deletedIds = array(4, 8);
     public function __construct($id = 0) {
       $id = (int)$id;
       if (isset(self::$known[$id])) $this->id = $id;
     }
     public function Id() { return $this->id; }
+    public function Deleted() { return in_array($this->id, self::$deletedIds); }
     public function ViewWidth() { return 640; }
     public function ViewHeight() { return 480; }
     public function Name() { return 'Cam'; }
@@ -74,9 +76,11 @@ namespace {
     return $view;
   }
 
-  ZM\Monitor::$known = array(7 => true);
+  ZM\Monitor::$known = array(7 => true, 8 => true);
   check('a mid that is not a monitor shows the error view', run_view('99'), 'error');
   check('an existing monitor does not show the error view', run_view('7'), 'zone');
+
+  check('a deleted monitor shows the error view', run_view('8'), 'error');
 
   echo "\n$passed passed, $failed failed\n";
   exit($failed ? 1 : 0);

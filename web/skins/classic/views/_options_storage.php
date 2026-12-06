@@ -37,6 +37,9 @@
     }
 
     $str_opt = 'class="storageCol" data-sid="'.$Storage->Id().'"';
+    // DiskSpace and Free come from this web server's filesystem, so only
+    // measure areas owned by this server or not assigned to any server.
+    $storage_is_local = (!defined('ZM_SERVER_ID') or !ZM_SERVER_ID or !$Storage->ServerId() or ($Storage->ServerId() == ZM_SERVER_ID));
   ?>
               <tr>
                 <td class="colId"><?php echo makeLink('#', validHtmlStr($Storage->Id()), $canEdit, $str_opt) ?></td>
@@ -46,12 +49,15 @@
                 <td class="colScheme"><?php echo makeLink('#', validHtmlStr($Storage->Scheme()), $canEdit, $str_opt) ?></td>
                 <td class="colServer"><?php echo makeLink('#', validHtmlStr($Storage->Server()->Name()), $canEdit, $str_opt) ?></td>
                 <td class="colDiskSpace"><?php
-    if ($Storage->disk_total_space()) {
-      echo intval(100*$Storage->disk_used_space()/$Storage->disk_total_space()).'% ';
+    if ($storage_is_local) {
+      if ($Storage->disk_total_space()) {
+        echo intval(100*$Storage->disk_used_space()/$Storage->disk_total_space()).'% ';
+      }
+      echo human_filesize($Storage->disk_used_space()) . ' of ' . human_filesize($Storage->disk_total_space());
     }
-    echo human_filesize($Storage->disk_used_space()) . ' of ' . human_filesize($Storage->disk_total_space()) ?></td>
+?></td>
                 <td class="colFree"><?php
-    if ($Storage->disk_total_space()) {
+    if ($storage_is_local and $Storage->disk_total_space()) {
       echo human_filesize(max(0, $Storage->disk_total_space() - $Storage->disk_used_space()));
     }
 ?></td>

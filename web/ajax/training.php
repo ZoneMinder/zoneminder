@@ -163,14 +163,17 @@ function getFramePaths($eid, $fid) {
  */
 function rebuildDataYaml() {
   $base = getTrainingDataDir();
-  if ($base === '') return;
+  if ($base === '') return true;
   $labelsDir = $base.'/labels/all';
   $yamlFile = $base.'/data.yaml';
 
   $currentLabels = getClassLabels();
   if (empty($currentLabels)) {
-    if (file_exists($yamlFile)) unlink($yamlFile);
-    return;
+    if (file_exists($yamlFile) && !unlink($yamlFile)) {
+      ZM\Error('Training: failed to delete '.$yamlFile);
+      return false;
+    }
+    return true;
   }
 
   // Scan all remaining label files for used class IDs
@@ -186,9 +189,12 @@ function rebuildDataYaml() {
   }
 
   if (empty($usedIds)) {
-    // No annotations remain — remove data.yaml
-    if (file_exists($yamlFile)) unlink($yamlFile);
-    return;
+    // No annotations remain - remove data.yaml
+    if (file_exists($yamlFile) && !unlink($yamlFile)) {
+      ZM\Error('Training: failed to delete '.$yamlFile);
+      return false;
+    }
+    return true;
   }
 
   // Keep only labels for class IDs still in use, re-index from 0
@@ -218,12 +224,15 @@ function rebuildDataYaml() {
             $out[] = implode(' ', $parts);
           }
         }
-        file_put_contents($file, implode("\n", $out)."\n", LOCK_EX);
+        if (file_put_contents($file, implode("\n", $out)."\n", LOCK_EX) === false) {
+          ZM\Error('Training: failed to write '.$file);
+          return false;
+        }
       }
     }
   }
 
-  writeDataYaml($newLabels);
+  return writeDataYaml($newLabels);
 }
 
 /**
@@ -470,11 +479,21 @@ switch ($action) {
       $bw = floatval($parts[3]);
       $bh = floatval($parts[4]);
       $label = isset($labels[$classId]) ? $labels[$classId] : 'class_'.$classId;
+      // Order the corners and clip them to the image, matching save, so a label
+      // whose box overhangs an edge does not show a box outside the frame
+      $ax = ($cx - $bw / 2) * $imgW;
+      $ay = ($cy - $bh / 2) * $imgH;
+      $bx = ($cx + $bw / 2) * $imgW;
+      $by = ($cy + $bh / 2) * $imgH;
+      $x1 = max(0.0, min($imgW, min($ax, $bx)));
+      $x2 = max(0.0, min($imgW, max($ax, $bx)));
+      $y1 = max(0.0, min($imgH, min($ay, $by)));
+      $y2 = max(0.0, min($imgH, max($ay, $by)));
       $anns[] = [
-        'x1' => round(($cx - $bw / 2) * $imgW),
-        'y1' => round(($cy - $bh / 2) * $imgH),
-        'x2' => round(($cx + $bw / 2) * $imgW),
-        'y2' => round(($cy + $bh / 2) * $imgH),
+        'x1' => round($x1),
+        'y1' => round($y1),
+        'x2' => round($x2),
+        'y2' => round($y2),
         'label' => $label,
       ];
     }
@@ -769,7 +788,10 @@ switch ($action) {
     if (file_exists($paths['lbl'])) { if (unlink($paths['lbl'])) { $deleted = true; } else { $failed = true; } }
 
     if ($deleted) {
-      rebuildDataYaml();
+      if (!rebuildDataYaml()) {
+        ajaxError('Failed to update training data after deleting files');
+        break;
+      }
       ZM\Debug('Training: removed annotation for event '.$eid.' frame '.$fid);
     }
 
@@ -857,7 +879,10 @@ switch ($action) {
     if (file_exists($imgFile)) { if (unlink($imgFile)) { $deletedFiles[] = 'images/all/'.$stem.'.jpg'; } else { $failed = true; } }
     if (file_exists($lblFile)) { if (unlink($lblFile)) { $deletedFiles[] = 'labels/all/'.$stem.'.txt'; } else { $failed = true; } }
 
-    rebuildDataYaml();
+    if (!rebuildDataYaml()) {
+      ajaxError('Failed to update training data after deleting files');
+      break;
+    }
 
     if ($failed) {
       ajaxError('Failed to delete training data files');

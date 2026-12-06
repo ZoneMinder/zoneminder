@@ -835,7 +835,7 @@ function exportFileList(
     foreach ($files as $file) {
       if (preg_match('/-(?:capture|analyse).jpg$/', $file)) {
         $myfilelist[$file] = $exportFileList[$file] = $file;
-      } else if ($exportVideo and preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|avi|asf|3gp)$/', $file)) {
+      } else if ($exportVideo and preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|webm|avi|asf|3gp)$/', $file)) {
         $exportFileList[$file] = $file;
       } else {
         $filesLeft[$file] = $file;
@@ -859,7 +859,7 @@ function exportFileList(
   if ($exportVideo) {
     $filesLeft = array();
     foreach ($files as $file) {
-      if (preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|avi|asf|3gp)$/', $file)) {
+      if (preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|webm|avi|asf|3gp)$/', $file)) {
         $exportFileList[$file] = $file;
       } else {
         $filesLeft[$file] = $file;

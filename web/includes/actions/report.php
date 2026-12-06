@@ -48,6 +48,8 @@ if ($report->Id() and !$report->canEdit()) {
 
 if ($action == 'save') {
   $posted = isset($_REQUEST['Report']) && is_array($_REQUEST['Report']) ? $_REQUEST['Report'] : array();
+  // The row written is the one named by the request's id, which was checked above
+  unset($posted['Id']);
   if (isset($posted['Name'])) {
     $posted['Name'] = is_string($posted['Name']) ? trim($posted['Name']) : '';
     if ($posted['Name'] === '') {

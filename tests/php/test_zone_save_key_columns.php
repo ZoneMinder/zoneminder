@@ -49,6 +49,11 @@ namespace {
 
   // getFormChanges() from the real functions.php, which cannot be included whole.
   $src = file_get_contents(__DIR__.'/../../web/includes/functions.php');
+  if (!preg_match('/^function scalar_values_differ\(.*?^}$/ms', $src, $svd)) {
+    echo "FAIL scalar_values_differ not found in functions.php\n";
+    exit(1);
+  }
+  eval($svd[0]);
   if (!preg_match('/^function getFormChanges\(.*?^}$/ms', $src, $m)) {
     echo "FAIL getFormChanges not found in functions.php\n";
     exit(1);

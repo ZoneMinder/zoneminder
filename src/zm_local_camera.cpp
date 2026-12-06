@@ -1547,7 +1547,10 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
       // Need to store the jpeg data too
       Debug(9, "Decoding the JPEG image");
       /* JPEG decoding */
-      zm_packet->image->DecodeJpeg(buffer, buffer_bytesused, colours, subpixelorder);
+      if (!zm_packet->image->DecodeJpeg(buffer, buffer_bytesused, colours, subpixelorder)) {
+        Warning("Unable to decode the captured JPEG image, dropping the frame");
+        return 0;
+      }
     }
   } else {
     Debug(3, "No format conversion performed. Assigning the image");

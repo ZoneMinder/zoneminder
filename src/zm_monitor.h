@@ -462,7 +462,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 #if HAVE_LIBCURL
    private:
     Monitor *parent;
-    bool alarmed;
+    std::atomic<bool> alarmed;
     bool healthy;
     std::string last_topic;
     std::string last_value;
@@ -482,7 +482,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     int API_Connect();
     void WaitForMessage();
     int start();
-    bool isAlarmed() const { return alarmed; };
+    bool isAlarmed() const { return alarmed.load(std::memory_order_acquire); };
     bool isHealthy() const { return healthy; };
     void setNotes(Event::StringSet &noteSet) { SetNoteSet(noteSet); };
 #else

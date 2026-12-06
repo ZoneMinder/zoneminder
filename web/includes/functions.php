@@ -569,7 +569,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
           ob_end_clean();
           break;
       case 'raw' :
-          if ( (!isset($values[$key])) or ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) or scalar_values_differ($values[$key], $value) ) {
             $changes[$key] = $key . ' = '.dbEscape($value);
           }
           break;
@@ -589,7 +589,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
         }
         break;
       default :
-          if ( !isset($values[$key]) || ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) || scalar_values_differ($values[$key], $value) ) {
             if ( ! isset($value) || $value == '' ) {
               $changes[$key] = "`$key` = NULL";
             } else {

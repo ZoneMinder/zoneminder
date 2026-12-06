@@ -303,7 +303,9 @@ function generateFileList ($exportFormat, $exportStructure, $archive_path, $expo
     return false;
   }
   foreach ($exportFileList as $exportFile) {
-    $exportFile = $export_root.'/'.$exportFile;
+    # The download archive is flat: every file is added by its bare name from
+    # inside $export_dir, so a listed <export_root>/<file> path would not exist
+    # when the archive is extracted.
     fwrite($fp, $exportFile.PHP_EOL);
   }
   fwrite($fp, $export_listFile.PHP_EOL);

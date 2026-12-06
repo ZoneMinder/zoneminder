@@ -637,17 +637,12 @@ class EventsController extends AppController {
     array_push($conditions, $this->viewableMonitorCondition('Event.MonitorId'));
     # The monitor list and the web console leave out deleted monitors, so their
     # events are not counted here either.
+    # A subquery rather than a join: the named filter writes bare column names, and
+    # Name, StorageId and others exist on Monitors too, so a join makes them ambiguous.
+    array_push($conditions, array('Event.MonitorId IN (SELECT Id FROM Monitors WHERE Deleted = 0)'));
     $query = $this->Event->find('all', array(
       'fields' => array('MonitorId', 'COUNT(*) AS Count'),
       'conditions' => $conditions,
-      'joins' => array(
-        array(
-          'table' => 'Monitors',
-          'alias' => 'Monitor',
-          'type' => 'inner',
-          'conditions' => array('Monitor.Id = Event.MonitorId', 'Monitor.Deleted = 0'),
-        ),
-      ),
       'group' => 'MonitorId',
     ));
 

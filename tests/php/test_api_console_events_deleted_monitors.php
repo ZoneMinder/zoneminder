@@ -88,17 +88,6 @@ function condition_text($conds) {
   return implode(' AND ', $parts);
 }
 
-// The count query must restrict its Events to monitors whose Deleted is false.
-function live_monitor_join($settings) {
-  foreach (isset($settings['joins']) ? $settings['joins'] : array() as $join) {
-    if ($join['table'] !== 'Monitors') continue;
-    $text = condition_text(isset($join['conditions']) ? $join['conditions'] : array());
-    if (preg_match('/\bDeleted\b\s*=\s*(0|false)\b/i', $text)
-      and preg_match('/\.Id\s*=\s*[A-Za-z_]+\.MonitorId\b/i', $text)) return true;
-  }
-  return false;
-}
-
 // The conditions of a find() call as an SQL fragment. This handles the forms
 // consoleEvents() builds: a list of string conditions and nested lists of them.
 function conditions_sql($conds) {
@@ -147,7 +136,6 @@ if ($settings === null) {
   echo "\n$passes passed, $failures failed\n";
   exit(1);
 }
-check('the count query counts only live monitors', live_monitor_join($settings), true);
 
 if (!class_exists('PDO') || !in_array('sqlite', PDO::getAvailableDrivers(), true)) {
   echo "skip - behaviour check needs pdo_sqlite\n";
@@ -157,13 +145,14 @@ if (!class_exists('PDO') || !in_array('sqlite', PDO::getAvailableDrivers(), true
 
 $db = new PDO('sqlite::memory:');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$db->exec('CREATE TABLE Monitors (Id INTEGER PRIMARY KEY, Deleted INTEGER)');
-$db->exec('CREATE TABLE Events (Id INTEGER PRIMARY KEY, MonitorId INTEGER, StartDateTime TEXT)');
-$db->exec("INSERT INTO Monitors (Id, Deleted) VALUES (1, 0), (2, 1)");
-$db->exec("INSERT INTO Events (Id, MonitorId, StartDateTime) VALUES
-  (10, 1, datetime('now', '-1 hour')),
-  (11, 1, datetime('now', '-1 hour')),
-  (12, 2, datetime('now', '-1 hour'))");
+// Name exists on Monitors as well as on Events, as several columns do
+$db->exec('CREATE TABLE Monitors (Id INTEGER PRIMARY KEY, Name TEXT, Deleted INTEGER)');
+$db->exec('CREATE TABLE Events (Id INTEGER PRIMARY KEY, MonitorId INTEGER, Name TEXT, StartDateTime TEXT)');
+$db->exec("INSERT INTO Monitors (Id, Name, Deleted) VALUES (1, 'a', 0), (2, 'b', 1)");
+$db->exec("INSERT INTO Events (Id, MonitorId, Name, StartDateTime) VALUES
+  (10, 1, 'ev1', datetime('now', '-1 hour')),
+  (11, 1, 'ev2', datetime('now', '-1 hour')),
+  (12, 2, 'ev1', datetime('now', '-1 hour'))");
 
 $sql = events_sql($settings);
 $results = array();
@@ -172,6 +161,16 @@ foreach ($db->query($sql)->fetchAll(PDO::FETCH_ASSOC) as $row) {
 }
 
 check('the deleted monitor has no count', $results, array(1 => 2));
+
+// A named filter on a column both tables have must still run
+$filtered = new EventsController();
+$filtered->request->params['named'] = array('Name' => 'ev1');
+$filtered->consoleEvents('1 day');
+$results = array();
+foreach ($db->query(events_sql($filtered->Event->found))->fetchAll(PDO::FETCH_ASSOC) as $row) {
+  $results[(int)$row['MonitorId']] = (int)$row['Count'];
+}
+check('a named filter on Name runs and still leaves out the deleted monitor', $results, array(1 => 1));
 
 echo "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

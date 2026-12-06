@@ -96,8 +96,9 @@ class User extends AppModel {
     }
 
     public function beforeSave($options = array()) {
-      if (!empty($this->data['User']['Password'])) {
-        $this->data['User']['Password'] = password_hash($this->data['User']['Password'], PASSWORD_BCRYPT);
+      $password = isset($this->data['User']['Password']) ? $this->data['User']['Password'] : null;
+      if (is_string($password) and ($password !== '')) {
+        $this->data['User']['Password'] = password_hash($password, PASSWORD_BCRYPT);
         # A password change revokes the user's existing API tokens: any token
         # issued before TokenMinExpiry is rejected by validateToken(), the same
         # mechanism the options page's revoke action uses. Without this a pre-

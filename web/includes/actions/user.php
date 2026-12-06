@@ -56,7 +56,7 @@ if ($action == 'Save') {
 
     if (isset($_REQUEST['user']['MonitorIds']) and is_array($_REQUEST['user']['MonitorIds']))
       $_REQUEST['user']['MonitorIds'] = implode(',', $_REQUEST['user']['MonitorIds']);
-    if (!empty($_REQUEST['user']['Password'])) {
+    if (isset($_REQUEST['user']['Password']) and is_string($_REQUEST['user']['Password']) and $_REQUEST['user']['Password'] !== '') {
       $problem = passwordProblem($_REQUEST['user']['Password']);
       if ($problem !== null) {
         $error_message .= passwordProblemText($problem).'<br/>';
@@ -142,7 +142,7 @@ if ($action == 'Save') {
     } # end if isset monitor_permission
     $dbUser->Monitor_Permissions(null); # reload
   } else if (ZM_USER_SELF_EDIT and ($uid == $user->Id())) {
-    if (!empty($_REQUEST['user']['Password'])) {
+    if (isset($_REQUEST['user']['Password']) and is_string($_REQUEST['user']['Password']) and $_REQUEST['user']['Password'] !== '') {
       $problem = passwordProblem($_REQUEST['user']['Password']);
       if ($problem !== null) {
         $error_message .= passwordProblemText($problem).'<br/>';

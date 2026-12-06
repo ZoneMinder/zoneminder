@@ -505,9 +505,7 @@ if ( currentView != 'none' && currentView != 'login' ) {
       console.error("No data in setNavBar");
       return;
     }
-    if (zmAuth.update(data)) {
-      console.log("Updated auth to "+zmAuth.hash);
-    }
+    zmAuth.update(data);
     // The remaining keys are navbar widgets; drop the credential so the loop
     // below doesn't go looking for elements named after it.
     delete data.auth;

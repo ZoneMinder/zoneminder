@@ -65,10 +65,7 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
     // Values > 100 are pixel counts; convert them using the zone's pixel area.
     $thresholdFields = array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels');
     if (isset($_REQUEST['newZone']['Coords'])) {
-      # coordsToPoints() prints a message for a string with no points in it
-      ob_start();
       $points = coordsToPoints($_REQUEST['newZone']['Coords']);
-      ob_end_clean();
       if (!$points || count($points) < 3 || count($points) != count(preg_split('/\s+/', trim($_REQUEST['newZone']['Coords'])))) {
         ZM\Warning('Not saving zone '.$zid.' for monitor '.$mid.', Coords are not a polygon: '.$_REQUEST['newZone']['Coords']);
         // Stay on the zone editor and say why; redirecting to the list lost the

@@ -1464,12 +1464,10 @@ function coordsToPoints($coords) {
       if ( preg_match('/([\d.]+),([\d.]+)/', $matches[1][$i], $cmatches) ) {
         $points[] = array('x'=>(float)$cmatches[1], 'y'=>(float)$cmatches[2]);
       } else {
-        echo('Bogus coordinates ('.$matches[$i].')');
         return false;
       }
     }
   } else {
-    echo('Bogus coordinate string '.$coords);
     return false;
   }
   return $points;

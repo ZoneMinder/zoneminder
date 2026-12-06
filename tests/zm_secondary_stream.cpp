@@ -33,6 +33,7 @@
 #include <memory>
 #include <netinet/in.h>
 #include <string>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <thread>
@@ -170,6 +171,11 @@ class TcpServer {
  private:
   void Accept() {
     while (!stop_) {
+      // shutdown() on a listening socket wakes accept() on Linux but not on
+      // every macOS, so wait with a timeout and look at stop_
+      pollfd waiting = {fd_, POLLIN, 0};
+      if (::poll(&waiting, 1, 50) <= 0)
+        continue;
       int client = ::accept(fd_, nullptr, nullptr);
       if (client < 0)
         return;

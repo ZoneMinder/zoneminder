@@ -298,6 +298,7 @@ int main(int argc, char *argv[]) {
       // camera ever comes up (the listener needs no camera, only lifecycle
       // events until the first HELLO).
       monitor->StartStreamSocket();
+      monitor->StartSecondaryStream();
 
       bool connection_failed = false;
       while (!monitor->connect() and !zm_terminate) {

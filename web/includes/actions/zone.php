@@ -53,6 +53,14 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       }
     }
 
+    # A zone stored without a Name is a blank entry in the zone list; the API
+    # refuses one on create, so refuse it here as well.
+    if ( !isset($_REQUEST['newZone']['Name']) or !is_string($_REQUEST['newZone']['Name']) or trim($_REQUEST['newZone']['Name']) === '' ) {
+      ZM\Warning('Refusing to save zone '.$zid.' for monitor '.$mid.' with an empty Name');
+      $error_message .= 'Zone Name is required<br/>';
+      return;
+    }
+
     // Ensure threshold values are always stored as percentages of zone area (0-100).
     // Values > 100 are pixel counts; convert them using the zone's pixel area.
     $thresholdFields = array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels');

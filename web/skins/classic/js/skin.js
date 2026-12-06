@@ -1562,7 +1562,7 @@ function createThumbnailOverlay(img, overlaySrc, dimensions, streamType, monitor
     } else if (eventStart) {
       // Wall clock time for recorded video with clock icon
       statusBar.innerHTML = '<span class="time-indicator"><i class="fa fa-clock-o"></i><span class="time-display">' +
-        formatDateTime(new Date(eventStart)) + '</span><span id="info-status-bar"></span></span>';
+        formatDateTime(new Date(String(eventStart).replace(' ', 'T'))) + '</span><span id="info-status-bar"></span></span>';
     }
   }
 
@@ -1664,16 +1664,23 @@ function rtsp2webUrl(base, suffix) {
   return url;
 }
 
+// The go2rtc stream a console hover preview asks for. The direct channels keep
+// their names, which Go2RTCManager only registers when the monitor has a Path.
+// Everything else uses the bare monitor id: go2rtc registers it for the restream
+// or the camera path, so it also exists for a local camera with no Path.
+function go2rtcStreamName(mid, streamChannel) {
+  const channel = (streamChannel || '').toLowerCase();
+  return (channel.indexOf('direct') !== -1) ? mid + '_' + streamChannel : String(mid);
+}
+
 function createGo2rtcStream(container, img, src, mid, fallbackToMjpeg) {
   ensureVideoStreamLoaded().then(function() {
     if (!document.getElementById('thumb-overlay')) return;
 
-    const channel = (img.dataset.streamChannel && img.dataset.streamChannel.toLowerCase().indexOf("direct") !== -1 ) ? img.dataset.streamChannel : 'CameraDirectPrimary';
     const url = go2rtcApiUrl(src);
     url.protocol = (url.protocol === 'https:') ? 'wss:' : 'ws:';
     url.pathname += '/ws';
-    //url.search = 'src=' + mid + '_0';
-    url.search = 'src=' + mid + '_' + channel;
+    url.search = 'src=' + go2rtcStreamName(mid, img.dataset.streamChannel);
 
     const stream = document.createElement('video-stream');
     stream.handlerEventListener = {};
@@ -1898,7 +1905,7 @@ function thumbnailVideoPlay(video, currentMode, eventStart, statusBar) {
 function updateTimeWallClock(video, eventStart, statusBar) {
   // Update wall clock time as video plays
   if (eventStart && statusBar) {
-    const startTime = new Date(eventStart).getTime();
+    const startTime = new Date(String(eventStart).replace(' ', 'T')).getTime();
     const timeDisplay = statusBar.querySelector('.time-display');
     if (timeDisplay && !isNaN(startTime)) {
       video.addEventListener('timeupdate', function() {
@@ -1933,7 +1940,7 @@ function tryPlayMp4(container, img, monitorId, fallbackToMjpeg, statusBar) {
       // Wall clock time for recorded video with clock icon
       if (statusBar) {
         statusBar.innerHTML = '<span class="time-indicator"><i class="fa fa-clock-o"></i><span class="time-display">' +
-          formatDateTime(new Date(eventStart)) + '</span><span id="info-status-bar"> [MP4] </span></span>';
+          formatDateTime(new Date(String(eventStart).replace(' ', 'T'))) + '</span><span id="info-status-bar"> [MP4] </span></span>';
       }
     }
     video = createVideoElement(container, videoSrc, eventStart, statusBar);

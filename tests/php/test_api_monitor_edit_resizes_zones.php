@@ -115,6 +115,7 @@ class FakeController {
   public $out;
   function set($a) { $this->out = $a; }
   function requestCommandFields() { return array(); }
+  function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) { return null; }
   function pinRequestId($model, $id) { $model->id = $id; }
 }
 eval('class FakeControllerWithEdit extends FakeController { '.$edit."\n".$resize.' }');

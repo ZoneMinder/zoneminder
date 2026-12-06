@@ -990,7 +990,11 @@ $decoders = array(
   'av1_qsv' => 'av1_qsv',
   'av1_cuvid' => 'av1_cuvid',
 );
-echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
+// Keep a stored decoder the list does not offer selectable, so a save does not replace it with Auto.
+$decoder = $monitor->Decoder();
+if (is_scalar($decoder) and (string)$decoder !== '' and !isset($decoders[(string)$decoder]))
+  $decoders[(string)$decoder] = (string)$decoder;
+echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
 ?>
             </li>
           <li class="DecoderHWAccelName">

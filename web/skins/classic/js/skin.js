@@ -1688,7 +1688,7 @@ function createGo2rtcStream(container, img, src, mid, fallbackToMjpeg) {
     stream.handlerEventListener = {};
     stream.style.cssText = 'width: 100%; height: 100%; display: block;';
     stream.background = true;
-    stream.muted = getCookie('zmWatchMuted') === 'true';
+    stream.muted = getCookie('zmWatchMuted') !== 'false';
     stream.src = url.href;
     container.appendChild(stream);
 
@@ -1755,7 +1755,7 @@ function createRtsp2webStream(container, img, monitorId, fallbackToMjpeg, eventS
     video.removeAttribute('controls');
     video.style.cssText = 'width: 100%; height: 100%;';
     video.autoplay = false;
-    video.muted = getCookie('zmWatchMuted') === 'true';
+    video.muted = getCookie('zmWatchMuted') !== 'false';
     video.playsInline = true;
     container.appendChild(video);
     video.streamType = 'rtsp2web';
@@ -2010,7 +2010,7 @@ function playEventHLS(container, img, monitorId, fallbackToMjpeg, statusBar, eve
     video.removeAttribute('controls');
     video.style.cssText = 'width: 100%; height: 100%;';
     video.autoplay = false;
-    video.muted = getCookie('zmWatchMuted') === 'true';
+    video.muted = getCookie('zmWatchMuted') !== 'false';
     video.playsInline = true;
     container.appendChild(video);
 
@@ -2085,7 +2085,7 @@ function createVideoElement(container, src, eventStart, statusBar) {
   const previewRate = getPreviewRate();
   video.src = src;
   video.autoplay = false;
-  video.muted = getCookie('zmWatchMuted') === 'true';
+  video.muted = getCookie('zmWatchMuted') !== 'false';
   video.playsInline = true;
   video.playbackRate = previewRate;
   video.addEventListener("loadeddata", () => {

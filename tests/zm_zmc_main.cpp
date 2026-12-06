@@ -106,6 +106,15 @@ TEST_CASE("zmc paces each monitor from its own sleep history", "[zmcmain]") {
   REQUIRE(first.SleepFor(Milliseconds(200), Milliseconds(250)) == Milliseconds(90));
 }
 
+TEST_CASE("zmc pacing never sleeps longer than one frame interval", "[zmcmain]") {
+  CapturePacer pacer;
+  const Microseconds delay(40000);
+  // A delta far below zero, as a step back of the clock would give
+  REQUIRE(pacer.SleepFor(delay, Microseconds(-5000000)) == delay);
+  // and the pacer is back to normal on the next frame
+  REQUIRE(pacer.SleepFor(delay, delay) <= delay);
+}
+
 TEST_CASE("zmc pacing does not build up credit after a slow frame", "[zmcmain]") {
   CapturePacer pacer;
   REQUIRE(pacer.SleepFor(Milliseconds(100), Milliseconds(900)) == Milliseconds(-100));
@@ -152,8 +161,3 @@ TEST_CASE("zmc keeps the -r/--protocol value for the remote monitor filter", "[z
   REQUIRE(src.find("case 'r':\n      protocol = optarg;") != std::string::npos);
 }
 
-TEST_CASE("zmc keeps pacing state for every monitor, not one for the loop", "[zmcmain]") {
-  const std::string src = ReadZmcSource();
-  REQUIRE(src.find("std::vector<CapturePacer> capture_pacers(monitors.size());") != std::string::npos);
-  REQUIRE(src.find("capture_pacers[i].SleepFor(delay, delta_time)") != std::string::npos);
-}

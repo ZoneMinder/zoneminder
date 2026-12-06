@@ -115,6 +115,8 @@ class CapturePacer {
     // exposure should not build up credit and burst later.
     if (sleep < (delay * -1)) sleep = delay * -1;
     sleep_ = sleep;
+    // Never wait longer than one frame interval, whatever the measured delta was
+    if (sleep > delay) return delay;
     return sleep;
   }
 
@@ -398,7 +400,8 @@ int main(int argc, char *argv[]) {
 
     TimePoint connect_time = std::chrono::steady_clock::now();
     int failed_monitor_id = monitors[0]->Id();
-    std::vector<SystemTimePoint> last_capture_times(monitors.size());
+    // Pacing is measured on the steady clock, so a step of the system clock cannot stretch a sleep
+    std::vector<TimePoint> last_capture_times(monitors.size());
     std::vector<CapturePacer> capture_pacers(monitors.size());
 
     while (!zm_terminate) {
@@ -466,6 +469,7 @@ int main(int argc, char *argv[]) {
         if (!result) monitors[i]->UpdateFPS();
 
         SystemTimePoint now = std::chrono::system_clock::now();
+        TimePoint steady_now = std::chrono::steady_clock::now();
         monitors[i]->SetHeartbeatTime(now);
 
         if (reconnect_delay > Seconds(0) and (std::chrono::steady_clock::now() - connect_time >= Seconds(10))) {
@@ -477,7 +481,7 @@ int main(int argc, char *argv[]) {
                              : monitors[i]->GetCaptureDelay();
         if (delay != Microseconds(0)) {
           if (last_capture_times[i].time_since_epoch() != Seconds(0)) {
-            Microseconds delta_time = std::chrono::duration_cast<Microseconds>(now - last_capture_times[i]);
+            Microseconds delta_time = std::chrono::duration_cast<Microseconds>(steady_now - last_capture_times[i]);
 
             // You have to add back in the previous sleep time
             Microseconds sleep_time = capture_pacers[i].SleepFor(delay, delta_time);
@@ -485,7 +489,7 @@ int main(int argc, char *argv[]) {
             Debug(4,
                   "Sleep time is %" PRIi64 " us from now: %.3f s last: %.3f s delta % " PRIi64 " us delay: %" PRIi64 " us",
                   static_cast<int64>(Microseconds(sleep_time).count()),
-                  FPSeconds(now.time_since_epoch()).count(),
+                  FPSeconds(steady_now.time_since_epoch()).count(),
                   FPSeconds(last_capture_times[i].time_since_epoch()).count(),
                   static_cast<int64>(delta_time.count()),
                   static_cast<int64>(Microseconds(delay).count()));
@@ -496,7 +500,7 @@ int main(int argc, char *argv[]) {
             }
           }  // end if has a last_capture time
 
-          last_capture_times[i] = now;
+          last_capture_times[i] = steady_now;
         }  // end if delay
       }  // end foreach n_monitors
 

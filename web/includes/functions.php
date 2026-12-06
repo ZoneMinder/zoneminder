@@ -1927,13 +1927,12 @@ function detaintPath($path) {
 }
 
 function cache_bust($file) {
-  # Use the last modified timestamp to create a link that gets a different filename
-  # To defeat caching.  Should probably use md5 hash
+  // Use the last modified timestamp to create a link that gets a different filename. To defeat caching.
   $parts = pathinfo($file);
   global $css;
   $dirname = str_replace('/', '_', $parts['dirname']);
-  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($file).'.'.$parts['extension'];
   $srcPath = ZM_PATH_WEB.'/'.$file;
+  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($srcPath).'.'.$parts['extension'];
   $dstPath = ZM_DIR_CACHE.'/'.$cacheFile;
 
   if (file_exists($dstPath)) {
@@ -1941,19 +1940,55 @@ function cache_bust($file) {
   }
 
   $ext = strtolower($parts['extension'] ?? '');
-  if (($ext === 'js' || $ext === 'css') && !file_exists($srcPath.'.map')) {
+  if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
     $content = @file_get_contents($srcPath);
-    if ($content !== false) {
-      $content = preg_replace('~/[/*]#\s*sourceMappingURL=[^\r\n*]+(?:\s*\*/)?~', '', $content);
-      if (@file_put_contents($dstPath, $content) !== false) {
-        return 'cache/'.$cacheFile;
+    if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
+      $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*\r?$)/m';
+      $webRoot = realpath(ZM_PATH_WEB);
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webRoot) {
+        $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
+        if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
+          return $matches[0];
+        }
+        $mapClean = strtok($mapRef, '?#');
+        $mapBase = basename($mapClean);
+        $mapSrcPath = realpath(dirname($srcPath).'/'.$mapClean);
+        if (
+          dirname($mapClean) === '.' &&
+          $mapBase !== '' &&
+          $mapSrcPath !== false &&
+          $webRoot !== false &&
+          strpos($mapSrcPath, $webRoot.DIRECTORY_SEPARATOR) === 0 &&
+          is_file($mapSrcPath)
+        ) {
+          $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
+          if (is_link($mapDstPath) && !file_exists($mapDstPath)) {
+            @unlink($mapDstPath);
+          }
+          if (!file_exists($mapDstPath) && !is_link($mapDstPath)) {
+            @symlink($mapSrcPath, $mapDstPath);
+          }
+          if (is_link($mapDstPath) && @readlink($mapDstPath) === $mapSrcPath) {
+            return $matches[0];
+          }
+        }
+        return '';
+      }, $content);
+
+      if ($stripped !== null && $stripped !== $content) {
+        $tmpFile = @tempnam(ZM_DIR_CACHE, 'cb_');
+        if ($tmpFile !== false) {
+          $written = @file_put_contents($tmpFile, $stripped);
+          if ($written === strlen($stripped) && @chmod($tmpFile, 0644) && @rename($tmpFile, $dstPath)) {
+            return 'cache/'.$cacheFile;
+          }
+          @unlink($tmpFile);
+        }
       }
     }
-  } else if (file_exists($srcPath.'.map')) {
-    @symlink($srcPath.'.map', ZM_DIR_CACHE.'/'.$parts['basename'].'.map');
   }
 
-  if (@symlink($srcPath, $dstPath)) {
+  if (@symlink($srcPath, $dstPath) or file_exists($dstPath)) {
     return 'cache/'.$cacheFile;
   } else {
     ZM\Warning('Failed linking '.$srcPath.' to '.$dstPath);

@@ -64,6 +64,7 @@ class MonitorLinkExpression;
 // creates later are not world-writable.
 int OpenMonitorMapFile(const char *path, bool create);
 class StreamSocket;
+class SecondaryStream;
 
 #define SIGNAL_CAUSE "Signal"
 #define MOTION_CAUSE "Motion"
@@ -461,7 +462,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 #if HAVE_LIBCURL
    private:
     Monitor *parent;
-    bool alarmed;
+    std::atomic<bool> alarmed;
     bool healthy;
     std::string last_topic;
     std::string last_value;
@@ -481,7 +482,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     int API_Connect();
     void WaitForMessage();
     int start();
-    bool isAlarmed() const { return alarmed; };
+    bool isAlarmed() const { return alarmed.load(std::memory_order_acquire); };
     bool isHealthy() const { return healthy; };
     void setNotes(Event::StringSet &noteSet) { SetNoteSet(noteSet); };
 #else
@@ -843,6 +844,11 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int audio_stream_id; // will be filled in PrimeCapture
   // Always-on media output; survives camera reconnects, freed in destructor
   std::unique_ptr<StreamSocket> stream_socket;
+  // SecondPath relayed on a socket of its own (zmc only, and only when
+  // SecondPath is set). The relay is declared after its socket so it is
+  // destroyed first; the destructor also stops it explicitly.
+  std::unique_ptr<StreamSocket> secondary_stream_socket;
+  std::unique_ptr<SecondaryStream> secondary_stream;
   // Current capture health for the stream socket snapshot: 0 = healthy, else
   // the last fault event code, with its message. Guarded by stream_event_mutex
   // because health events come from the capture thread while state_changed
@@ -1195,6 +1201,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // connect attempt to make startup faults observable. PrimeCapture() calls it
   // too, then adds stream parameters. Producer side only (zmc).
   void StartStreamSocket();
+  void StartSecondaryStream();
   // Emit a capture-fault lifecycle event on the stream socket and update the
   // cached health snapshot. code is one of the kEvent* health codes; a *_failed
   // code sets the snapshot's active fault, a *_restored/_resumed code clears it.

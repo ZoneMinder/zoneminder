@@ -164,12 +164,6 @@ function queryRequest($eid, $search, $advsearch, $sort, $offset, $order, $limit)
       $alarmFrame = $row['Type'] == 'Alarm';
       $hasAnalysisImage = $alarmFrame && file_exists($analysisPath) && filesize($analysisPath);
 
-      # Our base img source component, which we will add on to
-      $base_img_src = '?view=image&amp;eid=' .$row['EventId']. '&amp;fid=' .$row['FrameId'];
-
-      # if an analysis images exists, use it as the thumbnail
-      if ( $hasAnalysisImage ) $base_img_src .= '&amp;show=analyse';
-
       # Build the subcomponents needed for the image source
       $thmb_width = ZM_WEB_LIST_THUMB_WIDTH ? 'width='.ZM_WEB_LIST_THUMB_WIDTH : '';
       # The ratio is only needed when the height has to be derived from the
@@ -177,18 +171,33 @@ function queryRequest($eid, $search, $advsearch, $sort, $offset, $order, $limit)
       # ViewWidth() is null and dividing by it would be a DivisionByZeroError.
       # Fall back to the event's own dimensions, or leave the height out.
       if ( ZM_WEB_LIST_THUMB_HEIGHT ) {
-        $thmb_height = 'height='.(int)round(ZM_WEB_LIST_THUMB_HEIGHT);
+        $thmb_height_value = (int)round(ZM_WEB_LIST_THUMB_HEIGHT);
       } else {
         $ratio_factor = $Monitor->ViewWidth() ? $Monitor->ViewHeight() / $Monitor->ViewWidth() : 0;
         if ( !$ratio_factor and $Event->Width() )
           $ratio_factor = $Event->Height() / $Event->Width();
-        $thmb_height = $ratio_factor ? 'height='.(int)round(ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor) : '';
+        $thmb_height_value = $ratio_factor ? (int)round(ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor) : 0;
       }
-      $thmb_fn = 'filename=' .$Event->MonitorId(). '_' .$row['EventId']. '_' .$row['FrameId']. '.jpg';
+      $thmb_height = $thmb_height_value ? 'height='.$thmb_height_value : '';
+      $thmb_fn_value = $Event->MonitorId(). '_' .$row['EventId']. '_' .$row['FrameId']. '.jpg';
+      $thmb_fn = 'filename=' .$thmb_fn_value;
+
+      # Let the event build the URLs: it prefixes the server that holds the
+      # event's files and adds the auth relay, so a remote event's frames load
+      # instead of being requested from this server.
+      $img_args = array(
+        'fid' => $row['FrameId'],
+        'width' => ZM_WEB_LIST_THUMB_WIDTH ? (int)ZM_WEB_LIST_THUMB_WIDTH : null,
+        'height' => $thmb_height_value ?: null,
+        'filename' => $thmb_fn_value,
+      );
+      if ( $hasAnalysisImage ) $img_args['show'] = 'analyse';
 
       # Assemble the scaled and unscaled image source image source components
-      $img_src = join('&amp;', array_filter(array($base_img_src, $thmb_width, $thmb_height, $thmb_fn)));
-      $full_img_src = join('&amp;', array_filter(array($base_img_src, $thmb_fn)));
+      $img_src = $Event->getThumbnailSrc($img_args, '&amp;');
+      $full_args = $img_args;
+      $full_args['width'] = $full_args['height'] = null;
+      $full_img_src = $Event->getThumbnailSrc($full_args, '&amp;');
       
       # finally, we assemble the the entire thumbnail img src structure, whew
       $row['Thumbnail'] = '<img src="' .$img_src. '" '.$thmb_width. ' ' .$thmb_height. ' img_src="' .$img_src. '" full_img_src="' .$full_img_src. '">';

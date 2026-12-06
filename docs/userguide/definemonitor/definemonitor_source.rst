@@ -78,7 +78,7 @@ Listed below are the parameters unique to FFmpeg Source. Please also see :ref:`c
     - **HTTP Tunnel**: Tunnel RTSP over HTTP.
 
 - **Options**: Here you can pass various settings to the FFmpeg libraries. Common options include ``reorder_queue_size`` and ``allowed_media_types``.
-- **SourceSecondPath**: This can be used to define a second stream for this Monitor. Enter URL path for second stream. The target use case is for a low resolution substream to use for analysis which can trigger recording on the main high resolution stream.
+- **SourceSecondPath**: This can be used to define a second stream for this Monitor. Enter URL path for second stream. The target use case is for a low resolution substream to use for analysis which can trigger recording on the main high resolution stream. ``zmc`` also relays this stream on a stream socket of its own, so a consumer that wants a smaller picture, such as a grid of live views, can take it in place of the main stream. See :doc:`/stream_socket`.
 
 .. admonition:: New Feature in ZoneMinder 1.37
 

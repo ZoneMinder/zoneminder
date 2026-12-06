@@ -144,6 +144,13 @@ function logAltColumns() {
   return array('DateTime', 'Server');
 }
 
+function logDateTimeTimestamp($value) {
+  if (!is_string($value) || ($timestamp = strtotime($value)) === false) return false;
+  $parsed = date_parse($value);
+  if (!$parsed || $parsed['error_count'] || $parsed['warning_count']) return false;
+  return $timestamp;
+}
+
 // Build the WHERE clause for whatever the Log view is currently filtered to.
 // queryRequest() and the delete task both go through this so a "clear all" with
 // a filter applied removes exactly the rows the user is looking at. Rebuilding
@@ -335,7 +342,7 @@ function logFilter() {
 
   if (!empty($_REQUEST['StartDateTime'])) {
     $requested = true;
-    $start_time = is_string($_REQUEST['StartDateTime']) ? strtotime($_REQUEST['StartDateTime']) : false;
+    $start_time = logDateTimeTimestamp($_REQUEST['StartDateTime']);
     if ($start_time !== false) {
       if ($where) $where .= ' AND ';
       $where .= 'TimeKey >= ?';
@@ -347,7 +354,7 @@ function logFilter() {
   }
   if (!empty($_REQUEST['EndDateTime'])) {
     $requested = true;
-    $end_time = is_string($_REQUEST['EndDateTime']) ? strtotime($_REQUEST['EndDateTime']) : false;
+    $end_time = logDateTimeTimestamp($_REQUEST['EndDateTime']);
     if ($end_time !== false) {
       if ($where) $where .= ' AND ';
       // TimeKey carries fractions of a second but the view shows whole seconds,

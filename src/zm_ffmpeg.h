@@ -264,6 +264,10 @@ void zm_sws_set_ranges(struct SwsContext *ctx,
                        enum AVPixelFormat original_src_fmt,
                        enum AVPixelFormat original_dst_fmt);
 
+// Sets rtsp_transport from a monitor's Method ("rtpRtsp" -> tcp, ...) when url
+// is RTSP. Returns false for an unknown method; other URLs are left alone.
+bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::string &method);
+
 bool is_video_stream(const AVStream *);
 bool is_audio_stream(const AVStream *);
 bool is_video_context(const AVCodec *);

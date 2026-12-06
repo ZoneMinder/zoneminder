@@ -812,8 +812,12 @@ function controlSetClicked() {
   console.log("Clicked");
   // Always reload: the modal is rendered for one monitor and the page can switch monitors.
   // Load the PTZ Preset modal into the DOM
-  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + monitorId))
+  const mid = monitorId;
+  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + mid))
       .done(function(data) {
+        // The page switched monitors while loading; its hidden mid and labels
+        // belong to the old monitor.
+        if (mid != monitorId) return;
         insertModalHtml('ctrlPresetModal', data.html);
         // The page's labels are those of the monitor it was loaded for; use this monitor's.
         labels = JSON.parse($j('#ctrlPresetForm').attr('data-labels') || '{}');

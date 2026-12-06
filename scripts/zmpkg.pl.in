@@ -102,7 +102,11 @@ if ( $command eq 'state' ) {
           or 
           ($monitor->{Recording} ne $definition->{Recording})
           ) {
-            $monitor->save({ map { $_ => $$definition{$_} } qw(Capturing Analysing Recording) });
+            my @fields = qw(Capturing Analysing Recording);
+            my @values = map { $$definition{$_} } @fields;
+            zmDbExecute('UPDATE `Monitors` SET `Capturing`=?, `Analysing`=?, `Recording`=? WHERE `Id`=?',
+              @values, $monitor->{Id});
+            @$monitor{@fields} = @values;
       } # end if
     } # end if definition
   } # end foreach monitor

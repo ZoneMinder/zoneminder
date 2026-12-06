@@ -157,8 +157,8 @@ class UsersController extends AppController {
     if (!$selfEdit) {
       # As in the web UI, an empty Password means "leave it unchanged"
       if (isset($data['User']) and is_array($data['User'])) {
-        if (empty($data['User']['Password'])) unset($data['User']['Password']);
-      } else if (is_array($data) and empty($data['Password'])) {
+        if (!isset($data['User']['Password']) or ($data['User']['Password'] === '')) unset($data['User']['Password']);
+      } else if (is_array($data) and (!isset($data['Password']) or ($data['Password'] === ''))) {
         unset($data['Password']);
       }
     }
@@ -229,7 +229,7 @@ class UsersController extends AppController {
     $in = (isset($data['User']) and is_array($data['User'])) ? $data['User'] : $data;
     if (!is_array($in)) $in = array();
     $fields = array_intersect_key($in, array('Password'=>'', 'Language'=>'', 'HomeView'=>''));
-    if (empty($fields['Password'])) unset($fields['Password']);
+    if (!isset($fields['Password']) or ($fields['Password'] === '')) unset($fields['Password']);
     if (!empty($fields['Language']) and
       (!is_string($fields['Language']) or !preg_match('/^[\w\-]+$/', $fields['Language']) or !file_exists(ZM_PATH_WEB.'/lang/'.$fields['Language'].'.php'))) {
       throw new BadRequestException(__('Invalid Language'));

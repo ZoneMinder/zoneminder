@@ -253,6 +253,16 @@ class AppController extends Controller {
     return isset($data[$field]) ? $data[$field] : null;
   }
 
+  # The password sent with the request, from pass or password in the query or the body.
+  # A password of "0" is a password: only a missing or empty one is not.
+  protected function requestPassword() {
+    foreach (array(array('query', 'pass'), array('data', 'pass'), array('query', 'password'), array('data', 'password')) as $source) {
+      $value = $this->request->{$source[0]}($source[1]);
+      if (is_string($value) && $value !== '') return $value;
+    }
+    return null;
+  }
+
   # Throw unless the user may view monitor $monitorId.
   protected function requireMonitorView($monitorId) {
     require_once __DIR__ .'/../../../includes/Monitor.php';

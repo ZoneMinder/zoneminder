@@ -38,11 +38,6 @@
 # protocol
 #
 
-package MyAgent;
-
-use base 'LWP::UserAgent';
-
-
 package ZoneMinder::Control::FOSCAMR2C;
  
 use 5.006;
@@ -71,6 +66,7 @@ use ZoneMinder::Config qw(:all);
 use ZoneMinder::Database qw(zmDbConnect); 
 use Time::HiRes qw( usleep );
 use URI::Escape qw(uri_escape_utf8);
+
  
 sub new
 {
@@ -105,8 +101,8 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
-	$self->{ua}->agent( "ZoneMinder Control Agent/" );
+	# The parent builds the user agent with its HTTP_TIMEOUT
+	$self->_ua();
  
 	$self->{state} = 'open';
 }

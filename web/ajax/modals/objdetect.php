@@ -22,6 +22,13 @@ if ( !$remote ) {
   $has_image = file_exists($path.'/objdetect.gif') || file_exists($path.'/objdetect.jpg');
 }
 
+# Ask the event to build the URL so it points at the server holding the image,
+# not the one serving this page, and carries the auth relay for that server.
+$imgSrc = '';
+if ( $has_image ) {
+  $imgSrc = $Event->getThumbnailSrc(array('fid'=>'objdetect', 'width'=>null, 'height'=>null), '&amp;');
+}
+
 ?>
 <div id="objdetectModal" class="modal" tabindex="-1">
   <div class="modal-dialog">
@@ -34,7 +41,7 @@ if ( !$remote ) {
       </div>
       <div class="modal-body">
 <?php if ( $has_image ) { ?>
-        <img src="?view=image&amp;eid=<?php echo $eid ?>&amp;fid=objdetect">
+        <img src="<?php echo $imgSrc ?>">
 <?php } else { ?>
         <p class="text-muted">No object detection image is available for this event.</p>
 <?php } ?>

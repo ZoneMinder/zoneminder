@@ -240,13 +240,13 @@ void Monitor::AmcrestAPI::WaitForMessage() {
     } else if (command.find("action=Start") != std::string::npos) {
       // Event Start
       Debug(1, "AMCREST Triggered on with %s", command.c_str());
-      if (!alarmed) {
+      if (!alarmed.load(std::memory_order_acquire)) {
         Debug(1, "AMCREST Triggered Event");
-        alarmed = true;
+        alarmed.store(true, std::memory_order_release);
       }
     } else if (command.find("action=Stop") != std::string::npos) {
       Debug(1, "AMCREST Triggered off");
-      alarmed = false;
+      alarmed.store(false, std::memory_order_release);
     } else {
       Debug(1, "AMCREST unhandled message: %s", command.c_str());
     }

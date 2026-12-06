@@ -31,11 +31,9 @@ using namespace zm::stream_socket;
 namespace {
 
 constexpr std::chrono::seconds kOpenTimeout(20);   // covers find_stream_info too
-constexpr std::chrono::seconds kReadTimeout(10);
 constexpr std::chrono::seconds kMaxBackoff(30);
-// A stream relayed for less than this before it failed is retried with the
-// growing delay, as one that will not open is.
-constexpr std::chrono::seconds kStableRelay(10);
+// How long to leave an input that has nothing to give right now
+constexpr std::chrono::milliseconds kAgainWait(10);
 // A video pts this far behind the last one means the camera restarted its
 // clock; consumers have to re-base, so the stream takes a new generation.
 constexpr int64_t kPtsRewindUs = 10 * AV_TIME_BASE;
@@ -85,7 +83,7 @@ int64_t SecondaryStream::RescalePts(int64_t pts, AVRational time_base) {
   return av_rescale_q(pts, time_base, AV_TIME_BASE_Q);
 }
 
-void SecondaryStream::SetDeadline(std::chrono::seconds from_now) {
+void SecondaryStream::SetDeadline(std::chrono::milliseconds from_now) {
   deadline_ns_ = SteadyNowNs() + std::chrono::duration_cast<std::chrono::nanoseconds>(from_now).count();
 }
 
@@ -93,7 +91,29 @@ int SecondaryStream::InterruptCallback(void *opaque) {
   SecondaryStream *self = static_cast<SecondaryStream *>(opaque);
   if (self->stop_ or zm_terminate)
     return 1;
+  // FFmpeg calls this while it waits for the camera, so a read that is blocked
+  // on a quiet stream still ends when the last consumer has been gone for linger
+  if (self->relaying_ and self->IdleExpired())
+    return 1;
   return SteadyNowNs() > self->deadline_ns_ ? 1 : 0;
+}
+
+bool SecondaryStream::IdleExpired() {
+  if (idle_expired_)
+    return true;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - idle_checked_ < config_.poll_interval)
+    return false;
+  idle_checked_ = now;
+  if (socket_->ClientCount() > 0) {
+    idle_ = false;
+  } else if (!idle_) {
+    idle_ = true;
+    idle_since_ = now;
+  } else if (now - idle_since_ >= config_.linger) {
+    idle_expired_ = true;
+  }
+  return idle_expired_;
 }
 
 void SecondaryStream::Wait(std::chrono::milliseconds delay) {
@@ -158,9 +178,10 @@ void SecondaryStream::Run() {
     ++opens_;
     open_ = true;
 
-    const auto opened_at = std::chrono::steady_clock::now();
     Ended ended = Relay();
-    if (std::chrono::steady_clock::now() - opened_at >= kStableRelay)
+    // Only a stream that kept delivering earns a quick retry. One that opens
+    // and then goes quiet until the read times out has been open just as long.
+    if (delivered_for_ >= config_.stable_after)
       backoff = config_.retry_delay;
 
     open_ = false;
@@ -268,22 +289,53 @@ SecondaryStream::Ended SecondaryStream::Relay() {
   AVStream *audio = audio_index_ >= 0 ? format_context_->streams[audio_index_] : nullptr;
 
   using Clock = std::chrono::steady_clock;
-  Clock::time_point last_check = Clock::now();
-  Clock::time_point idle_since;
-  bool idle = false;
+  const Clock::time_point started = Clock::now();
+  Clock::time_point first_packet;
+  Clock::time_point last_packet = started;
+  bool any_packet = false;
+  delivered_for_ = Clock::duration::zero();
+  idle_ = false;
+  idle_expired_ = false;
+  idle_checked_ = started;
+  relaying_ = true;
+  // The interrupt callback reads the idle state only while this runs
+  struct NotRelaying {
+    bool &relaying;
+    ~NotRelaying() { relaying = false; }
+  } not_relaying{relaying_};
 
   while (!stop_ and !zm_terminate) {
-    SetDeadline(kReadTimeout);
+    SetDeadline(config_.read_timeout);
     int ret = av_read_frame(format_context_, packet.get());
-    if (ret == AVERROR(EAGAIN))
+    if (ret == AVERROR(EAGAIN)) {
+      // Nothing to read yet. That is no packet, so it neither renews the read
+      // timeout nor skips the idle check.
+      if (IdleExpired())
+        return Ended::Idle;
+      if (Clock::now() - last_packet >= config_.read_timeout) {
+        Info("Monitor %u: secondary stream read ended: no packet for %.1f s", monitor_id_,
+             std::chrono::duration<double>(config_.read_timeout).count());
+        return Ended::Failed;
+      }
+      Wait(kAgainWait);
       continue;
+    }
     if (ret < 0) {
       if (stop_)
         return Ended::Stopped;
+      // The callback interrupted the read because nobody is connected
+      if (idle_expired_)
+        return Ended::Idle;
       Info("Monitor %u: secondary stream read ended: %s", monitor_id_,
            av_make_error_string(ret).c_str());
       return Ended::Failed;
     }
+    last_packet = Clock::now();
+    if (!any_packet) {
+      any_packet = true;
+      first_packet = last_packet;
+    }
+    delivered_for_ = last_packet - first_packet;
 
     if (video and packet->stream_index == video_index_) {
       int64_t pts = RescalePts(packet->pts, video->time_base);
@@ -305,18 +357,8 @@ SecondaryStream::Ended SecondaryStream::Relay() {
     }
     av_packet_unref(packet.get());
 
-    Clock::time_point now = Clock::now();
-    if (now - last_check < config_.poll_interval)
-      continue;
-    last_check = now;
-    if (socket_->ClientCount() > 0) {
-      idle = false;
-    } else if (!idle) {
-      idle = true;
-      idle_since = now;
-    } else if (now - idle_since >= config_.linger) {
+    if (IdleExpired())
       return Ended::Idle;
-    }
   }
   return Ended::Stopped;
 }

@@ -52,6 +52,11 @@ class SecondaryStream {
     std::chrono::milliseconds poll_interval = std::chrono::milliseconds(100);
     // Wait before the first retry of a stream that failed; doubles up to 30 s.
     std::chrono::milliseconds retry_delay = std::chrono::seconds(1);
+    // A stream that delivers no packet for this long has failed.
+    std::chrono::milliseconds read_timeout = std::chrono::seconds(10);
+    // A stream that delivered packets for less than this before it failed is
+    // retried with the growing delay, as one that will not open is.
+    std::chrono::milliseconds stable_after = std::chrono::seconds(10);
   };
 
   // socket must outlive this object.
@@ -87,7 +92,10 @@ class SecondaryStream {
   void Report(uint16_t code, const std::string &message);
   // Sleeps up to delay, returning early on Stop().
   void Wait(std::chrono::milliseconds delay);
-  void SetDeadline(std::chrono::seconds from_now);
+  void SetDeadline(std::chrono::milliseconds from_now);
+  // Nobody has been connected for linger. Looks at the socket at most once a
+  // poll_interval. Relay thread only.
+  bool IdleExpired();
   static int InterruptCallback(void *opaque);
 
   unsigned int monitor_id_;
@@ -107,6 +115,15 @@ class SecondaryStream {
   int video_index_ = -1;
   int audio_index_ = -1;
   int64_t last_video_pts_ = AV_NOPTS_VALUE;
+  // Relay() state, also read by the interrupt callback, which FFmpeg calls on
+  // the relay thread from inside a read
+  bool relaying_ = false;
+  bool idle_ = false;
+  bool idle_expired_ = false;
+  std::chrono::steady_clock::time_point idle_since_;
+  std::chrono::steady_clock::time_point idle_checked_;
+  // From the first packet of the last Relay() to its last
+  std::chrono::steady_clock::duration delivered_for_{};
   uint16_t health_code_ = 0;       // 0 healthy, else the fault last reported
   std::string health_message_;
 };

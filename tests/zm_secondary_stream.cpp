@@ -229,15 +229,38 @@ class EndlessCamera : public TcpServer {
 
   int Connections() const { return connections_; }
   bool PeerGone() const { return peer_gone_; }
+  // When each connection was accepted
+  std::vector<std::chrono::steady_clock::time_point> ConnectedAt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return connected_at_;
+  }
+
+  // Set to stop sending and keep the connection, as a camera that hangs does
+  std::atomic<bool> quiet{false};
+  // Set before a connection to send the whole file at once and then go quiet
+  std::atomic<bool> burst_then_quiet{false};
 
  protected:
   void Serve(int client) override {
     ++connections_;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      connected_at_.push_back(std::chrono::steady_clock::now());
+    }
     peer_gone_ = false;
+    if (burst_then_quiet) {
+      if (Send(client, 0, fragments_end_))
+        Hold(client);
+      return;
+    }
     if (!Send(client, 0, fragments_begin_))
       return;
     while (!stop_) {
       for (size_t pos = fragments_begin_; pos < fragments_end_ and !stop_; pos += kStep) {
+        if (quiet) {
+          Hold(client);
+          return;
+        }
         if (!Send(client, pos, std::min(pos + kStep, fragments_end_)))
           return;
         std::this_thread::sleep_for(50ms);
@@ -246,6 +269,18 @@ class EndlessCamera : public TcpServer {
   }
 
  private:
+  // Sends nothing more, until the peer closes the connection
+  void Hold(int client) {
+    char byte;
+    while (!stop_) {
+      if (::recv(client, &byte, 1, MSG_DONTWAIT) == 0) {
+        peer_gone_ = true;
+        return;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+  }
+
   bool Send(int client, size_t begin, size_t end) {
     if (::send(client, data_.data() + begin, end - begin, MSG_NOSIGNAL)
         == static_cast<ssize_t>(end - begin))
@@ -261,6 +296,8 @@ class EndlessCamera : public TcpServer {
   size_t fragments_end_ = 0;
   std::atomic<int> connections_{0};
   std::atomic<bool> peer_gone_{false};
+  mutable std::mutex mutex_;
+  std::vector<std::chrono::steady_clock::time_point> connected_at_;
 };
 
 // A capture monitor with only the fields StartSecondaryStream reads, so a test
@@ -405,6 +442,72 @@ TEST_CASE("SecondaryStream closes the camera stream once nobody is connected", "
 
   stream.Stop();
   socket.Stop();
+}
+
+// The linger runs on the clock, not on packets: a stream that has stopped
+// sending still closes when its last consumer has been gone that long, well
+// before the read timeout would end it as a failure.
+TEST_CASE("SecondaryStream closes a stream that has gone quiet once nobody is connected", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.linger = 300ms;
+  REQUIRE(config.read_timeout >= 10s);
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  std::chrono::steady_clock::time_point left;
+  {
+    Viewer viewer;
+    REQUIRE(viewer.Connect());
+    REQUIRE(wait_for([&] { return stream.IsOpen(); }, 10s));
+    camera.quiet = true;
+    std::this_thread::sleep_for(200ms);
+    left = std::chrono::steady_clock::now();
+  }  // the consumer leaves a camera that sends nothing
+
+  REQUIRE(wait_for([&] { return !stream.IsOpen(); }, 5s));
+  REQUIRE(std::chrono::steady_clock::now() - left < 3s);
+  REQUIRE(wait_for([&] { return camera.PeerGone(); }, 5s));
+
+  stream.Stop();
+  socket.Stop();
+}
+
+// A stream that opens, sends a little and then hangs is open until the read
+// times out. That is not a stream that works, so the delay before each retry
+// still grows.
+TEST_CASE("SecondaryStream backs off from a stream that opens and then hangs", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  camera.burst_then_quiet = true;
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.read_timeout = 500ms;
+  config.stable_after = 400ms;
+  config.retry_delay = 500ms;
+  SecondaryStream stream(1, config, &socket);
+  stream.Start();
+
+  Viewer viewer;
+  REQUIRE(viewer.Connect());
+  REQUIRE(wait_for([&] { return camera.Connections() >= 4; }, 30s));
+  stream.Stop();
+  socket.Stop();
+
+  // Each try lasts as long as the last, so the gaps differ by the delay alone:
+  // 0.5 s, 1 s, then 2 s
+  auto at = camera.ConnectedAt();
+  auto first_gap = at[1] - at[0];
+  auto third_gap = at[3] - at[2];
+  REQUIRE(third_gap - first_gap >= 1s);
 }
 
 TEST_CASE("SecondaryStream keeps the camera stream through a short gap between consumers", "[secondary_stream]") {

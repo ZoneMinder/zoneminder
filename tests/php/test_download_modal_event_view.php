@@ -43,10 +43,15 @@ namespace {
   function getCSRFinputHTML() { return ''; }
   function human_filesize($n) { return $n.'B'; }
 
+  $manyHidden = array_merge(array('5'), array_fill(0, 1000, '6'));
+  $manyVisible = array_fill(0, 1001, '5');
+
   $cases = array(
     'eids' => array(array('eids' => array('5', '6')), 'Downloading 1 events.  Resulting file should be approximately 100B'),
     'hidden_eid' => array(array('eid' => '6'), 'Invalid event id'),
     'visible_eid' => array(array('eid' => '5'), 'Downloading event 5.'),
+    'too_many_hidden' => array(array('eids' => $manyHidden), 'Downloading 1 events.  Resulting file should be approximately 100B'),
+    'too_many_viewable' => array(array('eids' => $manyVisible), 'Downloading 1001 events.'),
   );
 
   if (isset($argv[2])) {
@@ -74,6 +79,22 @@ namespace {
     echo "FAIL - the size of a hidden event is shown\n";
   } else {
     echo "ok - the size of a hidden event is not shown\n";
+  }
+  // The too-many warning counts the events that will be downloaded, not every
+  // id in the request, since downloadEvents() leaves the hidden ones out.
+  $out = (string)shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($root).' too_many_hidden 2>&1');
+  if (strpos($out, 'Too many recordings specified') !== false) {
+    $failures++;
+    echo "FAIL - hidden ids alone raise the too-many warning\n";
+  } else {
+    echo "ok - hidden ids alone do not raise the too-many warning\n";
+  }
+  $out = (string)shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($root).' too_many_viewable 2>&1');
+  if (strpos($out, 'Too many recordings specified') !== false) {
+    echo "ok - more than 1000 viewable events still raise the too-many warning\n";
+  } else {
+    $failures++;
+    echo "FAIL - more than 1000 viewable events do not raise the too-many warning\n";
   }
   @rmdir($exports);
   @unlink($stubdir.'/includes/Filter.php');

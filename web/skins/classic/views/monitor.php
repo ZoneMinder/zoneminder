@@ -90,6 +90,10 @@ if (isset($_REQUEST['dupId'])) {
   $monitor->Id($mid);
   // Like a new monitor, the copy gets its own colour so the two can be told apart in graphs
   $monitor->WebColour(random_colour());
+  // The RTSP stream name is how a client reaches this monitor. A copy must not
+  // claim the source's name or the server and its authenticator cannot tell the
+  // two apart, so start from the same empty name a new monitor has.
+  $monitor->RTSPStreamName('');
 }
 
 if (ZM_OPT_X10 && empty($x10Monitor)) {
@@ -141,7 +145,21 @@ if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
   $probe = json_decode(base64_decode($_REQUEST['probe']));
   foreach ($probe as $name=>$value) {
     if (isset($value)) {
-      $monitor->$name = urldecode($value);
+      // The probe payload is already decoded. Only the credentials in Path are
+      // deliberately encoded twice (see onvifprobe.php) so that one pass here
+      // leaves them encoded once; the rest of Path and the other fields are
+      // raw. Do not decode the whole payload again.
+      if ($name === 'Path' and is_string($value) and ($authStart = strpos($value, '://')) !== false) {
+        $authStart += 3;
+        $authEnd = null;
+        $auth = extract_auth_values_from_url($value, $authEnd);
+        if (count($auth) === 2 and is_int($authEnd) and $authEnd > $authStart) {
+          $value = substr($value, 0, $authStart)
+            . rawurldecode(substr($value, $authStart, $authEnd - $authStart))
+            . substr($value, $authEnd);
+        }
+      }
+      $monitor->$name = $value;
     }
   }
   if (ZM_HAS_V4L2 && ($monitor->Type() == 'Local')) {
@@ -211,6 +229,15 @@ function methodsWithSaved($methods, $saved) {
   if ($saved !== null && $saved !== '' && !isset($methods[$saved]))
     $methods[$saved] = $saved;
   return $methods;
+}
+
+// A saved blend percentage that the fast-blend list does not offer (10 from the
+// old schema, or any value written through the API) would show the first option
+// and be replaced on the next save, so keep it listed and selected.
+function percentOptionsWithSaved($options, $saved) {
+  if (is_scalar($saved) && $saved !== '' && !array_key_exists((string)$saved, $options))
+    $options[(string)$saved] = $saved.'%';
+  return $options;
 }
 
 if (ZM_HAS_V4L2) {
@@ -1140,11 +1167,11 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
 ?>
               <li class="RefBlendPerc">
                 <label><?php echo translate('RefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[RefBlendPerc]', $fastblendopts, $monitor->RefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[RefBlendPerc]', percentOptionsWithSaved($fastblendopts, $monitor->RefBlendPerc()), $monitor->RefBlendPerc()); ?>
               </li>
               <li class="AlarmRefBlendPerc">
                 <label><?php echo translate('AlarmRefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', $fastblendopts_alarm, $monitor->AlarmRefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', percentOptionsWithSaved($fastblendopts_alarm, $monitor->AlarmRefBlendPerc()), $monitor->AlarmRefBlendPerc()); ?>
               </li>
           <?php
         } else {
@@ -1296,7 +1323,11 @@ $videowriter_codecs = array(
   'vp9' => 'vp9',
   'av1' => 'av1',
 );
-echo htmlSelect('newMonitor[OutputCodecName]', $videowriter_codecs, $monitor->OutputCodecName());
+// Keep a stored codec the list does not offer selectable, so a save does not replace it with Auto.
+$outputCodecName = $monitor->OutputCodecName();
+if (is_scalar($outputCodecName) and (string)$outputCodecName !== '' and !isset($videowriter_codecs[(string)$outputCodecName]))
+  $videowriter_codecs[(string)$outputCodecName] = (string)$outputCodecName;
+echo htmlSelect('newMonitor[OutputCodecName]', $videowriter_codecs, $outputCodecName);
 ?>
             </li>
             <li class="Encoder">
@@ -1324,7 +1355,11 @@ $videowriter_encoders = array(
   'av1_vaapi' => 'av1_vaapi',
   'av1_nvenc' => 'av1_nvenc'
 );
-echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $monitor->Encoder(), ['id'=>'ZmEncoder']);
+// Keep a stored encoder the list does not offer selectable, so a save does not replace it with Auto.
+$encoder = $monitor->Encoder();
+if (is_scalar($encoder) and (string)$encoder !== '' and !isset($videowriter_encoders[(string)$encoder]))
+  $videowriter_encoders[(string)$encoder] = (string)$encoder;
+echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $encoder, ['id'=>'ZmEncoder']);
 ?>
             </li>
             <li class="EncoderTemplate" id="EncoderTemplateRow">

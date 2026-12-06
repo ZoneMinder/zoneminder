@@ -325,6 +325,7 @@ $SLANG = array(
     'ChooseLogSelection'    => 'Choose a log selection',
     'ChoosePreset'          => 'Choose Preset',
     'ClassIndexInUse'       => 'Index %1$s is already used by %2$s in this dataset',
+    'ClassNameInUse'        => '%1$s is already in that dataset',
     'ClassLabel'            => 'Label',
     'ClearLogs'             => 'Clear Logs',
     'CloneMonitor'          => 'Clone',
@@ -373,6 +374,7 @@ $SLANG = array(
     'Controllable'          => 'Controllable',
     'ControlType'           => 'Control Type',
     'CycleWatch'            => 'Cycle Watch',
+    'DatasetNameInUse'      => 'A dataset named %1$s already exists',
     'DefaultRate'           => 'Default Rate',
     'DefaultScale'          => 'Default Scale',
     'DefaultCodec'          => 'Default Method For Event View',
@@ -1322,8 +1324,8 @@ Always: A zmc process will run and immediately connect and stay connected.~~~~
   'OPTIONS_RTSPSTREAMNAME' => array(
      'Help' => '
      If RTSPServer is enabled, this will be the endpoint it will be available at.
-     For example, if this is monitor ID 6, MIN_RTSP_PORT=20000 and RTSPServerName
-     is set to "my_camera", access the stream at rtsp://ZM_HOST:20006/my_camera
+     For example, if MIN_RTSP_PORT=20000 and RTSPStreamName
+     is set to "my_camera", access the stream at rtsp://ZM_HOST:20000/my_camera
      ',
     ),
   'OPTIONS_WHATTODISPLAY' => array(

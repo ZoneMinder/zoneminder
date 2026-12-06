@@ -41,11 +41,13 @@ if ( isset($_REQUEST['id']) ) {
     return;
   }
   if ( ($action == 'save') ) {
-    if ( canEdit('Events') or $snapshot->CreatedBy() == $user->Id() ) {
+    // Snapshots edit, as the API and the list use, or the creator of a snapshot they can view
+    if ( canEdit('Snapshots') or ( canView('Snapshots') and $snapshot->CreatedBy() == $user->Id() ) ) {
 
       $posted = isset($_REQUEST['snapshot']) && is_array($_REQUEST['snapshot']) ? $_REQUEST['snapshot'] : array();
-      // The row written is the one named by the request's id, which was checked above
-      unset($posted['Id']);
+      // Only the text fields: the row is the one named by the request's id, which
+      // was checked above, and the owner is not for the user to change
+      $posted = array_intersect_key($posted, array('Name'=>1, 'Description'=>1));
       $changes = $snapshot->changes($posted);
       if ( count($changes) ) {
         $snapshot->save($changes);

@@ -19,6 +19,9 @@ namespace ZM {
     public function __construct($id = null) { $this->id = (int)$id; }
     public function Id() { return $this->id; }
     public function delete() { $GLOBALS['deleted'][] = $this->id; return true; }
+    public function CreatedBy() { return $GLOBALS['creator']; }
+    public function changes($posted) { return $posted; }
+    public function save($changes) { $GLOBALS['saved'][] = array_keys($changes); return true; }
   }
 }
 
@@ -33,6 +36,7 @@ namespace {
   class StubUser { public function Id() { return 2; } }
   $user = new StubUser();
 
+  function canView($area) { return in_array($GLOBALS['perms'][$area] ?? 'None', array('View', 'Edit')); }
   function canEdit($area, $mid = false) { return ($GLOBALS['perms'][$area] ?? 'None') === 'Edit'; }
   function validCardinal($v) { return preg_replace('/\D/', '', $v); }
   function validHtmlStr($s) { return htmlspecialchars((string)$s); }
@@ -73,6 +77,31 @@ namespace {
   check('the delete is audited', $GLOBALS['audit'], array('delete snapshot 5'));
   check('Snapshots edit plus Events edit: snapshot is deleted',
     delete_snapshot(array('Snapshots' => 'Edit', 'Events' => 'Edit')), array(array(5), '?view=snapshots'));
+
+  // The save branch had the same wrong permission
+  function save_snapshot($perms, $creator, $posted) {
+    global $root, $user;
+    $GLOBALS['perms'] = $perms;
+    $GLOBALS['creator'] = $creator;
+    $GLOBALS['saved'] = array();
+    $GLOBALS['audit'] = array();
+    $GLOBALS['log'] = array();
+    $_REQUEST = array('view' => 'snapshot', 'action' => 'save', 'id' => '5', 'snapshot' => $posted);
+    $action = 'save';
+    $redirect = null;
+    include $root.'/includes/actions/snapshot.php';
+    return $GLOBALS['saved'];
+  }
+  check('save: Events edit only is refused',
+    save_snapshot(array('Events' => 'Edit'), 9, array('Name' => 'x')), array());
+  check('save: Snapshots edit may change a snapshot it did not create',
+    save_snapshot(array('Snapshots' => 'Edit'), 9, array('Name' => 'x')), array(array('Name')));
+  check('save: a viewer may change their own snapshot',
+    save_snapshot(array('Snapshots' => 'View'), 2, array('Description' => 'y')), array(array('Description')));
+  check('save: a viewer may not change another user\'s snapshot',
+    save_snapshot(array('Snapshots' => 'View'), 9, array('Name' => 'x')), array());
+  check('save: the owner and the Id in the form are ignored',
+    save_snapshot(array('Snapshots' => 'Edit'), 9, array('Name' => 'x', 'CreatedBy' => 2, 'Id' => 7)), array(array('Name')));
 
   @unlink($stubdir.'/includes/Snapshot.php');
   @unlink($stubdir.'/includes/Monitor.php');

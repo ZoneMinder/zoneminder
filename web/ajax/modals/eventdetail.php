@@ -45,11 +45,11 @@ if ( $eid ){ // Single Event Mode
     if ( !isset($newEvent) ) {
       $newEvent = $row;
     } else {
-      if ( $newEvent['Name'] && $newEvent['Name'] != $row['Name'] )
+      if ( $newEvent['Name'] && scalar_values_differ($newEvent['Name'], $row['Name']) )
         $newEvent['Name'] = '';
-      if ( $newEvent['Cause'] && $newEvent['Cause'] != $row['Cause'] )
+      if ( $newEvent['Cause'] && scalar_values_differ($newEvent['Cause'], $row['Cause']) )
         $newEvent['Cause'] = '';
-      if ( $newEvent['Notes'] && $newEvent['Notes'] != $row['Notes'] )
+      if ( $newEvent['Notes'] && scalar_values_differ($newEvent['Notes'], $row['Notes']) )
         $newEvent['Notes'] = '';
     }
   }

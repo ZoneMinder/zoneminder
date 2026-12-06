@@ -895,8 +895,8 @@ Alltid: En ZMC prosess vil kjøre og umiddelbart koble til og forbli tilkoblet.~
   'OPTIONS_RTSPSTREAMNAME' => array(
      'Hjelp' => '
      Hvis RTSPServer er aktivert, vil dette bli endepunktet den er tilgjengelig på.
-     For eksempel, hvis dette er monitor ID 6, MIN_RTSP_PORT=20000 og RTSPServerName
-     er satt til "mitt_kamera", når du strømmen på rtsp://ZM_HOST:20006/mitt_kamera
+     For eksempel, hvis dette er monitor ID 6, MIN_RTSP_PORT=20000 og RTSPStreamName
+     er satt til "mitt_kamera", når du strømmen på rtsp://ZM_HOST:20000/mitt_kamera
      ',
     ),
   'FUNCTION_ANALYSIS_ENABLED' => array(

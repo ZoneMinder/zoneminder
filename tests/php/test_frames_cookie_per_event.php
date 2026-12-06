@@ -1,8 +1,8 @@
 <?php
-// The Frames view must not reuse the bootstrap-table cookie of another event.
-// A search or page number from event A was restored into event B's table, so
-// event B showed A's filtered page (often no rows). The cookie id is scoped to
-// the event being viewed.
+// The Frames view must not restore one event's search text or page number into
+// another event's table. Those two are left out of the persisted table state.
+// The cookie id stays shared, so the other settings (sort, columns, page size)
+// follow the user between events without a new set of cookies per event.
 //
 // Run as: php tests/php/test_frames_cookie_per_event.php [path/to/web]
 
@@ -51,9 +51,10 @@ namespace {
   }
 
   function framesCookieId($html) {
-    if ( preg_match('/data-cookie-id-table="([^"]+)"/', $html, $m) )
-      return $m[1];
-    return null;
+    return preg_match('/data-cookie-id-table="([^"]+)"/', $html, $m) ? $m[1] : null;
+  }
+  function framesCookieList($html) {
+    return preg_match('/data-cookies-enabled="([^"]+)"/', html_entity_decode($html), $m) ? $m[1] : null;
   }
 
   $failures = 0;
@@ -67,13 +68,15 @@ namespace {
     }
   }
 
-  $first = framesCookieId(renderFrames($file, '5'));
-  $second = framesCookieId(renderFrames($file, '6'));
-  check('event 5 has a frames cookie id', $first !== null, true);
-  check('event 6 has a frames cookie id', $second !== null, true);
-  check('event 5 cookie id names the event', $first !== null && strpos($first, '5') !== false, true);
-  check('event 6 cookie id names the event', $second !== null && strpos($second, '6') !== false, true);
-  check('the two events do not share a frames cookie id', $first !== $second, true);
+  $htmlA = renderFrames($file, '5');
+  $htmlB = renderFrames($file, '6');
+  check('the cookie id is shared by every event', framesCookieId($htmlA) === framesCookieId($htmlB) && framesCookieId($htmlA) !== null, true);
+  $list = framesCookieList($htmlA);
+  check('the persisted state is a list', $list !== null, true);
+  check('the search text is not persisted', strpos((string)$list, 'searchText') === false, true);
+  check('the page number is not persisted', strpos((string)$list, 'pageNumber') === false, true);
+  check('the column choice is persisted', strpos((string)$list, 'bs.table.hiddenColumns') !== false && strpos((string)$list, 'bs.table.columns') !== false, true);
+  check('the sort is persisted', strpos((string)$list, 'bs.table.sortName') !== false, true);
 
   echo $failures ? "\n$failures check(s) FAILED\n" : "\nall checks passed\n";
   exit($failures ? 1 : 0);

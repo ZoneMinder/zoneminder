@@ -362,8 +362,10 @@ std::shared_ptr<Monitor> FindLoadedMonitor(
 // behind each. xop serves a name for the first monitor whose session it
 // registers and refuses the others, which need not be the monitor this map
 // would name, so a request could be allowed for one monitor and streamed from
-// another. A name more than one monitor uses is left out, so requests for it
-// are refused; it is returned in shared.
+// another. A name more than one monitor uses maps to monitor 0, which
+// Authenticate() refuses; it is kept in the map rather than left out so that a
+// shorter name that is a prefix of it ("cams" for "cams/garage") cannot match
+// the request instead. The names are returned in shared.
 std::map<std::string, unsigned int> StreamMonitors(
     const std::unordered_map<unsigned int, std::shared_ptr<Monitor>> &monitors,
     std::set<std::string> &shared) {
@@ -376,7 +378,7 @@ std::map<std::string, unsigned int> StreamMonitors(
       shared.insert(name);
   }
   for (const std::string &name : shared)
-    stream_monitors.erase(name);
+    stream_monitors[name] = 0;
   return stream_monitors;
 }
 
@@ -529,7 +531,7 @@ int main(int argc, char *argv[]) {
       // Logged once per name, not on every pass
       for (const std::string &name : shared) {
         if (warned_shared.insert(name).second)
-          Warning("More than one monitor has RTSPStreamName '%s', refusing rtsp requests for it", name.c_str());
+          Warning("More than one monitor has RTSPStreamName '%s'; with authentication on, rtsp requests for it are refused", name.c_str());
       }
       for (auto it = warned_shared.begin(); it != warned_shared.end(); )
         it = shared.count(*it) ? std::next(it) : warned_shared.erase(it);

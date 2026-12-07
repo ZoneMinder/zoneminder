@@ -41,15 +41,33 @@ TEST_CASE("zm_rtsp_server refuses a stream name two monitors share", "[zm_rtsp_s
 
   std::set<std::string> shared;
   std::map<std::string, unsigned int> streams = StreamMonitors(monitors, shared);
-  REQUIRE(streams.count("front") == 0);
+  REQUIRE(streams.at("front") == 0);
   REQUIRE(shared == std::set<std::string>{"front"});
-  REQUIRE(streams.size() == 1);
+  REQUIRE(streams.size() == 2);
   REQUIRE(streams.at("back") == 3);
 
   ZM_RtspServer_Authenticator authenticator;
   authenticator.SetStreams(streams);
   REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/front?token=x") == 0);
   REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/back?token=x") == 3);
+}
+
+// A stream name may contain '/'. If a shared name were dropped from the map, a
+// shorter name that is a prefix of it would match the request and pass the
+// check for a monitor other than the one xop streams.
+TEST_CASE("zm_rtsp_server does not fall back to a shorter name for a shared one", "[zm_rtsp_server]") {
+  std::unordered_map<unsigned int, std::shared_ptr<Monitor>> monitors;
+  monitors[1] = std::make_shared<IdMonitor>(1, "cams");
+  monitors[2] = std::make_shared<IdMonitor>(2, "cams/garage");
+  monitors[3] = std::make_shared<IdMonitor>(3, "cams/garage");
+
+  std::set<std::string> shared;
+  ZM_RtspServer_Authenticator authenticator;
+  authenticator.SetStreams(StreamMonitors(monitors, shared));
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams/garage?token=x") == 0);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams/garage/track0?token=x") == 0);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams?token=x") == 1);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams/track0?token=x") == 1);
 }
 
 // zm_rtsp_server keeps the Monitor it loaded first. After zmc restarts with a

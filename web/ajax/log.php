@@ -144,6 +144,13 @@ function logAltColumns() {
   return array('DateTime', 'Server');
 }
 
+// A request value as it can safely appear in a log message: the type for an array, and a short
+// printable string otherwise, so a request cannot add lines to the log.
+function logRequestValue($value) {
+  if (!is_string($value)) return gettype($value);
+  return substr(preg_replace('/[^\x20-\x7e]/', '?', $value), 0, 64);
+}
+
 function logDateTimeTimestamp($value) {
   if (!is_string($value) || ($timestamp = strtotime($value)) === false) return false;
   $parsed = date_parse($value);
@@ -349,7 +356,7 @@ function logFilter() {
       $query['values'][] = $start_time;
     } else {
       $invalid = true;
-      ZM\Warning("Unable to parse StartDateTime ".print_r($_REQUEST['StartDateTime'], true). " into a timestamp");
+      ZM\Warning("Unable to parse StartDateTime ".logRequestValue($_REQUEST['StartDateTime']). " into a timestamp");
     }
   }
   if (!empty($_REQUEST['EndDateTime'])) {
@@ -363,7 +370,7 @@ function logFilter() {
       $query['values'][] = $end_time + 1;
     } else {
       $invalid = true;
-      ZM\Warning("Unable to parse EndDateTime ".print_r($_REQUEST['EndDateTime'], true). " into a timestamp");
+      ZM\Warning("Unable to parse EndDateTime ".logRequestValue($_REQUEST['EndDateTime']). " into a timestamp");
     }
   }
 

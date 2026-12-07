@@ -140,6 +140,10 @@ function findEventByTime(arr, time, debug=false) {
   return false;
 } // end function findEventByTime
 
+// Number of entries in events. outputUpdate() tests for an empty map on every
+// playback tick, and Object.keys(events) copies every event id to do it.
+let eventCount = 0;
+
 function findFrameByTime(arr, time, debug=false) {
   if (!arr) {
     console.warn("No array in findFrameByTime");
@@ -697,7 +701,7 @@ function drawGraph() {
   }
 
   /* Maybe this should be done in loadEvents and be per monitor
-  if (events && ( Object.keys(events).length == 0 ) ) {
+  if (events && (eventCount == 0)) {
     ctx.font = "40px Georgia";
     ctx.globalAlpha = 1;
     ctx.fillStyle = "white";
@@ -794,7 +798,7 @@ function redrawScreen() {
 } // end function redrawScreen
 
 function outputUpdate(time) {
-  if (eventStreamsActive && currentSpeed >= 1 && Object.keys(events).length !== 0) {
+  if (eventStreamsActive && currentSpeed >= 1 && eventCount !== 0) {
     // EventStream path — persistent MJPEG streaming for speeds >= 1x.
     // zms handles frame delivery and timing at the correct rate.
     for (let i = 0; i < numMonitors; i++) {
@@ -836,7 +840,7 @@ function outputUpdate(time) {
         writeText(monId, 'No Event');
       }
     }
-  } else if (liveMode == 1 || Object.keys(events).length !== 0) {
+  } else if (liveMode == 1 || eventCount !== 0) {
     // Per-frame loading path — used for speeds < 1x, speed 0, live
     // mode, or when EventStreams are not active.  Each frame is an
     // independent mode=single HTTP request to zms.  This works well
@@ -1359,6 +1363,7 @@ function changeFilters(e) {
   for (var key in events) {
     delete events[key];
   }
+  eventCount = 0;
   for (var key in events_for_monitor) {
     events_for_monitor[key] = [];
   }
@@ -1476,6 +1481,7 @@ function loadEventData(e) {
         // Clearing it restores the open-ended handling the rest of this file
         // already implements for a missing EndTimeSecs.
         if (!ev.EndDateTime) ev.EndTimeSecs = null;
+        if (!(ev.Id in events)) eventCount++;
         event_list[ev.Id] = events[ev.Id] = ev;
 
         if ((!(ev.MonitorId in events_for_monitor)) || !events_for_monitor[ev.MonitorId]) {
@@ -1739,7 +1745,7 @@ function initDatepickerMontageReviewPage() {
 
 function wait_for_events() {
   // Live mode shows the cameras, not events, so it must not wait for any
-  if (liveMode != 1 && Object.keys(events).length === 0) {
+  if (liveMode != 1 && eventCount === 0) {
     if (!wait_for_events_interval) {
       wait_for_events_interval = setInterval(wait_for_events, 1000);
     }

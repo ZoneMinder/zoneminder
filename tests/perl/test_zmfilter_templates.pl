@@ -118,6 +118,21 @@ sub event {
   check('nothing is sent when every event was emailed', !$res && !@ZF::sent);
 }
 
+# The subject is shared by the whole summary, but its tags still need an event.
+{
+  $filter->{EmailSubject} = 'Alarm %MN%-%EI% %FN%';
+  my @rows = (
+    { Id=>1, MonitorId=>1, Name=>'one', Emailed=>0 },
+    { Id=>3, MonitorId=>1, Name=>'three', Emailed=>0 },
+  );
+  @ZF::sent = (); @ZF::saved = ();
+  my $res = ZF::sendSummaryEmail($filter, @rows);
+  check('summary email sent with a tagged subject', $res && @ZF::sent == 1);
+  my $subject = $ZF::sent[0]{subject} // '';
+  check('summary subject gets the tags', $subject eq 'Alarm Front-1 my filter', $subject);
+  check('no tag is left in the subject', scalar($subject !~ /%[A-Z0-9]+%/), $subject);
+}
+
 # Images of different events must not share a Content-ID
 {
   @ZF::frames = ({FrameId=>1, Score=>10});

@@ -64,8 +64,8 @@ if ( $action == 'delete' ) {
         foreach ( $_REQUEST['markIds'] as $Id ) {
           $Storage = ZM\Storage::find_one(array('Id'=>validCardinal($Id)));
           if ( !$Storage ) continue;
-          if ( $Storage->EventCount() or $Storage->MonitorCount() ) {
-            $error_message .= 'Storage area '.validHtmlStr($Storage->Name()).' is in use by events or monitors and cannot be deleted.<br/>';
+          if ( $Storage->EventCount() or $Storage->MonitorCount() or $Storage->SecondaryEventCount() or $Storage->FilterCount() ) {
+            $error_message .= 'Storage area '.validHtmlStr($Storage->Name()).' is in use by events, monitors or filters and cannot be deleted.<br/>';
             continue;
           }
           if ( dbQuery('DELETE FROM Storage WHERE Id=?', array($Storage->Id())) === null ) {
@@ -128,14 +128,6 @@ if ( $action == 'delete' ) {
     $effective[$row['Name']] = isset($fileConfig[$row['Name']])
       ? configFileValue($fileConfig[$row['Name']]['Value'], $row['Type']) : $row['Value'];
   }
-  // Options whose value is a number of seconds that must be at least 1. The
-  // type check only proves they are numeric: ZM_WATCH_CHECK_INTERVAL=0 makes
-  // zmwatch loop on sleep(0) and query the database nonstop, and
-  // ZM_WATCH_MAX_DELAY=0 makes it restart every capture daemon on every pass.
-  $optionMinimums = array(
-    'ZM_WATCH_CHECK_INTERVAL' => 1,
-    'ZM_WATCH_MAX_DELAY' => 1,
-  );
   $changed = false;
   while ($config = dbFetchNext($result)) {
     unset($newValue);
@@ -184,8 +176,8 @@ if ( $action == 'delete' ) {
         $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': ' . htmlspecialchars($newValue) . ' is not a valid ' . $config['Type'] . '.<br/>';
         continue;
       }
-      if (isset($optionMinimums[$config['Name']]) and (float)$newValue < $optionMinimums[$config['Name']]) {
-        $minimum = $optionMinimums[$config['Name']];
+      $minimum = configOptionMinimum($config['Name']);
+      if ($minimum !== null and (float)$newValue < $minimum) {
         $error_message .= 'Error setting ' . htmlspecialchars($config['Name']) . ': ' . htmlspecialchars($newValue) . ' is below the minimum of ' . $minimum . '.<br/>';
         ZM\Error('Not saving '.$config['Name'].': '.$newValue.' is below the minimum of '.$minimum);
         continue;
@@ -217,6 +209,8 @@ if ( $action == 'delete' ) {
     case 'images' :
     case 'MQTT' :
     case 'telemetry' :
+    # zmx10.pl reads the device and house code when it starts.
+    case 'x10' :
       $restartWarning = true;
       break;
     case 'highband' :
@@ -245,7 +239,13 @@ if ( $action == 'delete' ) {
       } else if (false===file_put_contents(ZM_PATH_DNSMASQ_CONF, $conf)) {
         ZM\Warning("Failed to writh to ".ZM_PATH_DNSMASQ_CONF);
       } else {
-        exec('sudo -n /bin/systemctl restart dnsmasq.service');
+        exec('sudo -n /bin/systemctl restart dnsmasq.service', $output, $result);
+        if ($result) {
+          $error_message .= 'Error restarting dnsmasq.service. Output: '.htmlspecialchars(implode(PHP_EOL, $output)).'<br/>';
+          ZM\Warning("Error execing sudo -n /bin/systemctl restart dnsmasq.service. Output: ".implode(PHP_EOL, $output));
+        } else {
+          ZM\Debug("Executed sudo -n /bin/systemctl restart dnsmasq.service. Output: ".implode(PHP_EOL, $output));
+        }
       }
     }
   }

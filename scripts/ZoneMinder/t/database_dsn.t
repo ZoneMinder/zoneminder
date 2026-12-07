@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 24;
+use Test::More tests => 30;
 
 # Load the umbrella first. ZoneMinder::Config connects on include, so requiring
 # ZoneMinder::Database on its own re-enters it before its subs are defined.
@@ -32,6 +32,28 @@ is($dsn->('mysql', {%plain, ZM_DB_HOST => 'localhost:/run/mysqld/mysqld.sock'}),
 is($dsn->('MariaDB', {%plain, ZM_DB_HOST => 'localhost:/run/mysqld/mysqld.sock'}),
   'DBI:MariaDB:database=zm;mariadb_socket=/run/mysqld/mysqld.sock',
   'DBD::MariaDB takes mariadb_socket, not mysql_socket which it would ignore');
+
+is($dsn->('mysql', {%plain, ZM_DB_HOST => 'localhost:/run/my:sock'}),
+  'DBI:mysql:database=zm;mysql_socket=/run/my:sock',
+  'a socket path may contain a colon');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[::1]:'}),
+  'DBI:mysql:database=zm;host=::1',
+  'an empty port is no port');
+
+# --- IPv6 literals keep their colons, brackets are only delimiters ----------
+
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '2001:db8::5'}),
+  'DBI:mysql:database=zm;host=2001:db8::5',
+  'a bare IPv6 literal is the host with no port');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[2001:db8::5]:3307'}),
+  'DBI:mysql:database=zm;host=2001:db8::5;port=3307',
+  'a bracketed IPv6 host and port are split after the bracket');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[2001:db8::5]'}),
+  'DBI:mysql:database=zm;host=2001:db8::5',
+  'a bracketed IPv6 host without a port loses the brackets');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[::1]:/run/mysqld/mysqld.sock'}),
+  'DBI:mysql:database=zm;mysql_socket=/run/mysqld/mysqld.sock',
+  'a bracketed IPv6 host can still name a socket');
 
 # --- TLS parameters carry the driver's prefix or are silently dropped --------
 

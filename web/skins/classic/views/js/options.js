@@ -4,6 +4,17 @@ function getServerModal(sid) {
       .done(function(data) {
         insertModalHtml('ServerModal', data.html);
         $j('#ServerModal').modal('show');
+        // The modal saves with a native submit, so two clicks inserted two
+        // servers. Hold the button and refuse a second submit; action also
+        // travels in a hidden field so disabling Save cannot drop it.
+        $j('#serverModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+          $j('#serverSubmitBtn').prop('disabled', true);
+        });
       })
       .fail(logAjaxFail);
 }
@@ -18,6 +29,17 @@ function enableServerModal() {
     evt.preventDefault();
     getServerModal(0);
   });
+}
+
+// A DHCP lease IP cell holds an input, so the table's markup text sorter sees
+// only empty text. Sort by the input's value, with the numbers in the address
+// compared as numbers so 192.168.1.9 comes before 192.168.1.10.
+function dnsmasqIpSorter(a, b) {
+  function address(cell) {
+    const match = String(cell ?? '').match(/<input[^>]*\bvalue="([^"]*)"/i);
+    return match ? match[1] : String(cell ?? '');
+  }
+  return address(a).localeCompare(address(b), undefined, {numeric: true});
 }
 
 // Load the Storage Modal HTML via Ajax call
@@ -251,6 +273,22 @@ function DeleteRole() {
   getDelConfirmModal('ConfirmDeleteRole', 'ConfirmDeleteRoleTitle', 'roleForm');
 }
 
+// The Dataset filter only hides the rows of the other datasets. A class marked
+// before the filter stays checked but invisible, so Delete would submit it too.
+// Clear the marks on the rows being hidden and re-evaluate Delete against what
+// is still shown.
+function filterAiClassesByDataset(datasetId) {
+  $j('#contentTable tbody tr').each(function() {
+    const $row = $j(this);
+    const visible = (datasetId === '') || ($row.data('dataset-id') == datasetId);
+    $row.toggle(visible);
+    if (!visible) {
+      $row.find('input[name="markIds[]"]').prop('checked', false);
+    }
+  });
+  updateDeleteButton(document.forms.classesForm, 'markIds[]');
+}
+
 function initPage() {
   const NewStorageBtn = $j('#NewStorageBtn');
   const NewServerBtn = $j('#NewServerBtn');
@@ -272,21 +310,7 @@ function initPage() {
 
   // Dataset filter functionality for AI Classes tab
   $j('#datasetFilter').change(function() {
-    var datasetId = $j(this).val();
-    var $rows = $j('#contentTable tbody tr');
-    if (datasetId === '') {
-      $rows.show();
-    } else {
-      $rows.each(function() {
-        var $row = $j(this);
-        var rowDatasetId = $row.data('dataset-id');
-        if (rowDatasetId == datasetId) {
-          $row.show();
-        } else {
-          $row.hide();
-        }
-      });
-    }
+    filterAiClassesByDataset($j(this).val());
   });
 
   $j('.bootstraptable').bootstrapTable({icons: icons}).show();

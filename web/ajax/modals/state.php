@@ -83,6 +83,7 @@ if ( $running ) {
           // We have to manually insert the csrf key into the form when using a modal generated via ajax call
           echo getCSRFinputHTML();
           ?>
+          <div id="stateError" class="text-danger hidden"></div>
           <input type="hidden" name="action" value="state"/>
           <input type="hidden" name="apply" value="1"/>
           <div class="form-group">

@@ -118,7 +118,7 @@ if ( open( my $PID, '>', ZM_AUDIT_PID ) ) {
   print( $PID $$ );
   close($PID);
 } else {
-  Error('Can\'t open pid file at '.ZM_PID);
+  Error('Can\'t open pid file at '.ZM_AUDIT_PID.": $!");
 }
 
 sub HupHandler {
@@ -363,7 +363,7 @@ MAIN: while( $loop ) {
 										( $Event->has_capture_jpegs() ? 1 : 0 ) | ( $Event->has_analyse_jpegs() ? 2 : 0 )
 										) ) {
 									Info("Updated Event $$Event{Id} SaveJPEGs to " . $Event->SaveJPEGs());
-									$Event->save() if !$report;
+									$Event->save({ SaveJPEGs=>$Event->SaveJPEGs() }) if !$report;
 								}
 							}
 
@@ -709,13 +709,16 @@ EVENT: foreach my $i ( 0 .. $#db_event_ids ) {
           Warning($Event->to_string());
           Warning($$fs_events{$db_event}->to_string());
           $$Event{Scheme} = '' if ! defined $$Event{Scheme};
+          my %changes;
           if ( $$fs_events{$db_event}->Scheme() ne $Event->Scheme() ) {
             Info("Updating scheme on event $$Event{Id} from $$Event{Scheme} to $$fs_events{$db_event}{Scheme}");
             $Event->Scheme($$fs_events{$db_event}->Scheme());
+            $changes{Scheme} = $Event->Scheme();
           } 
           if ( $$fs_events{$db_event}->StorageId() != $Event->StorageId() ) {
             Info("Updating storage area on event $$Event{Id} from $$Event{StorageId} to $$fs_events{$db_event}{StorageId}");
             $Event->StorageId($$fs_events{$db_event}->StorageId());
+            $changes{StorageId} = $Event->StorageId();
           }
           if ( ! $Event->StartDateTime() ) {
             my $StartDateTime = $$fs_events{$db_event}->StartDateTime();
@@ -724,9 +727,10 @@ EVENT: foreach my $i ( 0 .. $#db_event_ids ) {
             }
             Info("Updating StartDateTime on event $$Event{Id} from $$Event{StartDateTime} to $StartDateTime");
             $Event->StartDateTime($StartDateTime);
+            $changes{StartDateTime} = $StartDateTime;
           }
 
-          $Event->save() if !$report;
+          $Event->save(\%changes) if %changes and !$report;
         } # end if Event exists in db and not in filesystem
       } # end if ! in fs_events
     } # foreach db_event
@@ -766,9 +770,12 @@ if ( $level > 1 ) {
   $cleaned = 0;
   Debug("Checking for Events with no Frames");
   my $selectEmptyEventsSql = 'SELECT `E`.`Id` AS `Id`, `E`.`StartDateTime`, `E`.`Archived`, `F`.`EventId` FROM `Events` AS E LEFT JOIN `Frames` AS F ON (`E`.`Id` = `F`.`EventId`)
-    WHERE isnull(`F`.`EventId`) AND now() - interval '.$Config{ZM_AUDIT_MIN_AGE}.' second > `E`.`StartDateTime`'.($monitor_id ? ' AND `E`.`MonitorId`=?' : '');
+    WHERE isnull(`F`.`EventId`) AND now() - interval '.$Config{ZM_AUDIT_MIN_AGE}.' second > `E`.`StartDateTime`'.($monitor_id ? ' AND `E`.`MonitorId`=?' : '').(defined $storage_id ? ' AND `E`.`StorageId` IN ('.join(',', ('?') x @Storage_Areas).')' : '');
   if ( my $selectEmptyEventsSth = $dbh->prepare_cached( $selectEmptyEventsSql ) ) {
-    if ( $res = $selectEmptyEventsSth->execute($monitor_id ? $monitor_id : ()) ) {
+    my @empty_event_args;
+    push @empty_event_args, $monitor_id if $monitor_id;
+    push @empty_event_args, map { $$_{Id} } @Storage_Areas if defined $storage_id;
+    if ( $res = $selectEmptyEventsSth->execute(@empty_event_args) ) {
       while( my $event = $selectEmptyEventsSth->fetchrow_hashref() ) {
         aud_print("Found empty event with no frame records '$event->{Id}' at $$event{StartDateTime}");
         if ($$event{Archived}) {
@@ -776,6 +783,17 @@ if ( $level > 1 ) {
           next;
         }
         if ( confirm() ) {
+          # Stats and Event_Data have no foreign key to Events, and their
+          # orphan passes only run at level 2, so remove them here or the
+          # default level-1 audit leaves a row behind for every empty event.
+          # execute() returns '0E0' (or 0 on some drivers) when no row matched,
+          # so only undef means the delete failed.
+          my $stats_ok = defined $deleteStatsSth->execute($event->{Id});
+          my $event_data_ok = defined $deleteEventDataSth->execute($event->{Id});
+          if ( !$stats_ok or !$event_data_ok ) {
+            Error('Unable to remove the statistics and event data of event '.$event->{Id}.', not deleting it.');
+            next;
+          }
           if ( $res = $deleteEventSth->execute($event->{Id}) ) {
             $cleaned = 1;
           } else {
@@ -859,10 +877,13 @@ if ( $level > 1 ) {
 
 # New audit to close any events that were left open for longer than MIN_AGE seconds
   my $selectUnclosedEventsSql =
-    'SELECT * FROM `Events` WHERE `EndDateTime` IS NULL AND `StartDateTime` < (now() - interval '.$Config{ZM_AUDIT_MIN_AGE}.' second)'.($monitor_id?' AND MonitorId=?':'');
+    'SELECT * FROM `Events` WHERE `EndDateTime` IS NULL AND `StartDateTime` < (now() - interval '.$Config{ZM_AUDIT_MIN_AGE}.' second)'.($monitor_id?' AND MonitorId=?':'').(defined $storage_id ? ' AND `StorageId` IN ('.join(',', ('?') x @Storage_Areas).')' : '');
   my $selectUnclosedEventsSth = $dbh->prepare_cached($selectUnclosedEventsSql)
     or Fatal("Can't prepare '$selectUnclosedEventsSql': ".$dbh->errstr());
-  $res = $selectUnclosedEventsSth->execute($monitor_id?$monitor_id:())
+  my @unclosed_event_args;
+  push @unclosed_event_args, $monitor_id if $monitor_id;
+  push @unclosed_event_args, map { $$_{Id} } @Storage_Areas if defined $storage_id;
+  $res = $selectUnclosedEventsSth->execute(@unclosed_event_args)
     or Fatal("Can't execute: ".$selectUnclosedEventsSth->errstr());
   while( my $event = $selectUnclosedEventsSth->fetchrow_hashref() ) {
     aud_print("Found open event '$event->{Id}' on Monitor $event->{MonitorId} at $$event{StartDateTime}");

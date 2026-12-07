@@ -30,6 +30,8 @@ if ($action == 'save') {
   $newMonitor = array_filter($_REQUEST['newMonitor'], function($value) {
     return $value !== 'unchanged';
   });
+  // A posted Id would pick the row save() writes, past the permission check on each mid
+  unset($newMonitor['Id']);
   foreach ($_REQUEST['mids'] as $mid) {
     $mid = ValidInt($mid);
     if (!canEdit('Monitors', $mid)) {
@@ -52,8 +54,14 @@ if ($action == 'save') {
     // The bulk form sends every field for every monitor; a monitor it changes
     // nothing on is left alone instead of having its capture stopped and restarted.
     if (!count($Monitor->changes($newMonitor))) continue;
+    // As the single monitor save does: the control daemon of a controllable
+    // monitor stops and starts with zmc, so it never runs without capture and
+    // picks up the saved Control settings.
     if ($Monitor->Type() != 'WebSite') {
       $Monitor->zmcControl('stop');
+      if ($Monitor->Controllable()) {
+        $Monitor->sendControlCommand('stop');
+      }
     }
     if (!$Monitor->save($newMonitor)) {
       $error_message .= 'Error saving monitor: ' . $Monitor->get_last_error().'<br/>';
@@ -62,6 +70,9 @@ if ($action == 'save') {
     }
     if ($Monitor->Capturing() != 'None' && $Monitor->Type() != 'WebSite') {
       $Monitor->zmcControl('start');
+      if ($Monitor->Controllable()) {
+        $Monitor->sendControlCommand('start');
+      }
       $Monitor->zmtrackControl('start');
     }
   } // end foreach mid

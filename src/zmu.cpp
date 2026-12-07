@@ -44,7 +44,6 @@ General options:
   -v, --verbose                           - Produce more verbose output
   -l, --list                              - List the current status of active (or all with -v) monitors
   -h, --help                              - Display usage information
-  -v, --version                           - Print the installed version of ZoneMinder
 
 Options for use with devices:
   -d, --device [device_path]              - Get the current video device settings for [device_path] or all devices

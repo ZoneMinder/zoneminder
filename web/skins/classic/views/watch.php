@@ -440,7 +440,8 @@ echo htmlSelect('cyclePeriod', $cyclePeriodOptions, $period, array('id'=>'cycleP
       $monitorJanusUsed = true;
     }
     $monitorsExtraData[$m->Id()]['ptzControls'] = '';
-    if ($hasPtzControls) {
+    if ($hasPtzControls && ($m->Controllable() ||
+        count(ZM\MonitorAction::find(array('MonitorId'=>$m->Id(), 'TriggerOn'=>'Manual', 'Enabled'=>1))))) {
       $ptzControls = ptzControls($m);
       $monitorsExtraData[$m->Id()]['ptzControls'] = $ptzControls;
     }
@@ -492,8 +493,8 @@ echo $monitor->getStreamHTML($options);
               </button>
           </div><!--dvrControls-->
           <div class="buttons" id="extButton">
-            <button type="button" id="analyseBtn" class="btn btn-secondary" title="<?php echo translate('Show Analysis') ?>" data-on-click="toggleAnalyseFrames">
-            <i class="material-icons md-18">assessment</i>
+            <button type="button" id="analyseBtn" class="unavail" disabled="disabled" title="<?php echo translate('Show Analysis') ?>" data-on-click="toggleAnalyseFrames">
+              <i class="material-icons md-18">assessment</i>
             </button>
             <button type="button" id="fullscreenBtn" title="<?php echo translate('Fullscreen') ?>" class="avail" data-on-click="watchFullscreen">
             <i class="material-icons md-18">fullscreen</i>
@@ -505,9 +506,13 @@ echo $monitor->getStreamHTML($options);
 <?php 
 $volume = isset($_REQUEST['volume']) ? validInt($_REQUEST['volume']) :
   (isset($_COOKIE['zmWatchVolume']) ? validInt($_COOKIE['zmWatchVolume']) : 50);
-# 'true' is the only true value for muted. Anything else is false.
-$muted = (isset($_REQUEST['muted']) and $_REQUEST['muted'] == 'true') ? true :
-  ((isset($_COOKIE['zmWatchMuted']) and $_COOKIE['zmWatchMuted'] == 'true') ? true : false);
+# Muted by default. Only a value of exactly 'false' unmutes, matching the JS readers.
+$muted = true;
+if (isset($_REQUEST['muted'])) {
+  $muted = ($_REQUEST['muted'] !== 'false');
+} else if (isset($_COOKIE['zmWatchMuted'])) {
+  $muted = ($_COOKIE['zmWatchMuted'] !== 'false');
+}
 ZM\Debug("Muted $muted");
 ?>
             <div id="volumeControls<?php echo $mid; ?>" class="volume disabled">

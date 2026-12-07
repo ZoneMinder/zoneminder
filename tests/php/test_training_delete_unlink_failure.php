@@ -5,6 +5,12 @@
 // Run as: php tests/php/test_training_delete_unlink_failure.php [root]   (root defaults to the repo)
 
 namespace ZM {
+  class Event {
+    public $id;
+    function __construct($id) { $this->id = $id; }
+    static function find_one($f) { return new Event((int)$f['Id']); }
+    function canView() { return $this->id === 7; }
+  }
   function Debug($m) {}
   function Warning($m) {}
   function Error($m) {}

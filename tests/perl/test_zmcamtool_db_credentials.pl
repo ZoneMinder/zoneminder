@@ -65,6 +65,8 @@ sub import {
     print "connect force=".($_[0] ? 1 : 0)." user=$ZoneMinder::Config::Config{ZM_DB_USER}\n";
     return bless {}, 'FakeDbh';
   };
+  # This test uses a plain host:port
+  *{caller().'::zmDbHostAndPort'} = sub { return split(/:/, $_[0], 2); };
 }
 package FakeDbh;
 sub prepare_cached { return; }

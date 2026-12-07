@@ -42,3 +42,15 @@ TEST_CASE("RemoteCameraHttp::ResponseTooLarge cuts off a response that never end
     REQUIRE_FALSE(RemoteCameraHttp::ResponseTooLarge(1ull << 30, 1ull << 40));
   }
 }
+
+TEST_CASE("RemoteCameraHttp::ParseContentLength skips tabs and extra spaces", "[RemoteCameraHttp]") {
+  const unsigned long long image_size = 640ull * 480 * 3;
+
+  CHECK(RemoteCameraHttp::ParseContentLength("1234", image_size) == 1234);
+  CHECK(RemoteCameraHttp::ParseContentLength(" 1234", image_size) == 1234);
+  CHECK(RemoteCameraHttp::ParseContentLength("  1234", image_size) == 1234);
+  CHECK(RemoteCameraHttp::ParseContentLength("\t1234", image_size) == 1234);
+  CHECK(RemoteCameraHttp::ParseContentLength(" \t 1234", image_size) == 1234);
+  CHECK(RemoteCameraHttp::ParseContentLength(" \t ", image_size) == -1);
+}
+

@@ -20,6 +20,8 @@ namespace ZM {
     public function Name() { return $this->row['Name']; }
     public function EventCount() { return $this->row['Events']; }
     public function MonitorCount() { return $this->row['Monitors']; }
+    public function SecondaryEventCount() { return 0; }
+    public function FilterCount() { return 0; }
   }
 }
 

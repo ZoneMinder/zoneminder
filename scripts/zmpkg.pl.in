@@ -271,6 +271,14 @@ if ( $command =~ /^(?:start|restart)$/ ) {
     if ( $Config{ZM_MIN_RTSP_PORT} ) {
       runCommand('zmdc.pl start zm_rtsp_server');
     }
+    # neolink serves Reolink cameras that only speak Baichuan (neolink:// paths)
+    if ( $Config{ZM_PATH_NEOLINK} ) {
+      if ( -x $Config{ZM_PATH_NEOLINK} ) {
+        runCommand('zmdc.pl start zmneolink.pl');
+      } else {
+        Error("ZM_PATH_NEOLINK ($Config{ZM_PATH_NEOLINK}) is not an executable file: neolink:// monitors will not capture");
+      }
+    }
     # run and pass parameters to AlarmServer.py
     if ($Config{ZM_OPT_USE_ALARMSERVER} ) {
        my $cmd='zmdc.pl start zmalarm-server.py '. $Config{ZM_OPT_ALS_PORT};

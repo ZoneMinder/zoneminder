@@ -33,6 +33,7 @@ require ZoneMinder::Object;
 require ZoneMinder::Storage;
 require ZoneMinder::Frame;
 require ZoneMinder::Monitor;
+require ZoneMinder::General;
 require ZoneMinder::Event_Tag;
 require ZoneMinder::Tag;
 require Date::Manip;
@@ -919,10 +920,13 @@ sub CopyTo {
       closedir($dh);
       return 'No files to move.' if !@files;
       Debug("Files to move @files");
+      # readdir() returns bytes; joined to character strings they get encoded twice
+      my ($dir_path, $key_path) = ($OldPath, $event_path);
+      utf8::encode($_) foreach grep { utf8::is_utf8($_) } ($dir_path, $key_path);
       eval {
         foreach my $file (@files) {
           next if $file =~ /^\./;
-          $file = $OldPath.'/'.$file;
+          $file = $dir_path.'/'.$file;
           ($file) = ($file =~ /^(.*)$/); # De-taint
           my $starttime = [gettimeofday];
           Debug("Moving file $file to $NewPath");
@@ -930,7 +934,7 @@ sub CopyTo {
           if (!$size) {
             Info('Not moving file with 0 size');
           }
-          my $filename = $event_path.'/'.File::Basename::basename($file);
+          my $filename = $key_path.'/'.File::Basename::basename($file);
           if (!$bucket->add_key_filename($filename, $file)) {
             die "Unable to add key for $filename " . $s3->err . ': '. $s3->errstr;
           }
@@ -970,15 +974,19 @@ sub CopyTo {
     closedir($dh);
     return 'No files to move.' if !@files;
 
+    # As above: join readdir() names to the paths as bytes
+    my ($from, $to) = ($OldPath, $NewPath);
+    utf8::encode($_) foreach grep { utf8::is_utf8($_) } ($from, $to);
+
     my $copied = 0;
     for my $file (@files) {
       next if $file =~ /^\./;
       ($file) = ($file =~ /^(.*)$/); # De-taint
-      $file = $OldPath.'/'.$file;
+      $file = $from.'/'.$file;
       next if !-f $file;
       my $starttime = [gettimeofday];
       my $size = -s $file;
-      if (!File::Copy::copy($file, $NewPath)) {
+      if (!File::Copy::copy($file, $to)) {
         $error .= "Copy failed: for $file to $NewPath: $!";
         last;
       }
@@ -1330,7 +1338,12 @@ FROM `Frames` WHERE `EventId`=?';
   # Like zmc's own close (~Event: Name = IF(Name='New Event', ...)), keep a name
   # the user gave the event; only the placeholder gets the recovered name.
   if (($self->{Name} // 'New Event') eq 'New Event') {
-    $changes{Name} = sprintf('%s%d%s', $self->Monitor()->EventPrefix(), $self->{Id}, $tag);
+    my $monitor = $self->Monitor();
+    my $prefix = ZoneMinder::General::substituteFormat(
+        $monitor->EventPrefix(), $monitor->{Name}, undef, $start);
+    # Events.Name is 64 characters, so the expanded prefix gives way to the Id and tag
+    $prefix = substr($prefix, 0, 64 - length($self->{Id}.$tag));
+    $changes{Name} = sprintf('%s%d%s', $prefix, $self->{Id}, $tag);
   }
   return $self->save(\%changes);
 } # end sub Close

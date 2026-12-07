@@ -66,6 +66,12 @@ TEST_CASE("ONVIF closes_event option", "[onvif]") {
     REQUIRE(closes_event_for("pull_timeout=5,closes_event=yes"));
   }
 
+  SECTION("Whitespace around the comma does not hide the bare flag") {
+    REQUIRE(closes_event_for(" closes_event"));
+    REQUIRE(closes_event_for("pull_timeout=5, closes_event"));
+    REQUIRE(closes_event_for("pull_timeout=5,\tcloses_event"));
+  }
+
   SECTION("false, 0 and no disable it") {
     REQUIRE_FALSE(closes_event_for("closes_event=false"));
     REQUIRE_FALSE(closes_event_for("closes_event=0"));

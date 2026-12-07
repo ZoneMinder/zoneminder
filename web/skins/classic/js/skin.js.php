@@ -144,6 +144,11 @@ stateStrings[STATE_PREALARM] = "<?php echo translate('Prealarm') ?>";
 stateStrings[STATE_ALARM] = "<?php echo translate('Alarm') ?>";
 stateStrings[STATE_ALERT] = "<?php echo translate('Alert') ?>";
 
+const AUDIO_MOTION_MODULE_URL = <?php
+  $f = getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js');
+  echo json_encode($f !== false ? cache_bust($f) : null, JSON_UNESCAPED_SLASHES);
+?>;
+
 <?php
 global $user;
 if ($user) {

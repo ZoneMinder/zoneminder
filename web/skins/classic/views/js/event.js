@@ -81,6 +81,12 @@ $j(document).on("keydown", "", function(e) {
           $j("#eventDetailSaveBtn").click();
         }
       } else if (e.key === "Escape") {
+        // Modals emitted with data-keyboard="false", such as the event edit
+        // modal, refuse keyboard dismissal. Escape here must not override
+        // that and throw away what was typed.
+        const modal = (e.target && e.target.closest && e.target.closest('.modal')) ||
+          (document.querySelector && document.querySelector('.modal.show'));
+        if (modal && modal.getAttribute('data-keyboard') === 'false') return;
         $j(".modal").modal('hide');
       } else {
         console.log('Modal is visible: key not implemented: ', e.key, '  keyCode: ', e.keyCode);
@@ -541,9 +547,7 @@ function getCmdResponse(respObj, respText) {
     updateProgressBar();
   }
 
-  if (zmAuth.update(streamStatus)) {
-    console.log("Changed auth to " + zmAuth.hash);
-  }
+  zmAuth.update(streamStatus);
 } // end function getCmdResponse( respObj, respText )
 
 function pauseClicked() {
@@ -1031,7 +1035,7 @@ function getEventResponse(respObj, respText) {
     addVideoTimingTrack(vid, LabelFormat, eventData.MonitorName, eventData.Length, eventData.StartDateTime);
     CurEventDefVideoPath = null;
     $j('#modeValue').html('Replay');
-    $j('#rate').val('100');
+    $j('select[name="rate"]').val('100');
     //vjsPanZoom('zoomOut');
   } else {
     zmsEventChanged(previousEvent);
@@ -1257,7 +1261,8 @@ function updateProgressBar() {
     progressDate.setTime(progressDate.getTime() + (streamStatus.progress*1000));
   }
   const progressBox = $j("#progressBox");
-  let curWidth = (currentTime / parseFloat(eventData.Length)) * 100;
+  const eventLength = parseFloat(eventData.Length);
+  let curWidth = (eventLength > 0) ? (currentTime / eventLength) * 100 : 0;
   if (curWidth > 100) curWidth = 100;
 
   progressBox.css('width', curWidth + '%');

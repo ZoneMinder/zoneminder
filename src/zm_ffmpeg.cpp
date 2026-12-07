@@ -1095,6 +1095,29 @@ void zm_sws_set_ranges(struct SwsContext *ctx,
                            brightness, contrast, saturation);
 }
 
+bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::string &method) {
+  if (StringToUpper(url.substr(0, 4)) != "RTSP")
+    return true;
+  const char *transport = nullptr;
+  if (method == "rtpMulti") {
+    transport = "udp_multicast";
+  } else if (method == "rtpRtsp") {
+    transport = "tcp";
+  } else if (method == "rtpRtspHttp") {
+    transport = "http";
+  } else if (method == "rtpUni") {
+    transport = "udp";
+  } else {
+    Warning("Unknown method (%s)", method.c_str());
+    return false;
+  }
+  if (av_dict_set(opts, "rtsp_transport", transport, 0) < 0) {
+    Warning("Could not set rtsp_transport method '%s'", method.c_str());
+    return false;
+  }
+  return true;
+}
+
 bool is_video_stream(const AVStream * stream) {
   if (stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
     return true;

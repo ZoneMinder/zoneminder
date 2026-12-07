@@ -251,6 +251,33 @@ TEST_CASE("FfmpegCamera: priming a v4l2 path twice opens it as v4l2 both times")
   REQUIRE(static_cast<FfmpegCamera *>(camera.get())->Path() == path);
 }
 
+TEST_CASE("SetRtspTransport maps the monitor's Method to rtsp_transport") {
+  const std::pair<const char *, const char *> methods[] = {
+    {"rtpMulti", "udp_multicast"}, {"rtpRtsp", "tcp"}, {"rtpRtspHttp", "http"}, {"rtpUni", "udp"}};
+  for (const auto &method : methods) {
+    AVDictionary *opts = nullptr;
+    REQUIRE(SetRtspTransport(&opts, "rtsp://camera/sub", method.first));
+    const AVDictionaryEntry *entry = av_dict_get(opts, "rtsp_transport", nullptr, 0);
+    REQUIRE(entry != nullptr);
+    REQUIRE(std::string(entry->value) == method.second);
+    av_dict_free(&opts);
+  }
+}
+
+TEST_CASE("SetRtspTransport leaves other URLs alone and refuses an unknown method") {
+  AVDictionary *opts = nullptr;
+  REQUIRE(SetRtspTransport(&opts, "http://camera/video", "rtpRtsp"));
+  REQUIRE(av_dict_get(opts, "rtsp_transport", nullptr, 0) == nullptr);
+  REQUIRE(SetRtspTransport(&opts, "RTSPS://camera/sub", "rtpRtsp"));
+  REQUIRE(av_dict_get(opts, "rtsp_transport", nullptr, 0) != nullptr);
+  av_dict_free(&opts);
+
+  opts = nullptr;
+  REQUIRE_FALSE(SetRtspTransport(&opts, "rtsp://camera/sub", "carrierPigeon"));
+  REQUIRE(av_dict_get(opts, "rtsp_transport", nullptr, 0) == nullptr);
+  av_dict_free(&opts);
+}
+
 TEST_CASE("FindForcedInputFormat: input_format forces the demuxer and is consumed") {
   AVDictionary *opts = nullptr;
   av_dict_set(&opts, "input_format", "mjpeg", 0);

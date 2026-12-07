@@ -31,3 +31,15 @@ span.alert {
     background-color: #DCDCDC;
 }
 
+#extButton button.active,
+#extButton button.active:hover {
+  background-color: #117AAd;
+  color: #ffffff;
+  border-color: #10a4e8;
+}
+
+#extButton button.unavail,
+#extButton button[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}

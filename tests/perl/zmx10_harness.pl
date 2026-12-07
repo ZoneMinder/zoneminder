@@ -54,6 +54,7 @@ package ZoneMinder::Logger;
 use constant { FATAL=>-3, ERROR=>-1, WARNING=>0, INFO=>1, DEBUG=>2 };
 package ZoneMinder;
 use strict;
+use Fcntl qw(O_WRONLY O_CREAT :flock);
 use Exporter 'import';
 our %Config;
 BEGIN {
@@ -68,7 +69,7 @@ BEGIN {
 use constant { STATE_UNKNOWN=>0, STATE_IDLE=>1, STATE_PREALARM=>2, STATE_ALARM=>3, STATE_ALERT=>4, STATE_TAPE=>5 };
 our @EXPORT = (qw(%Config Info Debug Warning Error Fatal logInit logReinit logSetSignal
   zmDbConnect zmMemVerify zmMemInvalidate zmGetMonitorState zmMonitorEnable zmMonitorDisable
-  zmTriggerEventOn zmTriggerEventCancel),
+  zmTriggerEventOn zmTriggerEventCancel acquireExclusiveLock),
   qw(STATE_UNKNOWN STATE_IDLE STATE_PREALARM STATE_ALARM STATE_ALERT STATE_TAPE));
 sub rec { open(my $f, '>>', "$ENV{ZMX10_DIR}/calls.log") or return; print $f join(' ', @_), "\n"; close($f); }
 sub Info { rec('LOG', @_) }
@@ -88,6 +89,20 @@ sub zmMonitorEnable { rec('ENABLE', $_[0]->{Id}) }
 sub zmMonitorDisable { rec('DISABLE', $_[0]->{Id}) }
 sub zmTriggerEventOn { rec('TRIGGER_ON', $_[0]->{Id}) }
 sub zmTriggerEventCancel { rec('TRIGGER_OFF', $_[0]->{Id}) }
+# Mirrors ZoneMinder::General::acquireExclusiveLock() for the script under test.
+sub acquireExclusiveLock {
+  my ($path) = @_;
+  my $fh;
+  if (!sysopen($fh, $path, O_WRONLY|O_CREAT, 0666)) {
+    return (undef, 'error', undef);
+  }
+  chmod(0666, $path);
+  if (!flock($fh, LOCK_EX|LOCK_NB)) {
+    close($fh);
+    return (undef, 'held', undef);
+  }
+  return ($fh, 'ok', $$);
+}
 package StubDbh;
 sub prepare_cached {
   my ($self, $sql) = @_;

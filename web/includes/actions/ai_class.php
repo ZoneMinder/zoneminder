@@ -39,24 +39,45 @@ if ($action == 'save') {
     }
   } else {
     $dbClass = array();
-    // A new class left without an index gets the next one in its dataset.
-    if (!isset($_REQUEST['newClass']['ClassIndex']) or $_REQUEST['newClass']['ClassIndex'] === '') {
+    // Add New Class is offered even when no dataset exists, so a new class can be
+    // posted without a DatasetId, which the NOT NULL column refuses with a raw DB error.
+    if ((int)validCardinal($_REQUEST['newClass']['DatasetId'] ?? 0) <= 0) {
+      ZM\Warning('Refusing to save AI object class without a DatasetId');
+      $error_message .= 'AI object class Dataset is required<br/>';
+    } else if (!isset($_REQUEST['newClass']['ClassIndex']) or $_REQUEST['newClass']['ClassIndex'] === '') {
+      // A new class left without an index gets the next one in its dataset.
       $_REQUEST['newClass']['ClassIndex'] = dbFetchOne(
         'SELECT COALESCE(MAX(ClassIndex)+1, 0) AS NextIndex FROM AI_Object_Classes WHERE DatasetId=?',
         'NextIndex', [validCardinal($_REQUEST['newClass']['DatasetId'] ?? 0)]);
     }
   }
 
+  // Required in the browser only. A blank value would be written as NULL to a NOT NULL column.
+  // A blank index on a new class was filled in above.
+  $newClass = (isset($_REQUEST['newClass']) and is_array($_REQUEST['newClass'])) ? $_REQUEST['newClass'] : array();
+  foreach (array('ClassName'=>'Name', 'ClassIndex'=>'Index') as $field=>$label) {
+    if (!$error_message) {
+      $value = array_key_exists($field, $newClass) ? $newClass[$field] : ($dbClass[$field] ?? null);
+      if (!is_scalar($value) or trim((string)$value) === '') {
+        ZM\Warning('Refusing to save AI object class with an empty '.$field);
+        $error_message .= 'AI object class '.$label.' is required<br/>';
+      }
+    }
+  }
+
   // An index is the number a dataset's model gives one class, so two classes
   // of a dataset can't share it.
-  $taken = dbFetchOne('SELECT ClassName FROM AI_Object_Classes WHERE DatasetId=? AND ClassIndex=? AND Id!=?',
-    'ClassName', [
-      (int)validCardinal($_REQUEST['newClass']['DatasetId'] ?? 0),
-      (int)validCardinal($_REQUEST['newClass']['ClassIndex']),
-      (int)validCardinal($_REQUEST['id'] ?? 0)]);
-  if ($taken !== false) {
-    $error_message .= sprintf(translate('ClassIndexInUse'), validHtmlStr($_REQUEST['newClass']['ClassIndex']),
-      validHtmlStr($taken)).'<br/>';
+  $taken = false;
+  if (!$error_message) {
+    $taken = dbFetchOne('SELECT ClassName FROM AI_Object_Classes WHERE DatasetId=? AND ClassIndex=? AND Id!=?',
+      'ClassName', [
+        (int)validCardinal($_REQUEST['newClass']['DatasetId'] ?? 0),
+        (int)validCardinal($_REQUEST['newClass']['ClassIndex'] ?? 0),
+        (int)validCardinal($_REQUEST['id'] ?? 0)]);
+    if ($taken !== false) {
+      $error_message .= sprintf(translate('ClassIndexInUse'), validHtmlStr($_REQUEST['newClass']['ClassIndex'] ?? ''),
+        validHtmlStr($taken)).'<br/>';
+    }
   }
 
   // ClassName is unique within a dataset, so another class with the name is refused

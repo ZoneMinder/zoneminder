@@ -131,13 +131,20 @@ if ($monitor->AlarmMaxFPS() == '0.00')
   $monitor->AlarmMaxFPS('');
 
 if (!empty($_REQUEST['preset'])) {
-  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
+  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale, ModelId FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
   foreach ($preset ?: array() as $name=>$value) {
     # Does isset handle NULL's?  I don't think this code is correct.
     # Icon: It does, but this means we can't set a null value.
     if (isset($value)) {
       $monitor->$name($value);
     }
+  }
+  # A model belongs to one manufacturer, so a preset that carries a model must
+  # carry that model's manufacturer too.
+  if (!empty($preset['ModelId'])) {
+    $presetModel = ZM\Model::find_one(array('Id'=>$preset['ModelId']));
+    if ($presetModel and $presetModel->ManufacturerId())
+      $monitor->ManufacturerId($presetModel->ManufacturerId());
   }
 } # end if preset
 
@@ -619,6 +626,10 @@ switch ($name) {
     if (!$model->ManufacturerId() or !ZM\Manufacturer::find_one(['Id'=>$model->ManufacturerId()])) {
       $model->save(['ManufacturerId'=>$monitor->ManufacturerId()]);
     }
+    # A model that belongs to another manufacturer is not in the list above.
+    # Keep it as an option rather than letting the save drop it.
+    if ($model->Id())
+      $models[$model->Id()] = $model->Name();
   }
   echo htmlSelect('newMonitor[ModelId]', $models, $monitor->ModelId(),
       array('class'=>'chosen', 'data-on-change-this'=>'ModelId_onchange'));
@@ -990,7 +1001,11 @@ $decoders = array(
   'av1_qsv' => 'av1_qsv',
   'av1_cuvid' => 'av1_cuvid',
 );
-echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
+// Keep a stored decoder the list does not offer selectable, so a save does not replace it with Auto.
+$decoder = $monitor->Decoder();
+if (is_scalar($decoder) and (string)$decoder !== '' and !isset($decoders[(string)$decoder]))
+  $decoders[(string)$decoder] = (string)$decoder;
+echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
 ?>
             </li>
           <li class="DecoderHWAccelName">
@@ -1588,7 +1603,7 @@ $codecs = array(
   $ratio_factor = $monitor->ViewWidth() ? $monitor->ViewHeight() / $monitor->ViewWidth() : 1;
   $options['width'] = ZM_WEB_LIST_THUMB_WIDTH;
   $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
-  $options['scale'] = $monitor->ViewWidth() ? intval(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth()) : 100;
+  $options['scale'] = $monitor->ViewWidth() ? max(1, (int)round(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth())) : 100;
   $options['mode'] = 'jpeg';
   $options['frames'] = 1;
 

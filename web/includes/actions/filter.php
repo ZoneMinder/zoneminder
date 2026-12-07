@@ -196,6 +196,8 @@ if (isset($_REQUEST['object']) and ($_REQUEST['object'] == 'filter')) {
           $executed = $status ? '&executed=0' : '&executed=1';
         } else {
           $error_message .= 'You do not have permission to execute this filter.<br/>';
+          // The redirect below would drop the message before the page renders.
+          return;
         }
       } else if ($filter->Background()) {
         $filter->control('start');

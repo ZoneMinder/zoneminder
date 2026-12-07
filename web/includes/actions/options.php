@@ -64,8 +64,8 @@ if ( $action == 'delete' ) {
         foreach ( $_REQUEST['markIds'] as $Id ) {
           $Storage = ZM\Storage::find_one(array('Id'=>validCardinal($Id)));
           if ( !$Storage ) continue;
-          if ( $Storage->EventCount() or $Storage->MonitorCount() ) {
-            $error_message .= 'Storage area '.validHtmlStr($Storage->Name()).' is in use by events or monitors and cannot be deleted.<br/>';
+          if ( $Storage->EventCount() or $Storage->MonitorCount() or $Storage->SecondaryEventCount() or $Storage->FilterCount() ) {
+            $error_message .= 'Storage area '.validHtmlStr($Storage->Name()).' is in use by events, monitors or filters and cannot be deleted.<br/>';
             continue;
           }
           if ( dbQuery('DELETE FROM Storage WHERE Id=?', array($Storage->Id())) === null ) {
@@ -239,7 +239,13 @@ if ( $action == 'delete' ) {
       } else if (false===file_put_contents(ZM_PATH_DNSMASQ_CONF, $conf)) {
         ZM\Warning("Failed to writh to ".ZM_PATH_DNSMASQ_CONF);
       } else {
-        exec('sudo -n /bin/systemctl restart dnsmasq.service');
+        exec('sudo -n /bin/systemctl restart dnsmasq.service', $output, $result);
+        if ($result) {
+          $error_message .= 'Error restarting dnsmasq.service. Output: '.htmlspecialchars(implode(PHP_EOL, $output)).'<br/>';
+          ZM\Warning("Error execing sudo -n /bin/systemctl restart dnsmasq.service. Output: ".implode(PHP_EOL, $output));
+        } else {
+          ZM\Debug("Executed sudo -n /bin/systemctl restart dnsmasq.service. Output: ".implode(PHP_EOL, $output));
+        }
       }
     }
   }

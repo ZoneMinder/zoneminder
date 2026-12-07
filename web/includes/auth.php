@@ -602,6 +602,11 @@ function visibleMonitor($mid) {
   global $user;
   if (!$user) return false;
   if (!is_scalar($mid)) return false;
+  # "01" is not the key 1 in the permission maps, so a deny on monitor 1 was skipped.
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
+  }
 
   global $monitor_permissions;
 
@@ -706,6 +711,10 @@ function editableMonitor($mid) {
   if (!$user) {
     ZM\Debug("Not logged in");
     return false;
+  }
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
   }
 
   # A monitor the user can't see can't be edited either. The checks below only
@@ -1004,8 +1013,11 @@ function zm_authenticate_request() {
             zm_session_regenerate_id_login();
           }
           $_SESSION['username'] = $user->Username();
+          // Remember the password hash so a password change ends this session
+          // even after hash logins are turned off (userFromSession()).
+          if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
         }
-      } else if (!(empty($requestUser) or empty($requestPass))) {
+      } else if (($requestUser !== null) and ($requestUser !== '') and ($requestPass !== null) and ($requestPass !== '')) {
         # The shortened versions are used in auth_relay = PLAIN
         $ret = validateUser($requestUser, $requestPass);
         if (!$ret[0]) {
@@ -1015,7 +1027,7 @@ function zm_authenticate_request() {
         }
         $user = $ret[0];
         migrateHash($requestUser, $requestPass);
-      } else if (!(empty($requestUsername) or empty($requestPassword))) {
+      } else if (($requestUsername !== null) and ($requestUsername !== '') and ($requestPassword !== null) and ($requestPassword !== '')) {
         # Longer versions are used on login page
         $ret = validateUser($requestUsername, $requestPassword);
         # The right password, but the default one: on the login page the account

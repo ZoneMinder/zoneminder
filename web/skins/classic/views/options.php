@@ -114,7 +114,7 @@ foreach (array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as $
           </form>
 <?php
 } else if ($tab == 'control') {
-  if (canView('Control')) {
+  if (ZM_OPT_CONTROL && canView('Control')) {
     include('_options_controlcaps.php');
   } else {
     $redirect = '?view=error';

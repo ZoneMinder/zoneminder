@@ -505,9 +505,7 @@ if ( currentView != 'none' && currentView != 'login' ) {
       console.error("No data in setNavBar");
       return;
     }
-    if (zmAuth.update(data)) {
-      console.log("Updated auth to "+zmAuth.hash);
-    }
+    zmAuth.update(data);
     // The remaining keys are navbar widgets; drop the credential so the loop
     // below doesn't go looking for elements named after it.
     delete data.auth;
@@ -725,8 +723,30 @@ function submitThisForm(param = null) {
     var uri = "?" + $j(form).serialize() + param;
     window.location = uri;
   } else {
+    if (form.id == 'montagereview_form' && typeof carryDisplayStateInForm === 'function') {
+      carryDisplayStateInForm(form);
+    }
     form.submit();
   }
+}
+
+/**
+ * Keep a select-all checkbox in line with the rows it describes.
+ * @param {Element} headerCheckbox The select all/none checkbox.
+ */
+function syncFormCheckboxHeader( headerCheckbox ) {
+  const name = headerCheckbox.getAttribute("data-checkbox-name");
+  const form = headerCheckbox.form;
+  let count = 0;
+  let checked = 0;
+  for (let i = 0, len=form.elements.length; i < len; i++) {
+    if (form.elements[i].name.indexOf(name) == 0) {
+      count++;
+      if (form.elements[i].checked) checked++;
+    }
+  }
+  headerCheckbox.checked = count > 0 && checked == count;
+  headerCheckbox.indeterminate = checked > 0 && checked < count;
 }
 
 /**
@@ -737,30 +757,48 @@ function updateFormCheckboxesByName( headerCheckbox ) {
   const name = headerCheckbox.getAttribute("data-checkbox-name");
   const form = headerCheckbox.form;
   const checked = headerCheckbox.checked;
-  for (let i = 0, len=form.elements.length; i < len; i++) {
-    if (form.elements[i].name.indexOf(name) == 0) {
-      form.elements[i].checked = checked;
+  // Rows are only actionable for a user allowed to delete them.
+  if (typeof canEdit == 'undefined' || canEdit.System) {
+    for (let i = 0, len=form.elements.length; i < len; i++) {
+      if (form.elements[i].name.indexOf(name) == 0) {
+        form.elements[i].checked = checked;
+      }
     }
   }
   setButtonStates(headerCheckbox);
 }
 
-function configureDeleteButton( element ) {
-  var form = element.form;
-  var checked = element.checked;
-  if ( !checked ) {
+// Enable or disable the form's Delete button from the Mark checkboxes. A null
+// name means the table has no rows left to mark, so the button is disabled.
+function updateDeleteButton( form, name ) {
+  var checked = false;
+  if ( form && name ) {
     for ( let i = 0; i < form.elements.length; i++ ) {
-      if ( form.elements[i].name == element.name ) {
-        if ( form.elements[i].checked ) {
-          checked = true;
-          break;
-        }
+      if ( form.elements[i].name == name && form.elements[i].checked ) {
+        checked = true;
+        break;
       }
     }
   }
-  let btn = form.deleteBtn;
+  let btn = form ? form.deleteBtn : null;
   if (!btn) btn = document.getElementById('deleteBtn');
   if (btn) btn.disabled = !checked;
+}
+
+function configureDeleteButton( element ) {
+  updateDeleteButton(element.form, element.name);
+}
+
+// bootstrap-table rebuilds the tbody from the row data it cached at init when
+// it sorts or a column is toggled. That data holds the cells' HTML, so the Mark
+// checkboxes return unchecked and without the onclick dataOnClickThis()
+// attached at page load, while the Delete button keeps its old enabled state.
+// Re-attach the handlers and reconcile the button with the rebuilt rows.
+function refreshMarkedTable( table ) {
+  dataOnClickThis();
+  if ( !table ) return;
+  const mark = table.querySelector('input[data-on-click-this="configureDeleteButton"]');
+  updateDeleteButton(table.closest('form'), mark ? mark.name : null);
 }
 
 function confirmDelete( message ) {
@@ -832,6 +870,9 @@ function formatLabel(LabelFormat, monitorName, dt) {
   return LabelFormat.replace(/%(.)|%$/g, (m, k) => {
     if (k === 'N') return monitorName;
     if (k === '%') return '%';
+    // zmc fills %Q with the trigger show text, which the event page does not
+    // have; leave it out rather than printing the code into the caption.
+    if (k === 'Q') return '';
     // strftime counts Sunday as 0, luxon as 7
     if (k === 'w') return String(dt.weekday % 7);
     // zmc's %f is hundredths of a second
@@ -993,7 +1034,10 @@ function setCookie(name, value, seconds) {
   }
   // Encoded so a ';' or '%' in a typed filter value is not cut off or decoded
   // twice; PHP decodes $_COOKIE and getCookie() below decodes it again.
-  document.cookie = name + "=" + encodeURIComponent(newValue || "") + expires + "; path=/; samesite=strict";
+  // Secure matches zm_setcookie(), which adds it on the same https request, so
+  // JS does not downgrade a web cookie the server set with the flag.
+  const secure = (typeof window !== 'undefined' && window.location && window.location.protocol === 'https:') ? '; secure' : '';
+  document.cookie = name + "=" + encodeURIComponent(newValue || "") + expires + "; path=/; samesite=strict" + secure;
 }
 
 /*
@@ -1178,6 +1222,18 @@ function stateStuff(action, runState, newState) {
     dataType: 'html',
     timeout: 0
   }).done(function(data) {
+    // A refused save renders its message in the returned console page. Show it
+    // in the modal rather than reloading, which would drop it.
+    var error = null;
+    if (data && data.indexOf('id="error"') !== -1) {
+      var doc = new DOMParser().parseFromString(String(data), 'text/html');
+      error = doc.getElementById('error');
+    }
+    if (error) {
+      $j('#pleasewait').addClass('hidden');
+      $j('#stateError').text(error.textContent || '').removeClass('hidden');
+      return;
+    }
     location.reload();
   }).fail(function(jqxhr, textStatus, error) {
     // Put the modal back so the user can see it failed and try again.
@@ -1688,7 +1744,7 @@ function createGo2rtcStream(container, img, src, mid, fallbackToMjpeg) {
     stream.handlerEventListener = {};
     stream.style.cssText = 'width: 100%; height: 100%; display: block;';
     stream.background = true;
-    stream.muted = getCookie('zmWatchMuted') === 'true';
+    stream.muted = getCookie('zmWatchMuted') !== 'false';
     stream.src = url.href;
     container.appendChild(stream);
 
@@ -1755,7 +1811,7 @@ function createRtsp2webStream(container, img, monitorId, fallbackToMjpeg, eventS
     video.removeAttribute('controls');
     video.style.cssText = 'width: 100%; height: 100%;';
     video.autoplay = false;
-    video.muted = getCookie('zmWatchMuted') === 'true';
+    video.muted = getCookie('zmWatchMuted') !== 'false';
     video.playsInline = true;
     container.appendChild(video);
     video.streamType = 'rtsp2web';
@@ -2010,7 +2066,7 @@ function playEventHLS(container, img, monitorId, fallbackToMjpeg, statusBar, eve
     video.removeAttribute('controls');
     video.style.cssText = 'width: 100%; height: 100%;';
     video.autoplay = false;
-    video.muted = getCookie('zmWatchMuted') === 'true';
+    video.muted = getCookie('zmWatchMuted') !== 'false';
     video.playsInline = true;
     container.appendChild(video);
 
@@ -2085,7 +2141,7 @@ function createVideoElement(container, src, eventStart, statusBar) {
   const previewRate = getPreviewRate();
   video.src = src;
   video.autoplay = false;
-  video.muted = getCookie('zmWatchMuted') === 'true';
+  video.muted = getCookie('zmWatchMuted') !== 'false';
   video.playsInline = true;
   video.playbackRate = previewRate;
   video.addEventListener("loadeddata", () => {
@@ -3657,9 +3713,12 @@ async function getTracksFromStream(videoFeedStream) {
 
   console.debug(`mediaStream for ID=${mid}:`, videoFeedStream.mediaStream);
   console.debug(`audioTrack for ID=${mid}:`, videoFeedStream.audioTrack);
+  // Without captureStream (Safari) the tracks cannot be seen, so there may be audio
+  videoFeedStream.audioPossible = !!(videoFeedStream.audioTrack || streamCaptureNotSupported);
   console.debug(`videoTrack for ID=${mid}:`, videoFeedStream.videoTrack);
   if (currentView == 'watch' || currentView == 'montage') {
     (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
+    if (currentView == 'montage') updateMontageGlobalVolumeControls();
   } else if (currentView == 'event') {
 
   }
@@ -3923,6 +3982,39 @@ const getAVStream = function(mid) {
   This.getElement() may need to be changed, but the implications of such a change need to be analyzed
   */
   return (document.querySelector('#liveStream'+mid + ' video') || document.getElementById('liveStream'+mid));
+};
+
+const setVolumeControlsEnabled = function(mid, enabled) {
+  const volumeControls = getVolumeControls(mid);
+  if (volumeControls) {
+    if (enabled) {
+      volumeControls.classList.remove('disabled');
+    } else {
+      volumeControls.classList.add('disabled');
+    }
+  }
+  const volumeSlider = getVolumeSlider(mid);
+  if (volumeSlider && volumeSlider.noUiSlider) {
+    if (enabled) {
+      volumeSlider.noUiSlider.enable();
+    } else {
+      volumeSlider.noUiSlider.disable();
+    }
+  }
+};
+
+const updateMontageGlobalVolumeControls = function() {
+  if (typeof monitors === 'undefined') return;
+  const hasAudio = monitors.some(function(monitor) {
+    return monitor && monitor.audioPossible;
+  });
+  const volumeControls = getVolumeControls();
+  if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {
+    // The page starts muted, so show the slider and the icon the same way
+    changeStateIconMute(null, 'off');
+    changeVolumeSlider(null, 'off');
+  }
+  setVolumeControlsEnabled(null, hasAudio);
 };
 
 const replaceDoubleTildeToBR = function(str) {

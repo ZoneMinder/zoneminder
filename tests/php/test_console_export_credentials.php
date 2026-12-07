@@ -55,6 +55,7 @@ namespace {
       'ONVIF_Password' => 'p',
       'ControlAddress' => 'user:pw@192.168.1.5:80',
       'ONVIF_URL' => 'http://o:q@10.0.0.9/onvif',
+      'ControlDevice' => 'usr=admin&pwd=ptzsecret',
       'Deleted' => 0,
       'Sequence' => 1,
     );
@@ -84,12 +85,14 @@ namespace {
       'ONVIF_Password' => 'p',
       'ControlAddress' => 'user:pw@192.168.1.5:80',
       'ONVIF_URL' => 'http://o:q@10.0.0.9/onvif',
+      'ControlDevice' => 'usr=admin&pwd=ptzsecret',
     );
     $out = exportStripCredentials($in);
     check('strip removes User', array_key_exists('User', $out), false);
     check('strip removes Pass', array_key_exists('Pass', $out), false);
     check('strip removes ONVIF_Username', array_key_exists('ONVIF_Username', $out), false);
     check('strip removes ONVIF_Password', array_key_exists('ONVIF_Password', $out), false);
+    check('strip removes ControlDevice', array_key_exists('ControlDevice', $out), false);
     check('strip removes Host userinfo', $out['Host'], 'cam');
     check('strip removes Path userinfo', $out['Path'], 'rtsp://10.0.0.5/live');
     check('strip removes SecondPath userinfo', $out['SecondPath'], 'rtsp://h/x');
@@ -127,10 +130,12 @@ namespace {
   check('editable monitor keeps full Path', $m1['Path'], 'rtsp://admin:s3cret@10.0.0.5/live');
   check('editable monitor keeps ControlAddress', $m1['ControlAddress'], 'user:pw@192.168.1.5:80');
   check('editable monitor keeps ONVIF_URL', $m1['ONVIF_URL'], 'http://o:q@10.0.0.9/onvif');
+  check('editable monitor keeps ControlDevice', $m1['ControlDevice'], 'usr=admin&pwd=ptzsecret');
   check('non-editable monitor has no User', array_key_exists('User', $m2), false);
   check('non-editable monitor has no Pass', array_key_exists('Pass', $m2), false);
   check('non-editable monitor has no ONVIF_Username', array_key_exists('ONVIF_Username', $m2), false);
   check('non-editable monitor has no ONVIF_Password', array_key_exists('ONVIF_Password', $m2), false);
+  check('non-editable monitor has no ControlDevice', array_key_exists('ControlDevice', $m2), false);
   check('non-editable monitor Path stripped', $m2['Path'], 'rtsp://10.0.0.5/live');
   check('non-editable monitor SecondPath stripped', $m2['SecondPath'], 'rtsp://h/x');
   check('non-editable monitor Host stripped', $m2['Host'], 'cam2');

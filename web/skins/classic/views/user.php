@@ -195,7 +195,7 @@ echo htmlSelect('user[HomeView]', $homeview_options, $User->HomeView(), ['class'
   }
 
   // Construct portal URL from current request
-  $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+  $protocol = zm_request_is_secure() ? 'https' : 'http';
   $host = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost';
   $path = dirname($_SERVER['SCRIPT_NAME']);
   $portalUrl = $protocol . '://' . $host . $path;

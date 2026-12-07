@@ -36,7 +36,7 @@ function editorOn(eventId) {
   Object.assign(e, {
     hasDetectScript: true, currentFrameId: 'alarm', eventId, monitorId: 2,
     annotations: [], dirty: false, translations: {},
-    _setStatus() {}, _pushUndo() {}, _updateSidebar() {}, _render() {},
+    _setStatus() {}, _pushUndo() {}, _updateSidebar() {}, _render() {}, _clipToImage() {},
   });
   return e;
 }

@@ -1013,6 +1013,9 @@ function zm_authenticate_request() {
             zm_session_regenerate_id_login();
           }
           $_SESSION['username'] = $user->Username();
+          // Remember the password hash so a password change ends this session
+          // even after hash logins are turned off (userFromSession()).
+          if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
         }
       } else if (($requestUser !== null) and ($requestUser !== '') and ($requestPass !== null) and ($requestPass !== '')) {
         # The shortened versions are used in auth_relay = PLAIN

@@ -159,6 +159,7 @@ namespace {
 
   class FakeUser {
     function System() { return 'Edit'; }
+    function canEdit($section) { return $section == 'System'; }
   }
 
   function apiDelete($id, $storage) {

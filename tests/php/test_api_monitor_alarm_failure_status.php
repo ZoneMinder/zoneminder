@@ -28,8 +28,10 @@ function extract_method($source, $name) {
 
 $method = preg_replace('/^\s*require_once\b.*$/m', '', extract_method($source, 'alarm'));
 $cause_method = preg_replace('/^\s*require_once\b.*$/m', '', extract_method($source, 'alarmCause'));
-if ($method === '' or $cause_method === '') {
-  fwrite(STDERR, "could not find alarm()/alarmCause() in $file\n");
+// alarm() reads the password with AppController::requestPassword(); take the real one.
+$password_method = extract_method(file_get_contents($root.'/web/api/app/Controller/AppController.php'), 'requestPassword');
+if ($method === '' or $cause_method === '' or $password_method === '') {
+  fwrite(STDERR, "could not find alarm()/alarmCause()/requestPassword()\n");
   exit(2);
 }
 
@@ -101,7 +103,7 @@ class HarnessBase {
   public function set($vars) { $this->vars = $vars; }
 }
 PHP;
-eval($prelude.'class Harness extends HarnessBase { '.$method.$cause_method.' }');
+eval($prelude.'class Harness extends HarnessBase { '.$method.$cause_method.' protected '.$password_method.' }');
 
 function run_alarm($named, $rc, $output) {
   $GLOBALS['alarm_commands'] = array();

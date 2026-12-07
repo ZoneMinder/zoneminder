@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h> /* Definition of AT_* constants */
 #include <unistd.h>
@@ -790,4 +791,18 @@ size_t zm_parse_leb128(const unsigned char *data, size_t max_size, uint32_t &val
 
   value = static_cast<uint32_t>(result);
   return bytes_read;
+}
+
+// Parses a whole decimal number in [0, max]. A value that is not a plain
+// non-negative integer, or that is out of range, returns false and leaves
+// result untouched so the caller keeps its default.
+bool ParseUint(const char *value, unsigned int max, unsigned int &result) {
+  char *end = nullptr;
+  const long long parsed = strtoll(value, &end, 10);
+  if (end == value || *end != '\0' || parsed < 0
+      || static_cast<unsigned long long>(parsed) > max) {
+    return false;
+  }
+  result = static_cast<unsigned int>(parsed);
+  return true;
 }

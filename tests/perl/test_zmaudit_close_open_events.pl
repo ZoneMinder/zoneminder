@@ -71,7 +71,16 @@ sub execute {
   if ( \$s->{sql} =~ /FROM `Monitors`/ ) {
     \$s->{rows} = [ map { {\%\$_} } \@{\$ZMAData::D->{monitors}} ];
   } elsif ( \$s->{sql} =~ /FROM `Events` WHERE `EndDateTime` IS NULL/ ) {
-    \$s->{rows} = [ map { {\%\$_} } \@{\$ZMAData::D->{open_events} || []} ];
+    my \@rows = map { { %\$_ } } \@{ \$ZMAData::D->{open_events} || [] };
+    if ( \$s->{sql} =~ /MonitorId\\s*=\\s*\\?/ ) {
+      \@rows = grep { \$_->{MonitorId} == \$args[0] } \@rows;
+    }
+    if ( \$s->{sql} =~ /StorageId`\\s+IN/ ) {
+      my \@id_args = (\$s->{sql} =~ /MonitorId\\s*=\\s*\\?/) ? \@args[1 .. \$#args] : \@args;
+      my \%keep = map { \$_ => 1 } \@id_args;
+      \@rows = grep { \$keep{\$_->{StorageId} // -1} } \@rows;
+    }
+    \$s->{rows} = \\\@rows;
   } elsif ( \$s->{sql} =~ /FROM `Events` WHERE `MonitorId` = \\?/ ) {
     \$s->{rows} = [ map { {\%\$_} } \@{ \$ZMAData::D->{events}{\$args[0]} || [] } ];
   }
@@ -201,7 +210,7 @@ sub finish {
 # corrects DefaultVideo. The audit must not keep its own copy of that.
 my ($out, $exit, $log, $dir) = run_zmaudit(
   data => {
-    open_events => [ { Id => 7, MonitorId => 1, StartDateTime => '2026-01-01 10:00:00', EndDateTime => undef } ],
+    open_events => [ { Id => 7, MonitorId => 1, StorageId => 1, StartDateTime => '2026-01-01 10:00:00', EndDateTime => undef } ],
   },
   args => [],
 );
@@ -211,9 +220,28 @@ check('audit does not update the event row itself', ($log =~ /UPDATE low_priorit
 # In report mode nothing is changed.
 ($out, $exit, $log, $dir) = run_zmaudit(
   data => {
-    open_events => [ { Id => 7, MonitorId => 1, StartDateTime => '2026-01-01 10:00:00', EndDateTime => undef } ],
+    open_events => [ { Id => 7, MonitorId => 1, StorageId => 1, StartDateTime => '2026-01-01 10:00:00', EndDateTime => undef } ],
   },
   args => ['-r'],
 );
 check('report mode does not close the event', ($log =~ /^CLOSE / ? 'closed' : 'not closed'), 'not closed');
+
+# --storage_id limits the unclosed events pass to the chosen storage area so an
+# event still recording elsewhere is not closed behind that server's back.
+($out, $exit, $log, $dir) = run_zmaudit(
+  data => {
+    storages => [
+      { Id => 1, Name => 'one', Path => '@DIR@/storage', ServerId => 0, DoDelete => 1 },
+      { Id => 2, Name => 'two', Path => '@DIR@/storage2', ServerId => 0, DoDelete => 1 },
+    ],
+    open_events => [
+      { Id => 7, MonitorId => 1, StorageId => 1, StartDateTime => '2026-01-01 10:00:00', EndDateTime => undef },
+      { Id => 8, MonitorId => 1, StorageId => 2, StartDateTime => '2026-01-01 10:00:00', EndDateTime => undef },
+    ],
+  },
+  setup => sub { my $d = shift; make_path("$d/storage2"); },
+  args => ['--storage_id', '1'],
+);
+check('open event on the audited storage area is closed', ($log =~ /^CLOSE \(r\) Recovered\.$/m ? 'closed' : 'not closed'), 'closed');
+check('open event on another storage area is not touched', ($out =~ /Found open event '8'/ ? 'touched' : 'left alone'), 'left alone');
 finish();

@@ -47,6 +47,8 @@ namespace ZM {
     public function event_disk_space() { return $this->used; }
     public function EventCount() { return 0; }
     public function MonitorCount() { return 0; }
+    public function SecondaryEventCount() { return 0; }
+    public function FilterCount() { return 0; }
   }
 
   class Server {

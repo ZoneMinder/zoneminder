@@ -191,11 +191,11 @@ class StorageController extends AppController {
 
     #$this->daemonControl($this->Storage->id, 'stop');
 
-    # The web UI refuses the same delete, which would orphan the events and monitors using this area.
+    # The web UI refuses the same delete, which would orphan the events, filters and monitors using this area.
     require_once __DIR__ .'/../../../includes/Storage.php';
     $storage = new ZM\Storage($id);
-    if ( $storage->EventCount() or $storage->MonitorCount() ) {
-      throw new BadRequestException(__('The storage area is in use by events or monitors'));
+    if ( $storage->EventCount() or $storage->MonitorCount() or $storage->SecondaryEventCount() or $storage->FilterCount() ) {
+      throw new BadRequestException(__('The storage area is in use by events, monitors or filters'));
     }
 
     if ( $this->Storage->delete() ) {

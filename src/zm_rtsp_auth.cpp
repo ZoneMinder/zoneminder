@@ -222,12 +222,18 @@ void Authenticator::checkAuthResponse(const std::string &response) {
         continue;
       std::string lower = lines[i];
       std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-      size_t alg = lower.find("algorithm=");
-      if ( alg == std::string::npos ) {
+      // auth-param allows whitespace around '=' (algorithm = "SHA-256").
+      size_t alg_value = std::string::npos;
+      size_t alg = lower.find("algorithm");
+      if ( alg != std::string::npos ) {
+        size_t eq = lower.find_first_not_of(" \t", alg + strlen("algorithm"));
+        if ( eq != std::string::npos && lower[eq] == '=' )
+          alg_value = lower.find_first_not_of(" \t", eq + 1);
+      }
+      if ( alg_value == std::string::npos ) {
         firstDigest = lines[i];
         break;
       }
-      size_t alg_value = alg + strlen("algorithm=");
       if ( alg_value < lower.size() && lower[alg_value] == '"' ) alg_value++;
       if ( lower.compare(alg_value, 3, "md5") == 0 &&
            (alg_value + 3 >= lower.size() || lower[alg_value + 3] != '-') ) {

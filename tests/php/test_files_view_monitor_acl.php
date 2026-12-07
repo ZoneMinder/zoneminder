@@ -34,6 +34,7 @@ namespace {
   class Stop extends Exception {}
   $GLOBALS['system'] = false;
   function canView($r) { return $r == 'System' ? $GLOBALS['system'] : true; }
+  function canEdit($r) { return false; }
   function detaintPathAllowAbsolute($path) {
     if (!is_scalar($path)) return '';
     do { $path = str_replace('://', '', $path, $count); } while($count);

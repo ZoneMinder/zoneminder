@@ -88,6 +88,20 @@ class Storage extends ZM_Object {
     return $this->{'MonitorCount'};
   }
 
+  public function SecondaryEventCount() {
+    if ( (! property_exists($this, 'SecondaryEventCount')) or (!$this->{'SecondaryEventCount'}) ) {
+      $this->{'SecondaryEventCount'} = dbFetchOne('SELECT COUNT(*) AS SecondaryEventCount FROM Events WHERE SecondaryStorageId=?', 'SecondaryEventCount', array($this->Id()));
+    }
+    return $this->{'SecondaryEventCount'};
+  }
+
+  public function FilterCount() {
+    if ( (! property_exists($this, 'FilterCount')) or (!$this->{'FilterCount'}) ) {
+      $this->{'FilterCount'} = dbFetchOne('SELECT COUNT(*) AS FilterCount FROM Filters WHERE (AutoCopy=1 AND AutoCopyTo=?) OR (AutoMove=1 AND AutoMoveTo=?)', 'FilterCount', array($this->Id(), $this->Id()));
+    }
+    return $this->{'FilterCount'};
+  }
+
   public function disk_used_blocks() {
     $df = shell_exec('df '.escapeshellarg($this->Path()));
     $space = -1;

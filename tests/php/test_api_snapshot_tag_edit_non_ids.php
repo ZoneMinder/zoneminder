@@ -78,12 +78,13 @@ function extract_method($file, $name) {
 $app = $root.'/web/api/app/Controller/AppController.php';
 $requestAssociatedIds = is_file($app) ? extract_method($app, 'requestAssociatedIds') : null;
 $eventLinksToSave = is_file($app) ? extract_method($app, 'eventLinksToSave') : null;
+$requestField = is_file($app) ? extract_method($app, 'requestField') : null;
 
 $controllers = array(
   'SnapshotsHarness' => array($root.'/web/api/app/Controller/SnapshotsController.php', 'Snapshot', 'SnapshotId'),
   'TagsHarness' => array($root.'/web/api/app/Controller/TagsController.php', 'Tag', 'TagId'),
 );
-if ($requestAssociatedIds === null or $eventLinksToSave === null) {
+if ($requestAssociatedIds === null or $eventLinksToSave === null or $requestField === null) {
   $failures++;
   echo "FAIL - no requestAssociatedIds()/eventLinksToSave() in $app\n";
   echo $failures ? "\n$failures failed\n" : "\nall passed\n";
@@ -104,7 +105,8 @@ foreach ($controllers as $class => $c) {
     function set($v, $value = null) { $this->vars = array_merge($this->vars, is_array($v) ? $v : array($v => $value)); }
     function pinRequestId($model, $id) { $model->id = $id; }
     private function requireEventsView($ids) {}
-    '.$requestAssociatedIds.' '.$eventLinksToSave.' '.$edit.' }');
+    private function requireTagEventsView($id) {}
+    '.$requestAssociatedIds.' '.$eventLinksToSave.' '.$requestField.' '.$edit.' }');
   $classes[] = array($class, $alias, $foreignKey);
 }
 if ($failures) { echo $failures ? "\n$failures failed\n" : "\nall passed\n"; exit(1); }

@@ -91,14 +91,18 @@ sub save_state_change {
   check('state change is written', $written{Capturing}, 'None');
 }
 
+# save() writes only the fields it is given (#8718), so a state change need not
+# write ONVIF_Alarm_Text at all; if it does, it must write the stored value back.
+sub kept { my ($orig) = @_; return exists $written{ONVIF_Alarm_Text} ? $written{ONVIF_Alarm_Text} : $orig; }
+
 save_state_change('');
-check('empty ONVIF_Alarm_Text stays empty', $written{ONVIF_Alarm_Text}, '');
+check('empty ONVIF_Alarm_Text stays empty', kept(''), '');
 
 save_state_change(undef);
-check('NULL ONVIF_Alarm_Text stays NULL', $written{ONVIF_Alarm_Text}, undef);
+check('NULL ONVIF_Alarm_Text stays NULL', kept(undef), undef);
 
 save_state_change('DetectedSound');
-check('a configured ONVIF_Alarm_Text is kept', $written{ONVIF_Alarm_Text}, 'DetectedSound');
+check('a configured ONVIF_Alarm_Text is kept', kept('DetectedSound'), 'DetectedSound');
 
 # A monitor that is not in the database yet still starts with the default.
 %written = ();

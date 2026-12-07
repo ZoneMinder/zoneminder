@@ -85,8 +85,7 @@ if (count($user->unviewableMonitorIds())) {
   $viewableMonitorIds = $user->viewableMonitorIds();
   $monJoinSql = ' AND M.Id IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
 }
-// Events of deleted monitors are left out, as in the events list and the download dialog.
-$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId AND M.Deleted = false'.$monJoinSql.') WHERE';
+$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId'.$monJoinSql.') WHERE';
 $eventsValues = array();
 if (isset($_REQUEST['filter']) and !is_array($_REQUEST['filter'])) unset($_REQUEST['filter']);
 $filterQuery = '';
@@ -123,6 +122,9 @@ if ( $eid !== '' and $isId($eid) ) {
     return 'eids%5B%5D='.urlencode($id);
   }, $eidList));
 } else if ( isset($_REQUEST['filter']) ) {
+  // As in the events list and the download dialog: what a filter finds leaves out
+  // events of deleted monitors, while events picked by id are kept.
+  $eventsWhere[] = 'M.Deleted = false';
   $filter = ZM\Filter::parse($_REQUEST['filter']);
   $filterQuery = $filter->querystring();
   // The header links carry their own sort, which the filter's sort would override
@@ -133,6 +135,9 @@ if ( $eid !== '' and $isId($eid) ) {
   }
   if ( isset($_REQUEST['filter']['Query']['limit']) and validInt($_REQUEST['filter']['Query']['limit']))
     $eventsLimit = ' LIMIT '.validInt($_REQUEST['filter']['Query']['limit']);
+} else {
+  // No selection and no filter lists every event, also without deleted monitors
+  $eventsWhere[] = 'M.Deleted = false';
 } # end if filter
 
 $eventsSql .= ' '.(count($eventsWhere) ? implode(' AND ', $eventsWhere) : '1');

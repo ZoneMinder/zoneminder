@@ -4,9 +4,11 @@
 // reScale() multiplies, so on PHP 8 the cycle view died with a TypeError when any monitor
 // in it had that default, and a 640px style value raised a non-numeric warning.
 //
-// The view then ran the scale through validInt(), which strips non-digits: a DefaultScale
-// of '640px' streamed the monitor at 640% and 'fit_to_width' became ''. The fix keeps a
-// value only if it is purely digits, otherwise '0' (Auto).
+// The view then ran the scale through validInt(), which strips non-digits, and later a
+// digits-only sanitizer that turned '640px' and 'fit_to_width' into '0' (Auto). The scale
+// select offers those values, so the view now keeps a selected value that is a key of
+// $scales. getStreamHTML() still gets a numeric scale, because named scale options are
+// sizes that the cycle script applies after the page loads.
 //
 // Run as: php tests/php/test_cycle_view_default_scale.php
 // Set ZM_TEST_CYCLE_PHP to test a different copy of the view (e.g. the original).
@@ -51,7 +53,10 @@ namespace {
   function xhtmlFooter() {}
   function getBodyTopHTML() {}
   function getNavBarHTML() { return ''; }
-  function htmlSelect() { return ''; }
+  function htmlSelect($name, $options, $selected, $attributes = array()) {
+    $GLOBALS['capturedSelect'][$name] = $selected;
+    return '';
+  }
   function cache_bust($s) { return $s; }
 
   // The real helpers
@@ -74,6 +79,8 @@ namespace {
   function view() {
     global $scales;
     $_REQUEST = array('mid' => '1');
+    if ( isset($GLOBALS['requestScale']) )
+      $_REQUEST['scale'] = $GLOBALS['requestScale'];
     $view = 'cycle';
     ob_start();
     try {
@@ -86,35 +93,55 @@ namespace {
   }
 
   // The view declares a function, so it can only be included once per process.
-  // argv[1] is the monitor's DefaultScale, optional argv[2] the zmCycleScale cookie.
+  // argv[1] is the monitor's DefaultScale, argv[2] the zmCycleScale cookie and
+  // argv[3] the scale request value.
   if ( isset($argv[1]) ) {
     $monitorRows = array(
       array('Id'=>1, 'Name'=>'Front', 'Capturing'=>'Always', 'Width'=>640, 'Height'=>480, 'DefaultScale'=>$argv[1]),
     );
-    if ( isset($argv[2]) )
+    if ( isset($argv[2]) and $argv[2] !== '' )
       $_COOKIE['zmCycleScale'] = $argv[2];
+    if ( isset($argv[3]) and $argv[3] !== '' )
+      $GLOBALS['requestScale'] = $argv[3];
     $result = view();
-    echo $result.' scale='.var_export($GLOBALS['capturedStreamScale'], true);
+    echo $result
+      .' scale='.var_export($GLOBALS['capturedStreamScale'], true)
+      .' select='.var_export(isset($GLOBALS['capturedSelect']['scale']) ? $GLOBALS['capturedSelect']['scale'] : null, true);
     exit(0);
   }
-  function runChild($defScale, $cookie = null) {
+  function runChild($defScale, $cookie = null, $request = null) {
     $cmd = escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.escapeshellarg($defScale);
-    if ( $cookie !== null )
-      $cmd .= ' '.escapeshellarg($cookie);
+    $cmd .= ' '.escapeshellarg($cookie === null ? '' : $cookie);
+    if ( $request !== null )
+      $cmd .= ' '.escapeshellarg($request);
     return trim((string)shell_exec($cmd));
   }
-  function checkCase($defScale, $wantScale) {
-    $got = runChild($defScale);
-    check("cycle view shows a monitor with DefaultScale $defScale", strpos($got, 'ok scale=') === 0, true);
-    check("DefaultScale $defScale passes scale $wantScale to getStreamHTML", substr($got, strlen('ok scale=')), "'".$wantScale."'");
+  function parseChild($got) {
+    if ( preg_match('/^ok scale=(.*) select=(.*)$/s', $got, $m) )
+      return array($m[1], $m[2]);
+    return null;
   }
-  checkCase('640px', '0');
-  checkCase('fit_to_width', '0');
-  checkCase('100', '100');
-  checkCase('0', '0');
+  function checkCase($defScale, $wantSelect, $wantStream, $cookie = null, $request = null) {
+    $got = runChild($defScale, $cookie, $request);
+    $parts = parseChild($got);
+    $label = "DefaultScale $defScale"
+      .($cookie !== null ? " with zmCycleScale $cookie" : '')
+      .($request !== null ? " with request scale $request" : '');
+    check("cycle view shows a monitor for $label", $parts !== null, true);
+    check("$label keeps $wantSelect in the scale select", $parts ? $parts[1] : null, "'".$wantSelect."'");
+    check("$label passes $wantStream to getStreamHTML", $parts ? $parts[0] : null, "'".$wantStream."'");
+  }
+  checkCase('640px', '640px', '0');
+  checkCase('fit_to_width', 'fit_to_width', '0');
+  checkCase('100', '100', '100');
+  checkCase('0', '0', '0');
+  checkCase('bogus', '0', '0');
+  // A saved percentage that is no longer listed still applies
+  checkCase('50', '50', '50');
 
-  $got = runChild('100', '640px');
-  check("cycle view shows a monitor with zmCycleScale 640px", strpos($got, 'ok scale=') === 0, true);
-  check("zmCycleScale 640px passes scale 0 to getStreamHTML", substr($got, strlen('ok scale=')), "'0'");
+  checkCase('100', '640px', '0', '640px');
+  checkCase('100', '0', '0', 'bogus');
+  checkCase('100', 'fit_to_width', '0', null, 'fit_to_width');
+  checkCase('100', '0', '0', null, 'bogus');
   exit($failures ? 1 : 0);
 }

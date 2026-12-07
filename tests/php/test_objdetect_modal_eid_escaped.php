@@ -17,9 +17,16 @@ namespace ZM {
   // finds an event that may be viewed and has objdetect.jpg in its path.
   class Event {
     public static $path;
-    public static function find_one(array $criteria) { return new Event(); }
+    public static $eid = 0;
+    public static function find_one(array $criteria) {
+      self::$eid = $criteria['Id'];
+      return new Event();
+    }
     public function canView() { return true; }
     public function Path() { return self::$path; }
+    public function getThumbnailSrc($args = array(), $querySep = '&') {
+      return '?view=image'.$querySep.'eid='.self::$eid.$querySep.'fid=objdetect';
+    }
   }
 }
 

@@ -131,6 +131,18 @@ function monitorSortValue($monitor, $sort, $ServersById, $StorageById) {
   return preg_match('/(Events|Count|Sequence)$/', $sort) ? 0 : '';
 }
 
+// Compare two sort values. Source holds host and port strings, where a plain
+// strcasecmp puts 192.168.1.10 before 192.168.1.9, so read embedded numbers.
+function compareMonitorSortValues($aVal, $bVal, $sort) {
+  if ($sort == 'Source') {
+    return strnatcasecmp((string)$aVal, (string)$bVal);
+  }
+  if (is_numeric($aVal) && is_numeric($bVal)) {
+    return $aVal <=> $bVal;
+  }
+  return strcasecmp($aVal, $bVal);
+}
+
 // A monitor with no events has NULL, or no Event_Summaries row at all.
 function monitorEventDiskSpace($monitor, $period) {
   return human_filesize(isset($monitor[$period.'EventDiskSpace']) ? $monitor[$period.'EventDiskSpace'] : 0);
@@ -307,15 +319,11 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order) {
+  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
-    if (is_numeric($aVal) && is_numeric($bVal)) {
-      $result = $aVal <=> $bVal;
-    } else {
-      $result = strcasecmp($aVal, $bVal);
-    }
+    $result = compareMonitorSortValues($aVal, $bVal, $sort);
     
     return $order == 'ASC' ? $result : -$result;
   });
@@ -540,7 +548,7 @@ function queryRequest() {
       $options = array(
         'width'  => ZM_WEB_LIST_THUMB_WIDTH,
         'height' => ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH * $ratio_factor,
-        'scale'  => $Monitor->ViewWidth() ? intval(100 * ZM_WEB_LIST_THUMB_WIDTH / $Monitor->ViewWidth()) : 100,
+        'scale'  => $Monitor->ViewWidth() ? max(1, (int)round(100 * ZM_WEB_LIST_THUMB_WIDTH / $Monitor->ViewWidth())) : 100,
         'mode'   => 'single',
       );
 
@@ -706,7 +714,7 @@ function consoleFooterFilterQuery($filter, $monitors) {
 
 // Remove camera credentials from an exported monitor for users who cannot edit it.
 function exportStripCredentials(array $data) {
-  unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password']);
+  unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password'], $data['ControlDevice']);
   foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
     if (isset($data[$field])) {
       $data[$field] = ZM\removeUserinfo($data[$field]);

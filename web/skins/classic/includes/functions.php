@@ -18,7 +18,7 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
-define("AUDIO_MOTION_ENABLED", file_exists("skins/$skin/assets/audioMotion-analyzer/src/audioMotion-analyzer.js"));
+define("AUDIO_MOTION_ENABLED", getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js') !== false);
 
 function xhtmlHeaders($file, $title) {
   xhtmlHeadersStart($file, $title);
@@ -518,7 +518,9 @@ function getSidebarTopHTML() {
       <!-- Start of scrolling menu -->
       <div class="sidebar-content">
 ' . buildSidebarMenu() . '
-      </div>
+      </div>';
+  if (!defined('ZM_OPT_USE_AUTH') || !ZM_OPT_USE_AUTH || !empty($user)) {
+    $block .= '
       <div class="sidebar-footer hidden-for-collapsed">
         <div class="footer-box">
           <div>
@@ -537,7 +539,9 @@ function getSidebarTopHTML() {
             </ul>
           </div>
         </div>
-      </div>
+      </div>';
+  }
+  $block .= '
     </div>
   </aside>
   <div id="overlay" class="overlay"></div>
@@ -1192,6 +1196,9 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
     'menu'
   ]);
   $zmMenu::buildSubMenuOptions($categoryDisplayOrder);
+  if (!defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL) {
+    unset($zmMenu::$submenuOptionsItems['control']);
+  }
 
   // AI object-detection management tabs. These are not Config categories, so
   // register them explicitly with readable labels instead of the auto-generated
@@ -1929,8 +1936,8 @@ function xhtmlFooter() {
   $skinJsFile = getSkinFile('js/skin.js');
 ?>
   <script nonce="<?php echo $cspNonce; ?>" src="<?php echo cache_bust($skinJsFile) ?>"></script>
-<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) ) { ?>
-  <script nonce="<?php echo $cspNonce; ?>" type="module" src="skins/<?php echo $skin ?>/js/audioMotionAnalyzer.js"></script>
+<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) && ($audioMotionJsFile = getSkinFile('js/audioMotionAnalyzer.js')) ) { ?>
+  <script nonce="<?php echo $cspNonce; ?>" type="module" src="<?php echo cache_bust($audioMotionJsFile) ?>"></script>
 <?php } ?>
   </body>
 </html>

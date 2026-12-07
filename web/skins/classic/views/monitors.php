@@ -36,10 +36,17 @@ $ServersById = array();
 foreach ( $servers as $S ) {
   $ServersById[validCardinal($S->Id())] = $S;
 }
-$storage_areas = ZM\Storage::find();
+$storage_areas = ZM\Storage::find(array('Enabled'=>true), array('order'=>'lower(Name)'));
 $StorageById = array();
 foreach ( $storage_areas as $S ) {
   $StorageById[validCardinal($S->Id())] = $S;
+}
+// Keep a disabled area a selected monitor already uses selectable.
+foreach ( $monitors as $m ) {
+  $storage_id = validCardinal($m->StorageId());
+  if ( $storage_id and !isset($StorageById[$storage_id]) ) {
+    $StorageById[$storage_id] = $m->Storage();
+  }
 }
 
 // Where the selected monitors differ, default to "Unchanged".

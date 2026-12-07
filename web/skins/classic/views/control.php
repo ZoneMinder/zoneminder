@@ -43,10 +43,19 @@ foreach ( dbFetchAll($sql, false, $params) as $row ) {
   $mids[$row['Id']] = $row['Name'];
 }
 
+if ( $mid and !isset($mids[$mid]) ) {
+  $mid = 0;
+}
+
 foreach ( getSkinIncludes('includes/control_functions.php') as $includeFile )
   require_once $includeFile;
 
 $monitor = new ZM\Monitor($mid);
+if ( $mid and ( !$monitor->Id() or $monitor->Deleted() or !visibleMonitor($mid) ) ) {
+  // A stale link to a monitor that does not exist or was deleted, or one this user may not see
+  $view = 'error';
+  return;
+}
 
 $focusWindow = true;
 

@@ -603,8 +603,8 @@ sub uploadArchFile {
     .'/'
     .(
         ( $Config{ZM_UPLOAD_ARCH_ANALYSE} )
-        ? '{*analyse.jpg,*capture.jpg,snapshot.jpg,*.mp4,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
-        : '{*capture.jpg,snapshot.jpg,*.mp4,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
+        ? '{*analyse.jpg,*capture.jpg,snapshot.jpg,*.mp4,incomplete.mkv,incomplete.*.mkv,incomplete.webm,incomplete.*.webm,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
+        : '{*capture.jpg,snapshot.jpg,*.mp4,incomplete.mkv,incomplete.*.mkv,incomplete.webm,incomplete.*.webm,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
      )
     ;
   # Not glob(): it splits its pattern on whitespace, so a storage path with a
@@ -617,10 +617,10 @@ sub uploadArchFile {
     Error("No files to upload for event $Event->{Id} in ".$Event->Path());
     return 0;
   }
-  # zmc writes a recording to incomplete.<codec>.mp4 and renames it when the event ends, so
+  # zmc writes a recording to incomplete.<codec>.mp4/mkv/webm and renames it when the event ends, so
   # while there is no EndDateTime the file is unfinished: leave Uploaded at 0 and try again on
   # the next run. A finished event can still keep that name as its video.
-  if ( !$Event->{EndDateTime} and grep { basename($_) =~ /^incomplete\.(?:\w+\.)?mp4\z/ } @archImageFiles ) {
+  if ( !$Event->{EndDateTime} and grep { basename($_) =~ /^incomplete\.(?:\w+\.)?(?:mp4|mkv|webm)\z/ } @archImageFiles ) {
     Debug("Not uploading event $Event->{Id}, its video is still being recorded");
     return 0;
   }
@@ -770,6 +770,28 @@ sub is_in_attachments {
     return 1 if $$attachment{path} eq $needle;
   }
   return 0;
+}
+
+# The media type of a recording follows its container. A filter's video
+# format is a short name such as "mkv", "webm" or "3gp", which is not the
+# media type: "video/3gp" is invalid, the real one is "video/3gpp".
+sub videoMimeType {
+  my $video = shift;
+  my $format = $video =~ /\.([^.]+)$/ ? lc($1) : lc($video);
+  my %types = (
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mp4'  => 'video/mp4',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'webm' => 'video/webm',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  return $types{$format} || "video/$format";
 }
 
 sub substituteTags {
@@ -1003,14 +1025,14 @@ sub substituteTags {
         if ( $$Event{DefaultVideo} ) {
           # The recording keeps the monitor's container, which need not be mp4
           my $video = basename($Event->DefaultVideo());
-          my $type = $video =~ /\.webm$/i ? 'video/webm' : $video =~ /\.mkv$/i ? 'video/x-matroska' : 'video/mp4';
+          my $type = videoMimeType($video);
           push @$attachments_ref, { type=>$type, path=>join('/', $Event->Path(), $video) };
         } elsif ( $Config{ZM_OPT_FFMPEG} ) {
           my ( $format, $path ) = generateVideo($filter, $Event);
           if ( !$format ) {
             return undef;
           }
-          push @$attachments_ref, { type=>"video/$format", path=>$path };
+          push @$attachments_ref, { type=>videoMimeType($format), path=>$path };
         }
       }
       if ( $text =~ s/%EVM%//g ) {
@@ -1018,7 +1040,7 @@ sub substituteTags {
         if ( !$format ) {
           return undef;
         }
-        push @$attachments_ref, { type=>"video/$format", path=>$path };
+        push @$attachments_ref, { type=>videoMimeType($format), path=>$path };
       }
     }
   } # end if Event
@@ -1046,7 +1068,9 @@ sub sendSummaryEmail {
     Error('No email address defined, not sending email');
     return 0;
   }
-  my $subject = substituteTags($$filter{EmailSubject}, $filter);
+  # The summary covers several events; use the first for the tags that need
+  # one, as sendEmail does for the per-event subject, so no tag is left in it.
+  my $subject = substituteTags($$filter{EmailSubject}, $filter, $events[0]);
   return 0 if !$subject;
 
   my $html = $$filter{EmailBody} =~ /<html/ ? !undef : undef;

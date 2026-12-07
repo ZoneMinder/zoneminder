@@ -133,6 +133,8 @@ sub import {
   no strict 'refs';
   my $caller = caller();
   *{$caller.'::zmDbConnect'} = \&zmDbConnect;
+  # These tests use a plain host or host:port
+  *{$caller.'::zmDbHostAndPort'} = sub { return split(/:/, $_[0] // '', 2); };
   *{$caller.'::zmDbDisconnect'} = sub { 1 };
   *{$caller.'::zmDbDo'} = sub { 1 };
 }

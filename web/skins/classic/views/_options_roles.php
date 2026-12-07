@@ -72,5 +72,8 @@ require_once('includes/User_Role.php');
 window.addEventListener("DOMContentLoaded",
  function() {
    $j('#contentTable').bootstrapTable({icons: icons}).show();
+   $j('#contentTable').on('post-body.bs.table', function() {
+     refreshMarkedTable(this);
+   });
 });
 </script></form>

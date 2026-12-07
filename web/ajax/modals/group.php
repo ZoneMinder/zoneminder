@@ -80,6 +80,10 @@ if ( !canEdit('Groups') ) {
 
 if ( !empty($_REQUEST['gid']) ) {
   $newGroup = new ZM\Group(validCardinal($_REQUEST['gid']));
+  if ( !$newGroup->Id() ) {
+    // A group deleted in another tab
+    return;
+  }
 } else {
   $newGroup = new ZM\Group();
 }

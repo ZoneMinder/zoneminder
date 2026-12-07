@@ -210,8 +210,9 @@ function initPage() {
   document.querySelectorAll('input[name="newMonitor[ImageBufferCount]"],input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[Width]"],input[name="newMonitor[Height]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('input', window['buffer_setting_oninput'].bind(el));
   });
-  // The maximum is only checked against the pre event count once it is entered
-  document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"]').forEach(function(el) {
+  // The maximum and the pre event count are only checked against each other
+  // once a value is entered
+  document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('change', window['buffer_setting_oninput'].bind(el));
   });
   update_estimated_ram_use();
@@ -342,9 +343,8 @@ function initPage() {
   function manageSaveConfirmModalBtns() {
     const href = '?view=zones&mid='+mid;
     document.getElementById('saveConfirmBtn').addEventListener('click', function onSaveConfirmClick(evt) {
-      document.getElementById('saveConfirmBtn').disabled = true; // prevent double click
       evt.preventDefault();
-      saveMonitorDataPrepare(document.getElementById('contentForm'), true, href);
+      saveMonitorDataPrepare(document.getElementById('contentForm'), true, href, this);
     });
 
     // Manage the Don't SAVE modal button
@@ -361,19 +361,29 @@ function initPage() {
 
   // Manage the SAVE Button
   document.getElementById("saveBtn").addEventListener("click", function onSaveClick(evt) {
-    saveMonitorDataPrepare(document.getElementById('contentForm'), true);
+    saveMonitorDataPrepare(document.getElementById('contentForm'), true, null, this);
   });
 
   // Manage the SAVE AND CLOSE Button - use AJAX instead of native form
   // submit so Chrome doesn't trigger its "save password" prompt.
   document.getElementById("saveAndCloseBtn").addEventListener("click", function onSaveAndCloseClick(evt) {
-    saveMonitorDataPrepare(document.getElementById('contentForm'), true, '?view=console');
+    saveMonitorDataPrepare(document.getElementById('contentForm'), true, '?view=console', this);
   });
 
   /*
   * href - Link to follow after saving
+  * saveButton - the button that started the save, held until the save is done
   */
-  function saveMonitorDataPrepare(form, formValidation, href = null) {
+  function saveMonitorDataPrepare(form, formValidation, href = null, saveButton = null) {
+    // A second click lands while the first name check or save is still in
+    // flight, and used to insert the monitor again.
+    if (saveButton && saveButton.disabled) return;
+    if (saveButton) saveButton.disabled = true;
+
+    function saveFailed() {
+      if (saveButton) saveButton.disabled = false;
+    }
+
     $j.getJSON(thisUrl, {
       request: "monitor",
       action: "validateName",
@@ -382,22 +392,31 @@ function initPage() {
     })
         .done(function(data) {
           if (data.response === false) {
+            saveFailed();
             alert(data.messageBadNameChars.replace(/~~/, '\r\n'));
           } else if (data.result === 'Error') {
+            saveFailed();
             alert(data.message);
           } else {
             const successfulFormValidation = (formValidation) ? validateForm(form) : true;
             if (successfulFormValidation) {
+              let request;
               if (!href || href === '') {
-                saveMonitorData();
+                request = saveMonitorData();
               } else {
                 $j('#contentButtons').hide();
-                saveMonitorData(href);
+                request = saveMonitorData(href);
               }
+              if (request && request.always) request.always(saveFailed);
+            } else {
+              saveFailed();
             }
           }
         })
-        .fail(logAjaxFail);
+        .fail(function() {
+          saveFailed();
+          logAjaxFail.apply(this, arguments);
+        });
   }
 
   const form = document.getElementById('contentForm');
@@ -631,7 +650,7 @@ function saveMonitorData(href = '') {
   const form_data = $j("#contentForm").serializeArray();
   alertBlock.fadeIn({duration: 'fast'});
   form_data.push({name: "action", value: "save"});
-  $j.ajax({
+  const request = $j.ajax({
     type: "POST",
     url: "?view=monitor",
     data: form_data,
@@ -662,6 +681,7 @@ function saveMonitorData(href = '') {
     }
   });
   $j('#saveConfirm').modal('hide');
+  return request;
 }
 
 function ll2dms() {
@@ -813,9 +833,11 @@ function random_WebColour() {
 function buffer_setting_oninput(e) {
   const max_image_buffer_count = document.getElementById('newMonitor[MaxImageBufferCount]');
   const pre_event_count = document.getElementById('newMonitor[PreEventCount]');
-  // Typing a new maximum passes through smaller numbers, don't cut the pre event count down to them
-  const typing_max = (this.id == 'newMonitor[MaxImageBufferCount]') && e && (e.type == 'input');
-  if (!typing_max
+  // Typing either buffer count passes through smaller numbers, so reconcile
+  // them only once a value is committed, not on every keystroke.
+  const typing_buffer = e && (e.type == 'input') &&
+    (this.id == 'newMonitor[MaxImageBufferCount]' || this.id == 'newMonitor[PreEventCount]');
+  if (!typing_buffer
     &&
     parseInt(max_image_buffer_count.value)
     &&

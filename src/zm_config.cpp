@@ -127,6 +127,22 @@ static unsigned int parse_unsigned_setting(const char *name, const char *value, 
   return static_cast<unsigned int>(parsed);
 }
 
+// Parses a signed integer option value. A value outside int range used to wrap
+// when narrowed (2147483648 became INT_MIN, 4294967297 became 1), so the daemon
+// silently read a different number than the operator saved. Clamp to the int
+// range instead and say so.
+static int parse_signed_setting(const char *name, const char *value, int base) {
+  errno = 0;
+  char *end = nullptr;
+  long parsed = strtol(value, &end, base);
+  if (errno == ERANGE or parsed < INT_MIN or parsed > INT_MAX) {
+    int clamped = (parsed < 0) ? INT_MIN : INT_MAX;
+    Warning("Value '%s' for %s is outside the integer range, using %d", value, name, clamped);
+    return clamped;
+  }
+  return static_cast<int>(parsed);
+}
+
 void process_configfile(char const *configFile) {
   std::ifstream cfg(configFile);
   if ( !cfg.is_open() ) {
@@ -228,7 +244,8 @@ void process_configfile(char const *configFile) {
     else if ( strcasecmp(name_ptr, "ZM_SERVER_NAME") == 0 )
       staticConfig.SERVER_NAME = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_SERVER_ID") == 0 )
-      staticConfig.SERVER_ID = atoi(val_ptr);
+      staticConfig.SERVER_ID =
+        parse_unsigned_setting(name_ptr, val_ptr, staticConfig.SERVER_ID);
     else if ( strcasecmp(name_ptr, "ZM_DIR_EVENTS") == 0 )
       staticConfig.DIR_EVENTS = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_DIR_SOUNDS") == 0 )
@@ -291,7 +308,7 @@ void ConfigItem::ConvertValue() const {
     cfg_value_.boolean_value = (bool)strtol(val.c_str(), nullptr, 0);
   } else if ( type_ == "integer" ) {
     cfg_type_ = CFG_INTEGER;
-    cfg_value_.integer_value = strtol(value_.c_str(), nullptr, 10);
+    cfg_value_.integer_value = parse_signed_setting(name_.c_str(), value_.c_str(), 10);
   } else if ( type_ == "hexadecimal" ) {
     cfg_type_ = CFG_INTEGER;
     cfg_value_.integer_value = strtol(value_.c_str(), nullptr, 16);
@@ -325,7 +342,7 @@ int ConfigItem::IntegerValue() const {
   if ( cfg_type_ != CFG_INTEGER ) {
     Warning("Attempt to fetch integer value for %s, actual type is %s. Try running 'zmupdate.pl -f' to reload config.",
             name_.c_str(), type_.c_str());
-    return static_cast<int>(strtol(value_.c_str(), nullptr, 0));
+    return parse_signed_setting(name_.c_str(), value_.c_str(), 0);
   }
 
   return cfg_value_.integer_value;

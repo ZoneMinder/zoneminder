@@ -378,7 +378,17 @@ sub checkFilterEvent {
   }
   if ( $Config{ZM_OPT_FFMPEG} && $filter->{AutoVideo} ) {
     if ( !$Event->{Videoed} ) {
-      $delete_ok = undef if !generateVideo($filter, $Event);
+      # zmc writes a recording to incomplete.<container> and renames it when the
+      # event ends, so while there is no EndDateTime the file is unfinished: leave Videoed
+      # at 0 and try again on the next run. A finished event can still keep that name as
+      # its video.
+      if ( !$Event->{EndDateTime} and basename($Event->{DefaultVideo}//'') =~ /^incomplete\./ ) {
+        Debug("Not making a video for event $Event->{Id}, its video is still being recorded");
+        # Not done yet, so AutoDelete must leave it for that run
+        $delete_ok = undef;
+      } else {
+        $delete_ok = undef if !generateVideo($filter, $Event);
+      }
     }
   }
   if ( $Config{ZM_OPT_EMAIL} && $filter->{AutoEmail} and $filter->{EmailFormat} eq 'Individual') {
@@ -403,6 +413,8 @@ sub checkFilterEvent {
       return if !$Event->{Id};
     }
   }
+  # The summary sent before this loop left it out because it is still recording
+  $delete_ok = undef if $$Event{AwaitingSummary};
   if ( $filter->{AutoDelete} ) {
     if ( $delete_ok ) {
       $Event->delete();
@@ -1022,6 +1034,13 @@ sub substituteTags {
 
     if ( $attachments_ref ) {
       if ( $text =~ s/%EV%//g ) {
+        # As uploadArchFile: an event whose video is still incomplete.<container>
+        # and has no EndDateTime is still recording. Do not attach it; return undef so
+        # sendEmail leaves Emailed at 0 and tries again on the next run.
+        if ( !$Event->{EndDateTime} and basename($Event->{DefaultVideo}//'') =~ /^incomplete\./ ) {
+          Debug("Not emailing event $Event->{Id}, its video is still being recorded");
+          return undef;
+        }
         if ( $$Event{DefaultVideo} ) {
           # The recording keeps the monitor's container, which need not be mp4
           my $video = basename($Event->DefaultVideo());
@@ -1078,6 +1097,16 @@ sub sendSummaryEmail {
   if (!$summary_part) {
     Error('Failed finding summary part of email body');
     return 0;
+  }
+  # A summary that attaches %EV% waits for an event still recording its video, as
+  # substituteTags does for an individual email, so it is emailed on a later run.
+  if ( $summary_part =~ /%EV%/ ) {
+    my %waiting = map { $$_{Id} => 1 }
+      grep { !$$_{EndDateTime} and basename($$_{DefaultVideo}//'') =~ /^incomplete\./ } @events;
+    # Marked on the caller's rows so AutoDelete keeps them for a later summary
+    $$_{AwaitingSummary} = 1 foreach grep { $waiting{$$_{Id}} } @_;
+    @events = grep { !$waiting{$$_{Id}} } @events;
+    return 0 if !@events;
   }
   my @attachments;
   my $body = substituteTags($body_head, $filter, undef, \@attachments, {html=>$html});

@@ -907,7 +907,7 @@ if ( $version ) {
     }
     $cascade = !undef;
   }
-  if ( $cascade || $version lt '1.26.0' ) {
+  if ( $cascade || ( version->parse('v'.$version) < version->parse('v1.26.0') ) ) {
     my $sth = $dbh->prepare_cached('SELECT * FROM Monitors LIMIT 0,1');
     die "Error: " . $dbh->errstr . "\n" unless ($sth);
     die "Error: " . $sth->errstr . "\n" unless ($sth->execute);
@@ -925,7 +925,7 @@ if ( $version ) {
     $version = '1.26.0';
   }
 
-  if ( $version ge '1.26.0' ) {
+  if ( version->parse('v'.$version) >= version->parse('v1.26.0') ) {
 
     my @files;
     opendir( my $dh, $updateDir ) || die "Can't open updateDir $!";
@@ -1137,7 +1137,11 @@ sub migratePaths {
 
   my $customConfigFile = '@ZM_CONFIG_SUBDIR@/zmcustom.conf';
 
-  if ( (! -e $customConfigFile ) && ( ZM_VERSION ge '1.31.0' ) && ($Config{ZM_DYN_DB_VERSION} lt '1.31.1') ) {
+  my $dbVersion = $Config{ZM_DYN_DB_VERSION};
+  $dbVersion = '0.0.0' if !defined($dbVersion) || ( $dbVersion !~ /^\d+(?:\.\d+)+$/ );
+  if ( (! -e $customConfigFile )
+    && ( version->parse('v'.ZM_VERSION) >= version->parse('v1.31.0') )
+    && ( version->parse('v'.$dbVersion) < version->parse('v1.31.1') ) ) {
 
     my %customConfig; 
 

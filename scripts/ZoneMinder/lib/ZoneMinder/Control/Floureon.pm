@@ -72,6 +72,9 @@ sub controlDeviceQuery {
   return $device;
 }
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
  
 our $stop_command;
  
@@ -81,7 +84,7 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
+	$self->{ua} = MyAgent->new(timeout => HTTP_TIMEOUT);
 	$self->{ua}->agent( "ZoneMinder Control Agent/" );
  
 	$self->{state} = 'open';

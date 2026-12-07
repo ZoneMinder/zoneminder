@@ -39,7 +39,7 @@ zmc processes and provide those streams over rtsp
 
 =head1 OPTIONS
 
- -m, --monitor_id           - ID of a monitor to stream
+ -m, --monitor <monitor_id>     - ID of a monitor to stream
  -h, --help                 - Display usage information
  -v, --version              - Print the installed version of ZoneMinder
 

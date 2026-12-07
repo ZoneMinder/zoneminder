@@ -80,6 +80,8 @@ if ($action == 'delete') {
         if ($monitor) {
           if ($monitor->delete()) {
             ZM\AuditAction('delete', 'monitor', $markMid, 'Name: '.$monitor->Name());
+            // Deleted, but something that follows the delete failed
+            if ($monitor->get_last_error()) $error_message .= 'Monitor '.$markMid.': '.$monitor->get_last_error().'<br/>';
           } else {
             // Do not record an audit entry for a delete that did not happen.
             $error_message .= 'Error deleting monitor '.$markMid.': '.

@@ -741,3 +741,53 @@ TEST_CASE("Utf8Sanitize") {
   REQUIRE(Utf8Sanitize(std::string("\xED\xA0\x80")) == std::string("???"));
   REQUIRE(Utf8Sanitize(std::string("\xFF")) == std::string("?"));
 }
+
+TEST_CASE("ParseUint: bounded unsigned number", "[utils]") {
+  constexpr unsigned int kMax = 1000000;
+  unsigned int parsed = 7;
+
+  SECTION("accepts a value in range") {
+    REQUIRE(ParseUint("42", kMax, parsed));
+    REQUIRE(parsed == 42);
+  }
+
+  SECTION("accepts zero") {
+    REQUIRE(ParseUint("0", kMax, parsed));
+    REQUIRE(parsed == 0);
+  }
+
+  SECTION("accepts the maximum") {
+    REQUIRE(ParseUint("1000000", kMax, parsed));
+    REQUIRE(parsed == kMax);
+  }
+
+  SECTION("rejects the maximum plus one and keeps the default") {
+    REQUIRE_FALSE(ParseUint("1000001", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects a negative value") {
+    REQUIRE_FALSE(ParseUint("-1", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects text") {
+    REQUIRE_FALSE(ParseUint("abc", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects trailing text") {
+    REQUIRE_FALSE(ParseUint("42x", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects an empty value") {
+    REQUIRE_FALSE(ParseUint("", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects an overflowing value") {
+    REQUIRE_FALSE(ParseUint("99999999999", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+}

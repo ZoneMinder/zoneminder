@@ -1196,6 +1196,9 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
     'menu'
   ]);
   $zmMenu::buildSubMenuOptions($categoryDisplayOrder);
+  if (!defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL) {
+    unset($zmMenu::$submenuOptionsItems['control']);
+  }
 
   // AI object-detection management tabs. These are not Config categories, so
   // register them explicitly with readable labels instead of the auto-generated

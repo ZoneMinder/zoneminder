@@ -140,12 +140,25 @@ function findEventByTime(arr, time, debug=false) {
   return false;
 } // end function findEventByTime
 
+// getFrame() searches FramesById for every monitor on every playback tick, and
+// Object.keys() copies every FrameId of the event each time, so keep the list
+// until loadFrames() adds a frame.
+const frameKeysCache = new WeakMap();
+function frameKeys(arr) {
+  let keys = frameKeysCache.get(arr);
+  if (!keys) {
+    keys = Object.keys(arr);
+    frameKeysCache.set(arr, keys);
+  }
+  return keys;
+}
+
 function findFrameByTime(arr, time, debug=false) {
   if (!arr) {
     console.warn("No array in findFrameByTime");
     return false;
   }
-  const keys = Object.keys(arr);
+  const keys = frameKeys(arr);
   let start = 0;
   let end = keys.length-1;
 
@@ -1879,6 +1892,7 @@ function loadFrames(zm_events) {
 
                 //if (!zm_event.FramesById) zm_event.FramesById = [];
                 zm_event.FramesById[frame.FrameId] = frame;
+                frameKeysCache.delete(zm_event.FramesById);
                 // maxScore is emitted as 0 by the page, so track it as frames arrive
                 const frameScore = parseInt(frame.Score);
                 if (frameScore > maxScore) maxScore = frameScore;

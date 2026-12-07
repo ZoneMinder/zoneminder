@@ -118,6 +118,8 @@ class AnalysisFeed : public SecondaryStreamSink {
   uint64_t PacketsDropped() const { return packets_dropped_; }
   // Times the "no frames from the secondary stream yet" warning was logged.
   int NoFramesWarnings() const { return no_frames_warnings_; }
+  // Times the "secondary stream stopped delivering frames" warning was logged.
+  int StoppedWarnings() const { return stopped_warnings_; }
 
   // The newest frame after `after_seq` read no later than `latest`, or null.
   // With camera_offset, a frame that has a camera time counts as read at
@@ -217,6 +219,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   mutable std::atomic<int> reported_{0};
   mutable std::atomic<bool> never_healthy_warned_{false};
   mutable std::atomic<int> no_frames_warnings_{0};
+  mutable std::atomic<int> stopped_warnings_{0};
 };
 
 #endif  // ZM_ANALYSIS_FEED_H

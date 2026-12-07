@@ -425,8 +425,10 @@ TEST_CASE("AnalysisFeed is healthy only while frames keep coming", "[analysis_fe
   REQUIRE(eventually([&] { return feed.Healthy(); }));
 
   // Silence: stale after stale_after
+  REQUIRE(feed.StoppedWarnings() == 0);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   REQUIRE_FALSE(feed.Healthy());
+  REQUIRE(feed.StoppedWarnings() == 1);
 
   // Back, but only after healthy_after more frames
   feed.StreamClosed();
@@ -567,6 +569,38 @@ TEST_CASE("AnalysisFeed decodes only while analysis holds the lease", "[analysis
   REQUIRE(eventually([&] { return feed.PacketsDecoded() == packets.size(); }));
   REQUIRE(feed.FramesDecoded() > 0);
   REQUIRE(feed.PacketsDropped() == packets.size());
+  feed.Stop();
+}
+
+// Analysis that stops asking (Analysis Source set to Primary and back on a
+// reload, or the main stream reconnecting) comes back to frames that went
+// stale meanwhile. That is not the stream stopping, so it is not warned of.
+TEST_CASE("AnalysisFeed does not report a stopped stream after a gap in the lease", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed::Options options = roomy();
+  options.lease = std::chrono::milliseconds(100);
+  options.stale_after = std::chrono::milliseconds(200);
+  AnalysisFeed feed(1, options);
+  feed.SetSettings(vga());
+  feed.Lease(std::chrono::steady_clock::now());
+  Demuxer demuxer;
+  feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+  av_packet_ptr packet{av_packet_alloc()};
+  for (int i = 0; i < 20 and demuxer.Next(packet.get()); ++i) {
+    feed.Lease(std::chrono::steady_clock::now());
+    feed.StreamPacket(packet.get(), std::chrono::system_clock::now());
+    av_packet_unref(packet.get());
+  }
+  REQUIRE(eventually([&] { return feed.Healthy(); }));
+
+  // Nobody asks for longer than the lease and the stale window. The decode
+  // thread may then check the feed before analysis takes the lease again.
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  REQUIRE_FALSE(feed.Healthy());
+  REQUIRE(feed.StoppedWarnings() == 0);
+  feed.Lease(std::chrono::steady_clock::now());
+  REQUIRE_FALSE(feed.Healthy());
+  REQUIRE(feed.StoppedWarnings() == 0);
   feed.Stop();
 }
 

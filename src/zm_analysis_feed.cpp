@@ -175,11 +175,19 @@ void AnalysisFeed::Lease(std::chrono::steady_clock::time_point now) {
     // the stream, so the wait for its first frames starts here.
     wanted_since_ns_ = SteadyNs(now);
     never_healthy_warned_ = false;
+    // Frames from before the gap say nothing about the stream now, and their
+    // going stale while nobody asked is not the stream stopping
+    fresh_frames_ = 0;
+    reported_ = 0;
   }
   lease_ns_ = SteadyNs(now);
 }
 
 bool AnalysisFeed::Healthy(std::chrono::steady_clock::time_point now) const {
+  // Without a lease nobody is analysing, so the stream is not asked for and
+  // there is nothing to report
+  if (!Wanted(now))
+    return false;
   const int64_t now_ns = SteadyNs(now);
   bool healthy = fresh_frames_ >= options_.healthy_after
                  and now_ns - last_frame_ns_ < std::chrono::duration_cast<std::chrono::nanoseconds>(options_.stale_after).count();
@@ -192,6 +200,7 @@ bool AnalysisFeed::Healthy(std::chrono::steady_clock::time_point now) const {
     } else if (previous == 1) {
       Warning("Monitor %u: the secondary stream stopped delivering frames,"
               " motion detection is using the main stream", monitor_id_);
+      ++stopped_warnings_;
     }
   }
   // Frames have come since the lease started, so "no frames yet" no longer

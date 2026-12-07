@@ -859,6 +859,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // the main stream as before. Created before the capture threads start and
   // stopped after the relay that feeds it.
   std::shared_ptr<AnalysisFeed> analysis_feed;
+  // Said once that Analysis Source = Secondary cannot be used as set up
+  bool analysis_source_warned = false;
   // Analysis-thread state for scoring frames from analysis_feed.
   struct FeedAnalysis {
     bool active = false;             // the last video packet was scored from the feed

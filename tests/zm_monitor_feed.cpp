@@ -234,6 +234,13 @@ class CaptureMonitor : public Monitor {
   using Monitor::StartSecondaryStream;
   bool HasFeed() const { return analysis_feed != nullptr; }
   bool HasRelay() const { return secondary_stream != nullptr; }
+  bool RelayFeedsAnalysis() const { return secondary_stream and secondary_stream->HasSink(); }
+  const StreamSocket *Socket() const { return secondary_stream_socket.get(); }
+  bool WarnedOfSource() const { return analysis_source_warned; }
+  // What saving the monitor in the web UI and reloading zmc changes
+  void SetAnalysisSource(AnalysisSourceOption source) { analysis_source = source; }
+  void SetSecondPath(const std::string &path) { second_path = path; }
+  void SetType(CameraType camera_type) { type = camera_type; }
 };
 
 }  // namespace
@@ -257,6 +264,82 @@ TEST_CASE("StartSecondaryStream feeds analysis only for Analysis Source = Second
     secondary.StartSecondaryStream();
     REQUIRE(secondary.HasRelay());
     REQUIRE(secondary.HasFeed());
+  }
+
+  staticConfig.PATH_SOCKS = saved_socks;
+  std::filesystem::remove_all(dir);
+}
+
+// Saving a monitor reloads zmc, it does not restart it. zmc calls
+// StartSecondaryStream again after each reload.
+TEST_CASE("A reload that sets Analysis Source to Secondary gives the running relay a feed",
+          "[Monitor][AnalysisFeed]") {
+  EnsureConfig();
+  char dir[] = "/tmp/zm_monitor_feed_XXXXXX";
+  REQUIRE(mkdtemp(dir) != nullptr);
+  const std::string saved_socks = staticConfig.PATH_SOCKS;
+  staticConfig.PATH_SOCKS = dir;
+
+  {
+    CaptureMonitor monitor(Monitor::ANALYSIS_PRIMARY);
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.HasRelay());
+    REQUIRE_FALSE(monitor.RelayFeedsAnalysis());
+    const StreamSocket *socket = monitor.Socket();
+    REQUIRE(socket != nullptr);
+
+    monitor.SetAnalysisSource(Monitor::ANALYSIS_SECONDARY);
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.HasFeed());
+    REQUIRE(monitor.RelayFeedsAnalysis());
+    // The socket is kept, so its consumers stay connected
+    REQUIRE(monitor.Socket() == socket);
+
+    // And back: the relay keeps its feed, which decodes nothing without a lease
+    monitor.SetAnalysisSource(Monitor::ANALYSIS_PRIMARY);
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.RelayFeedsAnalysis());
+    REQUIRE(monitor.Socket() == socket);
+  }
+
+  staticConfig.PATH_SOCKS = saved_socks;
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Analysis Source = Secondary that cannot be used is warned of once",
+          "[Monitor][AnalysisFeed]") {
+  EnsureConfig();
+  char dir[] = "/tmp/zm_monitor_feed_XXXXXX";
+  REQUIRE(mkdtemp(dir) != nullptr);
+  const std::string saved_socks = staticConfig.PATH_SOCKS;
+  staticConfig.PATH_SOCKS = dir;
+
+  {
+    CaptureMonitor monitor(Monitor::ANALYSIS_SECONDARY);
+    monitor.SetSecondPath("");
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.WarnedOfSource());
+    REQUIRE_FALSE(monitor.HasFeed());
+    REQUIRE_FALSE(monitor.HasRelay());
+
+    // Put right on a reload: the warning is armed again
+    monitor.SetSecondPath("rtsp://127.0.0.1:1/sub");
+    monitor.StartSecondaryStream();
+    REQUIRE_FALSE(monitor.WarnedOfSource());
+    REQUIRE(monitor.RelayFeedsAnalysis());
+  }
+  {
+    CaptureMonitor monitor(Monitor::ANALYSIS_SECONDARY);
+    monitor.SetType(Monitor::LOCAL);
+    monitor.StartSecondaryStream();
+    REQUIRE(monitor.WarnedOfSource());
+    REQUIRE_FALSE(monitor.HasFeed());
+  }
+  {
+    CaptureMonitor monitor(Monitor::ANALYSIS_PRIMARY);
+    monitor.SetSecondPath("");
+    monitor.StartSecondaryStream();
+    REQUIRE_FALSE(monitor.WarnedOfSource());
   }
 
   staticConfig.PATH_SOCKS = saved_socks;

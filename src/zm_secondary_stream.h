@@ -94,6 +94,8 @@ class SecondaryStream {
   void Stop();
   bool IsRunning() const { return thread_.joinable(); }
   const Config &GetConfig() const { return config_; }
+  // Its video is handed to a sink as well as the socket.
+  bool HasSink() const { return sink_ != nullptr; }
 
   // The camera stream is open and being relayed.
   bool IsOpen() const { return open_; }

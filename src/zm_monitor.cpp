@@ -5061,36 +5061,55 @@ void Monitor::StartSecondaryStream() {
   if (!method.empty())
     config.method = method;
 
+  const bool feeds_analysis = AnalysesSecondaryStream(type, analysis_source, second_path);
+  if (analysis_source == ANALYSIS_SECONDARY and !feeds_analysis) {
+    if (!analysis_source_warned) {
+      Warning("Monitor %u: Analysis Source is Secondary but %s, so motion detection uses the main stream",
+              id, type != FFMPEG ? "the source type is not FFmpeg" : "no SourceSecondPath is set");
+      analysis_source_warned = true;
+    }
+  } else {
+    analysis_source_warned = false;
+  }
+
   if (secondary_stream) {
     const SecondaryStream::Config &running = secondary_stream->GetConfig();
-    if (type == FFMPEG and running.path == config.path and running.user == config.user
-        and running.pass == config.pass and running.method == config.method)
+    const bool same_stream = type == FFMPEG and running.path == config.path and running.user == config.user
+                             and running.pass == config.pass and running.method == config.method;
+    if (same_stream and (!feeds_analysis or secondary_stream->HasSink()))
       return;
-    // A reload changed what the relay opens, or took it away
+    // A reload changed what the relay opens, took it away, or set Analysis
+    // Source to Secondary on a relay that feeds no analysis
     secondary_stream->Stop();
     secondary_stream.reset();
-    secondary_stream_socket.reset();
+    // For the same stream the socket stays, and its consumers with it: they
+    // see the relay start again as they see a camera reconnect
+    if (!same_stream)
+      secondary_stream_socket.reset();
   }
 
   // Only a stream FfmpegCamera could open
   if (type != FFMPEG or second_path.empty())
     return;
-  // The feed is made on the first call, which zmc makes before any capture
-  // thread runs, and kept. Without a relay it gets no frames, so motion
-  // detection stays on the main stream.
-  if (!analysis_feed and AnalysesSecondaryStream(type, analysis_source, second_path)) {
+  // The feed is made here and kept: on zmc's first call, or on the one after
+  // a reload, both made while no capture, decode or analysis thread runs.
+  // Without a relay it gets no frames, and without a lease it decodes none,
+  // so motion detection stays on the main stream.
+  if (!analysis_feed and feeds_analysis) {
     Info("Monitor %u: motion detection will use the secondary stream", id);
     analysis_feed = std::make_shared<AnalysisFeed>(id);
     UpdateFeedSettings();
   }
-  secondary_stream_socket = zm::make_unique<StreamSocket>(
-      id,
-      stringtf("%s/stream_%u_secondary.sock", staticConfig.PATH_SOCKS.c_str(), id),
-      StreamSocket::ConfigFromStatic());
-  if (!secondary_stream_socket->Start()) {
-    Error("Unable to start secondary stream socket for monitor %u", id);
-    secondary_stream_socket.reset();
-    return;
+  if (!secondary_stream_socket) {
+    secondary_stream_socket = zm::make_unique<StreamSocket>(
+        id,
+        stringtf("%s/stream_%u_secondary.sock", staticConfig.PATH_SOCKS.c_str(), id),
+        StreamSocket::ConfigFromStatic());
+    if (!secondary_stream_socket->Start()) {
+      Error("Unable to start secondary stream socket for monitor %u", id);
+      secondary_stream_socket.reset();
+      return;
+    }
   }
   secondary_stream = zm::make_unique<SecondaryStream>(id, config, secondary_stream_socket.get(),
                                                      analysis_feed);

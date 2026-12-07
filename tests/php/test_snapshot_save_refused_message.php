@@ -31,6 +31,7 @@ namespace {
 
   class StubUser { function Id() { return 2; } }
   $user = new StubUser();
+  function canView($area) { return in_array($GLOBALS['perms'][$area] ?? 'None', array('View', 'Edit')); }
   function canEdit($area, $mid = false) { return ($GLOBALS['perms'][$area] ?? 'None') === 'Edit'; }
   function validCardinal($v) { return preg_replace('/\D/', '', $v); }
 
@@ -54,14 +55,14 @@ namespace {
   }
 
   // The snapshot was created by user 9, the current user is 2.
-  check('Snapshots edit only, not the creator: refused with a message',
-    save(array('Snapshots' => 'Edit')), array(array(), null, true));
-  check('Events edit: saved, no message',
-    save(array('Events' => 'Edit')), array(array('save'), '?view=snapshots', false));
+  check('Events edit only, not the creator: refused with a message',
+    save(array('Events' => 'Edit')), array(array(), null, true));
+  check('Snapshots edit: saved, no message',
+    save(array('Snapshots' => 'Edit')), array(array('save'), '?view=snapshots', false));
 
   $view = file_get_contents($root.'/skins/classic/views/snapshot.php');
   check('snapshot view disables Save for users who cannot save',
-    (bool)preg_match('/id="saveBtn".*canEdit\(\'Events\'\).*disabled/', $view), true);
+    (bool)preg_match('/id="saveBtn".*canEdit\(\'Snapshots\'\).*disabled/', $view), true);
 
   @unlink($stubdir.'/includes/Snapshot.php');
   @unlink($stubdir.'/includes/Monitor.php');

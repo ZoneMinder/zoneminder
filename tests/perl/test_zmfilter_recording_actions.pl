@@ -73,7 +73,7 @@ my $file = $ENV{ZMFILTER_IN} || "$FindBin::Bin/../../scripts/zmfilter.pl.in";
 open(my $fh, '<', $file) or die "Can't read $file: $!";
 my $src = do { local $/; <$fh> };
 close($fh);
-foreach my $name (qw(is_in_attachments substituteTags sendEmail sendSummaryEmail checkFilterEvent)) {
+foreach my $name (qw(videoMimeType is_in_attachments substituteTags sendEmail sendSummaryEmail checkFilterEvent)) {
   my ($sub) = $src =~ /^(sub $name \{.*?^\}[^\n]*\n)/ms or die "sub $name not found in $file\n";
   eval "$sub; 1" or die "Can't compile $name: $@";
 }

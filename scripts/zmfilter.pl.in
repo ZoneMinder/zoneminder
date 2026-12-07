@@ -170,6 +170,42 @@ if ( $daemon and !startedInteractively() ) {
 }
 
 my @filters;
+
+# A Concurrent filter runs in a child of its own, started on every pass. Nothing
+# waited for the last one, so a filter that takes longer than its interval had
+# several running at once. Remembered by filter id, since @filters is reloaded.
+my %concurrent_child;
+
+# True while the child started for this filter id is still running. A child
+# that has exited is reaped here.
+sub concurrent_child_running {
+  my $id = shift;
+  my $pid = $concurrent_child{$id} or return 0;
+  return 1 if waitpid($pid, WNOHANG) == 0;
+  delete $concurrent_child{$id};
+  return 0;
+}
+
+# Starts zmfilter for one filter in the background, unless the last one started
+# for it is still running. Returns the child's pid, or 0 when none was started.
+sub start_concurrent_filter {
+  my ($proc, $id) = @_;
+  if (concurrent_child_running($id)) {
+    Debug("Concurrent filter $id is still running from the last pass, not starting another");
+    return 0;
+  }
+  my $pid = fork();
+  if (!defined($pid)) {
+    Error("Can't fork for concurrent filter $id: $!");
+    return 0;
+  }
+  if (!$pid) {
+    $ENV{ZM_FILTER_BACKGROUND} = 1;
+    exec($proc, '--filter_id', $id) or POSIX::_exit(1);
+  }
+  return $concurrent_child{$id} = $pid;
+}
+
 # A stored 0 would run the filter again without pausing. One second is the least
 # sleep() can wait.
 sub execute_interval {
@@ -206,6 +242,9 @@ while (!$zm_terminate) {
   # could release them, so those events don't stay skipped past their expiry.
   ZoneMinder::Event::reap_expired_locks() if grep { $$_{LockRows} } @filters;
 
+  # Reap finished concurrent children, also those of filters no longer listed
+  concurrent_child_running($_) foreach keys %concurrent_child;
+
   foreach my $filter (@filters) {
     last if $zm_terminate;
 
@@ -213,9 +252,7 @@ while (!$zm_terminate) {
       my ( $proc ) = $0 =~ /(\S+)/;
       my ( $id ) = $$filter{Id} =~ /(\d+)/;
       Debug("Running concurrent filter process $proc --filter_id $$filter{Id} => $id for $$filter{Name}");
-
-      local $ENV{ZM_FILTER_BACKGROUND} = 1;
-      system(qq`$proc --filter_id $id &`);
+      start_concurrent_filter($proc, $id);
     } else {
       checkFilter($filter, $on_demand);
       $$filter{last_ran} = $now;

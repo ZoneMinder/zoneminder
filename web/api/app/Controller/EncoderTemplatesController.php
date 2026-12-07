@@ -55,7 +55,7 @@ class EncoderTemplatesController extends AppController {
     }
     if ($this->request->is('post')) {
       global $user;
-      $canEdit = (!$user) || ($user->System() == 'Edit');
+      $canEdit = (!$user) || ($user->canEdit('System'));
       if (!$canEdit) {
         throw new UnauthorizedException(__('Insufficient privileges'));
       }
@@ -81,7 +81,7 @@ class EncoderTemplatesController extends AppController {
 
   public function edit($id = null) {
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
     }
@@ -108,7 +108,7 @@ class EncoderTemplatesController extends AppController {
 
   public function delete($id = null) {
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
     }

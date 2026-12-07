@@ -63,6 +63,7 @@ use constant HTTP_TIMEOUT => 10;
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 use Time::HiRes qw( usleep );
+use URI::Escape qw( uri_escape_utf8 );
 
 # Set $osd to "off" if you want disabled OSD i need to place this variable in another script because
 # this script is reload at every command ,if i want the button on/off (Focus MAN) for OSD works...
@@ -110,6 +111,14 @@ sub printMsg
     Debug( $msg."[".$msg_len."]" );
 }
 
+# Encode a credential for the query string, leaving %XX sequences alone because
+# existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
 sub sendCmd
 {
     my $self = shift;
@@ -124,7 +133,7 @@ sub sendCmd
 	$user = 'admin' if ! $user;
 	$password = 'pwd' if ! $password;
 
-	$cmd .= "&usr=$user&pwd=$password";
+	$cmd .= "&usr=".encodeCredentialValue($user)."&pwd=".encodeCredentialValue($password);
 
     printMsg( $cmd, "Tx" );
     my $url;

@@ -1028,6 +1028,8 @@ bool LocalCamera::GetCurrentSettings(
           output_ptr += sprintf(output_ptr, "error%d\n", errno);
         }
         if (!device.empty()) {
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
       }
@@ -1090,6 +1092,8 @@ bool LocalCamera::GetCurrentSettings(
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
             // Why return? Why not continue trying other things?
+            close(vid_fd);
+            vid_fd = -1;
             return false;
           }
         }
@@ -1117,6 +1121,8 @@ bool LocalCamera::GetCurrentSettings(
               output_ptr += sprintf(output_ptr, "Error, failed to enumerate format %d: %s\n", format.index, strerror(errno));
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
+            close(vid_fd);
+            vid_fd = -1;
             return false;
           }
         }
@@ -1209,6 +1215,8 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to enumerate input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
       } while ( inputIndex++ >= 0 );
@@ -1230,6 +1238,8 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to enumerate input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
 
@@ -1239,6 +1249,8 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to switch to input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
 
@@ -1280,6 +1292,7 @@ bool LocalCamera::GetCurrentSettings(
     }
 
     close(vid_fd);
+    vid_fd = -1;
     if (!device.empty()) {
       break;
     }
@@ -1547,7 +1560,10 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
       // Need to store the jpeg data too
       Debug(9, "Decoding the JPEG image");
       /* JPEG decoding */
-      zm_packet->image->DecodeJpeg(buffer, buffer_bytesused, colours, subpixelorder);
+      if (!zm_packet->image->DecodeJpeg(buffer, buffer_bytesused, colours, subpixelorder)) {
+        Warning("Unable to decode the captured JPEG image, dropping the frame");
+        return 0;
+      }
     }
   } else {
     Debug(3, "No format conversion performed. Assigning the image");

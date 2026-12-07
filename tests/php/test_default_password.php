@@ -71,7 +71,20 @@ check('admin', passwordProblem('admin'), 'NewPasswordIsDefault');
 check('Admin (case differs)', passwordProblem('Admin'), null);
 check('empty', passwordProblem(''), 'NewPasswordRequired');
 check('array (user[Password][]=x)', passwordProblem(array('x')), 'NewPasswordRequired');
+check('NUL byte (password_hash() throws on it)', passwordProblem("pass\0word"), 'PasswordHasNull');
+check('only a NUL byte', passwordProblem("\0"), 'PasswordHasNull');
+check('NUL at the end', passwordProblem("n3w-pass\0"), 'PasswordHasNull');
+check('"0" is not a NUL byte', passwordProblem('0'), null);
+check('form: NUL byte after a matching confirmation', newPasswordProblem("a\0b", "a\0b"), 'PasswordHasNull');
+foreach (array('n3w-pass', "pass\0word", "\0") as $candidate) {
+  $threw = false;
+  if (passwordProblem($candidate) === null) {
+    try { password_hash($candidate, PASSWORD_BCRYPT); } catch (ValueError $e) { $threw = true; }
+  }
+  check('an accepted password can be hashed: '.bin2hex($candidate), $threw, false);
+}
 check('API text without a language file', passwordProblemText('NewPasswordIsDefault'), 'The new password must not be admin.');
+check('API text for a NUL byte', passwordProblemText('PasswordHasNull'), 'The new password must not contain a null character.');
 check('API text, unknown key', passwordProblemText('Other'), 'Other');
 
 echo "ZM_PASSWORD_MIN_LENGTH\n";

@@ -81,6 +81,12 @@ $j(document).on("keydown", "", function(e) {
           $j("#eventDetailSaveBtn").click();
         }
       } else if (e.key === "Escape") {
+        // Modals emitted with data-keyboard="false", such as the event edit
+        // modal, refuse keyboard dismissal. Escape here must not override
+        // that and throw away what was typed.
+        const modal = (e.target && e.target.closest && e.target.closest('.modal')) ||
+          (document.querySelector && document.querySelector('.modal.show'));
+        if (modal && modal.getAttribute('data-keyboard') === 'false') return;
         $j(".modal").modal('hide');
       } else {
         console.log('Modal is visible: key not implemented: ', e.key, '  keyCode: ', e.keyCode);
@@ -156,7 +162,7 @@ function vjsReplay() {
           streamNext(true);
           return;
         }
-        const endTime = Date.parse(eventData.EndDateTime);
+        const endTime = Date.parse(String(eventData.EndDateTime).replace(' ', 'T'));
         if (isNaN(endTime)) {
           console.error('Got no date from ', eventData);
           streamNext(true);
@@ -211,12 +217,13 @@ function setAlarmCues(data) {
 }
 
 function renderAlarmCues(containerEl) {
-  const event_length = (!cueFrames.length || (eventData.Length > cueFrames[cueFrames.length - 1].Delta)) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
+  // Length and Delta are decimal columns, sent as text: compare them as numbers.
+  const event_length = (!cueFrames.length || (parseFloat(eventData.Length) > parseFloat(cueFrames[cueFrames.length - 1].Delta))) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
   const width = containerEl.width();
 
   const label_count = 10;
   const label_seconds = parseFloat(event_length / label_count);
-  const date = new Date(eventData.StartDateTime);
+  const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   const labels = [];
   for (let i = 0; i < label_count; i += 1) {
     labels.push({t: i * label_seconds, text: date.toLocaleTimeString()});
@@ -515,7 +522,7 @@ function getCmdResponse(respObj, respText) {
     streamPlay();
   }
   $j('#progressValue').html(secsToTime(parseInt(streamStatus.progress)));
-  var clockTime = new Date(eventData.StartDateTime);
+  var clockTime = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   clockTime.setTime(clockTime.getTime() + (streamStatus.progress * 1000));
   $j('#currentTimeValue').html(clockTime.toLocaleTimeString());
   //$j('#zoomValue').html(streamStatus.zoom);
@@ -540,9 +547,7 @@ function getCmdResponse(respObj, respText) {
     updateProgressBar();
   }
 
-  if (zmAuth.update(streamStatus)) {
-    console.log("Changed auth to " + zmAuth.hash);
-  }
+  zmAuth.update(streamStatus);
 } // end function getCmdResponse( respObj, respText )
 
 function pauseClicked() {
@@ -1030,7 +1035,7 @@ function getEventResponse(respObj, respText) {
     addVideoTimingTrack(vid, LabelFormat, eventData.MonitorName, eventData.Length, eventData.StartDateTime);
     CurEventDefVideoPath = null;
     $j('#modeValue').html('Replay');
-    $j('#rate').val('100');
+    $j('select[name="rate"]').val('100');
     //vjsPanZoom('zoomOut');
   } else {
     zmsEventChanged(previousEvent);
@@ -1099,8 +1104,8 @@ function getNearEventsResponse(respObj, respText) {
   }
   prevEventId = parseInt(respObj.nearevents.PrevEventId);
   nextEventId = parseInt(respObj.nearevents.NextEventId);
-  prevEventStartTime = Date.parse(respObj.nearevents.PrevEventStartTime);
-  nextEventStartTime = Date.parse(respObj.nearevents.NextEventStartTime);
+  prevEventStartTime = Date.parse(String(respObj.nearevents.PrevEventStartTime).replace(' ', 'T'));
+  nextEventStartTime = Date.parse(String(respObj.nearevents.NextEventStartTime).replace(' ', 'T'));
   PrevEventDefVideoPath = respObj.nearevents.PrevEventDefVideoPath;
   NextEventDefVideoPath = respObj.nearevents.NextEventDefVideoPath;
 
@@ -1247,16 +1252,17 @@ function updateProgressBar() {
     if (videoDuration && isFinite(videoDuration) && videoDuration > parseFloat(eventData.Length)) {
       eventData.Length = videoDuration;
     }
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (currentTime * 1000));
   } else {
     if (!streamStatus) return;
     var currentTime = streamStatus.progress;
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (streamStatus.progress*1000));
   }
   const progressBox = $j("#progressBox");
-  let curWidth = (currentTime / parseFloat(eventData.Length)) * 100;
+  const eventLength = parseFloat(eventData.Length);
+  let curWidth = (eventLength > 0) ? (currentTime / eventLength) * 100 : 0;
   if (curWidth > 100) curWidth = 100;
 
   progressBox.css('width', curWidth + '%');
@@ -1318,7 +1324,7 @@ function progressBarNav() {
     if (x<0) x=0;
     const seekTime = (x / $j('#progressBar').width()) * parseFloat(eventData.Length);
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
     console.log("mouseovered at ", x, seekTime, date.toLocaleTimeString(), "from pageX", e.pageX, "offsetleft", $j(this).offset().left );
 
@@ -1343,7 +1349,7 @@ function progressBarNav() {
 
     const indicator = document.getElementById('indicator');
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
 
     indicator.innerHTML = indicatorText(date, seekTime);
@@ -1594,6 +1600,11 @@ function getStat() {
         break;
       case 'DiskSpace':
         // The page prints a formatted size; the status request answers with bytes.
+        // A new event has no size yet, so leave the cell empty rather than "null on <storage>".
+        if (eventData[key] == null) {
+          tdString = '';
+          break;
+        }
         tdString = escapeHTML(/^\d+$/.test(String(eventData[key])) ? human_filesize(parseInt(eventData[key])) : eventData[key]) + ' on ' + escapeHTML(eventData['Storage']);
         break;
       case 'Path':
@@ -1783,7 +1794,7 @@ function initPage() {
       }
     }
   } // end if videojs or mjpeg stream
-  $j('#currentTimeValue').html(new Date(eventData.StartDateTime).toLocaleTimeString());
+  $j('#currentTimeValue').html(new Date(String(eventData.StartDateTime).replace(' ', 'T')).toLocaleTimeString());
   nearEventsQuery(eventData.Id);
   initialAlarmCues(eventData.Id); //call ajax+renderAlarmCues
   document.querySelectorAll('select[name="rate"]').forEach(function(el) {

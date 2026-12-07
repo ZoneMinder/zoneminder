@@ -569,7 +569,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
           ob_end_clean();
           break;
       case 'raw' :
-          if ( (!isset($values[$key])) or ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) or scalar_values_differ($values[$key], $value) ) {
             $changes[$key] = $key . ' = '.dbEscape($value);
           }
           break;
@@ -589,7 +589,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
         }
         break;
       default :
-          if ( !isset($values[$key]) || ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) || scalar_values_differ($values[$key], $value) ) {
             if ( ! isset($value) || $value == '' ) {
               $changes[$key] = "`$key` = NULL";
             } else {
@@ -1464,12 +1464,10 @@ function coordsToPoints($coords) {
       if ( preg_match('/([\d.]+),([\d.]+)/', $matches[1][$i], $cmatches) ) {
         $points[] = array('x'=>(float)$cmatches[1], 'y'=>(float)$cmatches[2]);
       } else {
-        echo('Bogus coordinates ('.$matches[$i].')');
         return false;
       }
     }
   } else {
-    echo('Bogus coordinate string '.$coords);
     return false;
   }
   return $points;
@@ -1927,20 +1925,75 @@ function detaintPath($path) {
 }
 
 function cache_bust($file) {
-  # Use the last modified timestamp to create a link that gets a different filename
-  # To defeat caching.  Should probably use md5 hash
+  // Use the last modified timestamp to create a link that gets a different filename. To defeat caching.
   $parts = pathinfo($file);
   global $css;
   $dirname = str_replace('/', '_', $parts['dirname']);
-  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($file).'.'.$parts['extension'];
-  if (
-    @symlink(ZM_PATH_WEB.'/'.$file, ZM_DIR_CACHE.'/'.$cacheFile)
-    or
-    file_exists(ZM_DIR_CACHE.'/'.$cacheFile)
-  ) {
+  $srcPath = ZM_PATH_WEB.'/'.$file;
+  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($srcPath).'.'.$parts['extension'];
+  $dstPath = ZM_DIR_CACHE.'/'.$cacheFile;
+
+  if (file_exists($dstPath)) {
+    return 'cache/'.$cacheFile;
+  }
+
+  $ext = strtolower($parts['extension'] ?? '');
+  if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
+    $content = @file_get_contents($srcPath);
+    if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
+      $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
+      $webRoot = realpath(ZM_PATH_WEB);
+      $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix) {
+        $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
+        if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
+          return $matches[0];
+        }
+        $mapClean = strtok($mapRef, '?#');
+        $mapBase = basename($mapClean);
+        $mapSrcPath = realpath(dirname($srcPath).'/'.$mapClean);
+        if (
+          dirname($mapClean) === '.' &&
+          $mapBase !== '' &&
+          $mapSrcPath !== false &&
+          $webPrefix !== false &&
+          strpos($mapSrcPath, $webPrefix) === 0 &&
+          is_file($mapSrcPath)
+        ) {
+          $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
+          if (is_link($mapDstPath) && !file_exists($mapDstPath)) {
+            @unlink($mapDstPath);
+          }
+          if (!file_exists($mapDstPath) && !is_link($mapDstPath)) {
+            @symlink($mapSrcPath, $mapDstPath);
+          }
+          if (is_link($mapDstPath) && @readlink($mapDstPath) === $mapSrcPath) {
+            return $matches[0];
+          }
+        }
+        return '';
+      }, $content);
+
+      if ($stripped !== null && $stripped !== $content) {
+        $tmpFile = @tempnam(ZM_DIR_CACHE, 'cb_');
+        if ($tmpFile !== false) {
+          $written = @file_put_contents($tmpFile, $stripped);
+          if ($written === strlen($stripped) && @chmod($tmpFile, 0644) && @rename($tmpFile, $dstPath)) {
+            return 'cache/'.$cacheFile;
+          }
+          @unlink($tmpFile);
+        }
+      }
+    }
+  }
+
+  if (is_link($dstPath) && !file_exists($dstPath)) {
+    @unlink($dstPath);
+  }
+  if (@symlink($srcPath, $dstPath) or file_exists($dstPath)) {
     return 'cache/'.$cacheFile;
   } else {
-    ZM\Warning('Failed linking '.ZM_PATH_WEB.'/'.$file.' to '.ZM_DIR_CACHE.'/'.$cacheFile);
+    ZM\Warning('Failed linking '.$srcPath.' to '.$dstPath);
   }
   return $file;
 }
@@ -2656,6 +2709,12 @@ function check_datetime($x) {
   return (date('Y-m-d H:i:s', strtotime($x)) == $x);
 }
 
+// A view switched off by an option cannot be the home view, or every login would
+// land on its error page.
+function homeViewDisabled($view) {
+  return ($view == 'map') and !(defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION);
+}
+
 function getHomeView() {
   global $user;
   global $skin;
@@ -2664,7 +2723,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist at '.$path);
       }
@@ -2677,7 +2736,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist at '.$path);
       }

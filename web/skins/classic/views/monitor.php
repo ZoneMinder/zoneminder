@@ -90,6 +90,10 @@ if (isset($_REQUEST['dupId'])) {
   $monitor->Id($mid);
   // Like a new monitor, the copy gets its own colour so the two can be told apart in graphs
   $monitor->WebColour(random_colour());
+  // The RTSP stream name is how a client reaches this monitor. A copy must not
+  // claim the source's name or the server and its authenticator cannot tell the
+  // two apart, so start from the same empty name a new monitor has.
+  $monitor->RTSPStreamName('');
 }
 
 if (ZM_OPT_X10 && empty($x10Monitor)) {
@@ -127,7 +131,7 @@ if ($monitor->AlarmMaxFPS() == '0.00')
   $monitor->AlarmMaxFPS('');
 
 if (!empty($_REQUEST['preset'])) {
-  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
+  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale, ModelId FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
   foreach ($preset ?: array() as $name=>$value) {
     # Does isset handle NULL's?  I don't think this code is correct.
     # Icon: It does, but this means we can't set a null value.
@@ -135,13 +139,34 @@ if (!empty($_REQUEST['preset'])) {
       $monitor->$name($value);
     }
   }
+  # A model belongs to one manufacturer, so a preset that carries a model must
+  # carry that model's manufacturer too.
+  if (!empty($preset['ModelId'])) {
+    $presetModel = ZM\Model::find_one(array('Id'=>$preset['ModelId']));
+    if ($presetModel and $presetModel->ManufacturerId())
+      $monitor->ManufacturerId($presetModel->ManufacturerId());
+  }
 } # end if preset
 
 if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
   $probe = json_decode(base64_decode($_REQUEST['probe']));
   foreach ($probe as $name=>$value) {
     if (isset($value)) {
-      $monitor->$name = urldecode($value);
+      // The probe payload is already decoded. Only the credentials in Path are
+      // deliberately encoded twice (see onvifprobe.php) so that one pass here
+      // leaves them encoded once; the rest of Path and the other fields are
+      // raw. Do not decode the whole payload again.
+      if ($name === 'Path' and is_string($value) and ($authStart = strpos($value, '://')) !== false) {
+        $authStart += 3;
+        $authEnd = null;
+        $auth = extract_auth_values_from_url($value, $authEnd);
+        if (count($auth) === 2 and is_int($authEnd) and $authEnd > $authStart) {
+          $value = substr($value, 0, $authStart)
+            . rawurldecode(substr($value, $authStart, $authEnd - $authStart))
+            . substr($value, $authEnd);
+        }
+      }
+      $monitor->$name = $value;
     }
   }
   if (ZM_HAS_V4L2 && ($monitor->Type() == 'Local')) {
@@ -211,6 +236,15 @@ function methodsWithSaved($methods, $saved) {
   if ($saved !== null && $saved !== '' && !isset($methods[$saved]))
     $methods[$saved] = $saved;
   return $methods;
+}
+
+// A saved blend percentage that the fast-blend list does not offer (10 from the
+// old schema, or any value written through the API) would show the first option
+// and be replaced on the next save, so keep it listed and selected.
+function percentOptionsWithSaved($options, $saved) {
+  if (is_scalar($saved) && $saved !== '' && !array_key_exists((string)$saved, $options))
+    $options[(string)$saved] = $saved.'%';
+  return $options;
 }
 
 if (ZM_HAS_V4L2) {
@@ -592,6 +626,10 @@ switch ($name) {
     if (!$model->ManufacturerId() or !ZM\Manufacturer::find_one(['Id'=>$model->ManufacturerId()])) {
       $model->save(['ManufacturerId'=>$monitor->ManufacturerId()]);
     }
+    # A model that belongs to another manufacturer is not in the list above.
+    # Keep it as an option rather than letting the save drop it.
+    if ($model->Id())
+      $models[$model->Id()] = $model->Name();
   }
   echo htmlSelect('newMonitor[ModelId]', $models, $monitor->ModelId(),
       array('class'=>'chosen', 'data-on-change-this'=>'ModelId_onchange'));
@@ -963,7 +1001,11 @@ $decoders = array(
   'av1_qsv' => 'av1_qsv',
   'av1_cuvid' => 'av1_cuvid',
 );
-echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
+// Keep a stored decoder the list does not offer selectable, so a save does not replace it with Auto.
+$decoder = $monitor->Decoder();
+if (is_scalar($decoder) and (string)$decoder !== '' and !isset($decoders[(string)$decoder]))
+  $decoders[(string)$decoder] = (string)$decoder;
+echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
 ?>
             </li>
           <li class="DecoderHWAccelName">
@@ -1140,11 +1182,11 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
 ?>
               <li class="RefBlendPerc">
                 <label><?php echo translate('RefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[RefBlendPerc]', $fastblendopts, $monitor->RefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[RefBlendPerc]', percentOptionsWithSaved($fastblendopts, $monitor->RefBlendPerc()), $monitor->RefBlendPerc()); ?>
               </li>
               <li class="AlarmRefBlendPerc">
                 <label><?php echo translate('AlarmRefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', $fastblendopts_alarm, $monitor->AlarmRefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', percentOptionsWithSaved($fastblendopts_alarm, $monitor->AlarmRefBlendPerc()), $monitor->AlarmRefBlendPerc()); ?>
               </li>
           <?php
         } else {
@@ -1296,7 +1338,11 @@ $videowriter_codecs = array(
   'vp9' => 'vp9',
   'av1' => 'av1',
 );
-echo htmlSelect('newMonitor[OutputCodecName]', $videowriter_codecs, $monitor->OutputCodecName());
+// Keep a stored codec the list does not offer selectable, so a save does not replace it with Auto.
+$outputCodecName = $monitor->OutputCodecName();
+if (is_scalar($outputCodecName) and (string)$outputCodecName !== '' and !isset($videowriter_codecs[(string)$outputCodecName]))
+  $videowriter_codecs[(string)$outputCodecName] = (string)$outputCodecName;
+echo htmlSelect('newMonitor[OutputCodecName]', $videowriter_codecs, $outputCodecName);
 ?>
             </li>
             <li class="Encoder">
@@ -1324,7 +1370,11 @@ $videowriter_encoders = array(
   'av1_vaapi' => 'av1_vaapi',
   'av1_nvenc' => 'av1_nvenc'
 );
-echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $monitor->Encoder(), ['id'=>'ZmEncoder']);
+// Keep a stored encoder the list does not offer selectable, so a save does not replace it with Auto.
+$encoder = $monitor->Encoder();
+if (is_scalar($encoder) and (string)$encoder !== '' and !isset($videowriter_encoders[(string)$encoder]))
+  $videowriter_encoders[(string)$encoder] = (string)$encoder;
+echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $encoder, ['id'=>'ZmEncoder']);
 ?>
             </li>
             <li class="EncoderTemplate" id="EncoderTemplateRow">
@@ -1553,7 +1603,7 @@ $codecs = array(
   $ratio_factor = $monitor->ViewWidth() ? $monitor->ViewHeight() / $monitor->ViewWidth() : 1;
   $options['width'] = ZM_WEB_LIST_THUMB_WIDTH;
   $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
-  $options['scale'] = $monitor->ViewWidth() ? intval(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth()) : 100;
+  $options['scale'] = $monitor->ViewWidth() ? max(1, (int)round(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth())) : 100;
   $options['mode'] = 'jpeg';
   $options['frames'] = 1;
 

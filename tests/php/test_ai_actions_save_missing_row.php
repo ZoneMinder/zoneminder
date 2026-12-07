@@ -25,7 +25,9 @@ function getFormChanges($old, $new, &$types) { return array("Name='COCO'"); }
 function dbFetchOne($sql, $col = NULL, $args = array()) {
   if ($col == 'NextIndex') return 7;
   if ($col == 'ClassName') return false;
-  return $GLOBALS['row_exists'] ? array('Id' => 5, 'Name' => 'old') : false;
+  if ($col == 'Taken') return false;
+  return $GLOBALS['row_exists'] ? array('Id' => 5, 'Name' => 'old', 'NumClasses' => 1,
+    'ClassName' => 'old', 'ClassIndex' => 0) : false;
 }
 function validCardinal($v) { return is_scalar($v) ? (int)$v : 0; }
 function daemonCheck() { return false; }
@@ -66,18 +68,18 @@ function run_action($file, $request, $row_exists) {
 }
 
 $cases = array(
-  array('ai_dataset.php', 'newDataset', 'ai_datasets'),
-  array('ai_class.php',   'newClass',   'ai_classes'),
-  array('ai_model.php',   'newModel',   'ai_models'),
+  array('ai_dataset.php', 'newDataset', 'ai_datasets', array('NumClasses' => '1')),
+  array('ai_class.php',   'newClass',   'ai_classes',   array('DatasetId' => '1', 'ClassName' => 'person', 'ClassIndex' => '0')),
+  array('ai_model.php',   'newModel',   'ai_models',    array()),
 );
 
 foreach ($cases as $case) {
-  list($file, $key, $tab) = $case;
+  list($file, $key, $tab, $required) = $case;
   $redirect_to = '?view=options&tab='.$tab;
   echo "$file\n";
 
   echo "  id of a row that no longer exists:\n";
-  $s = run_action($file, array('id' => '5', $key => array('Name' => 'COCO')), false);
+  $s = run_action($file, array('id' => '5', $key => $required + array('Name' => 'COCO')), false);
   check('reports that the row was not found', strpos($s['error_message'], 'not found') !== false);
   check('runs no write', count($s['queries']) == 0);
   check('does not redirect', $s['redirect'] === null);
@@ -95,7 +97,7 @@ foreach ($cases as $case) {
 
   echo "  no id, empty id or id 0 add a new row:\n";
   foreach (array('absent' => array(), 'empty' => array('id' => ''), 'zero' => array('id' => '0')) as $name => $extra) {
-    $s = run_action($file, $extra + array($key => array('Name' => 'COCO')), false);
+    $s = run_action($file, $extra + array($key => $required + array('Name' => 'COCO')), false);
     check("$name: no error message", $s['error_message'] === '');
     check("$name: runs one INSERT", count($s['queries']) == 1 && strpos($s['queries'][0], 'INSERT') === 0);
     check("$name: redirects to $redirect_to", $s['redirect'] === $redirect_to);

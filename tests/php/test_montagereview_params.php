@@ -27,7 +27,7 @@ function check($label, $ok, $detail = '') {
 }
 
 $source = file_get_contents(__DIR__.'/../../web/skins/classic/views/montagereview.php');
-$start = strpos($source, "if (isset(\$_REQUEST['current'])) {");
+$start = strpos($source, '// A real date and time:');
 $end = strpos($source, "\$filter = null;\nif (isset(\$_REQUEST['filter']))");
 if ($start === false || $end === false) {
   echo "  FAIL could not find the parameter block\n";
@@ -63,6 +63,14 @@ check('maxTime alone still gets a minTime', !empty($v['minTime']));
 list($v, $w) = run_block($block, array('current' => 'not a time'));
 check('unparsable current= does not start in 1970', strtotime($v['minTime']) > strtotime('2000-01-01'),
   'minTime='.$v['minTime']);
+
+list($v, $w) = run_block($block, array('current' => '2026-02-31 12:00:00'));
+check('an impossible current= day is ignored, not rolled into March', strpos($v['minTime'], '2026-03') === false,
+  'minTime='.$v['minTime']);
+
+list($v, $w) = run_block($block, array('minTime' => '2026-02-30 10:00:00', 'maxTime' => '2026-02-31 11:00:00'));
+check('impossible minTime and maxTime days are ignored', strpos($v['minTime'], '2026-03') === false and strpos($v['maxTime'], '2026-03') === false,
+  'minTime='.$v['minTime'].' maxTime='.$v['maxTime']);
 
 list($v, $w) = run_block($block, array('current' => '2026-01-01 12:00:00'));
 check('current= centres the window', $v['minTime'] === '2026-01-01 11:30:00' && $v['maxTime'] === '2026-01-01 12:30:00');

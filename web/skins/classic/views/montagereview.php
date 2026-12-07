@@ -91,11 +91,18 @@ if ( isset($_REQUEST['live']) && ($_REQUEST['live'] != '0') )
 
 // The default (nothing at all specified) is for 1 hour so we do not read the whole database
 
+// A real date and time: not unparsable (false, which would put a window around 1970) and not an
+// impossible day such as 31 February, which strtotime() rolls into the next month.
+$validRequestTime = function($time) {
+  if (!is_string($time) or strtotime($time) === false) return false;
+  $parsed = date_parse($time);
+  return $parsed and !$parsed['error_count'] and !$parsed['warning_count'];
+};
+
 if (isset($_REQUEST['current'])) {
   $defaultCurrentTime = validHtmlStr($_REQUEST['current']);
   $defaultCurrentTimeSecs = strtotime($defaultCurrentTime);
-  // An unparsable time is false, which would put the window around 1970
-  if ($defaultCurrentTimeSecs === false) unset($defaultCurrentTimeSecs);
+  if (!$validRequestTime($_REQUEST['current'])) unset($defaultCurrentTimeSecs);
 }
 
 // Range precedence: deprecated minTime/maxTime URL params (kept for old bookmarks)
@@ -118,10 +125,10 @@ if ( !isset($_REQUEST['minTime']) && !isset($_REQUEST['maxTime']) ) {
       ? validHtmlStr($_COOKIE['zmFilter_StartDateTime']) : date('Y-m-d H:i:s', $time - 3600);
   }
 } else {
-  if (isset($_REQUEST['minTime']))
+  if (isset($_REQUEST['minTime']) and $validRequestTime($_REQUEST['minTime']))
     $minTime = validHtmlStr($_REQUEST['minTime']);
 
-  if (isset($_REQUEST['maxTime']))
+  if (isset($_REQUEST['maxTime']) and $validRequestTime($_REQUEST['maxTime']))
     $maxTime = validHtmlStr($_REQUEST['maxTime']);
 
   // Only one end given: derive the other as the no-parameter default does

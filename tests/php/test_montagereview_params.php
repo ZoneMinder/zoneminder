@@ -27,7 +27,7 @@ function check($label, $ok, $detail = '') {
 }
 
 $source = file_get_contents(__DIR__.'/../../web/skins/classic/views/montagereview.php');
-$start = strpos($source, '// A real date and time:');
+$start = strpos($source, '// The default (nothing at all specified) is for 1 hour');
 $end = strpos($source, "\$filter = null;\nif (isset(\$_REQUEST['filter']))");
 if ($start === false || $end === false) {
   echo "  FAIL could not find the parameter block\n";
@@ -70,8 +70,10 @@ check('an impossible current= day is ignored, not rolled into March', strpos($v[
   'minTime='.$v['minTime']);
 
 list($v, $w) = run_block($block, array('minTime' => '2026-02-30 10:00:00', 'maxTime' => '2026-02-31 11:00:00'));
-check('impossible minTime and maxTime days are ignored', strpos($v['minTime'], '2026-03') === false and strpos($v['maxTime'], '2026-03') === false,
-  'minTime='.$v['minTime'].' maxTime='.$v['maxTime']);
+check('impossible minTime and maxTime days are ignored for the last hour',
+  ($v['minTime'] ?? null) !== '2026-02-30 10:00:00' && isset($v['maxTime']) && strtotime($v['maxTime']) > time() - 60
+    && strtotime($v['minTime']) > time() - 7200,
+  'minTime='.($v['minTime'] ?? 'unset').' maxTime='.($v['maxTime'] ?? 'unset'));
 
 list($v, $w) = run_block($block, array('minTime' => '2026-02-30 10:00:00', 'maxTime' => 'not a time'));
 check('with both bounds rejected raises no warning', count($w) == 0, implode('; ', $w));

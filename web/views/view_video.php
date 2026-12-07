@@ -156,7 +156,7 @@ $length = $end - $begin + 1;
 if ($length < 0) $length = 0;
 
 $path_info = pathinfo($path ? $path : (($Event) ? $Event->DefaultVideo() : ''));
-header('Content-type: video/'.$path_info['extension']);
+header('Content-type: '.videoMimeType($path_info['extension'] ?? ''));
 header('Accept-Ranges: bytes');
 header('Content-Length: '.$length);
 # This is so that Save Image As give a useful filename

@@ -99,6 +99,24 @@ function outputVideoStream($id, $src, $width, $height, $format, $title='') {
   echo getVideoStreamHTML($id, $src, $width, $height, $format, $title);
 }
 
+// The media type of a video container or file extension. The short name is not the type:
+// "video/mkv", "video/wmv" and "video/3gp" are not media types.
+function videoMimeType($format) {
+  $types = array(
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  $format = strtolower((string)$format);
+  return isset($types[$format]) ? $types[$format] : 'video/'.$format;
+}
+
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   $html = '';
   $width = validInt($width);
@@ -108,31 +126,7 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   if ( file_exists($src) ) {
     $mimeType = getMimeType($src);
   } else {
-    switch( $format ) {
-      case 'asf' :
-        $mimeType = 'video/x-ms-asf';
-        break;
-      case 'avi' :
-      case 'wmv' :
-        $mimeType = 'video/x-msvideo';
-        break;
-      case 'mov' :
-        $mimeType = 'video/quicktime';
-        break;
-      case 'mpg' :
-      case 'mpeg' :
-        $mimeType = 'video/mpeg';
-        break;
-      case 'swf' :
-        $mimeType = 'application/x-shockwave-flash';
-        break;
-      case '3gp' :
-        $mimeType = 'video/3gpp';
-        break;
-      default :
-        $mimeType = 'video/'.$format;
-        break;
-    }
+    $mimeType = videoMimeType($format);
   }
   if ( !$mimeType || ($mimeType == 'application/octet-stream') )
     $mimeType = 'video/'.$format;

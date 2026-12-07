@@ -1278,89 +1278,38 @@ function firstSet() {
 function linesIntersect($line1, $line2) {
   global $debug;
 
-  $min_x1 = min($line1[0]['x'], $line1[1]['x']);
-  $max_x1 = max($line1[0]['x'], $line1[1]['x']);
-  $min_x2 = min($line2[0]['x'], $line2[1]['x']);
-  $max_x2 = max($line2[0]['x'], $line2[1]['x']);
-  $min_y1 = min($line1[0]['y'], $line1[1]['y']);
-  $max_y1 = max($line1[0]['y'], $line1[1]['y']);
-  $min_y2 = min($line2[0]['y'], $line2[1]['y']);
-  $max_y2 = max($line2[0]['y'], $line2[1]['y']);
+  // Same orientation test as the zone editor's segmentsIntersect(), so the
+  // browser and the server agree about a shape. Slope and intercept maths
+  // broke on vertical edges and at endpoints.
+  $orientation = function($p, $q, $r) {
+    return ($q['x'] - $p['x']) * ($r['y'] - $p['y']) - ($q['y'] - $p['y']) * ($r['x'] - $p['x']);
+  };
+  $within = function($p, $q, $r) {
+    return min($p['x'], $q['x']) <= $r['x'] && $r['x'] <= max($p['x'], $q['x']) &&
+      min($p['y'], $q['y']) <= $r['y'] && $r['y'] <= max($p['y'], $q['y']);
+  };
 
-  // Checking if bounding boxes intersect
-  if ( $max_x1 < $min_x2 || $max_x2 < $min_x1 ||$max_y1 < $min_y2 || $max_y2 < $min_y1 ) {
-    if ( $debug ) echo 'Not intersecting, out of bounds<br>';
-    return false;
+  $a = $line1[0];
+  $b = $line1[1];
+  $c = $line2[0];
+  $d = $line2[1];
+
+  $d1 = $orientation($c, $d, $a);
+  $d2 = $orientation($c, $d, $b);
+  $d3 = $orientation($a, $b, $c);
+  $d4 = $orientation($a, $b, $d);
+
+  if ( (($d1 > 0 && $d2 < 0) || ($d1 < 0 && $d2 > 0)) &&
+       (($d3 > 0 && $d4 < 0) || ($d3 < 0 && $d4 > 0)) ) {
+    if ( $debug ) echo "Intersecting<br>";
+    return true;
   }
-
-  $dx1 = $line1[1]['x'] - $line1[0]['x'];
-  $dy1 = $line1[1]['y'] - $line1[0]['y'];
-  $dx2 = $line2[1]['x'] - $line2[0]['x'];
-  $dy2 = $line2[1]['y'] - $line2[0]['y'];
-
-  if ( $dx1 ) {
-    $m1 = $dy1/$dx1;
-    $b1 = $line1[0]['y'] - ($m1 * $line1[0]['x']);
-  } else {
-    $b1 = $line1[0]['y'];
+  if ( ($d1 == 0 && $within($c, $d, $a)) || ($d2 == 0 && $within($c, $d, $b)) ||
+       ($d3 == 0 && $within($a, $b, $c)) || ($d4 == 0 && $within($a, $b, $d)) ) {
+    if ( $debug ) echo "Intersecting, touching<br>";
+    return true;
   }
-  if ( $dx2 ) {
-    $m2 = $dy2/$dx2;
-    $b2 = $line2[0]['y'] - ($m2 * $line2[0]['x']);
-  } else {
-    $b2 = $line2[0]['y'];
-  }
-
-  if ( $dx1 && $dx2 ) { // Both not vertical
-    if ( $m1 != $m2 ) { // Not parallel or colinear
-      $x = ( $b2 - $b1 ) / ( $m1 - $m2 );
-
-      if ( $x >= $min_x1 && $x <= $max_x1 && $x >= $min_x2 && $x <= $max_x2 ) {
-        if ( $debug ) echo "Intersecting, at x $x<br>";
-        return true;
-      } else {
-        if ( $debug ) echo "Not intersecting, out of range at x $x<br>";
-        return false;
-      }
-    } elseif ( $b1 == $b2 ) {
-      // Colinear, must overlap due to box check, intersect?
-      if ( $debug ) echo 'Intersecting, colinear<br>';
-      return true;
-    } else {
-      // Parallel
-      if ( $debug ) echo 'Not intersecting, parallel<br>';
-      return false;
-    }
-  } elseif ( !$dx1 ) { // Line 1 is vertical
-    $y = ( $m2 * $line1[0]['x'] ) * $b2;
-    if ( $y >= $min_y1 && $y <= $max_y1 ) {
-      if ( $debug ) echo "Intersecting, at y $y<br>";
-      return true;
-    } else {
-      if ( $debug ) echo "Not intersecting, out of range at y $y<br>";
-      return false;
-    }
-  } elseif ( !$dx2 ) { // Line 2 is vertical
-    $y = ( $m1 * $line2[0]['x'] ) * $b1;
-    if ( $y >= $min_y2 && $y <= $max_y2 ) {
-      if ( $debug ) echo "Intersecting, at y $y<br>";
-      return true;
-    } else {
-      if ( $debug ) echo "Not intersecting, out of range at y $y<br>";
-      return false;
-    }
-  } else { // Both lines are vertical
-    if ( $line1[0]['x'] == $line2[0]['x'] ) {
-      // Colinear, must overlap due to box check, intersect?
-      if ( $debug ) echo 'Intersecting, vertical, colinear<br>';
-      return true;
-    } else {
-      // Parallel
-      if ( $debug ) echo 'Not intersecting, vertical, parallel<br>';
-      return false;
-    }
-  }
-  if ( $debug ) echo 'Whoops, unexpected scenario<br>';
+  if ( $debug ) echo 'Not intersecting<br>';
   return false;
 }
 

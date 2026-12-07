@@ -1196,8 +1196,9 @@ void ONVIF::parse_onvif_options() {
 
   for (const std::string &option : Split(parent->onvif_options, ',')) {
     // Bare flag has no '=' so PairSplit would drop it; handle it before splitting.
-    if (option == "closes_event") { closes_event = true; continue; }
-    auto [key, value] = PairSplit(option, '=');
+    const std::string trimmed = TrimSpaces(option);
+    if (trimmed == "closes_event") { closes_event = true; continue; }
+    auto [key, value] = PairSplit(trimmed, '=');
     // "pull_timeout=5, subscription_timeout=120" must not lose the second option
     key = TrimSpaces(key);
     value = TrimSpaces(value);

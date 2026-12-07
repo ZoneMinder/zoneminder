@@ -85,7 +85,8 @@ if (count($user->unviewableMonitorIds())) {
   $viewableMonitorIds = $user->viewableMonitorIds();
   $monJoinSql = ' AND M.Id IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
 }
-$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId'.$monJoinSql.') WHERE';
+// Events of deleted monitors are left out, as in the events list and the download dialog.
+$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId AND M.Deleted = false'.$monJoinSql.') WHERE';
 $eventsValues = array();
 if (isset($_REQUEST['filter']) and !is_array($_REQUEST['filter'])) unset($_REQUEST['filter']);
 $filterQuery = '';

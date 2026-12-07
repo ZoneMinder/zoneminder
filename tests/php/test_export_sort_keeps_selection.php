@@ -97,10 +97,14 @@ check('filter: where is wrapped', strpos($sql, 'WHERE ( Name = 1)') !== false, t
 // WHERE assembly
 list($sql) = run($block, $headerCode, array('view'=>'export'), $all);
 check('no restriction: everything', strpos($sql, 'WHERE 1 ORDER BY') !== false, true);
+// Events of deleted monitors are not listed or exported, as in the events list and download dialog
+check('no restriction: events of deleted monitors are left out', strpos($sql, 'on (M.Id = E.MonitorId AND M.Deleted = false) WHERE') !== false, true);
+list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $all, ' Name = 1');
+check('filter: events of deleted monitors are left out', strpos($sql, 'M.Deleted = false) WHERE ( Name = 1)') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $restricted, ' Name = 1');
-check('restricted + filter: restriction in the join, filter in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE ( Name = 1) ORDER BY') !== false, true);
+check('restricted + filter: restriction in the join, filter in the WHERE', strpos($sql, 'E.MonitorId AND M.Deleted = false AND M.Id IN (1,2)) WHERE ( Name = 1) ORDER BY') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5')), $restricted);
-check('restricted + eids: restriction in the join, eids in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE E.Id IN (?)') !== false, true);
+check('restricted + eids: restriction in the join, eids in the WHERE', strpos($sql, 'E.MonitorId AND M.Deleted = false AND M.Id IN (1,2)) WHERE E.Id IN (?)') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export'), $none);
 check('no viewable monitor matches nothing', strpos($sql, 'M.Id IN (0)') !== false and !preg_match('/IN\s*\(\s*\)/', $sql), true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $all, '');

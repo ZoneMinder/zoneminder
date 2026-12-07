@@ -212,7 +212,7 @@ function joinAndWhere($r) {
   $w = strpos($sql, ' WHERE ');
   return array(substr($sql, 0, $w), trim(substr($sql, $w + 7, strpos($sql, ' ORDER BY') - $w - 7)));
 }
-$joinFor = function($ids) { return 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId AND M.Id IN ('.$ids.'))'; };
+$joinFor = function($ids) { return 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId AND M.Deleted = false AND M.Id IN ('.$ids.'))'; };
 $cases = array(
   'eid 5' => array(array('eid' => '5'), 'E.Id=?', array('5')),
   'eids 5 and 9' => array(array('eids' => array('5', '9')), 'E.Id IN (?,?)', array('5', '9')),

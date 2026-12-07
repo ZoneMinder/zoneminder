@@ -214,6 +214,9 @@ std::string UrlWithCredentials(const std::string &url, const std::string &user, 
 std::string Go2RTCApiEndpoint(std::string path);
 std::string UriDecode(const std::string &encoded);
 
+// Parses a whole decimal number in [0, max]. Anything else returns false and leaves result untouched.
+bool ParseUint(const char *value, unsigned int max, unsigned int &result);
+
 class QueryParameter {
  public:
   explicit QueryParameter(std::string name) : name_(std::move(name)) {}

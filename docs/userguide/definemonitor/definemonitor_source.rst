@@ -99,7 +99,7 @@ Some Reolink cameras, the ones sold with an NVR kit among them, have no RTSP, ON
 
 Setup, once per server:
 
-#. Install neolink and the GStreamer plugins it needs (base, good, bad and the RTSP server library).
+#. Install neolink and the GStreamer plugins it needs (base, good, bad and the RTSP server library). Which neolink is covered below.
 #. Restart ZoneMinder. It looks for neolink at ``ZM_PATH_NEOLINK`` each time it starts. That is where neolink was when ZoneMinder was built, or ``/usr/bin/neolink``; ``/etc/zm/conf.d/01-system-paths.conf`` shows the value. If yours is somewhere else, set it in a file of your own under ``/etc/zm/conf.d/``, for example ``ZM_PATH_NEOLINK=/usr/local/bin/neolink``.
 
 Then add a monitor with Source Type ``FFmpeg`` and:
@@ -114,10 +114,20 @@ Each neolink listens on the loopback address only, on ``ZM_NEOLINK_PORT`` (defau
 
 Without an executable file at ``ZM_PATH_NEOLINK`` the feature is off: no neolink is started, nothing listens on those ports, and a monitor with a ``neolink://`` path does not capture and logs that neolink is needed. The monitor keeps retrying, as for any camera that is away, and captures after neolink is installed and ZoneMinder restarted. Setting ``ZM_PATH_NEOLINK=`` (empty) turns it off where neolink is installed.
 
+Which neolink to install:
+
+ZoneMinder runs whatever program is at ``ZM_PATH_NEOLINK`` and does not depend on a particular build. There are several, and they differ in ways that matter here:
+
+- The original, `QuantumEntangledAndy/neolink <https://github.com/QuantumEntangledAndy/neolink>`__, at 0.6.3 and on its master branch (unchanged since January 2025). It fails to play some sub streams (the client gets ``503 Service Unavailable``), and a second RTSP client of a camera freezes the first. ZoneMinder is that second client whenever a Secondary Path, go2rtc or RTSP2Web reads the same camera, and its capture then stops without an error.
+- `neolink-hub <https://github.com/calebdame/neolink-hub>`__, a fork of it. It fixes both, hands one camera stream to any number of clients, and has tests for its RTSP server.
+
+neolink-hub is the recommended one, and the one this feature was developed with (commit ``94c3b56``, December 2026). With a Reolink B1200 from an NVR kit, 30 of 30 extra plays worked next to a long-running reader on the sub stream and on the main stream, and its memory stayed level over seven minutes. Not tested: days of uptime, a camera reboot, other camera models.
+
+Treat that as a starting point and check the build you choose against your own cameras before you rely on it: both streams, a second viewer while ZoneMinder records, and a day or more of recording. If you stay on the original, use ``/main`` only and no Secondary Path, go2rtc or RTSP2Web on these monitors.
+
 Limits:
 
 - Video and audio only. PTZ, motion events and two-way audio are not carried.
-- neolink 0.6.3 and its master branch up to January 2025 fail to play some sub streams (the client gets ``503 Service Unavailable``). Use ``/main``, or a neolink build with that fixed.
 - On a multi-server installation, neolink runs on the server the monitor is assigned to.
 - go2rtc, RTSP2Web and Janus are given the loopback address, so they reach these monitors only when they run on the same host as ZoneMinder. Each is one more client of that monitor's neolink.
 - The monitor's Username and Password are the camera's Baichuan login. A Secondary Path that is not ``neolink://`` gets no credentials from them; put its login in that path.

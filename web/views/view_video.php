@@ -31,7 +31,12 @@ if ( !canView('Events') ) {
 }
 
 # in index.php we do ob_end_start but there can be no output before view_video and we often don't have enough ram to buffer the content.
-ob_end_clean();
+# Clear every level: a buffered handler or zlib.output_compression can leave more than one open.
+while (ob_get_level()) {
+  ob_end_clean();
+}
+# A large recording can take longer than the default max_execution_time.
+set_time_limit(0);
 require_once('includes/Event.php');
 require_once('includes/HttpRange.php');
 

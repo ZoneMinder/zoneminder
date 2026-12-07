@@ -319,6 +319,26 @@ class TagsController extends AppController {
     ));
   } # end tagEventLinks
 
+  # Throw unless every event carrying the tag is on a monitor the user may view.
+  # Renaming or deleting a tag changes what those events show, as
+  # web/ajax/tags.php renametag and deletetag require.
+  protected function requireTagEventsView($tagId) {
+    global $user;
+    # With authentication off there is no user, and the global permission
+    # checks above treat that as unrestricted.
+    if ( !$user ) return;
+    $monitorIds = dbFetchAll(
+      'SELECT DISTINCT E.MonitorId FROM Events_Tags AS ET INNER JOIN Events AS E ON E.Id = ET.EventId WHERE ET.TagId = ?',
+      'MonitorId',
+      array($tagId)
+    );
+    foreach ( $monitorIds as $monitorId ) {
+      if ( !visibleMonitor($monitorId) ) {
+        throw new UnauthorizedException(__('Insufficient Privileges'));
+      }
+    }
+  }
+
 /**
  * edit method
  *
@@ -340,6 +360,12 @@ class TagsController extends AppController {
       if ( !$canEdit ) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
+      }
+      # A tag name is shared with every event that carries the tag, so do not let
+      # a rename reach events on monitors this user cannot see. An event list
+      # edit below already preserves those links.
+      if ( $this->requestField('Tag', 'Name') !== null ) {
+        $this->requireTagEventsView($id);
       }
       $this->pinRequestId($this->Tag, $id);
       $eventIds = $this->requestAssociatedIds('Tag', 'Event', true);
@@ -385,8 +411,17 @@ class TagsController extends AppController {
       return;
     }
 
+    # Deleting the tag removes it from every event that carries it, including
+    # events on monitors this user cannot see.
+    $this->requireTagEventsView($id);
+
     # Events_Tags has no Id column, so Cake cannot clear the links itself.
     $this->Tag->unbindModel(array('hasAndBelongsToMany' => array('Event')), false);
+    # Filters.AutoTagId has no foreign key, so a filter using the tag would be left
+    # pointing at a row that no longer exists.
+    if ( dbFetchOne('SELECT Id FROM Filters WHERE AutoTag = 1 AND AutoTagId = ? LIMIT 1', 'Id', array($id)) ) {
+      throw new BadRequestException(__('The tag is used by a filter and cannot be deleted'));
+    }
 		if ( $this->Tag->delete() ) {
       dbQuery('DELETE FROM `Events_Tags` WHERE `TagId`=?', array($id));
       $this->set(array(

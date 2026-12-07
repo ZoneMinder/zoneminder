@@ -84,6 +84,8 @@ function dbFetchAll($sql, $col = false, $params = null) {
   }
   return array();
 }
+// delete() refuses a tag a filter uses (#8834); no filter uses these tags.
+function dbFetchOne($sql, $col = false, $params = null) { return false; }
 function dbQuery($sql, $params = null, $debug = false) { $GLOBALS['queries'][] = array($sql, $params); return true; }
 function visibleMonitor($mid) {
   return isset($GLOBALS['visibleMonitors'][$mid]) && $GLOBALS['visibleMonitors'][$mid];

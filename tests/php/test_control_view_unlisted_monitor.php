@@ -22,6 +22,7 @@ class ControlViewFakeMonitor {
   private $id;
   public function __construct($id) { $this->id = (int)$id; }
   public function Id() { return $this->id; }
+  public function Deleted() { return false; }
   public function Name() { return 'Monitor '.$this->id; }
   public function Control() { return $this->id ? new ControlViewFakeControl() : null; }
 }

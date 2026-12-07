@@ -258,6 +258,8 @@ void process_configfile(char const *configFile) {
       staticConfig.PATH_MAP = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_PATH_SOCKS") == 0 )
       staticConfig.PATH_SOCKS = std::string(val_ptr);
+    else if ( strcasecmp(name_ptr, "ZM_PATH_NEOLINK") == 0 )
+      staticConfig.PATH_NEOLINK = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_PATH_LOGS") == 0 )
       staticConfig.PATH_LOGS = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_PATH_SWAP") == 0 )

@@ -727,6 +727,56 @@ TEST_CASE("UrlHost") {
   REQUIRE(UrlHost("") == "");
 }
 
+TEST_CASE("IsNeolinkUrl") {
+  REQUIRE(IsNeolinkUrl("neolink://192.168.1.60"));
+  REQUIRE(IsNeolinkUrl("NEOLINK://cam"));
+  REQUIRE_FALSE(IsNeolinkUrl("rtsp://192.168.1.60/neolink://x"));
+  REQUIRE_FALSE(IsNeolinkUrl("neolink:/cam"));
+  REQUIRE_FALSE(IsNeolinkUrl(""));
+}
+
+TEST_CASE("NeolinkHelperUrl: the neolink RTSP url for a neolink:// path") {
+  // Defaults: port 9000, channel 0, the main stream.
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60/", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60/main", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60:9001/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9001_0/subStream");
+  REQUIRE(NeolinkHelperUrl("neolink://nvr.example.com/extern?channel=3", 9554) == "rtsp://127.0.0.1:9554/nvr.example.com_9000_3/externStream");
+  REQUIRE(NeolinkHelperUrl("Neolink://Cam-1.LAN?channel=0", 8654) == "rtsp://127.0.0.1:8654/cam-1.lan_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]:9000/sub", 8654) == "rtsp://127.0.0.1:8654/fd00__5_9000_0/subStream");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]", 8654) == "rtsp://127.0.0.1:8654/fd00__5_9000_0/mainStream");
+}
+
+TEST_CASE("NeolinkHelperUrl: credentials never reach the RTSP url") {
+  REQUIRE(NeolinkHelperUrl("neolink://admin:secret@192.168.1.60/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/subStream");
+  // A raw '@' and '/' in the password.
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p@ss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://admin@cam", 8654) == "rtsp://127.0.0.1:8654/cam_9000_0/mainStream");
+}
+
+TEST_CASE("NeolinkHelperUrl: anything else is refused") {
+  REQUIRE(NeolinkHelperUrl("rtsp://192.168.1.60/main", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam", 0) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam", 65536) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:0", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:70000", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:90a0", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam/other", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam/main/extra", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=256", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=-1", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=1&x=2", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?stream=sub", 8654) == "");
+  // The host goes into a config file and an RTSP path: no quotes, slashes or spaces.
+  REQUIRE(NeolinkHelperUrl("neolink://ca\"m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://ca m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://ca_m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]9000", 8654) == "");
+}
+
 TEST_CASE("Utf8Sanitize") {
   REQUIRE(Utf8Sanitize(std::string("")) == std::string(""));
   REQUIRE(Utf8Sanitize(std::string("abc")) == std::string("abc"));

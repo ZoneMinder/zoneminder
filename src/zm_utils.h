@@ -204,6 +204,17 @@ std::string request_for_log(const std::string &request);
 // authorization are replaced with "<not logged>".
 std::string options_for_log(const std::string &options);
 
+// A monitor path for a Reolink camera that speaks only the vendor's Baichuan
+// protocol (TCP 9000) and has no RTSP or ONVIF:
+//   neolink://[user[:pass]@]host[:port][/main|/sub|/extern][?channel=N]
+// zmneolink.pl runs a neolink for each such monitor, which serves the camera
+// as RTSP on 127.0.0.1:helper_port (ZM_NEOLINK_PORT plus the monitor's Id).
+// NeolinkHelperUrl() gives that RTSP url,
+// or "" when url is not a valid neolink:// path or helper_port is not a port.
+// The camera name in it must match camera_name() in ZoneMinder::Neolink.
+bool IsNeolinkUrl(const std::string &url);
+std::string NeolinkHelperUrl(const std::string &url, int helper_port);
+
 std::string UriEncode(const std::string &value);
 // url with user:pass@ inserted after its scheme://, as stored (not encoded: a
 // value already percent-encoded by the operator must reach the camera as is). A url without a scheme is taken to be RTSP. Any scheme is

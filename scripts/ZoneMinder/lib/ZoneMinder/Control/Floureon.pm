@@ -54,6 +54,24 @@ use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
  
 use Time::HiRes qw( usleep );
+
+use URI::Escape qw( uri_escape_utf8 );
+
+# Encode the credential values of a "user=xxx&pwd=yyy" ControlDevice for the query
+# string, leaving %XX sequences alone because existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
+sub controlDeviceQuery {
+  my $self = shift;
+  my $device = $self->{Monitor}->{ControlDevice} // '';
+  $device =~ s{(^|&)(user|usr|pwd)=([^&]*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+  return $device;
+}
+
  
 our $stop_command;
  
@@ -85,7 +103,7 @@ sub sendCmd
 	my $result = undef;
 	printMsg( $cmd, "Tx" );
  
-	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->{Monitor}->{ControlDevice});
+	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->controlDeviceQuery());
 	print ("Sending $req\n");
 	my $res = $self->{ua}->request($req);
 	if ( $res->is_success )

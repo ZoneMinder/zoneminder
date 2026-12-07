@@ -49,10 +49,16 @@ class AnalysisFeed : public SecondaryStreamSink {
  public:
   struct Options {
     size_t queue_limit = 8;                  // packets waiting to decode
-    size_t ring_frames = 25;                 // decoded frames kept
+    // The ring keeps the newest ring_frames frames and none older than
+    // ring_age, whichever is fewer: 25 frames are 2 s of a 12 fps stream and
+    // 0.8 s of a 30 fps one.
+    size_t ring_frames = 25;
     std::chrono::milliseconds ring_age = std::chrono::seconds(2);
     int healthy_after = 5;                   // consecutive frames before use
-    std::chrono::milliseconds stale_after = std::chrono::seconds(5);
+    // No frame for this long and analysis goes back to the main stream. It
+    // has to outlast the wait for a keyframe after a dropped backlog, or a
+    // slow decode would flip analysis between the streams.
+    std::chrono::milliseconds stale_after = std::chrono::seconds(3);
     std::chrono::milliseconds lease = std::chrono::seconds(10);
     std::chrono::milliseconds never_healthy_warning = std::chrono::seconds(30);
     unsigned int min_size = 64;              // smallest usable width or height

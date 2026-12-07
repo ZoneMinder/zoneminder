@@ -125,9 +125,9 @@
     });
     $j('#encoderFilter').on('change', function() {
       const enc = $j(this).val();
-      $j('#contentTable tbody tr').each(function() {
-        $j(this).toggle(!enc || $j(this).data('encoder') === enc);
-      });
+      // Filter through bootstrap-table so its cached row data is filtered too,
+      // otherwise a later sort or column toggle rebuilds every row back into view.
+      $j('#contentTable').bootstrapTable('filterBy', enc ? {'_data.encoder': enc} : {});
     });
   }
 

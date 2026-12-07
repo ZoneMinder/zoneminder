@@ -119,6 +119,8 @@ eval('class FakeTagCtl {
   public $request;
   public $deleted = false;
   function set($a) { $this->deleted = true; }
+  // The per-monitor visibility check (#8917) is covered by test_api_tag_edit_delete_visibility.php.
+  function requireTagEventsView($tagId) {}
   '.$method.'
 }');
 

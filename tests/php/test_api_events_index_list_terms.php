@@ -149,6 +149,18 @@ check('TagId with Tags.Id groups by Event.Id', is_array($r) and isset($r['group'
 $r = run_index(array('TagId' => '1'));
 check('TagId alone joins Tags once', is_array($r) and joins_of($r, 'Tags') === 1);
 check('TagId alone groups by Event.Id', is_array($r) and isset($r['group']) and $r['group'] === 'Event.Id');
+foreach (array(
+  'a plain value' => array('GroupId' => '1'),
+  'a list' => array('GroupId' => array('1', '2')),
+  'an operator' => array('GroupId >' => '1'),
+) as $label => $named) {
+  $r = run_index($named);
+  check("GroupId with $label is accepted", is_array($r), is_string($r) ? $r : '');
+  if (is_array($r)) {
+    check("GroupId with $label joins Groups_Monitors once", joins_of($r, 'Groups_Monitors') === 1, var_export($r['joins'], true));
+    check("GroupId with $label groups by Event.Id so a monitor in two groups returns one row", isset($r['group']) and $r['group'] === 'Event.Id', var_export(isset($r['group']) ? $r['group'] : null, true));
+  }
+}
 $r = run_index(array('GroupId' => array('1', '2'), 'Tags.Id' => array('1', '2')));
 check('GroupId and Tags.Id together join both once and group by Event.Id', is_array($r) and joins_of($r, 'Groups_Monitors') === 1 and joins_of($r, 'Tags') === 1 and joins_of($r, 'Events_Tags') === 1 and isset($r['group']) and $r['group'] === 'Event.Id', is_string($r) ? $r : var_export($r['joins'], true));
 $r = run_index(array('MonitorId' => '3'));

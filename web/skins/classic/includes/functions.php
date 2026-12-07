@@ -287,12 +287,35 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
     $iconType = $menuIconOverride['iconType'];
   }
 
-   /* Highlighting the active menu section */
-  if ($viewItemName == 'watch') {
-    $activeClass = ($view == $viewItemName && (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == "true")) ? ' active' : '';
-  } else {
-    $activeClass = $view == $viewItemName ? ' active' : '';
+  /* Highlighting the active menu section */
+  $isActive = ($view == $viewItemName);
+  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
+    $isLinkActive = function($url) use ($view) {
+      $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+      if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
+      if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
+      parse_str($parts['query'], $params);
+      if (!isset($params['view']) || $params['view'] !== $view) return false;
+      unset($params['view']);
+      foreach ($params as $key => $val) {
+        if (!isset($_REQUEST[$key]) || $_REQUEST[$key] !== $val) return false;
+      }
+      return true;
+    };
+    if (strpos($viewItemName, 'customMenu-') === 0) {
+      $isActive = $isLinkActive($href);
+    } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
+      $funcMap = getMenuItemFunctions();
+      foreach (getMenuItems() as $menuItem) {
+        if ($menuItem->Enabled() && !isset($funcMap[$menuItem->MenuKey()]) && $isLinkActive(menuItemEffectiveLink($menuItem))) {
+          $isActive = false;
+          break;
+        }
+      }
+    }
   }
+  $activeClass = $isActive ? ' active' : '';
+
   if (!$skipTranslate) $itemName = translate($itemName);
   // Escape the attribute values here rather than trust every caller to. An
   // entity a caller already wrote (&amp;) is kept as it is, so a pre-escaped

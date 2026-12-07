@@ -52,10 +52,11 @@ our @deleted;
 
 sub Debug {} sub Info {} sub Warning {} sub Error {} sub logDebugging { 0 }
 sub generateVideo {
-  my ($filter, $Event) = @_;
+  my ($filter, $Event, $phone) = @_;
   push @video_calls, $$Event{Id};
   $$Event{Videoed} = 1;
-  return 1;
+  # As the real one: (format, path) in list context, true in scalar context.
+  return wantarray ? ('mp4', "$$Event{Path}/Event-$$Event{Id}-phone.mp4") : 1;
 }
 sub sendTheEmail {
   my ($filter, $subject, $body, @attachments) = @_;
@@ -110,6 +111,9 @@ $event = event(2, EndDateTime => $ended);
 sendEmail(filter(), $event);
 check('ended event gets a phone video', join(',', @video_calls), '2');
 check('ended event is emailed', scalar(@emails), 1);
+check('ended event email has the phone video attached',
+  join(',', map { "$$_{type} $$_{path}" } @{ $emails[0]{attachments} || [] }),
+  'video/mp4 /nonexistent/events/2/Event-2-phone.mp4');
 
 # Summary with %EVM%: the recording event waits, the ended one is sent.
 @video_calls = (); @emails = ();

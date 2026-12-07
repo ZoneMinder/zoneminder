@@ -45,6 +45,7 @@ class FakeUser {
   private $id;
   function __construct($system, $id) { $this->system = $system; $this->id = $id; }
   function System() { return $this->system; }
+  function canEdit($area) { return $this->system == 'Edit'; }
   function Id() { return $this->id; }
 }
 class FakeModel {

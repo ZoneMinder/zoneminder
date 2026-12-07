@@ -209,7 +209,7 @@ function logFilter() {
         continue;
       }
       if (!in_array($col, $columns, true)) {
-        ZM\Error("'$col' is not a searchable column name");
+        ZM\Error("'".logRequestValue((string)$col)."' is not a searchable column name");
         continue;
       }
       // Don't use wildcards on advanced search. The text is literal, so a "_" or
@@ -392,7 +392,7 @@ function queryRequest() {
   $offset = 0;
   if (isset($_REQUEST['offset'])) {
     if (!is_scalar($_REQUEST['offset']) or (!is_int($_REQUEST['offset']) and !ctype_digit((string)$_REQUEST['offset']))) {
-      ZM\Error('Invalid value for offset: ' . (is_scalar($_REQUEST['offset']) ? $_REQUEST['offset'] : gettype($_REQUEST['offset'])));
+      ZM\Error('Invalid value for offset: ' . logRequestValue($_REQUEST['offset']));
     } else {
       $offset = (int)$_REQUEST['offset'];
     }
@@ -402,7 +402,7 @@ function queryRequest() {
   $limit = 100;
   if (isset($_REQUEST['limit'])) {
     if (!is_scalar($_REQUEST['limit']) or (!is_int($_REQUEST['limit']) and !ctype_digit((string)$_REQUEST['limit']))) {
-      ZM\Error('Invalid value for limit: ' . (is_scalar($_REQUEST['limit']) ? $_REQUEST['limit'] : gettype($_REQUEST['limit'])));
+      ZM\Error('Invalid value for limit: ' . logRequestValue($_REQUEST['limit']));
     } else {
       $limit = (int)$_REQUEST['limit'];
     }
@@ -427,7 +427,7 @@ function queryRequest() {
     if ($sort == 'Code') $sort = 'Level';
   }
   if (!in_array($sort, array_merge($columns, $col_alt, array('Level')))) {
-    ZM\Error('Invalid sort field: ' . $sort);
+    ZM\Error('Invalid sort field: ' . logRequestValue($sort));
     return;
   }
 

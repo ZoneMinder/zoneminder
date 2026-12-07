@@ -126,6 +126,9 @@ switch ( $_REQUEST['action'] ) {
     if (dbFetchOne('SELECT TagId FROM Events_Tags WHERE TagId = ? LIMIT 1', 'TagId', array($tagId))) {
       ajaxError('The tag is still on events and cannot be deleted');
     }
+    if (dbFetchOne('SELECT Id FROM Filters WHERE AutoTag = 1 AND AutoTagId = ? LIMIT 1', 'Id', array($tagId))) {
+      ajaxError('The tag is used by a filter and cannot be deleted');
+    }
     if (!dbQuery('DELETE FROM Tags WHERE Id = ?', array($tagId))) ajaxError('Failed to delete tag');
     ajaxResponse();
     break;

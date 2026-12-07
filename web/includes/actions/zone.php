@@ -212,7 +212,9 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       ajaxError(translate('ZoneCannotDeleteBuiltInPreset'));
     }
     $targetName = $target->Name();
-    $target->delete();
+    if ( !$target->delete() ) {
+      ajaxError('Unable to delete zone preset '.$targetName);
+    }
     ZM\AuditAction('delete', 'zone_preset', $presetId, 'Name: '.$targetName);
     ajaxResponse(array('deletedId' => $presetId));
   }

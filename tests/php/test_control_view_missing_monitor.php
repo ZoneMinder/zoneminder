@@ -22,6 +22,7 @@ namespace ZM {
 }
 
 namespace {
+  define('ZM_OPT_CONTROL', 1);
   $passed = 0;
   $failed = 0;
   function check($label, $got, $want) {

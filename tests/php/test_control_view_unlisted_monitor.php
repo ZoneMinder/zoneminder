@@ -31,6 +31,7 @@ class_alias('ControlViewFakeMonitor', 'ZM\Monitor');
 
 $ptzCalls = array();
 
+define('ZM_OPT_CONTROL', 1);
 function canView($area, $mid = null) { return true; }
 function validInt($v) { return (int)$v; }
 function visibleMonitor($mid) { return true; }

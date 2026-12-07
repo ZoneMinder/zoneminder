@@ -585,6 +585,12 @@ bool IsNeolinkUrl(const std::string &url) {
   return true;
 }
 
+bool IsExecutableFile(const std::string &path) {
+  struct stat st;
+  if (path.empty() or stat(path.c_str(), &st) != 0 or !S_ISREG(st.st_mode)) return false;
+  return access(path.c_str(), X_OK) == 0;
+}
+
 std::string NeolinkHelperUrl(const std::string &url, int helper_port) {
   if (!IsNeolinkUrl(url) or helper_port < 1 or helper_port > 65535) return "";
 

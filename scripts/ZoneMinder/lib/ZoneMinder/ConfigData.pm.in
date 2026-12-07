@@ -1097,7 +1097,7 @@ our @options = (
       vendor's Baichuan protocol on TCP port 9000. A monitor with a
       Source Path of neolink://host is read through neolink, which
       ZoneMinder runs itself, one for each such monitor, when
-      ZM_PATH_NEOLINK is set. Each serves its camera as RTSP on
+      neolink is installed at ZM_PATH_NEOLINK. Each serves its camera as RTSP on
       127.0.0.1, at this port plus the monitor's Id. Change it only
       if something else on the server uses ports in that range.`,
     type  =>  $types{integer},
@@ -1172,15 +1172,17 @@ our @options = (
   },
   {
     name        => 'ZM_PATH_NEOLINK',
-    default     => '',
+    default     => '@ZM_PATH_NEOLINK@',
     description => 'Path to (optional) neolink, for Reolink cameras that only speak Baichuan',
     help        => 'Some Reolink cameras have no RTSP or ONVIF and speak only the
-      vendor\'s Baichuan protocol on TCP port 9000. With the path to an
-      installed neolink (https://github.com/QuantumEntangledAndy/neolink)
-      here, ZoneMinder runs one for every monitor whose Source Path is
-      neolink://host[:port][/main|/sub|/extern][?channel=N], writes its
-      configuration from the monitor and restarts it when it stops
-      serving the camera. Leave it empty if you have no such camera.~~
+      vendor\'s Baichuan protocol on TCP port 9000. When neolink
+      (https://github.com/QuantumEntangledAndy/neolink) is installed
+      at this path, ZoneMinder runs one for every monitor whose Source
+      Path is neolink://host[:port][/main|/sub|/extern][?channel=N],
+      writes its configuration from the monitor and restarts it when
+      it stops serving the camera. The file is looked for each time
+      ZoneMinder starts; without it nothing is run. An empty value
+      turns this off.~~
 ~~
       Please note this cannot be edited through the Web UI or API.~~
       It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~

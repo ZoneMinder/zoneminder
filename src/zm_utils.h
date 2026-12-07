@@ -214,6 +214,9 @@ std::string options_for_log(const std::string &options);
 // The camera name in it must match camera_name() in ZoneMinder::Neolink.
 bool IsNeolinkUrl(const std::string &url);
 std::string NeolinkHelperUrl(const std::string &url, int helper_port);
+// Whether path is a regular file this process may execute: neolink is
+// optional, and used only when it is installed at ZM_PATH_NEOLINK.
+bool IsExecutableFile(const std::string &path);
 
 std::string UriEncode(const std::string &value);
 // url with user:pass@ inserted after its scheme://, as stored (not encoded: a

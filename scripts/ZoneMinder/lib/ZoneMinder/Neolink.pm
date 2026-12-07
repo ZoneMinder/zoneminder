@@ -37,7 +37,16 @@ use warnings;
 
 require Exporter;
 our @ISA = qw(Exporter);
-our @EXPORT_OK = qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port);
+our @EXPORT_OK = qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port neolink_binary);
+
+# ZM_PATH_NEOLINK as the program to run, or undef when neolink is not
+# installed there: it must be the absolute path of an executable file.
+# IsExecutableFile() in src/zm_utils.cpp is zmc's side of the same question.
+sub neolink_binary {
+  my $path = shift;
+  my ($binary) = (defined($path) ? $path : '') =~ m{^(/[\w.+/-]+)$};
+  return (defined($binary) and -f $binary and -x _) ? $binary : undef;
+}
 
 sub is_neolink_url {
   my $url = shift;

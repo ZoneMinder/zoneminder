@@ -8,7 +8,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/../../scripts/ZoneMinder/lib";
-use ZoneMinder::Neolink qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port);
+use ZoneMinder::Neolink qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port neolink_binary);
 
 my $failures = 0;
 sub check { my ($n, $ok) = @_; print(($ok ? 'ok' : 'FAIL')." - $n\n"); $failures++ if !$ok; }
@@ -90,6 +90,13 @@ check('the report does not repeat the path (it may hold a password)', $$problems
 
 ($text) = build_config(8654, [ { Id=>1, Path=>'neolink://[fd00::5]:9001', SecondPath=>'', User=>'a', Pass=>'b' } ]);
 check('an IPv6 address is bracketed', $text =~ /^address = "\[fd00::5\]:9001"$/m && $text =~ /^name = "fd00__5_9001_0"$/m);
+
+# neolink is optional: it is run only when it is installed at ZM_PATH_NEOLINK.
+check('an executable file is the program to run', (neolink_binary('/bin/sh') // '') eq '/bin/sh');
+check('no file, a directory, a file without the x bit: not installed',
+  !defined(neolink_binary('/nonexistent/neolink')) && !defined(neolink_binary('/bin')) && !defined(neolink_binary('/etc/passwd')));
+check('empty and undef: off', !defined(neolink_binary('')) && !defined(neolink_binary(undef)));
+check('a relative path, or one with shell characters, is not run', !defined(neolink_binary('bin/sh')) && !defined(neolink_binary('/bin/sh;id')));
 
 print($failures ? "$failures FAILED\n" : "all passed\n");
 exit($failures ? 1 : 0);

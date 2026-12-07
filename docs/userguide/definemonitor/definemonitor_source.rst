@@ -100,8 +100,7 @@ Some Reolink cameras, the ones sold with an NVR kit among them, have no RTSP, ON
 Setup, once per server:
 
 #. Install neolink and the GStreamer plugins it needs (base, good, bad and the RTSP server library).
-#. Set ``ZM_PATH_NEOLINK`` to the neolink binary in a file under ``/etc/zm/conf.d/``, for example ``ZM_PATH_NEOLINK=/usr/bin/neolink``.
-#. Restart ZoneMinder.
+#. Restart ZoneMinder. It looks for neolink at ``ZM_PATH_NEOLINK`` each time it starts. That is where neolink was when ZoneMinder was built, or ``/usr/bin/neolink``; ``/etc/zm/conf.d/01-system-paths.conf`` shows the value. If yours is somewhere else, set it in a file of your own under ``/etc/zm/conf.d/``, for example ``ZM_PATH_NEOLINK=/usr/local/bin/neolink``.
 
 Then add a monitor with Source Type ``FFmpeg`` and:
 
@@ -113,7 +112,7 @@ The stream is chosen in the path; there is no separate setting for it. ``/main``
 
 Each neolink listens on the loopback address only, on ``ZM_NEOLINK_PORT`` (default 8654) plus the monitor's Id. ZoneMinder restarts it when the monitor is changed, when it exits, when it loses the camera and when the capture process cannot open its stream for 90 seconds. Its messages are in the ZoneMinder log under the ``zmneolink`` component.
 
-Without ``ZM_PATH_NEOLINK`` the feature is off: no neolink is started, nothing listens on those ports, and a monitor with a ``neolink://`` path does not capture and logs that neolink is needed.
+Without an executable file at ``ZM_PATH_NEOLINK`` the feature is off: no neolink is started, nothing listens on those ports, and a monitor with a ``neolink://`` path does not capture and logs that neolink is needed. The monitor keeps retrying, as for any camera that is away, and captures after neolink is installed and ZoneMinder restarted. Setting ``ZM_PATH_NEOLINK=`` (empty) turns it off where neolink is installed.
 
 Limits:
 

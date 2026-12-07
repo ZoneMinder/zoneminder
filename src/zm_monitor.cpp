@@ -527,11 +527,17 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   // camera's credentials stay with zmneolink.pl.
   for (std::string *source : {&path, &second_path}) {
     if (!IsNeolinkUrl(*source)) continue;
-    // Without neolink nothing listens on that port. The path is left as it
-    // is, which ffmpeg refuses as an unknown protocol: no connection is made.
+    // Without neolink installed nothing listens on that port. The path is
+    // left as it is, which ffmpeg refuses as an unknown protocol: no
+    // connection is made. zmpkg.pl starts zmneolink.pl on the same test.
     if (staticConfig.PATH_NEOLINK.empty()) {
-      Error("Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK is not set",
+      Error("Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK is empty",
             id, url_for_log(*source).c_str());
+      continue;
+    }
+    if (!IsExecutableFile(staticConfig.PATH_NEOLINK)) {
+      Error("Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK (%s) is not an executable file",
+            id, url_for_log(*source).c_str(), staticConfig.PATH_NEOLINK.c_str());
       continue;
     }
     const std::string helper_url = NeolinkHelperUrl(

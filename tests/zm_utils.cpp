@@ -735,6 +735,15 @@ TEST_CASE("IsNeolinkUrl") {
   REQUIRE_FALSE(IsNeolinkUrl(""));
 }
 
+TEST_CASE("IsExecutableFile: neolink is used only when it is installed") {
+  REQUIRE(IsExecutableFile("/bin/sh"));
+  REQUIRE_FALSE(IsExecutableFile(""));
+  REQUIRE_FALSE(IsExecutableFile("/nonexistent/neolink"));
+  // A directory has the x bit and is not a program.
+  REQUIRE_FALSE(IsExecutableFile("/bin"));
+  REQUIRE_FALSE(IsExecutableFile("/etc/passwd"));
+}
+
 TEST_CASE("NeolinkHelperUrl: the neolink RTSP url for a neolink:// path") {
   // Defaults: port 9000, channel 0, the main stream.
   REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");

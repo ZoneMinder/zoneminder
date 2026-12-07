@@ -36,6 +36,7 @@ use ZoneMinder::Monitor;
 use ZoneMinder::Server;
 use ZoneMinder::State;
 use ZoneMinder::Filter;
+use ZoneMinder::Neolink qw(neolink_binary);
 use DBI;
 use POSIX;
 use Time::HiRes qw/gettimeofday/;
@@ -271,13 +272,12 @@ if ( $command =~ /^(?:start|restart)$/ ) {
     if ( $Config{ZM_MIN_RTSP_PORT} ) {
       runCommand('zmdc.pl start zm_rtsp_server');
     }
-    # neolink serves Reolink cameras that only speak Baichuan (neolink:// paths)
-    if ( $Config{ZM_PATH_NEOLINK} ) {
-      if ( -x $Config{ZM_PATH_NEOLINK} ) {
-        runCommand('zmdc.pl start zmneolink.pl');
-      } else {
-        Error("ZM_PATH_NEOLINK ($Config{ZM_PATH_NEOLINK}) is not an executable file: neolink:// monitors will not capture");
-      }
+    # neolink serves Reolink cameras that only speak Baichuan (neolink:// paths).
+    # It is optional: without it nothing is started, and zmc says so for a
+    # monitor that needs it. No setting at all (a conf.d and a database from
+    # before the option existed): where the build expects it, as zmc does.
+    if ( neolink_binary($Config{ZM_PATH_NEOLINK} // '@ZM_PATH_NEOLINK@') ) {
+      runCommand('zmdc.pl start zmneolink.pl');
     }
     # run and pass parameters to AlarmServer.py
     if ($Config{ZM_OPT_USE_ALARMSERVER} ) {

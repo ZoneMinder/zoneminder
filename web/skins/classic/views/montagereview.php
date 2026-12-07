@@ -99,6 +99,12 @@ $validRequestTime = function($time) {
   return $parsed and !$parsed['error_count'] and !$parsed['warning_count'];
 };
 
+// A rejected bound counts as not given, both for the window below and for the
+// filter terms built from the request.
+foreach (array('minTime', 'maxTime') as $bound) {
+  if (isset($_REQUEST[$bound]) and !$validRequestTime($_REQUEST[$bound])) unset($_REQUEST[$bound]);
+}
+
 if (isset($_REQUEST['current'])) {
   $defaultCurrentTime = validHtmlStr($_REQUEST['current']);
   $defaultCurrentTimeSecs = strtotime($defaultCurrentTime);
@@ -125,10 +131,10 @@ if ( !isset($_REQUEST['minTime']) && !isset($_REQUEST['maxTime']) ) {
       ? validHtmlStr($_COOKIE['zmFilter_StartDateTime']) : date('Y-m-d H:i:s', $time - 3600);
   }
 } else {
-  if (isset($_REQUEST['minTime']) and $validRequestTime($_REQUEST['minTime']))
+  if (isset($_REQUEST['minTime']))
     $minTime = validHtmlStr($_REQUEST['minTime']);
 
-  if (isset($_REQUEST['maxTime']) and $validRequestTime($_REQUEST['maxTime']))
+  if (isset($_REQUEST['maxTime']))
     $maxTime = validHtmlStr($_REQUEST['maxTime']);
 
   // Only one end given: derive the other as the no-parameter default does

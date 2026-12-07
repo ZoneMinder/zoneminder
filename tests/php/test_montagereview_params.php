@@ -48,6 +48,7 @@ function run_block($block, $request) {
     return get_defined_vars();
   })();
   restore_error_handler();
+  $vars['_REQUEST'] = $_REQUEST;
   return array($vars, $warnings);
 }
 
@@ -71,6 +72,17 @@ check('an impossible current= day is ignored, not rolled into March', strpos($v[
 list($v, $w) = run_block($block, array('minTime' => '2026-02-30 10:00:00', 'maxTime' => '2026-02-31 11:00:00'));
 check('impossible minTime and maxTime days are ignored', strpos($v['minTime'], '2026-03') === false and strpos($v['maxTime'], '2026-03') === false,
   'minTime='.$v['minTime'].' maxTime='.$v['maxTime']);
+
+list($v, $w) = run_block($block, array('minTime' => '2026-02-30 10:00:00', 'maxTime' => 'not a time'));
+check('with both bounds rejected raises no warning', count($w) == 0, implode('; ', $w));
+check('with both bounds rejected the window is the last hour, not 1950',
+  isset($v['minTime'], $v['maxTime']) && strtotime($v['minTime']) > time() - 7200 && strtotime($v['maxTime']) > time() - 60,
+  'minTime='.($v['minTime'] ?? 'unset').' maxTime='.($v['maxTime'] ?? 'unset'));
+
+list($v, $w) = run_block($block, array('minTime' => '2026-01-01 10:00:00', 'maxTime' => '2026-02-31 11:00:00'));
+check('a rejected maxTime is not left for the filter terms', !isset($v['_REQUEST']['maxTime']));
+check('the valid minTime is kept', ($v['minTime'] ?? null) === '2026-01-01 10:00:00' && isset($v['_REQUEST']['minTime']));
+check('and the window ends after it', isset($v['maxTime']) && strtotime($v['maxTime']) > strtotime('2026-01-01 10:00:00'));
 
 list($v, $w) = run_block($block, array('current' => '2026-01-01 12:00:00'));
 check('current= centres the window', $v['minTime'] === '2026-01-01 11:30:00' && $v['maxTime'] === '2026-01-01 12:30:00');

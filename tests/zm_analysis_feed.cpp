@@ -106,6 +106,7 @@ TEST_CASE("AnalysisFeed decodes the stream into numbered, stamped frames", "[ana
   // the packets read while probing (this short clip's first keyframe among
   // them) never reach a sink.
   auto feed = std::make_shared<AnalysisFeed>(1, keeps_all());
+  feed->Lease(std::chrono::steady_clock::now());
   feed->SetSettings(vga());
   Demuxer demuxer;
   feed->StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
@@ -146,6 +147,7 @@ TEST_CASE("AnalysisFeed decodes the stream into numbered, stamped frames", "[ana
 TEST_CASE("AnalysisFeed keeps each frame's read time through the decoder", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, keeps_all());
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
 
   Demuxer demuxer;
@@ -200,6 +202,7 @@ TEST_CASE("AnalysisFeed matches frames by camera time when asked", "[analysis_fe
   options.ring_frames = 1000;
   options.ring_age = std::chrono::hours(1);
   AnalysisFeed feed(1, options);
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
 
   Demuxer demuxer;
@@ -249,6 +252,7 @@ TEST_CASE("AnalysisFeed gives the oldest frame kept when the ones wanted have ag
   options.ring_frames = 5;
   options.ring_age = std::chrono::hours(2);
   AnalysisFeed feed(1, options);
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
 
   Demuxer demuxer;
@@ -305,6 +309,7 @@ TEST_CASE("AnalysisFeed gives the oldest frame kept when the ones wanted have ag
 TEST_CASE("AnalysisFeed refuses a stream that is not 8 bit", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, roomy());
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
   AVFormatContext *context = nullptr;
   REQUIRE(avformat_open_input(&context, fixture("ten-bit.mp4").c_str(), nullptr, nullptr) == 0);
@@ -321,7 +326,8 @@ TEST_CASE("AnalysisFeed refuses a stream that is not 8 bit", "[analysis_feed]") 
   }
   avformat_close_input(&context);
   REQUIRE(sent >= 10);
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  // Every packet has been through the decoder, and no frame was kept
+  REQUIRE(eventually([&] { return feed.PacketsDecoded() == static_cast<uint64_t>(sent); }));
   REQUIRE(feed.FramesDecoded() == 0);
   REQUIRE_FALSE(feed.Healthy());
   REQUIRE(feed.Select(std::chrono::system_clock::now(), 0) == nullptr);
@@ -331,6 +337,7 @@ TEST_CASE("AnalysisFeed refuses a stream that is not 8 bit", "[analysis_feed]") 
 TEST_CASE("AnalysisFeed starts decoding at a keyframe", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, roomy());
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
   Demuxer demuxer;
   feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
@@ -344,10 +351,16 @@ TEST_CASE("AnalysisFeed starts decoding at a keyframe", "[analysis_feed]") {
   REQUIRE(packets.size() > 10);
   REQUIRE(packets[0]->flags & AV_PKT_FLAG_KEY);
 
-  // Everything but the opening keyframe: nothing decodes
-  for (size_t i = 1; i < packets.size() and !(packets[i]->flags & AV_PKT_FLAG_KEY); ++i)
+  // Everything but the opening keyframe: each packet is dropped as it is
+  // handed in, so none reaches the decoder
+  uint64_t sent = 0;
+  for (size_t i = 1; i < packets.size() and !(packets[i]->flags & AV_PKT_FLAG_KEY); ++i) {
     feed.StreamPacket(packets[i].get(), std::chrono::system_clock::now());
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ++sent;
+  }
+  REQUIRE(sent > 0);
+  REQUIRE(feed.PacketsDropped() == sent);
+  REQUIRE(feed.PacketsDecoded() == 0);
   REQUIRE(feed.FramesDecoded() == 0);
 
   for (const av_packet_ptr &p : packets)
@@ -361,6 +374,7 @@ TEST_CASE("AnalysisFeed drops a backlog it cannot decode in time", "[analysis_fe
   AnalysisFeed::Options options;
   options.queue_limit = 1;
   AnalysisFeed feed(1, options);
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
   Demuxer demuxer;
   feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
@@ -375,7 +389,10 @@ TEST_CASE("AnalysisFeed drops a backlog it cannot decode in time", "[analysis_fe
     ++sent;
   }
   REQUIRE(sent > 10);
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  // Every packet is accounted for: decoded, or dropped with the backlog
+  REQUIRE(eventually([&] { return feed.PacketsDecoded() + feed.PacketsDropped() == sent; }));
+  REQUIRE(feed.PacketsDropped() > 0);
+  REQUIRE(feed.FramesDecoded() <= feed.PacketsDecoded());
   REQUIRE(feed.FramesDecoded() < sent);
   feed.Stop();
 }
@@ -386,6 +403,7 @@ TEST_CASE("AnalysisFeed is healthy only while frames keep coming", "[analysis_fe
   options.stale_after = std::chrono::milliseconds(300);
   options.healthy_after = 5;
   AnalysisFeed feed(1, options);
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(vga());
   Demuxer demuxer;
   feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
@@ -463,6 +481,7 @@ TEST_CASE("AnalysisFeed warns of no frames only when none ever came", "[analysis
 TEST_CASE("AnalysisFeed turns frames to the monitor's orientation", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed feed(1, roomy());
+  feed.Lease(std::chrono::steady_clock::now());
   AnalysisFeed::Settings settings;
   settings.monitor_width = 480;     // a 640x480 camera turned on its side
   settings.monitor_height = 640;
@@ -500,17 +519,54 @@ TEST_CASE("AnalysisFeed refuses frames it cannot analyse", "[analysis_feed]") {
   }
 
   AnalysisFeed feed(1, options);
+  feed.Lease(std::chrono::steady_clock::now());
   feed.SetSettings(settings);
   Demuxer demuxer;
   feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
   av_packet_ptr packet{av_packet_alloc()};
+  uint64_t sent = 0;
   for (int i = 0; i < 20 and demuxer.Next(packet.get()); ++i) {
     feed.StreamPacket(packet.get(), std::chrono::system_clock::now());
     av_packet_unref(packet.get());
+    ++sent;
   }
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  // Every packet has been through the decoder, and no frame was kept
+  REQUIRE(eventually([&] { return feed.PacketsDecoded() == sent; }));
   REQUIRE(feed.FramesDecoded() == 0);
   REQUIRE_FALSE(feed.Healthy());
+  feed.Stop();
+}
+
+// A socket consumer can hold the relay open while nothing analyses the
+// stream: Analysis Source set back to Primary on a running monitor, or motion
+// detection turned off. The feed then decodes nothing.
+TEST_CASE("AnalysisFeed decodes only while analysis holds the lease", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed feed(1, roomy());
+  feed.SetSettings(vga());
+  Demuxer demuxer;
+  feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+
+  av_packet_ptr packet{av_packet_alloc()};
+  std::vector<av_packet_ptr> packets;
+  while (demuxer.Next(packet.get())) {
+    packets.emplace_back(av_packet_clone(packet.get()));
+    av_packet_unref(packet.get());
+  }
+  REQUIRE(packets.size() > 10);
+
+  for (const av_packet_ptr &p : packets)
+    feed.StreamPacket(p.get(), std::chrono::system_clock::now());
+  REQUIRE(feed.PacketsDropped() == packets.size());
+  REQUIRE(feed.PacketsDecoded() == 0);
+  REQUIRE(feed.FramesDecoded() == 0);
+
+  feed.Lease(std::chrono::steady_clock::now());
+  for (const av_packet_ptr &p : packets)
+    feed.StreamPacket(p.get(), std::chrono::system_clock::now());
+  REQUIRE(eventually([&] { return feed.PacketsDecoded() == packets.size(); }));
+  REQUIRE(feed.FramesDecoded() > 0);
+  REQUIRE(feed.PacketsDropped() == packets.size());
   feed.Stop();
 }
 

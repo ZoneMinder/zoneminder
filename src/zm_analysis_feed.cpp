@@ -100,6 +100,14 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ or !thread_.joinable())
       return;
+    if (!Wanted(std::chrono::steady_clock::now())) {
+      // Nobody is analysing: Analysis Source is back on Primary, or motion
+      // detection is off, and a socket consumer is what keeps the stream
+      // open. Decode nothing, and start again at a keyframe when asked.
+      waiting_for_keyframe_ = true;
+      ++packets_dropped_;
+      return;
+    }
     if (queued_packets_ >= options_.queue_limit) {
       // Decoding has fallen behind. Drop the backlog and pick up at the next
       // keyframe rather than holding up the relay.
@@ -112,12 +120,15 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
           ++it;
         }
       }
+      packets_dropped_ += queued_packets_;
       queued_packets_ = 0;
       waiting_for_keyframe_ = true;
     }
     if (waiting_for_keyframe_) {
-      if (!keyframe)
+      if (!keyframe) {
+        ++packets_dropped_;
         return;
+      }
       waiting_for_keyframe_ = false;
       Item flush;
       flush.kind = Item::Kind::Flush;
@@ -126,8 +137,10 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
     Item item;
     item.kind = Item::Kind::Packet;
     item.packet = av_packet_ptr{av_packet_alloc()};
-    if (!item.packet or av_packet_ref(item.packet.get(), packet) < 0)
+    if (!item.packet or av_packet_ref(item.packet.get(), packet) < 0) {
+      ++packets_dropped_;
       return;
+    }
     item.received = received;
     item.camera_us = camera_us;
     queue_.push_back(std::move(item));
@@ -252,6 +265,7 @@ void AnalysisFeed::Run() {
         break;
       case Item::Kind::Packet:
         Decode(item);
+        ++packets_decoded_;
         break;
       case Item::Kind::Close:
         CloseDecoder();

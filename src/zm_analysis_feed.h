@@ -41,8 +41,10 @@ class Image;
 // The secondary stream's relay thread hands packets in (SecondaryStreamSink).
 // A decode thread of its own turns them into frames, so a slow decode never
 // holds up the relay or its socket consumers: past `queue_limit` packets the
-// backlog is dropped and decoding resumes at the next keyframe. The analysis
-// thread takes frames by wall-clock time with Select().
+// backlog is dropped and decoding resumes at the next keyframe. Packets are
+// decoded only while analysis holds the lease, so a relay kept open by a
+// socket consumer alone costs no decoding. The analysis thread takes frames
+// by wall-clock time with Select().
 class AnalysisFeed : public SecondaryStreamSink {
  public:
   struct Options {
@@ -103,6 +105,11 @@ class AnalysisFeed : public SecondaryStreamSink {
   bool Healthy() const { return Healthy(std::chrono::steady_clock::now()); }
   // Frames published since the feed started.
   uint64_t FramesDecoded() const { return frames_decoded_; }
+  // Packets the decode thread has finished with, whether or not a frame came
+  // of them, and packets never decoded: no lease, a backlog, or before a
+  // keyframe. Every packet handed in ends up in one of the two.
+  uint64_t PacketsDecoded() const { return packets_decoded_; }
+  uint64_t PacketsDropped() const { return packets_dropped_; }
   // Times the "no frames from the secondary stream yet" warning was logged.
   int NoFramesWarnings() const { return no_frames_warnings_; }
 
@@ -197,6 +204,8 @@ class AnalysisFeed : public SecondaryStreamSink {
   std::atomic<int64_t> last_frame_ns_{0};
   std::atomic<int> fresh_frames_{0};
   std::atomic<uint64_t> frames_decoded_{0};
+  std::atomic<uint64_t> packets_decoded_{0};
+  std::atomic<uint64_t> packets_dropped_{0};
   std::atomic<uint64_t> seq_{0};
   // Transition logging: 0 not yet reported, 1 healthy, 2 not healthy
   mutable std::atomic<int> reported_{0};

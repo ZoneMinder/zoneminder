@@ -102,6 +102,7 @@ int FillFeed(AnalysisFeed &feed, SystemTimePoint base) {
   REQUIRE(avformat_find_stream_info(context, nullptr) >= 0);
   int index = av_find_best_stream(context, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
   REQUIRE(index >= 0);
+  feed.Lease(std::chrono::steady_clock::now());
   feed.StreamOpened(context->streams[index]->codecpar, context->streams[index]->time_base);
   av_packet_ptr packet{av_packet_alloc()};
   int sent = 0;

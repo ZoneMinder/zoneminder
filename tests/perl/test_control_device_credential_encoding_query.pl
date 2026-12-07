@@ -90,6 +90,11 @@ foreach my $case (
   check("$name keeps the whole password", creds($url), 'admin||pa+ss w#rdA');
   $url = url_for($class, 'user=admin&pwd=plain', $cmd);
   check("$name leaves a plain password alone", creds($url), 'admin||plain');
+  # An & not followed by a name= is part of the password, as in FI9831W
+  $url = url_for($class, 'user=admin&pwd=a&b', $cmd);
+  check("$name keeps an & in the password", creds($url), 'admin||a&b');
+  $url = url_for($class, 'pwd=x&y z&user=admin', $cmd);
+  check("$name keeps an & before the next field", creds($url), 'admin||x&y z');
 }
 
 exit($failures ? 1 : 0);

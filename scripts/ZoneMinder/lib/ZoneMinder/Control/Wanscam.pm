@@ -87,7 +87,7 @@ sub encodeCredentialValue {
 sub controlDeviceQuery {
   my $self = shift;
   my $device = $self->{Monitor}->{ControlDevice} // '';
-  $device =~ s{(^|&)(user|usr|pwd)=([^&]*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+  $device =~ s{(^|&)(user|usr|pwd)=((?:(?!&[A-Za-z0-9_.-]+=).)*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
   return $device;
 }
 

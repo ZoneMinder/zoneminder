@@ -4801,9 +4801,11 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
 
   int motion_score = DetectMotion(*comp, zoneSet, feed_analysis.zones);
 
-  if (motion_score and !packet->analysis_image) {
-    // In colour, at the frame's own size, for the event's analysis images and
-    // its alarm image when the main frame was not decoded
+  if (motion_score and !packet->analysis_image
+      and ((savejpegs & 2) or hasAnalysisViewers() or !packet->image)) {
+    // In colour, at the frame's own size, for the event's analysis images,
+    // for analysis viewers, and for the event's alarm image when the main
+    // frame was not decoded. Nothing else reads it, as on the main stream.
     if (luma) {
       std::unique_ptr<Image> colour = analysis_feed->ColourImage(*frame, colours, subpixelorder);
       if (colour and !feed_analysis.privacy_mask.empty())

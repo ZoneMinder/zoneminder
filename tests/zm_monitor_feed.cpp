@@ -72,6 +72,7 @@ class FeedMonitor : public Monitor {
   void SetAnalysing(AnalysingOption option) { data_.analysing = option; }
   void SetAnalysisSource(AnalysisSourceOption source) { analysis_source = source; }
   void SetFpsLimit(double fps) { analysis_fps_limit = fps; }
+  void SetSaveJpegs(int value) { savejpegs = value; }
 
  private:
   SharedData data_ = {};
@@ -400,6 +401,24 @@ TEST_CASE("Monitor scores main packets from the analysis feed's frames", "[Monit
       }
     }
     REQUIRE(alarmed);
+  }
+
+  SECTION("a packet with a decoded main frame gets an analysis image only when one is saved") {
+    for (int save : {0, 2}) {
+      monitor->SetSaveJpegs(save);
+      bool alarmed = false;
+      for (int i = 0; i < frames and !alarmed; ++i) {
+        auto packet = PacketAt(base + std::chrono::milliseconds(40 * i));
+        packet->image = new Image(640, 480, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+        Event::StringSet zones;
+        if (monitor->AnalyseFeedFrame(packet, zones) > 0) {
+          alarmed = true;
+          REQUIRE((packet->analysis_image != nullptr) == (save == 2));
+        }
+      }
+      INFO("SaveJPEGs " << save);
+      REQUIRE(alarmed);
+    }
   }
 
   SECTION("in full colour too") {

@@ -514,6 +514,64 @@ TEST_CASE("AnalysisFeed turns frames to the monitor's orientation", "[analysis_f
   feed.Stop();
 }
 
+// Sub streams are often 720 or 360 wide, which the decoder pads to a longer
+// row. Each pixel must still come from its own place in the frame.
+TEST_CASE("AnalysisFeed reads frames whose rows are longer than their width", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed feed(1);
+  AnalysisFeed::Frame frame;
+  frame.width = 200;
+  frame.height = 120;
+  frame.frame = av_frame_ptr{av_frame_alloc()};
+  AVFrame *f = frame.frame.get();
+  f->format = AV_PIX_FMT_YUVJ420P;   // full range, as cameras send: grey is the luma as it is
+  f->width = 200;
+  f->height = 120;
+  REQUIRE(av_frame_get_buffer(f, 64) == 0);
+  REQUIRE(f->linesize[0] > 200);
+  auto value = [](int x, int y) { return static_cast<uint8_t>((x * 3 + y * 7) & 0xff); };
+  for (int y = 0; y < 120; ++y) {
+    memset(f->data[0] + y * f->linesize[0], 0xee, f->linesize[0]);   // padding differs from the picture
+    for (int x = 0; x < 200; ++x)
+      f->data[0][y * f->linesize[0] + x] = value(x, y);
+  }
+  for (int y = 0; y < 60; ++y) {
+    memset(f->data[1] + y * f->linesize[1], 128, f->linesize[1]);
+    memset(f->data[2] + y * f->linesize[2], 128, f->linesize[2]);
+  }
+
+  SECTION("as luma") {
+    std::unique_ptr<Image> image = feed.LumaImage(frame);
+    REQUIRE(image);
+    REQUIRE(image->Width() == 200);
+    REQUIRE(image->Height() == 120);
+    for (int y : {0, 1, 59, 119})
+      for (int x : {0, 1, 99, 199})
+        REQUIRE(*image->Buffer(x, y) == value(x, y));
+  }
+  SECTION("as luma, turned a quarter") {
+    frame.orientation = AnalysisFeed::Orientation::Rotate90;
+    frame.width = 120;
+    frame.height = 200;
+    std::unique_ptr<Image> image = feed.LumaImage(frame);
+    REQUIRE(image);
+    REQUIRE(image->Width() == 120);
+    REQUIRE(image->Height() == 200);
+    // Turned clockwise: the source's left column is the top row, read right to left
+    REQUIRE(*image->Buffer(119, 0) == value(0, 0));
+    REQUIRE(*image->Buffer(0, 0) == value(0, 119));
+    REQUIRE(*image->Buffer(119, 199) == value(199, 0));
+  }
+  SECTION("in grey through the colour path") {
+    std::unique_ptr<Image> image = feed.ColourImage(frame, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+    REQUIRE(image);
+    REQUIRE(image->Width() == 200);
+    for (int y : {0, 59, 119})
+      for (int x : {0, 99, 199})
+        REQUIRE(*image->Buffer(x, y) == value(x, y));
+  }
+}
+
 TEST_CASE("AnalysisFeed refuses frames it cannot analyse", "[analysis_feed]") {
   EnsureConfig();
   AnalysisFeed::Options options = roomy();

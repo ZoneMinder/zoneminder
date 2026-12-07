@@ -340,11 +340,7 @@ MAIN: while( $loop ) {
 # Check storage id
 								if ( $Storage->Id() and !$Event->Storage()->Id() ) {
 									Info("Correcting StorageId for event $$Event{Id} from $$Event{StorageId} $$Event{Path} to $$Storage{Id} $full_path");
-									if ( !$report ) {
-										zmDbExecute('UPDATE `Events` SET `StorageId`=? WHERE `Id`=?', $Storage->Id(), $Event->{Id});
-										# The accessor also drops the cached Storage object
-										$Event->StorageId($Storage->Id());
-									}
+									$Event->save({ StorageId=>$Storage->Id() }) if !$report;
 									$Event->Path(undef);
 								} else {
 
@@ -352,11 +348,7 @@ MAIN: while( $loop ) {
 										if ( ! (-e $Event->Path()) ) {
 											if ( $Event->StorageId() != $Storage->Id() ) {
 												Info("Correcting Storage Id for event $$Event{Id} from $$Event{StorageId} $$Event{Path} to $$Storage{Id} $full_path");
-												if ( !$report ) {
-													zmDbExecute('UPDATE `Events` SET `StorageId`=? WHERE `Id`=?', $Storage->Id(), $Event->{Id});
-													# The accessor also drops the cached Storage object
-													$Event->StorageId($Storage->Id());
-												}
+												$Event->save({ StorageId=>$Storage->Id() }) if !$report;
 												$Event->Path(undef);
 											}
 										} else {
@@ -371,8 +363,7 @@ MAIN: while( $loop ) {
 										( $Event->has_capture_jpegs() ? 1 : 0 ) | ( $Event->has_analyse_jpegs() ? 2 : 0 )
 										) ) {
 									Info("Updated Event $$Event{Id} SaveJPEGs to " . $Event->SaveJPEGs());
-									# Only this column: the row was loaded earlier
-									zmDbExecute('UPDATE `Events` SET `SaveJPEGs`=? WHERE `Id`=?', $Event->SaveJPEGs(), $Event->{Id}) if !$report;
+									$Event->save({ SaveJPEGs=>$Event->SaveJPEGs() }) if !$report;
 								}
 							}
 
@@ -668,8 +659,7 @@ EVENT: foreach my $i ( 0 .. $#db_event_ids ) {
           if ( -e $path ) {
             Info("Event $$Event{Id} found at $path instead of $$Event{Path}");
             if ( confirm('update', 'updating') ) {
-              zmDbExecute('UPDATE `Events` SET `StorageId`=? WHERE `Id`=?', $$Storage{Id}, $Event->{Id});
-              $Event->StorageId($$Storage{Id});
+              $Event->save({StorageId=>$$Storage{Id}});
               next EVENT;
             }
           } else {
@@ -719,17 +709,16 @@ EVENT: foreach my $i ( 0 .. $#db_event_ids ) {
           Warning($Event->to_string());
           Warning($$fs_events{$db_event}->to_string());
           $$Event{Scheme} = '' if ! defined $$Event{Scheme};
-          # The row was loaded earlier, so write only the columns changed here
           my %changes;
           if ( $$fs_events{$db_event}->Scheme() ne $Event->Scheme() ) {
             Info("Updating scheme on event $$Event{Id} from $$Event{Scheme} to $$fs_events{$db_event}{Scheme}");
             $Event->Scheme($$fs_events{$db_event}->Scheme());
-            $changes{Scheme} = $$fs_events{$db_event}->Scheme();
+            $changes{Scheme} = $Event->Scheme();
           } 
           if ( $$fs_events{$db_event}->StorageId() != $Event->StorageId() ) {
             Info("Updating storage area on event $$Event{Id} from $$Event{StorageId} to $$fs_events{$db_event}{StorageId}");
             $Event->StorageId($$fs_events{$db_event}->StorageId());
-            $changes{StorageId} = $$fs_events{$db_event}->StorageId();
+            $changes{StorageId} = $Event->StorageId();
           }
           if ( ! $Event->StartDateTime() ) {
             my $StartDateTime = $$fs_events{$db_event}->StartDateTime();
@@ -741,11 +730,7 @@ EVENT: foreach my $i ( 0 .. $#db_event_ids ) {
             $changes{StartDateTime} = $StartDateTime;
           }
 
-          if ( %changes and !$report ) {
-            my @columns = sort keys %changes;
-            zmDbExecute('UPDATE `Events` SET '.join(', ', map { "`$_`=?" } @columns).' WHERE `Id`=?',
-              (map { $changes{$_} } @columns), $Event->{Id});
-          }
+          $Event->save(\%changes) if %changes and !$report;
         } # end if Event exists in db and not in filesystem
       } # end if ! in fs_events
     } # foreach db_event

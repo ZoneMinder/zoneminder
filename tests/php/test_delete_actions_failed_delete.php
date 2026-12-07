@@ -44,7 +44,8 @@ namespace ZM {
 }
 
 namespace {
-  $root = isset($argv[1]) ? rtrim($argv[1], '/') : __DIR__.'/../..';
+  // Made absolute here because the includes below run after chdir() into the stub directory.
+  $root = realpath(isset($argv[1]) ? $argv[1] : __DIR__.'/../..');
 
   $dir = sys_get_temp_dir().'/zm_test_delete_actions_'.getmypid();
   @mkdir($dir.'/includes', 0755, true);

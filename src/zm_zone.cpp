@@ -1292,7 +1292,13 @@ bool Zone::Build(const std::shared_ptr<Monitor> &monitor, const Spec &spec, Dime
   // Legacy pixel coordinates: thresholds are already pixel counts, which shrink
   // with the area on a smaller frame.
   int MinAlarmPixels, MaxAlarmPixels, MinFilterPixels, MaxFilterPixels, MinBlobPixels, MaxBlobPixels;
-  const int zpa = percent ? RasterArea(polygon, size.width, size.height) : 0;
+  int zpa = percent ? RasterArea(polygon, size.width, size.height) : 0;
+  if (percent and scaled and zpa <= 0) {
+    // Its limits are percentages; without an area they would be taken as
+    // pixel counts below
+    Warning("Zone %d/%s covers less than a pixel of a %ux%u frame", Id, Name, size.width, size.height);
+    zpa = 1;
+  }
   if (zpa > 0) {
     MinAlarmPixels = PercentToPixels(spec.min_alarm_pixels, zpa);
     MaxAlarmPixels = PercentToPixels(spec.max_alarm_pixels, zpa);

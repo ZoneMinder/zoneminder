@@ -232,6 +232,23 @@ TEST_CASE("Zone::Build redraws percent zones at the analysis size", "[Zone][Anal
   REQUIRE(zone.FilterBox().x_ == 1);
 }
 
+// A small percent zone can cover less than a pixel of a small frame. Its
+// limits are still percentages of its area, not pixel counts.
+TEST_CASE("Zone::Build keeps a percent zone's limits as percentages when it covers no pixel",
+          "[Zone][AnalysisZones]") {
+  EnsureConfig();
+  auto monitor = MakeMonitor(640, 480);
+  Zone::Spec spec = PercentSpec();
+  spec.coords = "0.00,0.00 0.20,0.00 0.20,0.20 0.00,0.20";
+  spec.min_alarm_pixels = 50.0;
+  spec.max_alarm_pixels = 80.0;
+  std::vector<Zone> zones = Zone::Build(monitor, {spec}, {160, 120});
+  REQUIRE(zones.size() == 1);
+  ZoneProbe probe(zones[0]);
+  REQUIRE(probe.MinAlarmPixels() <= 1);
+  REQUIRE(probe.MaxAlarmPixels() <= 1);
+}
+
 TEST_CASE("Zone::Build keeps inactive and privacy zones as plain polygons", "[Zone][AnalysisZones]") {
   EnsureConfig();
   auto monitor = MakeMonitor(640, 480);

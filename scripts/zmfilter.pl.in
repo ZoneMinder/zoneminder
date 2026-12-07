@@ -1087,11 +1087,6 @@ sub sendSummaryEmail {
     Error('No email address defined, not sending email');
     return 0;
   }
-  # The summary covers several events; use the first for the tags that need
-  # one, as sendEmail does for the per-event subject, so no tag is left in it.
-  my $subject = substituteTags($$filter{EmailSubject}, $filter, $events[0]);
-  return 0 if !$subject;
-
   my $html = $$filter{EmailBody} =~ /<html/ ? !undef : undef;
   my ($body_head, $summary_part, $body_tail) = split(/%SUMMARY%/m, $$filter{EmailBody});
   if (!$summary_part) {
@@ -1108,6 +1103,12 @@ sub sendSummaryEmail {
     @events = grep { !$waiting{$$_{Id}} } @events;
     return 0 if !@events;
   }
+  # The summary covers several events; use the first one it sends for the tags
+  # that need one, as sendEmail does for the per-event subject, so no tag is left
+  # in it. Taken after the wait above so it never names an event left out.
+  my $subject = substituteTags($$filter{EmailSubject}, $filter, $events[0]);
+  return 0 if !$subject;
+
   my @attachments;
   my $body = substituteTags($body_head, $filter, undef, \@attachments, {html=>$html});
   foreach my $event (@events) {

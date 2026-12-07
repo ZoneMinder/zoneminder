@@ -87,6 +87,7 @@ int64_t SecondaryStream::RescalePts(int64_t pts, AVRational time_base) {
 
 void SecondaryStream::SetDeadline(std::chrono::milliseconds from_now) {
   deadline_ns_ = SteadyNowNs() + std::chrono::duration_cast<std::chrono::nanoseconds>(from_now).count();
+  timed_out_ = false;
 }
 
 int SecondaryStream::InterruptCallback(void *opaque) {
@@ -97,7 +98,11 @@ int SecondaryStream::InterruptCallback(void *opaque) {
   // on a quiet stream still ends when the last consumer has been gone for linger
   if (self->relaying_ and self->IdleExpired())
     return 1;
-  return SteadyNowNs() > self->deadline_ns_ ? 1 : 0;
+  if (SteadyNowNs() > self->deadline_ns_) {
+    self->timed_out_ = true;
+    return 1;
+  }
+  return 0;
 }
 
 bool SecondaryStream::Wanted() const {
@@ -319,6 +324,14 @@ SecondaryStream::Ended SecondaryStream::Relay() {
   while (!stop_ and !zm_terminate) {
     SetDeadline(config_.read_timeout);
     int ret = av_read_frame(format_context_, packet.get());
+    if (timed_out_) {
+      // FFmpeg hands over the packets it was still holding before it reports
+      // an interrupted read. They are as old as the timeout: relayed, they
+      // would pass for a stream that had come back.
+      Info("Monitor %u: secondary stream read ended: no packet for %.1f s", monitor_id_,
+           std::chrono::duration<double>(config_.read_timeout).count());
+      return Ended::Failed;
+    }
     if (ret == AVERROR(EAGAIN)) {
       // Nothing to read yet. That is no packet, so it neither renews the read
       // timeout nor skips the idle check.

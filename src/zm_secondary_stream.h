@@ -137,6 +137,7 @@ class SecondaryStream {
   std::atomic<bool> open_{false};
   std::atomic<uint64_t> opens_{0};
   std::atomic<int64_t> deadline_ns_{0};  // steady_clock, for the interrupt callback
+  std::atomic<bool> timed_out_{false};   // the callback ended a read at the deadline
   std::mutex wait_mutex_;
   std::condition_variable wait_cv_;
 

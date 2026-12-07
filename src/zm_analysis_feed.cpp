@@ -437,8 +437,13 @@ void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
       ring_.pop_front();
     }
   }
-  last_frame_ns_ = SteadyNs(std::chrono::steady_clock::now());
+  const int64_t now_ns = SteadyNs(std::chrono::steady_clock::now());
+  const int64_t last_ns = last_frame_ns_.exchange(now_ns);
   ++frames_decoded_;
+  // After a silence the count starts again: a few late frames are not a
+  // stream that is back
+  if (last_ns and now_ns - last_ns >= std::chrono::duration_cast<std::chrono::nanoseconds>(options_.stale_after).count())
+    fresh_frames_ = 0;
   if (fresh_frames_ < options_.healthy_after)
     ++fresh_frames_;
 }

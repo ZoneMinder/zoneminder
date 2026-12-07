@@ -430,6 +430,13 @@ TEST_CASE("AnalysisFeed is healthy only while frames keep coming", "[analysis_fe
   REQUIRE_FALSE(feed.Healthy());
   REQUIRE(feed.StoppedWarnings() == 1);
 
+  // A few frames after the silence are not a stream that is back: it takes
+  // healthy_after of them again
+  const uint64_t before = feed.FramesDecoded();
+  send(2);
+  REQUIRE(eventually([&] { return feed.FramesDecoded() >= before + 2; }));
+  REQUIRE_FALSE(feed.Healthy());
+
   // Back, but only after healthy_after more frames
   feed.StreamClosed();
   feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);

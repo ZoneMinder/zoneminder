@@ -687,8 +687,13 @@ class RecordingSink : public SecondaryStreamSink {
   }
   void StreamPacket(const AVPacket *, SystemTimePoint) override {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (events_.empty() or events_.back() != "packet")
+    const auto now = std::chrono::steady_clock::now();
+    if (events_.empty() or events_.back() != "packet") {
       events_.push_back("packet");
+    } else if (now - last_packet_ > longest_gap_) {
+      longest_gap_ = now - last_packet_;
+    }
+    last_packet_ = now;
     ++packets_;
   }
   void StreamClosed() override {
@@ -705,6 +710,11 @@ class RecordingSink : public SecondaryStreamSink {
     std::lock_guard<std::mutex> lock(mutex_);
     return packets_;
   }
+  // The longest wait between two packets of one open stream
+  std::chrono::steady_clock::duration LongestGap() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return longest_gap_;
+  }
   int Width() {
     std::lock_guard<std::mutex> lock(mutex_);
     return width_;
@@ -716,6 +726,8 @@ class RecordingSink : public SecondaryStreamSink {
   std::mutex mutex_;
   std::vector<std::string> events_;
   int packets_ = 0;
+  std::chrono::steady_clock::time_point last_packet_;
+  std::chrono::steady_clock::duration longest_gap_{};
   int width_ = 0;
 };
 
@@ -749,6 +761,35 @@ TEST_CASE("SecondaryStream hands its sink the codec, then packets, then a close"
   REQUIRE(events[1] == "packet");
   REQUIRE(events.back() == "close");
   REQUIRE(sink->Width() == 160);
+}
+
+// When a read times out, FFmpeg hands over the packets it was still holding
+// before it reports the error. They are as old as the timeout, so the sink
+// must not get them as if the stream had come back.
+TEST_CASE("SecondaryStream hands its sink nothing from a read that timed out", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  camera.burst_then_quiet = true;
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  auto sink = std::make_shared<RecordingSink>();
+  sink->wanted = true;
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.read_timeout = 500ms;
+  config.retry_delay = 5s;
+  SecondaryStream stream(1, config, &socket, sink);
+  stream.Start();
+
+  REQUIRE(wait_for([&] {
+    auto events = sink->Events();
+    return !events.empty() and events.back() == "close";
+  }, 10s));
+  stream.Stop();
+  socket.Stop();
+  REQUIRE(sink->Packets() > 0);
+  REQUIRE(sink->LongestGap() < 400ms);
 }
 
 TEST_CASE("SecondaryStream stays open while its sink wants it, with no consumer connected", "[secondary_stream]") {

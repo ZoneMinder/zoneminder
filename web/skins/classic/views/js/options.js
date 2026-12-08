@@ -376,6 +376,44 @@ function initPage() {
       $form.submit();
     });
   }
+
+  bindSkinCssSelector('#skin', '#css');
+  bindSkinCssSelector('#ZM_SKIN_DEFAULT', '#ZM_CSS_DEFAULT');
+}
+
+function bindSkinCssSelector(skinSelector, cssSelector) {
+  const $skinSelect = $j(skinSelector);
+  const $cssSelect = $j(cssSelector);
+  if (!$skinSelect.length || !$cssSelect.length) {
+    return;
+  }
+
+  const cssMap = $skinSelect.data('css-map');
+  if (!cssMap) {
+    return;
+  }
+
+  $skinSelect.on('change', function() {
+    const selectedSkin = $skinSelect.val();
+    const availableStyles = cssMap[selectedSkin] || [];
+    const previousCss = $cssSelect.val();
+
+    $cssSelect.empty();
+
+    availableStyles.forEach(function(style) {
+      $cssSelect.append($j('<option></option>').val(style).text(style));
+    });
+
+    if (availableStyles.includes(previousCss)) {
+      $cssSelect.val(previousCss);
+    } else if (availableStyles.includes('base')) {
+      $cssSelect.val('base');
+    } else if (availableStyles.length > 0) {
+      $cssSelect.val(availableStyles[0]);
+    }
+
+    applyChosen($cssSelect);
+  });
 }
 
 $j(document).ready(function() {

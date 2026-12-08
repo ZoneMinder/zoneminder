@@ -69,12 +69,33 @@ if ($tab == 'display') {
             <div class="form-group row">
               <label for="skin" class="col-sm-3 col-form-label"><?php echo translate('Skin')?></label>
               <div class="col-sm-6">
-                <select id="skin" name="skin" class="form-control chosen">
 <?php
-# Have to do this stuff up here before including header.php because of the cookie setting
-$skin_options = array_map('basename', glob('skins/*', GLOB_ONLYDIR));
-foreach ($skin_options as $dir) {
-  echo '<option value="'.$dir.'" '.($skin==$dir ? 'SELECTED="SELECTED"' : '').'>'.$dir.'</option>';
+$skinCssMap = array();
+foreach (glob('skins/*', GLOB_ONLYDIR) as $skinDir) {
+  $skinName = basename($skinDir);
+  $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR));
+}
+
+$selectedSkin = $skin;
+if (isset($_REQUEST['skin']) && isset($skinCssMap[$_REQUEST['skin']])) {
+  $selectedSkin = $_REQUEST['skin'];
+} else if (isset($_COOKIE['zmSkin']) && isset($skinCssMap[$_COOKIE['zmSkin']])) {
+  $selectedSkin = $_COOKIE['zmSkin'];
+}
+
+$activeCssList = isset($skinCssMap[$selectedSkin]) ? $skinCssMap[$selectedSkin] : array();
+
+$selectedCss = $css;
+if (isset($_REQUEST['css']) && in_array($_REQUEST['css'], $activeCssList, true)) {
+  $selectedCss = $_REQUEST['css'];
+} else if (isset($_COOKIE['zmCSS']) && in_array($_COOKIE['zmCSS'], $activeCssList, true)) {
+  $selectedCss = $_COOKIE['zmCSS'];
+}
+?>
+                <select id="skin" name="skin" class="form-control chosen" data-css-map="<?php echo htmlspecialchars(json_encode($skinCssMap), ENT_QUOTES, 'UTF-8'); ?>">
+<?php
+foreach (array_keys($skinCssMap) as $dir) {
+  echo '<option value="'.htmlspecialchars($dir).'" '.($selectedSkin == $dir ? 'selected="selected"' : '').'>'.htmlspecialchars($dir).'</option>';
 }
 ?>
                 </select>
@@ -86,8 +107,8 @@ foreach ($skin_options as $dir) {
               <div class="col-sm-6">
                 <select id="css" name="css" class="form-control chosen">
 <?php
-foreach (array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as $dir) {
-  echo '<option value="'.$dir.'" '.($css==$dir ? 'SELECTED="SELECTED"' : '').'>'.$dir.'</option>';
+foreach ($activeCssList as $dir) {
+  echo '<option value="'.htmlspecialchars($dir).'" '.($selectedCss == $dir ? 'selected="selected"' : '').'>'.htmlspecialchars($dir).'</option>';
 }
 ?>
                 </select>
@@ -338,6 +359,9 @@ foreach (array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as $
               } else if (is_array($value['Hint'])) {
                 $attributes = ['id'=>$name, 'class'=>'form-control-sm chosen'];
                 if (!$optionCanEdit) $attributes['disabled']='disabled';
+                if ($name == 'ZM_SKIN_DEFAULT' && isset($skinCssMap)) {
+                  $attributes['data-css-map'] = json_encode($skinCssMap);
+                }
                 echo htmlSelect("newConfig[$name]", configSelectChoices($value['Hint'], $value['Value']), $value['Value'], $attributes);
               } else if (preg_match('/\|/', $value['Hint'])) {
                 $options = explode('|', $value['Hint']);

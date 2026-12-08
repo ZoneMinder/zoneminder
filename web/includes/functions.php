@@ -2802,4 +2802,36 @@ function dnsmasqConfText($config) {
   }
   return $conf;
 }
+
+function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
+  if ($skinsPath === null) {
+    $skinsPath = defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
+  }
+  $map = array();
+
+  if (!is_dir($skinsPath)) {
+    return $map;
+  }
+
+  foreach (scandir($skinsPath) as $skin) {
+    if ($skin === '.' || $skin === '..' || !is_dir($skinsPath . '/' . $skin)) {
+      continue;
+    }
+    if ($forcedCss !== null) {
+      $map[$skin] = array($forcedCss);
+      continue;
+    }
+    $cssPath = $skinsPath . '/' . $skin . '/css';
+    $styles = array();
+    if (is_dir($cssPath)) {
+      foreach (scandir($cssPath) as $style) {
+        if ($style !== '.' && $style !== '..' && is_dir($cssPath . '/' . $style)) {
+          $styles[] = $style;
+        }
+      }
+    }
+    $map[$skin] = $styles;
+  }
+  return $map;
+}
 ?>

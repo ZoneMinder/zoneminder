@@ -78,7 +78,7 @@ use constant STOP_TIMEOUT => 5;      # Seconds neolink gets to exit on TERM befo
 
 @EXTRA_PERL_LIB@
 use ZoneMinder;
-use ZoneMinder::Neolink qw(build_config monitor_port neolink_binary);
+use ZoneMinder::Neolink qw(build_config monitor_port neolink_binary monitor_secrets);
 use Fcntl qw(O_WRONLY O_CREAT O_TRUNC O_NONBLOCK F_GETFL F_SETFL);
 use POSIX qw(:sys_wait_h);
 use autouse 'Pod::Usage'=>qw(pod2usage);
@@ -236,7 +236,7 @@ sub wanted_configs {
       config  => $text,
       cameras => { map { $_ => 1 } keys %$cameras },
       port    => $port,
-      secrets => [ grep { defined($_) and length($_) >= 4 } $$monitor{Pass} ],
+      secrets => monitor_secrets($monitor),
       primary => ($$monitor{Path} =~ m{^neolink://}i ? 1 : 0),
       zmc     => ($$monitor{Capturing} ? 1 : 0),
     };

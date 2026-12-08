@@ -8,7 +8,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/../../scripts/ZoneMinder/lib";
-use ZoneMinder::Neolink qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port neolink_binary);
+use ZoneMinder::Neolink qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port neolink_binary monitor_secrets);
 
 my $failures = 0;
 sub check { my ($n, $ok) = @_; print(($ok ? 'ok' : 'FAIL')." - $n\n"); $failures++ if !$ok; }
@@ -30,6 +30,7 @@ foreach my $case (
   ['neolink://admin:secret@192.168.1.60/sub', '192.168.1.60_9000_0/sub'],
   ['neolink://admin:p@ss@192.168.1.60',       '192.168.1.60_9000_0/main'],
   ['neolink://admin@cam',                     'cam_9000_0/main'],
+  ['neolink://admin:p%2Fss@192.168.1.60',     '192.168.1.60_9000_0/main'],
 ) {
   check("$$case[0] is camera $$case[1]", name_of($$case[0]) eq $$case[1]);
 }
@@ -38,6 +39,8 @@ foreach my $url (
   'neolink://cam:90a0', 'neolink://cam/other', 'neolink://cam/main/extra', 'neolink://cam?channel=256',
   'neolink://cam?channel=-1', 'neolink://cam?channel=1&x=2', 'neolink://cam?stream=sub',
   'neolink://ca"m', 'neolink://ca m', 'neolink://ca_m', 'neolink://[fd00::5', 'neolink://[fd00::5]9000',
+  # A '/', '?' or '#' in a password must be percent-encoded; zmc refuses these too.
+  'neolink://admin:p/ss@cam', 'neolink://admin:p?ss@cam', 'neolink://admin:p#ss@cam',
 ) {
   check("$url is refused", !defined(parse_neolink_url($url)));
 }
@@ -90,6 +93,14 @@ check('the report does not repeat the path (it may hold a password)', $$problems
 
 ($text) = build_config(8654, [ { Id=>1, Path=>'neolink://[fd00::5]:9001', SecondPath=>'', User=>'a', Pass=>'b' } ]);
 check('an IPv6 address is bracketed', $text =~ /^address = "\[fd00::5\]:9001"$/m && $text =~ /^name = "fd00__5_9001_0"$/m);
+
+# Passwords hidden in neolink's output.
+check('the monitor Pass and a url password, as written and decoded, longest first',
+  join(',', @{monitor_secrets({ Path=>'neolink://admin:se%2Fcret@cam', SecondPath=>'neolink://cam/sub', Pass=>'field-pass' })})
+  eq 'field-pass,se%2Fcret,se/cret');
+check('short or missing passwords are left out, each one once',
+  join(',', @{monitor_secrets({ Path=>'neolink://a:abc@cam', SecondPath=>'neolink://a:longer@cam/sub', Pass=>'longer' })}) eq 'longer'
+  && !@{monitor_secrets({ Path=>'neolink://cam', SecondPath=>undef, Pass=>undef })});
 
 # neolink is optional: it is run only when it is installed at ZM_PATH_NEOLINK.
 check('an executable file is the program to run', (neolink_binary('/bin/sh') // '') eq '/bin/sh');

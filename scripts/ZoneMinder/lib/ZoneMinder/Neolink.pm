@@ -37,7 +37,7 @@ use warnings;
 
 require Exporter;
 our @ISA = qw(Exporter);
-our @EXPORT_OK = qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port neolink_binary);
+our @EXPORT_OK = qw(is_neolink_url parse_neolink_url camera_name toml_string build_config monitor_port neolink_binary monitor_secrets);
 
 # ZM_PATH_NEOLINK as the program to run, or undef when neolink is not
 # installed there: it must be the absolute path of an executable file.
@@ -137,6 +137,25 @@ sub monitor_port {
   return undef if !defined($base) or !defined($id) or $base !~ /^[0-9]{1,5}$/ or $id !~ /^[0-9]{1,9}$/;
   return undef if $base < 1 or $id < 1 or $base + $id > 65535;
   return $base + $id;
+}
+
+# The passwords to hide in neolink's output: the monitor's Pass, and one given
+# in a neolink:// path, as written there and decoded. Longest first, so a
+# shorter one never leaves part of a longer one showing. Under 4 characters
+# they are left out, as they would mask ordinary words.
+sub monitor_secrets {
+  my $monitor = shift;
+  my @secrets = ($$monitor{Pass});
+  foreach my $path ($$monitor{Path}, $$monitor{SecondPath}) {
+    my $source = parse_neolink_url($path);
+    next if !$source or !defined($$source{pass});
+    my ($authority) = $path =~ m{^neolink://([^/?#]*)}i;
+    my ($raw) = $authority =~ /^[^:\@]*:(.*)\@[^\@]*$/s;
+    push @secrets, $$source{pass}, $raw;
+  }
+  my %seen;
+  return [ sort { length($b) <=> length($a) }
+    grep { defined($_) and length($_) >= 4 and !$seen{$_}++ } @secrets ];
 }
 
 # A TOML basic string. Bytes above 0x7f are kept as they are (UTF-8 from the

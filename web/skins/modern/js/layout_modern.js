@@ -3,8 +3,12 @@ window.i18n = Object.assign(window.i18n || {}, (window.ZM_LAYOUT_CFG || {}).i18n
 (function($) {
   const origShow = $.fn.show;
   const origHide = $.fn.hide;
-  $.fn.show = function(...args) { return origShow.apply(args.length ? this : this.removeClass('hidden-shift'), args); };
-  $.fn.hide = function(...args) { return origHide.apply(args.length ? this : this.addClass('hidden-shift'), args); };
+  $.fn.show = function(...args) {
+    return origShow.apply(args.length ? this : this.removeClass('hidden-shift'), args);
+  };
+  $.fn.hide = function(...args) {
+    return origHide.apply(args.length ? this : this.addClass('hidden-shift'), args);
+  };
 })(jQuery);
 
 function applyProgressBar(el, percent) {
@@ -187,16 +191,16 @@ window.zmConfirm = function zmConfirm(langKey, onConfirm, titleKey = "ConfirmDel
   });
 
   fetch(`${baseUrl}/index.php?${params.toString()}`, {credentials: "include"})
-    .then((res) => (res.ok ? res.json() : null))
-    .then((data) => {
-      if (!data || !data.html) return;
-      document.body.insertAdjacentHTML("beforeend", data.html);
-      const loadedModal = document.getElementById("deleteConfirm");
-      if (loadedModal) showModal(loadedModal);
-    })
-    .catch((err) => {
-      console.error("Failed to load confirmation modal:", err);
-    });
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !data.html) return;
+        document.body.insertAdjacentHTML("beforeend", data.html);
+        const loadedModal = document.getElementById("deleteConfirm");
+        if (loadedModal) showModal(loadedModal);
+      })
+      .catch((err) => {
+        console.error("Failed to load confirmation modal:", err);
+      });
 };
 
 function zmSetApiStatus(isOk, errMsg) {
@@ -220,7 +224,9 @@ function zmFormatBytes(bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let val = Math.max(0, Number(bytes) || 0);
   let i = 0;
-  while (val >= 1024 && i < units.length - 1) { val /= 1024; i++; }
+  while (val >= 1024 && i < units.length - 1) {
+    val /= 1024; i++;
+  }
   return `${val.toFixed(i >= 3 ? 2 : 0)} ${units[i]}`;
 }
 
@@ -311,8 +317,8 @@ const zmFilterStorage = {
       if (fieldEl.closest('.zm-ms-menu')) return;
       if (fieldEl.tagName === 'SELECT' && fieldEl.multiple) {
         const selectedVals = Array.from(fieldEl.selectedOptions)
-          .map((optEl) => optEl.value)
-          .filter(Boolean);
+            .map((optEl) => optEl.value)
+            .filter(Boolean);
         if (selectedVals.length) payload[fieldEl.id] = selectedVals;
       } else {
         const rawVal = String(fieldEl.value || '').trim();
@@ -450,8 +456,8 @@ function zmRenderGenericFilterTokens(containerSelector = '#filterCanvas', stripI
     if (fieldEl.closest('.zm-ms-menu')) return;
     if (fieldEl.tagName === 'SELECT' && fieldEl.multiple) {
       const selectedLabels = Array.from(fieldEl.selectedOptions)
-        .filter((optEl) => optEl.value !== '')
-        .map((optEl) => optEl.textContent.trim());
+          .filter((optEl) => optEl.value !== '')
+          .map((optEl) => optEl.textContent.trim());
       if (selectedLabels.length) {
         activeFields.push({fieldEl, label: zmGetFieldLabel(fieldEl, fieldEl.name), valueText: selectedLabels.join(', ')});
       }

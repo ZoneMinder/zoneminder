@@ -238,7 +238,7 @@ function initTable() {
           const storageSelectEl = document.getElementById("fStorage");
           if (!storageSelectEl) return;
           const matchedOption = Array.from(storageSelectEl.options).find(
-            (optEl) => (targetId && optEl.value === targetId) || (targetName && optEl.textContent.trim() === targetName)
+              (optEl) => (targetId && optEl.value === targetId) || (targetName && optEl.textContent.trim() === targetName)
           );
           if (!matchedOption) return;
           Array.from(storageSelectEl.options).forEach((optEl) => {
@@ -486,65 +486,65 @@ async function loadDashboardData() {
 
     const groupMap = getSelectedLabelsMap("fGroup");
     const rows = (monJson.monitors || [])
-      .filter((entry) => entry.Monitor && entry.Monitor.Deleted !== "1" && entry.Monitor.Deleted !== 1)
-      .map((entry) => {
-        const mon = entry.Monitor;
-        const status = entry.Monitor_Status || {};
-        const summary = entry.Event_Summary || {};
-        const bwNum = (parseFloat(status.CaptureBandwidth || 0) * 8) / 1000000;
-        const health = evaluateMonitorHealth(mon, status);
-        const groupIds = mon.GroupIds
+        .filter((entry) => entry.Monitor && entry.Monitor.Deleted !== "1" && entry.Monitor.Deleted !== 1)
+        .map((entry) => {
+          const mon = entry.Monitor;
+          const status = entry.Monitor_Status || {};
+          const summary = entry.Event_Summary || {};
+          const bwNum = (parseFloat(status.CaptureBandwidth || 0) * 8) / 1000000;
+          const health = evaluateMonitorHealth(mon, status);
+          const groupIds = mon.GroupIds
           ? String(mon.GroupIds).split(",").map((str) => str.trim()).filter(Boolean)
           : [];
-        const groupNames = groupIds.map((gid) => groupMap[gid] || `#${gid}`).join(", ");
+          const groupNames = groupIds.map((gid) => groupMap[gid] || `#${gid}`).join(", ");
 
-        let engine = mon.Type || "Ffmpeg";
-        if (mon.Go2RTCEnabled === "1" || mon.Go2RTCEnabled === 1) engine = "go2rtc";
-        else if (mon.RTSP2WebEnabled === "1" || mon.RTSP2WebEnabled === 1) engine = "rtsp2web";
+          let engine = mon.Type || "Ffmpeg";
+          if (mon.Go2RTCEnabled === "1" || mon.Go2RTCEnabled === 1) engine = "go2rtc";
+          else if (mon.RTSP2WebEnabled === "1" || mon.RTSP2WebEnabled === 1) engine = "rtsp2web";
 
-        return {
-          id: Number(mon.Id),
-          sequence: Number(mon.Sequence || mon.Id),
-          name: mon.Name || `Monitor ${mon.Id}`,
-          group: groupNames || i18n.noGroup,
-          groupIds,
-          server: serverMap[mon.ServerId] || (mon.ServerId ? `Node #${mon.ServerId}` : "Local"),
-          width: Number(mon.Width || 0),
-          res: `${mon.Width || 0}x${mon.Height || 0}`,
-          proto: engine,
-          zmc: health.zmc,
-          zma: health.zma,
-          statusReason: health.reason,
-          mode: detectMode(mon),
-          fps: Number(parseFloat(status.CaptureFPS || 0).toFixed(1)),
-          bitrate: `${bwNum.toFixed(1)} Mbps`,
-          bwNum,
-          storage: storageMap[mon.StorageId] || (mon.StorageId ? `Storage #${mon.StorageId}` : "Default"),
-          ev1h: Number(summary.HourEvents || 0),
-          ev24h: Number(summary.DayEvents || 0),
-          ev7d: Number(summary.WeekEvents || 0),
-          evArchived: Number(summary.ArchivedEvents || 0),
-          disk1h: zmFormatBytes(summary.HourEventDiskSpace),
-          disk24h: zmFormatBytes(summary.DayEventDiskSpace),
-          disk7d: zmFormatBytes(summary.WeekEventDiskSpace),
-          diskTotal: zmFormatBytes(summary.TotalEventDiskSpace),
-          diskArchived: zmFormatBytes(summary.ArchivedEventDiskSpace),
-          rawTotalBytes: Number(summary.TotalEventDiskSpace || 0),
-          capturing: mon.Capturing || "None",
-          analysing: mon.Analysing || "None",
-          recording: mon.Recording || "None",
-          onvifListener: mon.ONVIF_Event_Listener === "1" || mon.ONVIF_Event_Listener === 1 || mon.ONVIF_Event_Listener === true,
-          onvifAlarmText: (mon.ONVIF_Alarm_Text && String(mon.ONVIF_Alarm_Text).trim() !== "")
+          return {
+            id: Number(mon.Id),
+            sequence: Number(mon.Sequence || mon.Id),
+            name: mon.Name || `Monitor ${mon.Id}`,
+            group: groupNames || i18n.noGroup,
+            groupIds,
+            server: serverMap[mon.ServerId] || (mon.ServerId ? `Node #${mon.ServerId}` : "Local"),
+            width: Number(mon.Width || 0),
+            res: `${mon.Width || 0}x${mon.Height || 0}`,
+            proto: engine,
+            zmc: health.zmc,
+            zma: health.zma,
+            statusReason: health.reason,
+            mode: detectMode(mon),
+            fps: Number(parseFloat(status.CaptureFPS || 0).toFixed(1)),
+            bitrate: `${bwNum.toFixed(1)} Mbps`,
+            bwNum,
+            storage: storageMap[mon.StorageId] || (mon.StorageId ? `Storage #${mon.StorageId}` : "Default"),
+            ev1h: Number(summary.HourEvents || 0),
+            ev24h: Number(summary.DayEvents || 0),
+            ev7d: Number(summary.WeekEvents || 0),
+            evArchived: Number(summary.ArchivedEvents || 0),
+            disk1h: zmFormatBytes(summary.HourEventDiskSpace),
+            disk24h: zmFormatBytes(summary.DayEventDiskSpace),
+            disk7d: zmFormatBytes(summary.WeekEventDiskSpace),
+            diskTotal: zmFormatBytes(summary.TotalEventDiskSpace),
+            diskArchived: zmFormatBytes(summary.ArchivedEventDiskSpace),
+            rawTotalBytes: Number(summary.TotalEventDiskSpace || 0),
+            capturing: mon.Capturing || "None",
+            analysing: mon.Analysing || "None",
+            recording: mon.Recording || "None",
+            onvifListener: mon.ONVIF_Event_Listener === "1" || mon.ONVIF_Event_Listener === 1 || mon.ONVIF_Event_Listener === true,
+            onvifAlarmText: (mon.ONVIF_Alarm_Text && String(mon.ONVIF_Alarm_Text).trim() !== "")
             ? String(mon.ONVIF_Alarm_Text).trim()
             : "MotionAlarm",
-          storageId: String(mon.StorageId || "1"),
-          status: status.Status || "Unknown",
-          source: mon.Path || mon.Host || "",
-          lastEventTs: summary.LastEventStartDateTime ? Math.floor(new Date(summary.LastEventStartDateTime).getTime() / 1000) : 0,
-          displaySource: formatMonitorSource(mon),
-        };
-      })
-      .sort((first, second) => first.sequence - second.sequence);
+            storageId: String(mon.StorageId || "1"),
+            status: status.Status || "Unknown",
+            source: mon.Path || mon.Host || "",
+            lastEventTs: summary.LastEventStartDateTime ? Math.floor(new Date(summary.LastEventStartDateTime).getTime() / 1000) : 0,
+            displaySource: formatMonitorSource(mon),
+          };
+        })
+        .sort((first, second) => first.sequence - second.sequence);
 
     const existingRows = table.getRows();
 
@@ -644,11 +644,11 @@ function formatLoad(rawLoad) {
   if (!rawLoad) return '—';
   const parts = Array.isArray(rawLoad) ? rawLoad : String(rawLoad).split(',');
   return parts
-    .map((val) => {
-      const num = parseFloat(val);
-      return Number.isFinite(num) ? num.toFixed(2) : val.trim();
-    })
-    .join(' / ');
+      .map((val) => {
+        const num = parseFloat(val);
+        return Number.isFinite(num) ? num.toFixed(2) : val.trim();
+      })
+      .join(' / ');
 }
 
 function syncPresetButtons() {
@@ -728,20 +728,20 @@ function fetchDateFilteredMonitors() {
     cache: "no-store",
     signal: dateFilterAbortController.signal
   })
-    .then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    })
-    .then((json) => {
-      const ids = Array.isArray(json.monitorIds) ? json.monitorIds.map((mid) => Number(mid)) : [];
-      dateFilteredMonitorIds = new Set(ids);
-      applyTableFilters();
-    })
-    .catch((err) => {
-      if (err.name !== "AbortError") {
-        console.warn("Failed to filter by event dates:", err);
-      }
-    });
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((json) => {
+        const ids = Array.isArray(json.monitorIds) ? json.monitorIds.map((mid) => Number(mid)) : [];
+        dateFilteredMonitorIds = new Set(ids);
+        applyTableFilters();
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") {
+          console.warn("Failed to filter by event dates:", err);
+        }
+      });
 }
 
 function applyTableFilters() {
@@ -809,7 +809,9 @@ function clearFilterFormControls() {
   Object.values(FILTER_SELECT_MAP).forEach((selectId) => {
     const selectEl = document.getElementById(selectId);
     if (!selectEl) return;
-    Array.from(selectEl.options).forEach((opt) => {opt.selected = false;});
+    Array.from(selectEl.options).forEach((opt) => {
+      opt.selected = false;
+    });
     selectEl.dispatchEvent(new Event("change", {bubbles: true}));
   });
   Object.values(FILTER_INPUT_MAP).forEach((inputId) => {
@@ -885,7 +887,9 @@ function bindConsoleEvents() {
         activeFilters.zmc = [targetZmc];
         const zmcSelect = document.getElementById("fZmc");
         if (zmcSelect) {
-          Array.from(zmcSelect.options).forEach((opt) => {opt.selected = opt.value === targetZmc;});
+          Array.from(zmcSelect.options).forEach((opt) => {
+            opt.selected = opt.value === targetZmc;
+          });
           isProgrammaticFilterReset = true;
           zmcSelect.dispatchEvent(new Event("change", {bubbles: true}));
           isProgrammaticFilterReset = false;
@@ -931,7 +935,9 @@ function bindConsoleEvents() {
     if (FILTER_SELECT_MAP[key]) {
       const selectEl = document.getElementById(FILTER_SELECT_MAP[key]);
       if (selectEl) {
-        Array.from(selectEl.options).forEach((opt) => {opt.selected = false;});
+        Array.from(selectEl.options).forEach((opt) => {
+          opt.selected = false;
+        });
         selectEl.dispatchEvent(new Event("change", {bubbles: true}));
       }
     } else if (FILTER_INPUT_MAP[key]) {
@@ -957,7 +963,7 @@ function bindConsoleEvents() {
       const storageSelectEl = document.getElementById("fStorage");
       if (!storageSelectEl) return;
       const matchedOption = Array.from(storageSelectEl.options).find(
-        (optEl) => (targetId && optEl.value === targetId) || (targetName && optEl.textContent.trim() === targetName)
+          (optEl) => (targetId && optEl.value === targetId) || (targetName && optEl.textContent.trim() === targetName)
       );
       if (!matchedOption) return;
       Array.from(storageSelectEl.options).forEach((optEl) => {
@@ -1017,10 +1023,10 @@ function bindConsoleEvents() {
           credentials: "include"
         });
       }))
-        .then(() => loadDashboardData())
-        .finally(() => {
-          if (delBtn) delBtn.disabled = false;
-        });
+          .then(() => loadDashboardData())
+          .finally(() => {
+            if (delBtn) delBtn.disabled = false;
+          });
     });
   });
 

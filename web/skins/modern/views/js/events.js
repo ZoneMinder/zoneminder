@@ -183,7 +183,9 @@ function clearAllFilterControls() {
     const fieldEl = document.getElementById(fieldCfg.id);
     if (!fieldEl) return;
     if (fieldCfg.type === 'multi') {
-      Array.from(fieldEl.options).forEach((optEl) => {optEl.selected = false;});
+      Array.from(fieldEl.options).forEach((optEl) => {
+        optEl.selected = false;
+      });
       fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
     } else {
       fieldEl.value = '';
@@ -191,7 +193,6 @@ function clearAllFilterControls() {
   });
   isProgrammaticFilterReset = false;
 }
-
 
 
 function formatEventRow(rowData, filterQueryStr) {
@@ -234,19 +235,19 @@ function fetchEventsPage(url, config, params) {
 
   return new Promise((resolve, reject) => {
     $j.getJSON(requestUrl)
-      .done((resp) => {
-        const rows = Array.isArray(resp.rows) ? resp.rows : [];
-        const total = Number(resp.total) || 0;
-        resolve({
-          last_page: Math.max(1, Math.ceil(total / pageSize)),
-          last_row: total,
-          data: rows.map((row) => formatEventRow(row, filterQueryStr))
+        .done((resp) => {
+          const rows = Array.isArray(resp.rows) ? resp.rows : [];
+          const total = Number(resp.total) || 0;
+          resolve({
+            last_page: Math.max(1, Math.ceil(total / pageSize)),
+            last_row: total,
+            data: rows.map((row) => formatEventRow(row, filterQueryStr))
+          });
+        })
+        .fail((jqxhr) => {
+          if (typeof logAjaxFail === 'function') logAjaxFail(jqxhr);
+          reject(jqxhr);
         });
-      })
-      .fail((jqxhr) => {
-        if (typeof logAjaxFail === 'function') logAjaxFail(jqxhr);
-        reject(jqxhr);
-      });
   });
 }
 
@@ -269,109 +270,109 @@ function buildColumns() {
   }
 
   cols.push(
-    {
-      title: i18n.colEvent,
-      field: 'Name',
-      minWidth: 165,
-      widthGrow: 2,
-      formatter: (cell) => cell.getRow().getData().EventInfo
-    },
-    {
-      title: `${i18n.colCause} / ${i18n.colNotes}`,
-      field: 'Cause',
-      minWidth: 185,
-      widthGrow: 3,
-      formatter: (cell) => cell.getRow().getData().CauseInfo
-    },
-    {
-      title: `${i18n.colTime} / ${i18n.colDuration}`,
-      field: 'StartDateTime',
-      minWidth: 155,
-      widthGrow: 1,
-      formatter: (cell) => cell.getRow().getData().TimeInfo
-    },
-    {
-      title: i18n.colFrames,
-      field: 'Frames',
-      width: 125,
-      widthShrink: 0,
-      widthGrow: 0,
-      formatter: (cell) => cell.getRow().getData().StatsInfo
-    },
-    {
-      title: i18n.colTags,
-      field: 'Tags',
-      minWidth: 110,
-      widthGrow: 1,
-      formatter: (cell) => {
-        const rawTags = String(cell.getValue() || '').trim();
-        if (!rawTags) return '';
-        const tagBadges = rawTags.split(',').map((rawTag) => rawTag.trim()).filter(Boolean).map((tagName) => {
-          return `<button type="button" class="badge text-bg-secondary border-0 zm-tag-filter-btn" data-tag-name="${escapeHTML(tagName)}">${escapeHTML(tagName)}</button>`;
-        });
-        return `<div class="d-flex flex-wrap gap-1">${tagBadges.join('')}</div>`;
+      {
+        title: i18n.colEvent,
+        field: 'Name',
+        minWidth: 165,
+        widthGrow: 2,
+        formatter: (cell) => cell.getRow().getData().EventInfo
       },
-      cellClick: (event) => {
-        const btnEl = event.target.closest('.zm-tag-filter-btn');
-        if (!btnEl) return;
-        event.stopPropagation();
+      {
+        title: `${i18n.colCause} / ${i18n.colNotes}`,
+        field: 'Cause',
+        minWidth: 185,
+        widthGrow: 3,
+        formatter: (cell) => cell.getRow().getData().CauseInfo
+      },
+      {
+        title: `${i18n.colTime} / ${i18n.colDuration}`,
+        field: 'StartDateTime',
+        minWidth: 155,
+        widthGrow: 1,
+        formatter: (cell) => cell.getRow().getData().TimeInfo
+      },
+      {
+        title: i18n.colFrames,
+        field: 'Frames',
+        width: 125,
+        widthShrink: 0,
+        widthGrow: 0,
+        formatter: (cell) => cell.getRow().getData().StatsInfo
+      },
+      {
+        title: i18n.colTags,
+        field: 'Tags',
+        minWidth: 110,
+        widthGrow: 1,
+        formatter: (cell) => {
+          const rawTags = String(cell.getValue() || '').trim();
+          if (!rawTags) return '';
+          const tagBadges = rawTags.split(',').map((rawTag) => rawTag.trim()).filter(Boolean).map((tagName) => {
+            return `<button type="button" class="badge text-bg-secondary border-0 zm-tag-filter-btn" data-tag-name="${escapeHTML(tagName)}">${escapeHTML(tagName)}</button>`;
+          });
+          return `<div class="d-flex flex-wrap gap-1">${tagBadges.join('')}</div>`;
+        },
+        cellClick: (event) => {
+          const btnEl = event.target.closest('.zm-tag-filter-btn');
+          if (!btnEl) return;
+          event.stopPropagation();
 
-        const targetName = btnEl.dataset.tagName || '';
-        const tagsSelectEl = document.getElementById('fTags');
-        if (!tagsSelectEl || !targetName) return;
+          const targetName = btnEl.dataset.tagName || '';
+          const tagsSelectEl = document.getElementById('fTags');
+          if (!tagsSelectEl || !targetName) return;
 
-        const matchedOption = Array.from(tagsSelectEl.options).find(
-          (optEl) => optEl.value !== '0' && optEl.value !== '-1' && optEl.textContent.trim() === targetName
-        );
-        if (!matchedOption) return;
+          const matchedOption = Array.from(tagsSelectEl.options).find(
+              (optEl) => optEl.value !== '0' && optEl.value !== '-1' && optEl.textContent.trim() === targetName
+          );
+          if (!matchedOption) return;
 
-        Array.from(tagsSelectEl.options).forEach((optEl) => {
-          optEl.selected = (optEl === matchedOption);
-        });
-        tagsSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
-      }
-    },
-    {
-      title: CFG.showEventDiskSpace ? `${i18n.colDiskSpace} / ${i18n.colStorage}` : i18n.colStorage,
-      field: 'Storage',
-      headerSort: false,
-      headerWordWrap: true,
-      width: 135,
-      widthShrink: 0,
-      widthGrow: 0,
-      formatter: (cell) => {
-        const rowData = cell.getRow().getData();
-        const diskHtml = CFG.showEventDiskSpace
+          Array.from(tagsSelectEl.options).forEach((optEl) => {
+            optEl.selected = (optEl === matchedOption);
+          });
+          tagsSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      },
+      {
+        title: CFG.showEventDiskSpace ? `${i18n.colDiskSpace} / ${i18n.colStorage}` : i18n.colStorage,
+        field: 'Storage',
+        headerSort: false,
+        headerWordWrap: true,
+        width: 135,
+        widthShrink: 0,
+        widthGrow: 0,
+        formatter: (cell) => {
+          const rowData = cell.getRow().getData();
+          const diskHtml = CFG.showEventDiskSpace
           ? `${CFG.showEventDiskSpace ? `<span class="small font-monospace">${escapeHTML(rowData.DiskSpace || '')}</span>` : ''}`
           : '';
-        return `<div class="zm-ev-stack">${diskHtml}<span class="zm-ev-sub">${escapeHTML(rowData.Storage || '')}</span></div>`;
-      }
-    },
-    {
-      title: i18n.archived,
-      field: 'Archived',
-      hozAlign: 'center',
-      width: 110,
-      widthShrink: 0,
-      widthGrow: 0,
-      formatter: (cell) => {
-        const isArch = cell.getRow().getData().isArchived;
-        return isArch
+          return `<div class="zm-ev-stack">${diskHtml}<span class="zm-ev-sub">${escapeHTML(rowData.Storage || '')}</span></div>`;
+        }
+      },
+      {
+        title: i18n.archived,
+        field: 'Archived',
+        hozAlign: 'center',
+        width: 110,
+        widthShrink: 0,
+        widthGrow: 0,
+        formatter: (cell) => {
+          const isArch = cell.getRow().getData().isArchived;
+          return isArch
           ? `<button type="button" class="badge text-bg-warning border-0 zm-archived-filter-btn">${escapeHTML(i18n.yes || 'Yes')}</button>`
           : `<span class="text-secondary small">${escapeHTML(i18n.no || 'No')}</span>`;
-      },
-      cellClick: (event) => {
-        const btnEl = event.target.closest('.zm-archived-filter-btn');
-        if (!btnEl) return;
-        event.stopPropagation();
+        },
+        cellClick: (event) => {
+          const btnEl = event.target.closest('.zm-archived-filter-btn');
+          if (!btnEl) return;
+          event.stopPropagation();
 
-        const archSelectEl = document.getElementById('fArchived');
-        if (!archSelectEl) return;
+          const archSelectEl = document.getElementById('fArchived');
+          if (!archSelectEl) return;
 
-        archSelectEl.value = '1';
-        archSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
+          archSelectEl.value = '1';
+          archSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
+        }
       }
-    }
   );
 
   return cols;
@@ -418,7 +419,9 @@ function updateBulkActions(selectedRows) {
   const rows = Array.isArray(selectedRows) ? selectedRows : [];
   const c = rows.length;
   const ed = Boolean(CFG.canEdit);
-  const set = (id, en) => { const b = document.getElementById(id); if (b) b.disabled = !en; };
+  const set = (id, en) => {
+    const b = document.getElementById(id); if (b) b.disabled = !en;
+  };
   set('btnViewEvents', c > 0);
   set('btnArchiveEvents', c > 0 && ed && rows.some((r) => !r.isArchived));
   set('btnUnarchiveEvents', c > 0 && ed && rows.some((r) => r.isArchived));
@@ -441,8 +444,8 @@ function renderFilterTokens() {
     let valueText = '';
     if (fieldCfg.type === 'multi') {
       const selectedLabels = Array.from(fieldEl.selectedOptions)
-        .filter((optEl) => optEl.value !== '')
-        .map((optEl) => optEl.textContent.trim());
+          .filter((optEl) => optEl.value !== '')
+          .map((optEl) => optEl.textContent.trim());
       if (selectedLabels.length) valueText = selectedLabels.join(', ');
     } else if (fieldCfg.type === 'select') {
       const selectedOpt = fieldEl.selectedOptions[0];
@@ -494,7 +497,9 @@ function renderFilterTokens() {
       if (!fieldEl) return;
       isProgrammaticFilterReset = true;
       if (fieldCfg.type === 'multi') {
-        Array.from(fieldEl.options).forEach((optEl) => {optEl.selected = false;});
+        Array.from(fieldEl.options).forEach((optEl) => {
+          optEl.selected = false;
+        });
         fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
       } else {
         fieldEl.value = '';
@@ -766,7 +771,7 @@ function bindEventsHandlers() {
 
 function initPage() {
   const hasUrlFilter = Array.from(PARSED_URL.searchParams.keys()).some(
-    (paramKey) => paramKey.startsWith('filter[') || paramKey === 'filter_id'
+      (paramKey) => paramKey.startsWith('filter[') || paramKey === 'filter_id'
   );
   if (hasUrlFilter) {
     applyInitialFilterTerms();

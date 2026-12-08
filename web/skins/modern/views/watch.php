@@ -88,7 +88,7 @@ if (!$cycle && isset($_COOKIE['zmCycleShow'])) {
   $showCycle = ($_COOKIE['zmCycleShow'] == 'true');
 }
 
-// Проверка наличия PTZ-контроля и ручных действий для мониторов с учетом прав доступа
+// Check PTZ control and manual actions availability based on monitor permissions
 $hasPtzControls = false;
 foreach ($monitors as $m) {
   if (ZM_OPT_CONTROL && ($m->Controllable() || count(ZM\MonitorAction::find(['MonitorId' => $m->Id(), 'TriggerOn' => 'Manual', 'Enabled' => 1])) > 0) && canView('Control') && ($m->Type() != 'WebSite')) {
@@ -97,7 +97,7 @@ foreach ($monitors as $m) {
   }
 }
 
-// Определение видимости элементов управления на основе параметров запроса или cookies
+// Determine control panel visibility from request parameters or cookies
 $showPtzControls = false;
 if ($hasPtzControls) {
   $showPtzControls = true;
@@ -200,7 +200,7 @@ if (is_string($displayModeParam) && isset($displayModes[$displayModeParam])) {
   $displayModeSelected = validHtmlStr($_COOKIE['zmWhatDisplay']);
 }
 
-// Проверка типа монитора и подключение PTZ-функций при необходимости
+// Check monitor type and include PTZ controls if supported
 if ($monitor->Type() != 'WebSite') {
   $options['state'] = true;
 }
@@ -213,7 +213,7 @@ if ($hasPtzControls) {
   require_once(getSkinFile('includes/control_functions.php'));
 }
 
-// Формирование данных для каждого монитора с использованием http_build_query
+// Build query parameters for each monitor using http_build_query
 foreach ($monitors as $m) {
   $mId = $m->Id();
   $eventsQuery = http_build_query([

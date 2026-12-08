@@ -208,6 +208,7 @@ final class ModernLayout {
     }
     $options = [];
     foreach (ZM\Group::find([], ['order' => 'Name']) as $groupObj) {
+      if (!$groupObj->canView()) continue;
       $options[$groupObj->Id()] = $groupObj->Name();
     }
     return $options;
@@ -216,6 +217,7 @@ final class ModernLayout {
   public static function getMonitorOptions(bool $includeId = true): array {
     $options = [];
     foreach (ZM\Monitor::find(['Deleted' => false], ['order' => 'Sequence ASC, Name ASC']) as $monitorObj) {
+      if (!visibleMonitor($monitorObj->Id())) continue;
       $options[$monitorObj->Id()] = $includeId
         ? ($monitorObj->Id() . ' ' . $monitorObj->Name())
         : $monitorObj->Name();

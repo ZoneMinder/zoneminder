@@ -35,9 +35,6 @@ $bsTheme = (isset($css) && in_array(strtolower((string)$css), ['light', 'flat', 
   ? 'light'
   : 'dark';
 
-if (!isset($running)) {
-  $running = daemonCheck();
-}
 
 $baseWebPath = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/');
 

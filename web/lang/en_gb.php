@@ -1107,7 +1107,6 @@ $SLANG = array(
   'RegexPlaceholder' => 'text or regular expression',
   'SelectedCount' => 'Selected',
   'ChangeModePrompt' => 'Change mode...',
-  'MonitorFilters' => 'Monitor Filters',
   'StreamEngine' => 'Stream Engine',
   'ZmcStatus' => 'zmc Status',
   'MinFPS' => 'Min FPS',
@@ -1144,8 +1143,6 @@ $SLANG = array(
   'DisksUpTo'             => 'Disks up to',
   'StorageAndDb'          => 'Storage & DB',
   'LoadingData'           => 'Loading...',
-  'NoDataToDisplay'       => 'No data to display',
-  'RamAndSwap'            => 'RAM & Swap',
 );
 
 // Complex replacements with formatting and/or placements, must be passed through sprintf

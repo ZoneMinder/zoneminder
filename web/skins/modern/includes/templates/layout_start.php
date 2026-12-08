@@ -20,6 +20,7 @@
   </div>
 
   <div class="zm-stats-bar" id="zmStatsBar">
+    <?php if (canView('System')) { ?>
     <div class="zm-stat-chip" id="chipCpu" title="<?php echo validHtmlStr(translate('CpuAndLoad')); ?>">
       <i class="material-icons">speed</i>
       <span class="zm-stat-text" id="statCpuText">CPU —</span>
@@ -45,6 +46,7 @@
         <div class="zm-popover-footer" id="statDbInfo">DB: —</div>
       </div>
     </div>
+    <?php } ?>
 
     <div class="dropdown">
       <button type="button" class="zm-stat-chip zm-stat-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" id="chipBandwidth">
@@ -69,5 +71,5 @@
 <script nonce="<?php echo validHtmlStr($cspNonce); ?>">window.ZM_LAYOUT_CFG = <?php echo json_encode($layoutCfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;</script>
 <main id="content" class="zm-main">
 <?php if ($basename === 'console' && defined('ZM_WEB_CONSOLE_BANNER') && ZM_WEB_CONSOLE_BANNER !== '') { ?>
-<div class="alert alert-info zm-console-banner mb-3" role="alert"><?php echo ZM_WEB_CONSOLE_BANNER; ?></div>
+<div class="alert alert-info zm-console-banner mb-3" role="alert"><?php echo validHtmlStr(ZM_WEB_CONSOLE_BANNER); ?></div>
 <?php } ?>

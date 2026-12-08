@@ -2,7 +2,7 @@ body.sticky #content.zm-main {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* === Сцена просмотра и адаптивная сетка === */
+/* === Watch stage and responsive grid === */
 .zm-watch-stage {
   display: flex;
   flex-direction: column;
@@ -23,7 +23,7 @@ body.sticky #content.zm-main {
 .zm-watch-stage.no-left-sidebar.no-right-sidebar .zm-watch-grid {
   grid-template-columns: minmax(0, 1fr);
 }
-/* === Левая панель цикла === */
+/* === Left cycle sidebar === */
 .zm-watch-sidebar {
   display: flex;
   flex-direction: column;
@@ -59,7 +59,7 @@ body.sticky #content.zm-main {
   background: var(--zm-surface);
   border: 1px solid var(--zm-border);
 }
-/* === Центральная сцена и верхний тулбар === */
+/* === Center stage and top toolbar === */
 .zm-watch-center {
   display: flex;
   flex-direction: column;
@@ -109,7 +109,7 @@ body.sticky #content.zm-main {
 .zm-watch-stage.is-auto-scale .zm-monitor-viewport {
   overflow: hidden;
 }
-/* === Область видеопотока и наложение элементов ZM === */
+/* === Video stream area and ZM overlay controls === */
 #monitor,
 #monitor [id^="monitor"].monitor {
   display: flex;
@@ -189,7 +189,7 @@ button.btn.btn-fullscreen,
   min-width: 40px;
   text-align: right;
 }
-/* === Нижний док-бар управления плеером === */
+/* === Bottom player control dock === */
 .zm-player-dock {
   display: flex;
   flex-wrap: wrap;
@@ -267,7 +267,7 @@ span.alert { color: var(--zm-alert); font-weight: bold; }
   }
 }
 
-/* === Панель фильтров watch === */
+/* === Watch filter drawer === */
 #watchFilterForm .controlHeader {
   display: flex;
   flex-direction: column;

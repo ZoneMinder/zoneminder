@@ -62,6 +62,6 @@ if ($task === 'monitors_with_events') {
   return;
 }
 
-// Все остальные штатные задачи (export и др.) передаём в стандартный обработчик ZoneMinder
+// Delegate all other standard tasks (export, etc.) to default ZoneMinder handler
 require_once(__DIR__ . '/../../../ajax/console.php');
 ?>

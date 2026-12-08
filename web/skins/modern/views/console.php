@@ -21,6 +21,7 @@ $thumbH = defined('ZM_WEB_LIST_THUMB_HEIGHT') ? (int)ZM_WEB_LIST_THUMB_HEIGHT : 
 $mediaMap = [];
 if (defined('ZM_WEB_LIST_THUMBS') && ZM_WEB_LIST_THUMBS && $canViewStream) {
   foreach (ZM\Monitor::find(['Deleted' => false]) as $Monitor) {
+    if (!visibleMonitor($Monitor->Id())) continue;
     if ($Monitor->Capturing() == 'None') continue;
     $ratio = $Monitor->ViewWidth() ? ($Monitor->ViewHeight() / $Monitor->ViewWidth()) : 0.5625;
     $h = $thumbH ?: (int)round($thumbW * $ratio);
@@ -69,7 +70,7 @@ $jsConfig = [
   'i18n' => [
     'online' => translate('Online'),
     'issues' => translate('Issues'),
-    'stopped' => translate('Stopped'),
+    'stopped' => translate('Disabled'),
     'for7Days' => translate('For7Days'),
     'avgFps' => translate('AvgFPS'),
     'archive' => translate('Archive'),
@@ -175,7 +176,7 @@ echo '</script>' . "\n";
   <div class="btn-group btn-group-sm">
     <button class="btn btn-outline-secondary active" data-preset="all" id="presetAll"><?php echo translate('All'); ?> (0)</button>
     <button class="btn btn-outline-secondary" data-preset="running" id="presetRunning"><?php echo translate('Running'); ?> (0)</button>
-    <button class="btn btn-outline-secondary" data-preset="stopped" id="presetStopped"><?php echo translate('Stopped'); ?> (0)</button>
+    <button class="btn btn-outline-secondary" data-preset="stopped" id="presetStopped"><?php echo translate('Disabled'); ?> (0)</button>
     <button class="btn btn-outline-secondary" data-preset="issues" id="presetIssues"><?php echo translate('Issues'); ?> (0)</button>
   </div>
   <?php

@@ -347,7 +347,7 @@ function buildColumns() {
         return `<div class="zm-ev-stack">${diskHtml}<span class="zm-ev-sub">${escapeHTML(rowData.Storage || '')}</span></div>`;
       }
     },
-        {
+    {
       title: i18n.archived,
       field: 'Archived',
       hozAlign: 'center',

@@ -115,7 +115,7 @@ body.zm-modern-body {
   margin: 0;
 }
 
-/* Единый стиль всех полос прокрутки (6px, скругление 6px) */
+/* Unified scrollbar styling (6px width, 6px radius) */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--zm-border) transparent;
@@ -140,14 +140,14 @@ body.zm-modern-body {
   background-color: var(--zm-muted);
 }
 
-/* Показываем иконки Material Icons только после фактической загрузки шрифта */
+/* Show Material Icons only after the webfont has finished loading */
 html.zm-icons-loaded .material-icons {
   display: inline-block;
   vertical-align: middle;
 }
 
 
-/* Закреплённый header */
+/* Sticky header */
 .zm-header {
   display: flex;
   flex-wrap: wrap;
@@ -224,13 +224,13 @@ aside#sidebarMain .popper-element {
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
 }
 
-/* Исправление горизонтального скролла, скролла под шапкой и выезда меню */
+/* Prevent horizontal overflow and header/sidebar overlap */
 .layout-main.has-sidebar {
   width: 100% !important;
   max-width: 100% !important;
 }
 
-/* Боковое меню всегда закреплено на высоту экрана в обоих режимах (sticky и обычном) */
+/* Keep sidebar pinned to viewport height in both sticky and normal modes */
 .layout-main.has-sidebar {
   min-height: 100vh;
 }
@@ -298,14 +298,14 @@ body.sticky #content.zm-main {
   display: inline-block;
 }
 
-/* Поднимаем сайдбар и кнопку сворачивания выше sticky-шапки (1020) */
+/* Raise sidebar and collapse toggle above sticky header (1020) */
 .layout-main.has-sidebar aside#sidebarMain {
   z-index: 1035 !important;
   background-color: var(--zm-surface) !important;
   overflow: visible !important;
 }
 
-/* Оформление кнопки сворачивания в тёмной теме (геометрией управляет sidebar.css) */
+/* Sidebar collapse button styling (geometry controlled by sidebar.css) */
 body aside#sidebarMain a#btn-collapse.sidebar-collapser,
 body aside#sidebarMain.collapsed a#btn-collapse.sidebar-collapser {
   background-color: var(--zm-hover, var(--zm-surface-2, var(--zm-elevated)));
@@ -322,7 +322,7 @@ body aside#sidebarMain.collapsed a#btn-collapse.sidebar-collapser:hover {
   color: var(--zm-accent-text);
 }
 
-/* 1. Недостающие классы шапки */
+/* 1. Header layout classes */
 .zm-header-top {
   display: flex;
   flex-wrap: wrap;
@@ -397,7 +397,7 @@ body aside#sidebarMain.collapsed a#btn-collapse.sidebar-collapser:hover {
   text-decoration: none;
 }
 
-/* Убираем подчёркивание Bootstrap 5 у всех ссылок бокового меню */
+/* Remove Bootstrap 5 link underline inside sidebar */
 aside#sidebarMain a,
 aside#sidebarMain a:hover,
 aside#sidebarMain a:focus {
@@ -406,7 +406,7 @@ aside#sidebarMain a:focus {
 }
 
 
-/* 3. Базовый контейнер нативного оверлея skin.js */
+/* 3. Base container for native skin.js thumbnail overlay */
 #thumb-overlay {
   position: fixed;
   inset: 0;
@@ -432,7 +432,7 @@ aside#sidebarMain a:focus {
   background-color: #05080f;
 }
 
-/* Включаем аккуратную полосу прокрутки для списка меню */
+/* Enable slim scrollbar for sidebar menu list */
 aside#sidebarMain .sidebar-layout {
   display: flex;
   flex-direction: column;
@@ -446,7 +446,7 @@ aside#sidebarMain .sidebar-content {
 }
 
 
-/* Перебиваем прозрачный фон ползунка из pro-sidebar-template */
+/* Override transparent scrollbar thumb from pro-sidebar-template */
 aside#sidebarMain .sidebar-content::-webkit-scrollbar-thumb {
   background-color: var(--zm-border);
 }
@@ -549,7 +549,7 @@ aside#sidebarMain.collapsed .hidden-for-collapsed {
   display: none;
 }
 
-/* Системная панель метрик в общем header */
+/* System metrics bar in main header */
 .zm-stats-bar {
   display: flex;
   flex-wrap: wrap;
@@ -673,7 +673,7 @@ aside#sidebarMain.collapsed .hidden-for-collapsed {
   min-width: 140px;
 }
 
-/* Совместимость системных модальных окон Bootstrap 4 с Bootstrap 5 */
+/* Bootstrap 4 to Bootstrap 5 modal compatibility helpers */
 .hidden {
   display: none;
 }
@@ -799,7 +799,7 @@ aside#sidebarMain.collapsed .hidden-for-collapsed {
   color: var(--zm-text);
 }
 
-/* === Универсальные компоненты ZoneMinder из skin.css === */
+/* === Shared ZoneMinder UI components === */
 label.radio-inline, [data-on-click]:not([data-on-click=""]) {
     cursor: pointer;
 }
@@ -1879,7 +1879,7 @@ input.masked-input.unmasked {
   }
 }
 
-/* Единый стиль одиночных селектов в теме Modern */
+/* Unified single-select dropdown styling */
 .form-select,
 .form-select-sm {
   background-color: var(--zm-base);
@@ -1917,7 +1917,7 @@ input.masked-input.unmasked {
   color: var(--zm-muted);
 }
 
-/* Единая боковая панель фильтров для всех страниц */
+/* Unified slide-over filter offcanvas across views */
 .zm-filter-offcanvas {
   background-color: var(--zm-surface);
   color: var(--zm-text);
@@ -2015,7 +2015,7 @@ input.masked-input.unmasked {
 
 
 
-/* Основной контейнер Tabulator */
+/* Tabulator root container */
 .tabulator {
   background-color: var(--zm-surface) !important;
   border: 1px solid var(--zm-border) !important;
@@ -2025,7 +2025,7 @@ input.masked-input.unmasked {
   overflow: hidden;
 }
 
-/* Шапка таблицы (Header) */
+/* Tabulator table header */
 .tabulator .tabulator-header {
   background-color: var(--zm-elevated) !important;
   border-bottom: 1px solid var(--zm-border) !important;
@@ -2043,7 +2043,7 @@ input.masked-input.unmasked {
   color: var(--zm-text) !important;
 }
 
-/* Заголовки колонок и стрелки сортировки */
+/* Column headers and sort arrows */
 .tabulator .tabulator-header .tabulator-col .tabulator-col-content {
   padding: 10px 12px;
 }
@@ -2067,7 +2067,7 @@ input.masked-input.unmasked {
   border-top-color: var(--zm-accent) !important;
 }
 
-/* Тело таблицы и держатель строк */
+/* Table body and row holder */
 .tabulator .tabulator-tableholder {
   background-color: transparent !important;
 }
@@ -2077,7 +2077,7 @@ input.masked-input.unmasked {
   color: var(--zm-text) !important;
 }
 
-/* Строки (чётные / нечётные) */
+/* Table rows (even / odd) */
 .tabulator-row {
   background-color: transparent !important;
   border-bottom: 1px solid var(--zm-border) !important;
@@ -2093,14 +2093,14 @@ input.masked-input.unmasked {
   background-color: var(--zm-hover) !important;
 }
 
-/* Ячейки */
+/* Table cells */
 .tabulator-row .tabulator-cell {
   border-right: 1px solid var(--zm-border);
   padding: 8px 12px;
   color: var(--zm-text);
 }
 
-/* Ссылки внутри ячеек (Id, Event-XXXX, кадры) */
+/* Links inside table cells (Id, Event-XXXX, frames) */
 .tabulator-row .tabulator-cell a {
   color: var(--bs-link-color, var(--zm-accent));
   text-decoration: none;
@@ -2112,7 +2112,7 @@ input.masked-input.unmasked {
   text-decoration: underline;
 }
 
-/* Миниатюры (Thumbnail) */
+/* Thumbnail cells */
 .tabulator-row .tabulator-cell img {
   border-radius: 6px;
   border: 1px solid var(--zm-border);
@@ -2125,7 +2125,7 @@ input.masked-input.unmasked {
   border-color: var(--zm-accent);
 }
 
-/* Футер и пагинация Tabulator */
+/* Tabulator footer and pagination */
 .tabulator .tabulator-footer {
   background-color: var(--zm-elevated) !important;
   border-top: 1px solid var(--zm-border) !important;
@@ -2196,7 +2196,7 @@ input.masked-input.unmasked {
 /* --- This block should always be located at the end! */
 
 
-/* Общие компоненты табличных страниц (Console, Events и др.) */
+/* Shared components for tabular views (Console, Events, etc.) */
 body.sticky .zm-toolbar,
 body.sticky .zm-token-strip {
   flex-shrink: 0;

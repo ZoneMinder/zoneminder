@@ -103,14 +103,14 @@ function initEventsTabulator() {
   }
 
   const cols = [
-    { 
-      title: translate['Name'], 
-      field: 'EventInfo', 
-      formatter: 'html', 
-      minWidth: 155, 
-      maxWidth: 220, 
-      widthGrow: 1, 
-      sorter: (a, b, r1, r2) => Number(r1.getData().rawId) - Number(r2.getData().rawId) 
+    {
+      title: translate['Name'],
+      field: 'EventInfo',
+      formatter: 'html',
+      minWidth: 155,
+      maxWidth: 220,
+      widthGrow: 1,
+      sorter: (a, b, r1, r2) => Number(r1.getData().rawId) - Number(r2.getData().rawId)
     },
     { title: translate['Cause'] + ' / ' + translate['Notes'], field: 'CauseInfo', formatter: 'html', minWidth: 165, widthGrow: 2, sorter: (a, b, r1, r2) => String(r1.getData().Cause || '').localeCompare(String(r2.getData().Cause || '')) },
     { title: translate['DateTime'] + ' / ' + translate['Duration'], field: 'TimeInfo', formatter: 'html', minWidth: 155, widthGrow: 1.5, sorter: (a, b, r1, r2) => String(r1.getData().rawStart || '').localeCompare(String(r2.getData().rawStart || '')) },
@@ -492,15 +492,15 @@ function fireMonitorAction(el) {
   const data = {aid: actionId};
   if (zmAuth.hash) data.auth = zmAuth.hash;
   $j.getJSON(monitorUrl + '?view=request&request=control&action=monitorAction&id=' + monitorId, data)
-      .done(getControlResponse)
-      .fail(logAjaxFail);
+    .done(getControlResponse)
+    .fail(logAjaxFail);
 }
 
 function controlReq(data) {
   if (zmAuth.hash) data.auth = zmAuth.hash;
   $j.getJSON(monitorUrl + '?view=request&request=control&id='+monitorId, data)
-      .done(getControlResponse)
-      .fail(logAjaxFail);
+    .done(getControlResponse)
+    .fail(logAjaxFail);
 }
 
 function getControlResponse(respObj, respText) {
@@ -520,8 +520,8 @@ function lightStatusReq() {
   const data = {control: 'lightStatus', response: 1};
   if (zmAuth.hash) data.auth = zmAuth.hash;
   $j.getJSON(monitorUrl + '?view=request&request=control&id='+monitorId, data)
-      .done(updateLightButton)
-      .fail(logAjaxFail);
+    .done(updateLightButton)
+    .fail(logAjaxFail);
 }
 
 function updateLightButton(respObj) {
@@ -543,8 +543,8 @@ function indicatorLightStatusReq() {
   const data = {control: 'indicatorLightStatus', response: 1};
   if (zmAuth.hash) data.auth = zmAuth.hash;
   $j.getJSON(monitorUrl + '?view=request&request=control&id='+monitorId, data)
-      .done(updateIndicatorLightButton)
-      .fail(logAjaxFail);
+    .done(updateIndicatorLightButton)
+    .fail(logAjaxFail);
 }
 
 function updateIndicatorLightButton(respObj) {
@@ -775,42 +775,42 @@ function updatePresetLabels() {
 function changeControl(e) {
   const input = e.target;
   $j.getJSON(zmAuth.appendTo(monitorUrl+'?request=v4l2_settings&mid='+monitorId+'&'+input.name+'='+input.value))
-      .done(function(evt) {
-        if (evt.result == 'Ok') {
-          evt.controls.forEach(function(control) {
-            // zmu printed nothing, so nothing was applied; keep the slider where it is
-            if (control.value === '') return;
-            const element = $j('#new'+control.control.charAt(0).toUpperCase() + control.control.slice(1));
-            if (element.length) {
-              element.val(control.value);
-              element.attr('title', control.value);
-            } else {
-              console.error('Element not found for #new'+control.control.charAt(0).toUpperCase() + control.control.slice(1));
-            }
-          });
-        }
-      })
-      .fail(logAjaxFail);
+    .done(function(evt) {
+      if (evt.result == 'Ok') {
+        evt.controls.forEach(function(control) {
+          // zmu printed nothing, so nothing was applied; keep the slider where it is
+          if (control.value === '') return;
+          const element = $j('#new'+control.control.charAt(0).toUpperCase() + control.control.slice(1));
+          if (element.length) {
+            element.val(control.value);
+            element.attr('title', control.value);
+          } else {
+            console.error('Element not found for #new'+control.control.charAt(0).toUpperCase() + control.control.slice(1));
+          }
+        });
+      }
+    })
+    .fail(logAjaxFail);
 }
 
 function getSettingsModal() {
   $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=settings&mid=' + monitorId))
-      .done(function(data) {
-        let modal = $j('#settingsModal');
-        if (modal.length) modal.remove();
-        insertModalHtml('settingsModal', data.html);
-        modal = $j('#settingsModal');
-        // Manage the Save button
-        $j('#settingsSubmitModal').click(function(evt) {
-          evt.preventDefault();
-          $j('#settingsForm').submit();
-        });
-        $j('#newBrightness').change(changeControl);
-        $j('#newContrast').change(changeControl);
-        $j('#newHue').change(changeControl);
-        $j('#newColour').change(changeControl);
-      })
-      .fail(logAjaxFail);
+    .done(function(data) {
+      let modal = $j('#settingsModal');
+      if (modal.length) modal.remove();
+      insertModalHtml('settingsModal', data.html);
+      modal = $j('#settingsModal');
+      // Manage the Save button
+      $j('#settingsSubmitModal').click(function(evt) {
+        evt.preventDefault();
+        $j('#settingsForm').submit();
+      });
+      $j('#newBrightness').change(changeControl);
+      $j('#newContrast').change(changeControl);
+      $j('#newHue').change(changeControl);
+      $j('#newColour').change(changeControl);
+    })
+    .fail(logAjaxFail);
 }
 
 // ajax/events.php lists events it could not delete (archived, no edit rights,
@@ -827,21 +827,21 @@ function controlSetClicked() {
   // Always reload: the modal is rendered for one monitor and the page can switch monitors.
   // Load the PTZ Preset modal into the DOM
   $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + monitorId))
-      .done(function(data) {
-        insertModalHtml('ctrlPresetModal', data.html);
-        // The page's labels are those of the monitor it was loaded for; use this monitor's.
-        labels = JSON.parse($j('#ctrlPresetForm').attr('data-labels') || '{}');
-        updatePresetLabels();
-        // Manage the Preset Select box
-        $j('#preset').change(updatePresetLabels);
-        // Manage the Save button
-        $j('#cPresetSubmitModal').click(function(evt) {
-          evt.preventDefault();
-          $j('#ctrlPresetForm').submit();
-        });
-        $j('#ctrlPresetModal').modal('show');
-      })
-      .fail(logAjaxFail);
+    .done(function(data) {
+      insertModalHtml('ctrlPresetModal', data.html);
+      // The page's labels are those of the monitor it was loaded for; use this monitor's.
+      labels = JSON.parse($j('#ctrlPresetForm').attr('data-labels') || '{}');
+      updatePresetLabels();
+      // Manage the Preset Select box
+      $j('#preset').change(updatePresetLabels);
+      // Manage the Save button
+      $j('#cPresetSubmitModal').click(function(evt) {
+        evt.preventDefault();
+        $j('#ctrlPresetForm').submit();
+      });
+      $j('#ctrlPresetModal').modal('show');
+    })
+    .fail(logAjaxFail);
 }
 
 function streamPrepareStart(monitor=null) {
@@ -1232,16 +1232,16 @@ function initPage() {
         let ayswModal = $j('#AYSWModal');
         if (!ayswModal.length) {
           $j.getJSON('?request=modal&modal=areyoustillwatching')
-              .done(function(data) {
-                ayswModal = insertModalHtml('AYSWModal', data.html);
-                ayswModal.on('hidden.bs.modal', function() {
-                  idleTimeoutTriggered = false;
-                  streamCmdPlay(true);
-                  if (idleCycleWas) cycleStart();
-                });
-                ayswModal.modal('show');
-              })
-              .fail(logAjaxFail);
+            .done(function(data) {
+              ayswModal = insertModalHtml('AYSWModal', data.html);
+              ayswModal.on('hidden.bs.modal', function() {
+                idleTimeoutTriggered = false;
+                streamCmdPlay(true);
+                if (idleCycleWas) cycleStart();
+              });
+              ayswModal.modal('show');
+            })
+            .fail(logAjaxFail);
         } else {
           ayswModal.modal('show');
         }

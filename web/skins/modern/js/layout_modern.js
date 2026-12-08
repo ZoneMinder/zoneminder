@@ -24,7 +24,7 @@ function syncHeaderStatsFromReload() {
   const reloadBox = document.getElementById("reload");
   if (!reloadBox) return;
 
-  // 1. CPU и Load Average
+  // 1. CPU and Load Average
   const cpuTextRaw = reloadBox.querySelector("#getCpuUsageHTML")?.textContent || "";
   const loadTextRaw = reloadBox.querySelector("#getSysLoadHTML")?.textContent || "";
   const cpuVal = parseFirstFloat(cpuTextRaw);
@@ -38,7 +38,7 @@ function syncHeaderStatsFromReload() {
   }
   applyProgressBar(document.getElementById("statCpuBar"), cpuVal);
 
-  // 2. RAM и Swap
+  // 2. RAM and Swap
   const ramRaw = reloadBox.querySelector("#getRamHTML")?.textContent || "";
   const ramMatches = [...ramRaw.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map((matchItem) => parseFloat(matchItem[1].replace(",", ".")));
   const ramVal = ramMatches.length > 0 ? ramMatches[0] : null;
@@ -56,7 +56,7 @@ function syncHeaderStatsFromReload() {
     swapLabelEl.textContent = swapVal !== null ? `· Swap ${swapVal.toFixed(0)}%` : "";
   }
 
-  // 4. Подключения к БД
+  // 4. Database connections
   const dbRaw = reloadBox.querySelector("#getDbConHTML")?.textContent || "";
   const dbClean = dbRaw.replace("storage", "").trim();
   const dbEl = document.getElementById("statDbInfo");
@@ -64,7 +64,7 @@ function syncHeaderStatsFromReload() {
     dbEl.textContent = dbClean;
   }
 
-  // 5. Активный профиль трафика
+  // 5. Active bandwidth profile
   const bwRaw = reloadBox.querySelector("#getBandwidthHTML > a")?.textContent || "";
   const bwLabel = bwRaw.replace("network_check", "").trim();
   const bwTextEl = document.getElementById("statBwText");
@@ -72,7 +72,7 @@ function syncHeaderStatsFromReload() {
     bwTextEl.textContent = bwLabel;
   }
 
-  // 6. Версия ZoneMinder
+  // 6. ZoneMinder version
   const verRaw = reloadBox.querySelector("#getZMVersionHTML")?.textContent || "";
   const verClean = verRaw.trim();
   const verEl = document.getElementById("statVersionText");
@@ -121,7 +121,7 @@ document.addEventListener("DOMContentLoaded", () => {
     observer.observe(reloadBox, {childList: true, subtree: true, characterData: true});
   }
 
-  // Подсвечиваем выбранный пункт профиля трафика сразу при клике
+  // Highlight selected bandwidth menu item immediately on click
   document.getElementById("statBwMenu")?.addEventListener("click", (event) => {
     const link = event.target.closest(".bwselect");
     if (!link) return;
@@ -247,7 +247,7 @@ async function zmUpdateStorageStat() {
   if (listEl) {
     listEl.innerHTML = items.length ? items.map(item => `
       <div class="zm-storage-row">
-        <div class="zm-storage-meta"><span>${item.name}</span><span class="text-secondary font-monospace">${item.detail}</span></div>
+        <div class="zm-storage-meta"><span>${typeof escapeHTML === "function" ? escapeHTML(item.name) : String(item.name || "").replace(/[&<>"']/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]))}</span><span class="text-secondary font-monospace">${item.detail}</span></div>
         <div class="zm-storage-track"><span class="zm-stat-fill ${item.pct >= 85 ? 'crit' : (item.pct >= 60 ? 'warn' : '')}" style="width:${item.pct}%"></span></div>
       </div>`).join('') : '—';
   }
@@ -326,7 +326,7 @@ const zmFilterStorage = {
         localStorage.removeItem(storageKey);
       }
     } catch (storageErr) {
-      // Игнорируем ошибки доступа к хранилищу
+      // Ignore storage permission/access errors
     }
   },
 
@@ -367,7 +367,7 @@ const zmFilterStorage = {
     try {
       localStorage.removeItem(storageKey);
     } catch (storageErr) {
-      // Игнорируем ошибки доступа к хранилищу
+      // Ignore storage permission/access errors
     }
   }
 };

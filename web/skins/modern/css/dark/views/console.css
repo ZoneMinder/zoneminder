@@ -7,7 +7,7 @@ body.sticky #monitorsTable {
   height: 100%;
 }
 
-/* Сетка KPI-карточек */
+/* KPI cards grid */
 .zm-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -67,7 +67,7 @@ body.sticky #monitorsTable {
   margin-top: 2px;
 }
 
-/* Панель быстрых пресетов и поиска */
+/* Quick presets and search toolbar */
 
 
 
@@ -91,7 +91,7 @@ body.sticky #monitorsTable {
   border-right: 1px solid rgba(38, 50, 72, 0.4);
 }
 
-/* Тёмный фон футера и кнопок пагинации Tabulator */
+/* Tabulator footer and pagination buttons background */
 #monitorsTable .tabulator-footer {
   background-color: var(--zm-elevated);
   border-top: 1px solid var(--zm-border);
@@ -141,7 +141,7 @@ body.sticky #monitorsTable {
 }
 
 #monitorsTable .zm-row-mode {
-  /*Сжимает SELECT уже самого длинного пункта*/
+  /* Shrink SELECT narrower than its longest option */
   width: 0;
   min-width: 100%;
   max-width: 100%;
@@ -201,7 +201,7 @@ body.sticky #monitorsTable {
   color: var(--zm-hot-text);
 }
 
-/* Плавающая панель массовых действий */
+/* Floating bulk actions dock */
 .zm-bulk-dock {
   position: fixed;
   bottom: 18px;
@@ -315,14 +315,14 @@ body.sticky #monitorsTable {
     overflow: visible;
   }
 
-  /* Скрываем ручку перетаскивания, хранилище и первую ячейку ID (#37), оставляя последнюю ячейку с кнопками */
+  /* Hide drag handle, storage, and first ID cell on mobile, keeping the trailing actions cell */
   #monitorsTable .tabulator-row .tabulator-row-handle,
   #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="storage"],
   #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="id"] {
     display: none !important;
   }
 
-  /* Чекбокс и блок имени/миниатюры строго в одну строку */
+  /* Keep checkbox and name/thumbnail block on a single line */
   #monitorsTable .tabulator-row .tabulator-cell.tabulator-row-selection {
     flex: 0 0 20px;
   }
@@ -332,7 +332,7 @@ body.sticky #monitorsTable {
     min-width: 0;
   }
 
-  /* Бейджи zmc/zma и селектор режима (вписан строго внутрь карточки) */
+  /* zmc/zma badges and function selector fitted inside card */
   #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="zmc"] {
     flex: 0 0 auto;
   }
@@ -344,7 +344,7 @@ body.sticky #monitorsTable {
     align-items: stretch;
   }
 
-  /* Поток: сворачиваем два внутренних div в одну аккуратную строку без пустой дыры */
+  /* Stream cell: collapse inner divs into a single compact row */
   #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="fps"] {
     flex: 1 1 100%;
     flex-wrap: wrap;
@@ -354,7 +354,7 @@ body.sticky #monitorsTable {
     border-top: 1px solid var(--zm-border) !important;
   }
 
-  /* События: все пилюли в единый компактный поток */
+  /* Events cell: wrap stat pills into a compact flow */
   #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="ev1h"] {
     flex: 1 1 100%;
     flex-wrap: wrap;
@@ -371,7 +371,7 @@ body.sticky #monitorsTable {
     white-space: nowrap;
   }
 
-  /* Нижняя панель кнопок действий */
+  /* Bottom action buttons bar */
   #monitorsTable .tabulator-row .tabulator-cell:last-child {
     flex: 1 1 100%;
     padding-top: 6px !important;

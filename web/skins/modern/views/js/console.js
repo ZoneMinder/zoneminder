@@ -465,7 +465,7 @@ async function loadDashboardData() {
   try {
     const [monRes, loadRes, pools, serversRes] = await Promise.all([
       fetch(zmGetApiUrl("/monitors.json"), {credentials: "include", cache: "no-store"}),
-      fetch(zmGetApiUrl("/host/getLoad.json"), {credentials: "include", cache: "no-store"}).catch(() => null),
+      document.getElementById("statCpuText") ? fetch(zmGetApiUrl("/host/getLoad.json"), {credentials: "include", cache: "no-store"}).catch(() => null) : Promise.resolve(null),
       zmUpdateStorageStat(),
       fetch(zmGetApiUrl("/servers.json"), {credentials: "include", cache: "no-store"}).catch(() => null)
     ]);
@@ -633,7 +633,7 @@ async function loadDashboardData() {
   }
 }
 
-// Форматируем массив или строку Load Average до 2 знаков после запятой
+// Format Load Average array or string to 2 decimal places
 function formatLoad(rawLoad) {
   if (!rawLoad) return '—';
   const parts = Array.isArray(rawLoad) ? rawLoad : String(rawLoad).split(',');
@@ -964,7 +964,7 @@ function bindConsoleEvents() {
     const interactiveEl = event.target.closest("a, button, select, input, textarea, label, .tabulator-row-handle");
     if (!interactiveEl) return;
 
-    // Оставляем штатную работу чекбокса выделения строки в заголовке и ячейках выбора
+    // Preserve default row-selection checkbox behavior in header and selection cells
     if (interactiveEl.matches('input[type="checkbox"]') && interactiveEl.closest(".tabulator-row-selection")) {
       return;
     }

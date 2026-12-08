@@ -87,7 +87,10 @@ SystemTimePoint StringToSystemTimePoint(const std::string &timestamp) {
     return SystemTimePoint();
   }
   t.tm_isdst = -1;  // let mktime decide, otherwise summer times are read as standard time
+  const int year = t.tm_year, month = t.tm_mon, day = t.tm_mday;
   time_t time_t_val = mktime(&t);
+  // strptime accepts any day up to 31, and mktime rolls 31 February into March: that is not the date given.
+  if (t.tm_year != year || t.tm_mon != month || t.tm_mday != day) return SystemTimePoint();
   SystemTimePoint stp = std::chrono::system_clock::from_time_t(time_t_val);
   return stp;
 }

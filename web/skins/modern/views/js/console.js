@@ -32,8 +32,8 @@ function detectMode(mon) {
   if (mon.Capturing === "None") return "None";
   if (mon.Analysing === "Always" && mon.Recording === "OnMotion") return "Modect";
   if (mon.Analysing === "Always" && mon.Recording === "Always") return "Mocord";
-  if (mon.Analysing === "None"   && mon.Recording === "Always") return "Record";
-  if (mon.Analysing === "None"   && mon.Recording === "OnMotion") return "Nodect";
+  if (mon.Analysing === "None" && mon.Recording === "Always") return "Record";
+  if (mon.Analysing === "None" && mon.Recording === "OnMotion") return "Nodect";
   return "Monitor";
 }
 
@@ -113,9 +113,6 @@ function initTable() {
   const disabledAttr = CAN_EDIT ? "" : "disabled";
   const addBtn = document.getElementById("btnAddMonitor");
   if (addBtn && !CAN_CREATE) addBtn.disabled = true;
-
-  const isStickyLayout = document.body.classList.contains("sticky");
-  const mobileMedia = window.matchMedia("(max-width: 767.98px)");
 
   const monitorsTableEl = document.getElementById("monitorsTable");
   if (monitorsTableEl) {
@@ -329,7 +326,7 @@ function matchesRegexOrText(value, pattern) {
   const text = String(value || "");
   try {
     return new RegExp(pattern, "i").test(text);
-  } catch (err) {
+  } catch {
     return text.toLowerCase().includes(pattern.toLowerCase());
   }
 }
@@ -371,7 +368,7 @@ function renderTokens() {
     const inputEl = document.getElementById(fieldIds[key]);
     const labelText = zmGetFieldLabel(inputEl, key);
 
-    let displayVal = Array.isArray(val)
+    const displayVal = Array.isArray(val)
       ? val.map((itemVal) => getSelectedLabelsMap(fieldIds[key])[itemVal] || itemVal).join(", ")
       : String(val).replace("T", " ");
 
@@ -482,7 +479,9 @@ async function loadDashboardData() {
     const serverMap = {};
     if (serversRes && serversRes.ok) {
       const srvData = await serversRes.json();
-      (srvData.servers || []).forEach((item) => {serverMap[item.Server.Id] = item.Server.Name;});
+      (srvData.servers || []).forEach((item) => {
+        serverMap[item.Server.Id] = item.Server.Name;
+      });
     }
 
     const groupMap = getSelectedLabelsMap("fGroup");
@@ -584,8 +583,15 @@ async function loadDashboardData() {
     lastDateFilterQueryKey = "";
     applyTableFilters();
 
-    let online = 0, stopped = 0, issues = 0, fpsSum = 0;
-    let ev1hSum = 0, ev24hSum = 0, ev7dSum = 0, bwSum = 0, archiveBytesSum = 0;
+    let online = 0;
+    let stopped = 0;
+    let issues = 0;
+    let fpsSum = 0;
+    let ev1hSum = 0;
+    let ev24hSum = 0;
+    let ev7dSum = 0;
+    let bwSum = 0;
+    let archiveBytesSum = 0;
 
     for (const row of rows) {
       if (row.zmc === "ok") {
@@ -628,7 +634,7 @@ async function loadDashboardData() {
     }
 
     zmSetApiStatus(true);
-  } catch (err) {
+  } catch {
     zmSetApiStatus(false, err.message);
   }
 }
@@ -1087,7 +1093,7 @@ function initPage() {
       }
       totalBase += base;
 
-      const { width, maxWidth } = c.getDefinition();
+      const {width, maxWidth} = c.getDefinition();
       if (!width && !maxWidth) freeCols.push(c);
     }
 

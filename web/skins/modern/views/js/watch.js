@@ -41,9 +41,6 @@ function formatWatchEventRow(ev) {
   const hrefEvent = `?view=event&eid=${ev.Id}${filterQuery}`;
   const causeText = ev.Cause || '';
 
-  let badgeStyle = 'zm-badge-neutral';
-  if (/Alarm|Forced/.test(causeText)) badgeStyle = 'zm-badge-danger';
-  else if (/Motion|ONVIF/.test(causeText)) badgeStyle = 'zm-badge-info';
 
   ev.rawId = ev.Id;
   ev.rawStart = ev.StartDateTime;
@@ -112,9 +109,9 @@ function initEventsTabulator() {
       widthGrow: 1,
       sorter: (a, b, r1, r2) => Number(r1.getData().rawId) - Number(r2.getData().rawId)
     },
-    { title: translate['Cause'] + ' / ' + translate['Notes'], field: 'CauseInfo', formatter: 'html', minWidth: 165, widthGrow: 2, sorter: (a, b, r1, r2) => String(r1.getData().Cause || '').localeCompare(String(r2.getData().Cause || '')) },
-    { title: translate['DateTime'] + ' / ' + translate['Duration'], field: 'TimeInfo', formatter: 'html', minWidth: 155, widthGrow: 1.5, sorter: (a, b, r1, r2) => String(r1.getData().rawStart || '').localeCompare(String(r2.getData().rawStart || '')) },
-    { title: translate['Frames'], field: 'StatsInfo', formatter: 'html', minWidth: 135, widthGrow: 1, sorter: (a, b, r1, r2) => Number(r1.getData().Frames || 0) - Number(r2.getData().Frames || 0) }
+    {title: translate['Cause'] + ' / ' + translate['Notes'], field: 'CauseInfo', formatter: 'html', minWidth: 165, widthGrow: 2, sorter: (a, b, r1, r2) => String(r1.getData().Cause || '').localeCompare(String(r2.getData().Cause || ''))},
+    {title: translate['DateTime'] + ' / ' + translate['Duration'], field: 'TimeInfo', formatter: 'html', minWidth: 155, widthGrow: 1.5, sorter: (a, b, r1, r2) => String(r1.getData().rawStart || '').localeCompare(String(r2.getData().rawStart || ''))},
+    {title: translate['Frames'], field: 'StatsInfo', formatter: 'html', minWidth: 135, widthGrow: 1, sorter: (a, b, r1, r2) => Number(r1.getData().Frames || 0) - Number(r2.getData().Frames || 0)}
   ];
 
   if (LIST_THUMBS) {
@@ -130,7 +127,7 @@ function initEventsTabulator() {
     });
   }
 
-  cols.push({ title: '', field: 'Delete', formatter: 'html', widthShrink: 0, width: 38, hozAlign: 'center', headerSort: false });
+  cols.push({title: '', field: 'Delete', formatter: 'html', widthShrink: 0, width: 38, hozAlign: 'center', headerSort: false});
 
   eventsTabulator = new Tabulator(container, {
     ajaxURL: thisUrl,
@@ -498,7 +495,7 @@ function fireMonitorAction(el) {
 
 function controlReq(data) {
   if (zmAuth.hash) data.auth = zmAuth.hash;
-  $j.getJSON(monitorUrl + '?view=request&request=control&id='+monitorId, data)
+  $j.getJSON(monitorUrl + '?view=request&request=control&id=' + monitorId, data)
     .done(getControlResponse)
     .fail(logAjaxFail);
 }
@@ -509,7 +506,7 @@ function getControlResponse(respObj, respText) {
   }
   //console.log( respText );
   if (respObj.result != 'Ok') {
-    alert("Control response was status = "+respObj.status+"\nmessage = "+respObj.message);
+    alert("Control response was status = " + respObj.status + "\nmessage = " + respObj.message);
   }
 }
 
@@ -519,7 +516,7 @@ function lightStatusReq() {
   if (!$j('.lightToggleBtn').length) return;
   const data = {control: 'lightStatus', response: 1};
   if (zmAuth.hash) data.auth = zmAuth.hash;
-  $j.getJSON(monitorUrl + '?view=request&request=control&id='+monitorId, data)
+  $j.getJSON(monitorUrl + '?view=request&request=control&id=' + monitorId, data)
     .done(updateLightButton)
     .fail(logAjaxFail);
 }
@@ -542,7 +539,7 @@ function indicatorLightStatusReq() {
   if (!$j('.indicatorLightToggleBtn').length) return;
   const data = {control: 'indicatorLightStatus', response: 1};
   if (zmAuth.hash) data.auth = zmAuth.hash;
-  $j.getJSON(monitorUrl + '?view=request&request=control&id='+monitorId, data)
+  $j.getJSON(monitorUrl + '?view=request&request=control&id=' + monitorId, data)
     .done(updateIndicatorLightButton)
     .fail(logAjaxFail);
 }
@@ -578,20 +575,20 @@ function controlCmd(event) {
     const y = event.pageY - offset.top;
 
     if (xtell) {
-      let xge = parseInt((x*100)/width);
+      let xge = parseInt((x * 100) / width);
       if (xtell == -1) {
         xge = 100 - xge;
       } else if (xtell == 2) {
-        xge = 2*(50 - xge);
+        xge = 2 * (50 - xge);
       }
       data.xge = xge;
     }
     if (ytell) {
-      let yge = parseInt((y*100)/height);
+      let yge = parseInt((y * 100) / height);
       if (ytell == -1) {
         yge = 100 - yge;
       } else if (ytell == 2) {
-        yge = 2*(50 - yge);
+        yge = 2 * (50 - yge);
       }
       data.yge = yge;
     }
@@ -722,7 +719,7 @@ function handleMove(event) {
 
   if (leftBtnStatus.Down) { //The left button was previously pressed and is now being held. Processing movement with a pressed button.
     var {x, y} = getCoordinateMouse(event);
-    const k = Math.log(2.72) / Math.log(parseFloat($j('#zoomValue'+monitorId).html())) - 0.3; //Necessary for correctly shifting the image in accordance with the scaling proportions
+    const k = Math.log(2.72) / Math.log(parseFloat($j('#zoomValue' + monitorId).html())) - 0.3; //Necessary for correctly shifting the image in accordance with the scaling proportions
 
     coordinateMouse.shiftMouse_x = parseInt((x - coordinateMouse.start_x) * k);
     coordinateMouse.shiftMouse_y = parseInt((y - coordinateMouse.start_y) * k);
@@ -762,7 +759,7 @@ function zoomOutClick(event) {
 var websiteRefreshTimer;
 
 function reloadWebSite() {
-  const feed = document.getElementById('imageFeed'+monitorId);
+  const feed = document.getElementById('imageFeed' + monitorId);
   if (feed) feed.innerHTML = feed.innerHTML;
 }
 
@@ -774,18 +771,18 @@ function updatePresetLabels() {
 
 function changeControl(e) {
   const input = e.target;
-  $j.getJSON(zmAuth.appendTo(monitorUrl+'?request=v4l2_settings&mid='+monitorId+'&'+input.name+'='+input.value))
+  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=v4l2_settings&mid=' + monitorId + '&' + input.name + '=' + input.value))
     .done(function(evt) {
       if (evt.result == 'Ok') {
         evt.controls.forEach(function(control) {
           // zmu printed nothing, so nothing was applied; keep the slider where it is
           if (control.value === '') return;
-          const element = $j('#new'+control.control.charAt(0).toUpperCase() + control.control.slice(1));
+          const element = $j('#new' + control.control.charAt(0).toUpperCase() + control.control.slice(1));
           if (element.length) {
             element.val(control.value);
             element.attr('title', control.value);
           } else {
-            console.error('Element not found for #new'+control.control.charAt(0).toUpperCase() + control.control.slice(1));
+            console.error('Element not found for #new' + control.control.charAt(0).toUpperCase() + control.control.slice(1));
           }
         });
       }
@@ -844,7 +841,7 @@ function controlSetClicked() {
     .fail(logAjaxFail);
 }
 
-function streamPrepareStart(monitor=null) {
+function streamPrepareStart(monitor = null) {
   // The previous monitor may have been a WebSite with a refresh timer
   clearInterval(websiteRefreshTimer);
   // Only enable the settings button for local cameras
@@ -882,14 +879,14 @@ function streamPrepareStart(monitor=null) {
       initEventsTabulator();
     } // end if canView.Events
   } else if (currentMonitor.monitorRefresh > 0) {
-    websiteRefreshTimer = setInterval(reloadWebSite, currentMonitor.monitorRefresh*1000);
+    websiteRefreshTimer = setInterval(reloadWebSite, currentMonitor.monitorRefresh * 1000);
   }
 
   // Manage the generate Edit button
   $j('#editBtn').off('click');
   bindButton('#editBtn', 'click', null, function onEditClick(evt) {
     evt.preventDefault();
-    window.location.assign("?view=monitor&mid="+monitorId);
+    window.location.assign("?view=monitor&mid=" + monitorId);
   });
 
   const el = document.querySelector('.imageFeed');
@@ -991,7 +988,7 @@ function streamReStart(oldId, newId) {
   });
   monitorId = newId;
 
-  filterQuery = '&filter[Query][terms][0][attr]=MonitorId&filter[Query][terms][0][op]=%3d&filter[Query][terms][0][val]='+monitorId;
+  filterQuery = '&filter[Query][terms][0][attr]=MonitorId&filter[Query][terms][0][op]=%3d&filter[Query][terms][0][val]=' + monitorId;
 
   //const newMonitorName = document.getElementById('nav-item-cycle'+newId).querySelector('a').textContent;
   if (currentMonitor?.name) {
@@ -1018,23 +1015,23 @@ function streamReStart(oldId, newId) {
   //Change main monitor block
   monitor_div.innerHTML = currentMonitor.streamHTML;
 
-  const volumeControls = document.getElementById('volumeControls'+oldId);
-  if (volumeControls) volumeControls.id = 'volumeControls'+newId;
-  const volumeSlider = document.getElementById('volumeSlider'+oldId);
+  const volumeControls = document.getElementById('volumeControls' + oldId);
+  if (volumeControls) volumeControls.id = 'volumeControls' + newId;
+  const volumeSlider = document.getElementById('volumeSlider' + oldId);
   if (volumeSlider) {
     // A WebSite monitor opened directly never had a stream.
     if (monitorStream) monitorStream.destroyVolumeSlider();
-    volumeSlider.id = 'volumeSlider'+newId;
+    volumeSlider.id = 'volumeSlider' + newId;
   }
-  const controlMute = document.getElementById('controlMute'+oldId);
-  if (controlMute) controlMute.id = 'controlMute'+newId;
+  const controlMute = document.getElementById('controlMute' + oldId);
+  if (controlMute) controlMute.id = 'controlMute' + newId;
 
   // Change active element of the navigation menu
   document.querySelectorAll('#monitorNavList .nav-link.active').forEach((el) => el.classList.remove('active'));
   const nextNavLink = document.querySelector('#nav-item-cycle' + newId + ' a');
   if (nextNavLink) {
     nextNavLink.classList.add('active');
-    nextNavLink.scrollIntoView({ block: 'nearest' });
+    nextNavLink.scrollIntoView({block: 'nearest'});
   }
 
   //Set global variables from the current monitor
@@ -1116,7 +1113,7 @@ function applyMonitorControllable() {
   // A monitor with manual actions gets a panel even when it has no control of its own
   if (currentMonitor.monitorControllable || currentMonitor.ptzControls) {
     ptzToggle.classList.remove("disabled");
-    ptzToggle.disabled=false;
+    ptzToggle.disabled = false;
     sidebarControls.html(currentMonitor.ptzControls);
     // The buttons belong to this monitor's controls, so ask for their state now
     lightStatusReq();
@@ -1132,7 +1129,7 @@ function applyMonitorControllable() {
     }
   } else {
     ptzToggle.classList.add("disabled");
-    ptzToggle.disabled=true;
+    ptzToggle.disabled = true;
     sidebarControls.html('');
     sidebarControls.hide();
   }
@@ -1293,7 +1290,7 @@ function initPage() {
       el.addEventListener('dblclick', doubleClickOnStream);
     });
   } else {
-    alert("No monitor found for id "+monitorId);
+    alert("No monitor found for id " + monitorId);
   }
 
   // Status-aware light toggle: re-query after each click so the button tracks
@@ -1374,7 +1371,7 @@ function nextCycleView() {
   const playerErrorLimitReached = monitorStream && monitorStream.selectedPlayer && monitorStream.getCountStreamErrors(monitorStream.player) >= monitorStream.limitCountErrors;
   // A WebSite monitor has no video to wait for, so count down on it too.
   if ((currentMonitor.monitorType == 'WebSite') || (stream && stream.readyState >= 2)) secondsToCycle --;
-  if (secondsToCycle<=0 || (monitorStream && monitorStream.fatalError) || playerErrorLimitReached) {
+  if (secondsToCycle <= 0 || (monitorStream && monitorStream.fatalError) || playerErrorLimitReached) {
     cycleNext();
   }
   $j('#secondsToCycle').text(secondsToCycle);
@@ -1427,7 +1424,7 @@ function cyclePrev() {
   clearInterval(cycleIntervalId);
   secondsToCycle = 0; // the next monitor gets a full period
   const oldId = monitorData[monIdx].id;
-  monIdx = (monIdx <= 0) ? monitorData.length - 1 : monIdx-1;
+  monIdx = (monIdx <= 0) ? monitorData.length - 1 : monIdx - 1;
   if (!monitorData[monIdx]) {
     console.log('No monitorData for ' + monIdx);
   }
@@ -1444,7 +1441,6 @@ function cyclePeriodChange() {
 }
 
 function cycleToggle(e) {
-  const button = $j('#cycleToggle');
   if (sidebarView.is(":visible")) {
     sidebarView.hide();
     setCookie('zmCycleShow', false);
@@ -1457,7 +1453,6 @@ function cycleToggle(e) {
 }
 
 function ptzToggle(e) {
-  const button = $j('#ptzToggle');
   if (sidebarControls.is(":visible")) {
     sidebarControls.hide();
     ptzVisible = false;
@@ -1475,7 +1470,7 @@ function changeRate(e) {
   if (1) {
     monitorStream.streamCommand({command: CMD_MAXFPS, maxfps: newvalue});
   } else {
-    streamImage = $j('#liveStream'+monitorData[monIdx].id);
+    streamImage = $j('#liveStream' + monitorData[monIdx].id);
     const oldsrc = streamImage.attr('src');
     streamImage.attr('src', ''); // stop streaming
     console.log(newvalue);
@@ -1483,7 +1478,7 @@ function changeRate(e) {
       // Unlimited
       streamImage.attr('src', oldsrc.replace(/maxfps=\d+/i, 'maxfps=0.00100'));
     } else {
-      streamImage.attr('src', oldsrc.replace(/maxfps=\d+/i, 'maxfps='+newvalue));
+      streamImage.attr('src', oldsrc.replace(/maxfps=\d+/i, 'maxfps=' + newvalue));
     }
   }
   watchRate = newvalue;
@@ -1569,7 +1564,7 @@ function changePlayer() {
 function controlWhatDisplay(oldId, newId) {
   const selectorWhatDisplay = document.getElementById('whatDisplay');
   const defaultWhatDisplay = (monitorStream) ? monitorStream.whatDisplay : 'OnlyVideo';
-  const imageFeed = document.getElementById('imageFeed'+monitorId);
+  const imageFeed = document.getElementById('imageFeed' + monitorId);
   let noAudioMotion = false;
   let noVideo = false;
   if (!selectorWhatDisplay || (-1 !== selectorWhatDisplay.value.toLowerCase().indexOf('default'))) { // Default monitor settings
@@ -1605,7 +1600,7 @@ document.addEventListener('visibilitychange', () => {
     TimerHideShow = setTimeout(function() {
       //Stop monitor when closing or hiding page
       stopPage();
-    }, 15*1000);
+    }, 15 * 1000);
   } else {
     //Start monitor when show page
     startPage();
@@ -1708,7 +1703,7 @@ function setButtonStateWatch(element_id, btnClass) {
       element.disabled = false;
     }
   } else {
-    console.log('Element was null or not found in setButtonState. id:'+element_id);
+    console.log('Element was null or not found in setButtonState. id:' + element_id);
   }
 }
 

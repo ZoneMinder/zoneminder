@@ -1089,6 +1089,21 @@ our @options = (
     category  => 'network',
   },
   {
+    name        =>  'ZM_NEOLINK_PORT',
+    default     =>  '8654',
+    description =>  'First port neolink serves Baichuan cameras on, on this server only',
+    help        =>  q`
+      Some Reolink cameras have no RTSP or ONVIF and speak only the
+      vendor's Baichuan protocol on TCP port 9000. A monitor with a
+      Source Path of neolink://host is read through neolink, which
+      ZoneMinder runs itself, one for each such monitor, when
+      neolink is installed at ZM_PATH_NEOLINK. Each serves its camera as RTSP on
+      127.0.0.1, at this port plus the monitor's Id. Change it only
+      if something else on the server uses ports in that range.`,
+    type  =>  $types{integer},
+    category  => 'network',
+  },
+  {
     name        => 'ZM_MIN_RTP_PORT',
     default     => '40200',
     description => 'Minimum port that ZoneMinder will listen for RTP traffic on',
@@ -1151,6 +1166,27 @@ our @options = (
       It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~
     ',
     requires    => [ { name=>'ZM_OPT_FFMPEG', value=>'1' } ],
+    type        => $types{abs_path},
+    category    => 'images',
+    system      => 1,
+  },
+  {
+    name        => 'ZM_PATH_NEOLINK',
+    default     => '@ZM_PATH_NEOLINK@',
+    description => 'Path to (optional) neolink, for Reolink cameras that only speak Baichuan',
+    help        => 'Some Reolink cameras have no RTSP or ONVIF and speak only the
+      vendor\'s Baichuan protocol on TCP port 9000. When neolink
+      (https://github.com/QuantumEntangledAndy/neolink) is installed
+      at this path, ZoneMinder runs one for every monitor whose Source
+      Path is neolink://host[:port][/main|/sub|/extern][?channel=N],
+      writes its configuration from the monitor and restarts it when
+      it stops serving the camera. The file is looked for each time
+      ZoneMinder starts; without it nothing is run. An empty value
+      turns this off.~~
+~~
+      Please note this cannot be edited through the Web UI or API.~~
+      It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~
+    ',
     type        => $types{abs_path},
     category    => 'images',
     system      => 1,

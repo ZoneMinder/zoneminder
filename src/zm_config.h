@@ -66,6 +66,7 @@ struct StaticConfig {
   std::string PATH_ZMS;
   std::string PATH_MAP;
   std::string PATH_SOCKS;
+  std::string PATH_NEOLINK;
   std::string PATH_LOGS;
   std::string PATH_SWAP;
   std::string PATH_ARP;

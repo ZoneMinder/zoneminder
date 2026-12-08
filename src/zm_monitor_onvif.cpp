@@ -893,7 +893,10 @@ void ONVIF::ProcessPullResponse(_tev__PullMessagesResponse &tev__PullMessagesRes
       std::vector<ONVIFEventItem> items;
 
       // Use improved parsing that handles different message structures
-      if (!parse_event_message(msg, topic, value, operation, items, rule)) {
+      // A Deleted message ends the alarm whether or not it still carries a
+      // value, so it is handled even when no value could be parsed.
+      if (!parse_event_message(msg, topic, value, operation, items, rule) &&
+          !(operation == "Deleted" && !topic.empty())) {
         Debug(1, "ONVIF Got a message that we couldn't parse. Topic: %s",
               ((msg->Topic && msg->Topic->__any.text) ? msg->Topic->__any.text : "null"));
         continue;

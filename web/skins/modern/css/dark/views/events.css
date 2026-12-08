@@ -1,0 +1,16 @@
+
+
+
+
+
+
+#eventsTable .tabulator-cell {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+#eventsTable .tabulator-col .tabulator-col-title {
+  white-space: normal;
+  line-height: 1.2;
+}

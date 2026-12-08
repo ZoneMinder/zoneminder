@@ -1,0 +1,791 @@
+'use strict';
+
+const CFG = window.ZM_EVENTS_CFG || {};
+const CAN_EDIT = Boolean(CFG.canEdit);
+const CAN_VIEW_STREAM = Boolean(CFG.canViewStream);
+const SHOW_THUMBS = Boolean(CFG.listThumbs);
+const SHOW_EVENT_DISK_SPACE = CFG.showEventDiskSpace !== false;
+const THUMB_WIDTH = Number(CFG.listThumbWidth) || 160;
+const PAGE_SIZE = Number(CFG.eventsPerPage) || 25;
+const USE_GEOLOCATION = Boolean(CFG.useGeolocation);
+const PARSED_URL = new URL(window.location.href);
+
+window.i18n = Object.assign(window.i18n || {}, CFG.i18n || {});
+
+let eventsTable = null;
+let quickSearchVal = '';
+const baseColWidths = new Map();
+
+const SERVER_UTC_OFFSET = Number(CFG.serverUtcOffset) || 0;
+let isProgrammaticFilterReset = false;
+
+const FILTER_FIELD_MAP = [
+  {id: 'fGroup', attr: 'Group', op: '=', type: 'multi'},
+  {id: 'fMonitor', attr: 'Monitor', op: '=', type: 'multi'},
+  {id: 'fName', attr: 'Name', op: 'LIKE', type: 'text'},
+  {id: 'fCause', attr: 'Cause', op: 'LIKE', type: 'text'},
+  {id: 'fNotes', attr: 'Notes', op: 'LIKE', type: 'text'},
+  {id: 'fStorage', attr: 'StorageId', op: '=', type: 'multi'},
+  {id: 'fTags', attr: 'Tags', op: '=', type: 'multi'},
+  {id: 'fArchived', attr: 'Archived', op: '=', type: 'select'},
+  {id: 'fEmailed', attr: 'Emailed', op: '=', type: 'select'},
+  {id: 'fEventFrom', attr: 'StartDateTime', op: '>=', type: 'datetime'},
+  {id: 'fEventTo', attr: 'StartDateTime', op: '<=', type: 'datetime'}
+];
+
+function formatServerDateTimeParam(localIsoStr) {
+  if (!localIsoStr) return '';
+  const localMs = new Date(localIsoStr).getTime();
+  if (!Number.isFinite(localMs)) return '';
+  const tzDiffMs = ((-1 * new Date().getTimezoneOffset() * 60) - SERVER_UTC_OFFSET) * 1000;
+  const serverDate = new Date(localMs - tzDiffMs);
+  const padNum = (numVal) => String(numVal).padStart(2, '0');
+  return `${serverDate.getFullYear()}-${padNum(serverDate.getMonth() + 1)}-${padNum(serverDate.getDate())} ${padNum(serverDate.getHours())}:${padNum(serverDate.getMinutes())}:${padNum(serverDate.getSeconds())}`;
+}
+
+function formatLocalDateTimeInput(serverDateStr) {
+  if (!serverDateStr) return '';
+  const normalized = String(serverDateStr).trim().replace(' ', 'T');
+  const parsedMs = Date.parse(normalized);
+  if (!Number.isFinite(parsedMs)) return '';
+  const tzDiffMs = ((-1 * new Date().getTimezoneOffset() * 60) - SERVER_UTC_OFFSET) * 1000;
+  const localDate = new Date(parsedMs + tzDiffMs);
+  const padNum = (numVal) => String(numVal).padStart(2, '0');
+  return `${localDate.getFullYear()}-${padNum(localDate.getMonth() + 1)}-${padNum(localDate.getDate())}T${padNum(localDate.getHours())}:${padNum(localDate.getMinutes())}`;
+}
+
+function getFilterTermsFromForm() {
+  const terms = [];
+  FILTER_FIELD_MAP.forEach((fieldCfg) => {
+    const fieldEl = document.getElementById(fieldCfg.id);
+    if (!fieldEl) return;
+    let valStr = '';
+    if (fieldCfg.type === 'multi') {
+      valStr = Array.from(fieldEl.selectedOptions).map((optEl) => optEl.value).filter(Boolean).join(',');
+    } else if (fieldCfg.type === 'datetime') {
+      valStr = formatServerDateTimeParam(fieldEl.value);
+    } else {
+      valStr = String(fieldEl.value || '').trim();
+    }
+    if (!valStr) return;
+    const formattedVal = fieldCfg.op === 'LIKE' && !valStr.includes('%') ? `%${valStr}%` : valStr;
+    const effectiveOp = fieldCfg.type === 'multi' && formattedVal.includes(',') ? 'IN' : fieldCfg.op;
+    terms.push({cnj: 'and', attr: fieldCfg.attr, op: effectiveOp, val: formattedVal});
+  });
+  return terms;
+}
+
+const EVENTS_FILTER_STORAGE_KEY = 'zm_modern_events_filters';
+
+function persistEventsFilters() {
+  const filterQueryStr = buildFilterQueryString();
+  const nextUrl = new URL(window.location.href);
+  Array.from(nextUrl.searchParams.keys()).forEach((paramKey) => {
+    if (paramKey.startsWith('filter[') || paramKey === 'filter_id') {
+      nextUrl.searchParams.delete(paramKey);
+    }
+  });
+  if (filterQueryStr) {
+    const extraParams = new URLSearchParams(filterQueryStr.replace(/^&/, ''));
+    extraParams.forEach((paramVal, paramKey) => {
+      nextUrl.searchParams.append(paramKey, paramVal);
+    });
+  }
+  history.replaceState(null, '', nextUrl.toString());
+
+  const getFieldVal = (elId) => {
+    const fieldEl = document.getElementById(elId);
+    if (!fieldEl) return '';
+    if (fieldEl.tagName === 'SELECT' && fieldEl.multiple) {
+      return Array.from(fieldEl.selectedOptions).map((optEl) => optEl.value).filter(Boolean).join(',');
+    }
+    return String(fieldEl.value || '').trim();
+  };
+
+  const getMultiJson = (elId) => {
+    const fieldEl = document.getElementById(elId);
+    if (!fieldEl) return '';
+    const selectedVals = Array.from(fieldEl.selectedOptions).map((optEl) => optEl.value).filter(Boolean);
+    return selectedVals.length ? JSON.stringify(selectedVals) : '';
+  };
+
+  const cookiePairs = [
+    ['zmFilter_GroupId', getMultiJson('fGroup')],
+    ['zmFilter_MonitorId', getMultiJson('fMonitor')],
+    ['eventsNotes', getFieldVal('fNotes')],
+    ['eventsTags', getFieldVal('fTags')],
+    ['zmFilterArchived', getFieldVal('fArchived')],
+    ['zmFilter_StartDateTime', formatServerDateTimeParam(getFieldVal('fEventFrom'))],
+    ['zmFilter_EndDateTime', formatServerDateTimeParam(getFieldVal('fEventTo'))]
+  ];
+
+  cookiePairs.forEach(([cookieName, cookieVal]) => {
+    setCookie(cookieName, cookieVal, cookieVal ? undefined : -1);
+  });
+  zmFilterStorage.save(EVENTS_FILTER_STORAGE_KEY);
+}
+function applyEventsFilterChange() {
+  renderFilterTokens();
+  persistEventsFilters();
+  if (!eventsTable) return;
+  eventsTable.options.paginationInitialPage = 1;
+  eventsTable.replaceData();
+}
+
+function buildFilterQueryString() {
+  const terms = getFilterTermsFromForm();
+  if (!terms.length) {
+    return CFG.filterId ? '&filter_id=' + encodeURIComponent(String(CFG.filterId)) : '';
+  }
+  const params = new URLSearchParams();
+  if (CFG.filterId) params.set('filter_id', String(CFG.filterId));
+  terms.forEach((termItem, idx) => {
+    if (idx > 0) params.set(`filter[Query][terms][${idx}][cnj]`, termItem.cnj);
+    params.set(`filter[Query][terms][${idx}][attr]`, termItem.attr);
+    params.set(`filter[Query][terms][${idx}][op]`, termItem.op);
+    params.set(`filter[Query][terms][${idx}][val]`, termItem.val);
+  });
+  return '&' + params.toString();
+}
+
+function applyInitialFilterTerms() {
+  const terms = Array.isArray(CFG.filterTerms) ? CFG.filterTerms : [];
+  isProgrammaticFilterReset = true;
+  terms.forEach((termItem) => {
+    const attrName = String(termItem.attr || '');
+    const opStr = String(termItem.op || '=');
+    const rawVal = String(termItem.val || '');
+    if (!rawVal) return;
+
+    const fieldCfg = FILTER_FIELD_MAP.find((item) => item.attr === attrName && (item.attr !== 'StartDateTime' || item.op === opStr));
+    if (!fieldCfg) return;
+    const fieldEl = document.getElementById(fieldCfg.id);
+    if (!fieldEl) return;
+
+    if (fieldCfg.type === 'multi') {
+      const valSet = new Set(rawVal.split(','));
+      Array.from(fieldEl.options).forEach((optEl) => {
+        optEl.selected = valSet.has(optEl.value);
+      });
+      fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
+    } else if (fieldCfg.type === 'datetime') {
+      fieldEl.value = formatLocalDateTimeInput(rawVal);
+    } else {
+      fieldEl.value = rawVal;
+    }
+  });
+  isProgrammaticFilterReset = false;
+}
+
+function clearAllFilterControls() {
+  isProgrammaticFilterReset = true;
+  FILTER_FIELD_MAP.forEach((fieldCfg) => {
+    const fieldEl = document.getElementById(fieldCfg.id);
+    if (!fieldEl) return;
+    if (fieldCfg.type === 'multi') {
+      Array.from(fieldEl.options).forEach((optEl) => {optEl.selected = false;});
+      fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
+    } else {
+      fieldEl.value = '';
+    }
+  });
+  isProgrammaticFilterReset = false;
+}
+
+
+
+function formatEventRow(rowData, filterQueryStr) {
+  const eventId = Number(rowData.Id);
+  const hrefEvent = `?view=event&eid=${eventId}${filterQueryStr}`;
+
+  let startFormatted = String(rowData.StartDateTime || '');
+  if (CFG.dateTimeFormat && window.DateTime && startFormatted) {
+    startFormatted = DateTime.fromSQL(startFormatted).toFormat(CFG.dateTimeFormat);
+  }
+
+  return Object.assign({}, rowData, {
+    rawId: eventId,
+    isArchived: Boolean(rowData.Archived) && String(rowData.Archived) !== '0' && rowData.Archived !== 'No' && (!i18n.no || rowData.Archived !== i18n.no),
+    ThumbnailHtml: (SHOW_THUMBS && CAN_VIEW_STREAM && rowData.imgHtml)
+      ? `<a href="${hrefEvent}&page=1" class="zm-ev-thumb">${rowData.imgHtml}</a>`
+      : '',
+    EventInfo: `<div class="zm-ev-stack"><a href="${hrefEvent}" class="zm-ev-title">${escapeHTML(rowData.Name || '')}</a><span class="zm-ev-sub">#${eventId}</span><span class="zm-ev-sub">${Number(rowData.MonitorId) > 0 ? `<a href="?view=watch&mid=${Number(rowData.MonitorId)}" class="zm-ev-monitor-link" title="${escapeHTML(i18n.watch || i18n.view || 'Watch')}"><i class="material-icons">videocam</i><span>${escapeHTML(rowData.Monitor || '')}</span></a>` : escapeHTML(rowData.Monitor || '')}</span></div>`,
+    CauseInfo: zmFormatEventCauseHtml(rowData.Cause, rowData.Notes, eventId, {cause: i18n.colCause, notes: i18n.colNotes}),
+    TimeInfo: `<div class="zm-ev-stack"><span class="zm-ev-main">${escapeHTML(startFormatted)}</span><span class="zm-ev-sub zm-ev-icon-line"><i class="material-icons">schedule</i> ${escapeHTML(rowData.Length || '')}</span></div>`,
+    StatsInfo: zmFormatEventStatsHtml(rowData, {frames: i18n.colFrames, alarm: i18n.colAlarm, score: i18n.colScore}),
+  });
+}
+
+function fetchEventsPage(url, config, params) {
+  const filterQueryStr = buildFilterQueryString();
+  const sortItem = (params.sort && params.sort[0]) || {
+    field: CFG.sortField || 'StartDateTime',
+    dir: CFG.defaultSortOrder || 'desc'
+  };
+  const pageNum = params.page || 1;
+  const pageSize = params.size || PAGE_SIZE;
+  const offset = (pageNum - 1) * pageSize;
+
+  const requestUrl = `${thisUrl}?view=request&request=events&task=query`
+    + `&sort=${encodeURIComponent(sortItem.field)}`
+    + `&order=${encodeURIComponent(sortItem.dir)}`
+    + `&limit=${pageSize}&offset=${offset}`
+    + filterQueryStr;
+
+  return new Promise((resolve, reject) => {
+    $j.getJSON(requestUrl)
+      .done((resp) => {
+        const rows = Array.isArray(resp.rows) ? resp.rows : [];
+        const total = Number(resp.total) || 0;
+        resolve({
+          last_page: Math.max(1, Math.ceil(total / pageSize)),
+          last_row: total,
+          data: rows.map((row) => formatEventRow(row, filterQueryStr))
+        });
+      })
+      .fail((jqxhr) => {
+        if (typeof logAjaxFail === 'function') logAjaxFail(jqxhr);
+        reject(jqxhr);
+      });
+  });
+}
+
+function buildColumns() {
+  const cols = [
+    {formatter: 'rowSelection', titleFormatter: 'rowSelection', hozAlign: 'center', headerSort: false, width: 36, widthShrink: 0, widthGrow: 0}
+  ];
+
+  if (SHOW_THUMBS && CAN_VIEW_STREAM) {
+    cols.push({
+      title: i18n.colThumbnail,
+      field: 'ThumbnailHtml',
+      formatter: 'html',
+      cssClass: 'colThumbnail',
+      headerSort: false,
+      width: THUMB_WIDTH + 24,
+      widthShrink: 0,
+      widthGrow: 0
+    });
+  }
+
+  cols.push(
+    {
+      title: i18n.colEvent,
+      field: 'Name',
+      minWidth: 165,
+      widthGrow: 2,
+      formatter: (cell) => cell.getRow().getData().EventInfo
+    },
+    {
+      title: `${i18n.colCause} / ${i18n.colNotes}`,
+      field: 'Cause',
+      minWidth: 185,
+      widthGrow: 3,
+      formatter: (cell) => cell.getRow().getData().CauseInfo
+    },
+    {
+      title: `${i18n.colTime} / ${i18n.colDuration}`,
+      field: 'StartDateTime',
+      minWidth: 155,
+      widthGrow: 1,
+      formatter: (cell) => cell.getRow().getData().TimeInfo
+    },
+    {
+      title: i18n.colFrames,
+      field: 'Frames',
+      width: 125,
+      widthShrink: 0,
+      widthGrow: 0,
+      formatter: (cell) => cell.getRow().getData().StatsInfo
+    },
+    {
+      title: i18n.colTags,
+      field: 'Tags',
+      minWidth: 110,
+      widthGrow: 1,
+      formatter: (cell) => {
+        const rawTags = String(cell.getValue() || '').trim();
+        if (!rawTags) return '';
+        const tagBadges = rawTags.split(',').map((rawTag) => rawTag.trim()).filter(Boolean).map((tagName) => {
+          return `<button type="button" class="badge text-bg-secondary border-0 zm-tag-filter-btn" data-tag-name="${escapeHTML(tagName)}">${escapeHTML(tagName)}</button>`;
+        });
+        return `<div class="d-flex flex-wrap gap-1">${tagBadges.join('')}</div>`;
+      },
+      cellClick: (event) => {
+        const btnEl = event.target.closest('.zm-tag-filter-btn');
+        if (!btnEl) return;
+        event.stopPropagation();
+
+        const targetName = btnEl.dataset.tagName || '';
+        const tagsSelectEl = document.getElementById('fTags');
+        if (!tagsSelectEl || !targetName) return;
+
+        const matchedOption = Array.from(tagsSelectEl.options).find(
+          (optEl) => optEl.value !== '0' && optEl.value !== '-1' && optEl.textContent.trim() === targetName
+        );
+        if (!matchedOption) return;
+
+        Array.from(tagsSelectEl.options).forEach((optEl) => {
+          optEl.selected = (optEl === matchedOption);
+        });
+        tagsSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    },
+    {
+      title: CFG.showEventDiskSpace ? `${i18n.colDiskSpace} / ${i18n.colStorage}` : i18n.colStorage,
+      field: 'Storage',
+      headerSort: false,
+      headerWordWrap: true,
+      width: 135,
+      widthShrink: 0,
+      widthGrow: 0,
+      formatter: (cell) => {
+        const rowData = cell.getRow().getData();
+        const diskHtml = CFG.showEventDiskSpace
+          ? `${CFG.showEventDiskSpace ? `<span class="small font-monospace">${escapeHTML(rowData.DiskSpace || '')}</span>` : ''}`
+          : '';
+        return `<div class="zm-ev-stack">${diskHtml}<span class="zm-ev-sub">${escapeHTML(rowData.Storage || '')}</span></div>`;
+      }
+    },
+    {
+      title: i18n.archived,
+      field: 'Archived',
+      hozAlign: 'center',
+      width: 110,
+      widthShrink: 0,
+      widthGrow: 0,
+      formatter: (cell) => {
+        const isArch = cell.getRow().getData().isArchived;
+        return isArch
+          ? `<button type="button" class="badge text-bg-warning border-0 zm-archived-filter-btn">${escapeHTML(i18n.yes || 'Yes')}</button>`
+          : `<span class="text-secondary small">${escapeHTML(i18n.no || 'No')}</span>`;
+      },
+      cellClick: (event) => {
+        const btnEl = event.target.closest('.zm-archived-filter-btn');
+        if (!btnEl) return;
+        event.stopPropagation();
+
+        const archSelectEl = document.getElementById('fArchived');
+        if (!archSelectEl) return;
+
+        archSelectEl.value = '1';
+        archSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
+  );
+
+  return cols;
+}
+
+
+function fitTableToContainer() {
+  if (!eventsTable || !eventsTable.element) return;
+  const holderEl = eventsTable.element.querySelector('.tabulator-tableholder');
+  if (!holderEl) return;
+
+  const availWidth = holderEl.clientWidth;
+  if (!availWidth) return;
+
+  const visibleCols = eventsTable.getColumns().filter((col) => col.isVisible());
+  if (!visibleCols.length) return;
+
+  let totalWidth = 0;
+  visibleCols.forEach((col) => {
+    const field = col.getField() || col.getDefinition().title || '';
+    if (!baseColWidths.has(field)) {
+      baseColWidths.set(field, col.getWidth());
+    }
+    totalWidth += baseColWidths.get(field);
+  });
+
+  if (totalWidth >= availWidth) return;
+
+  const flexCols = visibleCols.filter((col) => {
+    const def = col.getDefinition();
+    return ['Name', 'Cause', 'Tags'].includes(def.field);
+  });
+  if (!flexCols.length) return;
+
+  const extraPerCol = Math.floor((availWidth - totalWidth) / flexCols.length);
+  flexCols.forEach((col) => {
+    const field = col.getField() || col.getDefinition().title || '';
+    const baseW = baseColWidths.get(field) || col.getWidth();
+    col.setWidth(baseW + extraPerCol);
+  });
+}
+
+function updateBulkActions(selectedRows) {
+  const rows = Array.isArray(selectedRows) ? selectedRows : [];
+  const c = rows.length;
+  const ed = Boolean(CFG.canEdit);
+  const set = (id, en) => { const b = document.getElementById(id); if (b) b.disabled = !en; };
+  set('btnViewEvents', c > 0);
+  set('btnArchiveEvents', c > 0 && ed && rows.some((r) => !r.isArchived));
+  set('btnUnarchiveEvents', c > 0 && ed && rows.some((r) => r.isArchived));
+  set('btnEditEvents', c > 0 && ed);
+  set('btnExportEvents', c > 0);
+  set('btnDownloadEvents', c > 0);
+  set('btnDeleteEvents', c > 0 && ed);
+}
+
+function renderFilterTokens() {
+  const strip = document.getElementById('tokenStrip');
+  const countBadge = document.getElementById('filterCount');
+  if (!strip) return;
+
+  const tokens = [];
+  FILTER_FIELD_MAP.forEach((fieldCfg) => {
+    const fieldEl = document.getElementById(fieldCfg.id);
+    if (!fieldEl) return;
+
+    let valueText = '';
+    if (fieldCfg.type === 'multi') {
+      const selectedLabels = Array.from(fieldEl.selectedOptions)
+        .filter((optEl) => optEl.value !== '')
+        .map((optEl) => optEl.textContent.trim());
+      if (selectedLabels.length) valueText = selectedLabels.join(', ');
+    } else if (fieldCfg.type === 'select') {
+      const selectedOpt = fieldEl.selectedOptions[0];
+      if (selectedOpt && selectedOpt.value !== '') valueText = selectedOpt.textContent.trim();
+    } else if (fieldCfg.type === 'datetime') {
+      const rawVal = String(fieldEl.value || '').trim();
+      if (rawVal) valueText = rawVal.replace('T', ' ');
+    } else {
+      const rawVal = String(fieldEl.value || '').trim();
+      if (rawVal) valueText = rawVal;
+    }
+
+    if (valueText) {
+      tokens.push({
+        fieldCfg,
+        label: zmGetFieldLabel(fieldEl, fieldCfg.attr),
+        valueText
+      });
+    }
+  });
+
+  if (countBadge) countBadge.textContent = String(tokens.length);
+
+  strip.innerHTML = '';
+  if (!tokens.length) {
+    const emptyEl = document.createElement('span');
+    emptyEl.className = 'text-secondary small';
+    emptyEl.textContent = i18n.noActiveFilters || '';
+    strip.appendChild(emptyEl);
+    return;
+  }
+
+  tokens.forEach(({fieldCfg, label, valueText}) => {
+    const tokenEl = document.createElement('span');
+    tokenEl.className = 'zm-token d-inline-flex align-items-center gap-1';
+
+    const textWrap = document.createElement('span');
+    textWrap.textContent = `${label}: `;
+    const boldVal = document.createElement('b');
+    boldVal.textContent = valueText;
+    textWrap.appendChild(boldVal);
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn-close btn-close-white';
+    removeBtn.style.fontSize = '9px';
+    removeBtn.addEventListener('click', () => {
+      const fieldEl = document.getElementById(fieldCfg.id);
+      if (!fieldEl) return;
+      isProgrammaticFilterReset = true;
+      if (fieldCfg.type === 'multi') {
+        Array.from(fieldEl.options).forEach((optEl) => {optEl.selected = false;});
+        fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
+      } else {
+        fieldEl.value = '';
+      }
+      isProgrammaticFilterReset = false;
+      applyEventsFilterChange();
+    });
+
+    tokenEl.append(textWrap, removeBtn);
+    strip.appendChild(tokenEl);
+  });
+}
+
+function applyDatePreset(presetKey) {
+  const nowDate = new Date();
+  const startDate = new Date(nowDate.getTime());
+  if (presetKey === '1_h') startDate.setHours(startDate.getHours() - 1);
+  else if (presetKey === 'today') startDate.setHours(0, 0, 0, 0);
+  else if (presetKey === '24_h') startDate.setDate(startDate.getDate() - 1);
+  else if (presetKey === '7_d') startDate.setDate(startDate.getDate() - 7);
+
+  const padNum = (numVal) => String(numVal).padStart(2, '0');
+  const toLocalIso = (dateObj) => `${dateObj.getFullYear()}-${padNum(dateObj.getMonth() + 1)}-${padNum(dateObj.getDate())}T${padNum(dateObj.getHours())}:${padNum(dateObj.getMinutes())}`;
+
+  const fromInput = document.getElementById('fEventFrom');
+  const toInput = document.getElementById('fEventTo');
+  if (fromInput) fromInput.value = toLocalIso(startDate);
+  if (toInput) toInput.value = toLocalIso(nowDate);
+}
+
+function applyQuickPreset(presetKey) {
+  clearAllFilterControls();
+  if (presetKey === 'archived') {
+    const archSelect = document.getElementById('fArchived');
+    if (archSelect) archSelect.value = '1';
+  } else if (presetKey !== 'all') {
+    applyDatePreset(presetKey);
+  }
+
+  document.querySelectorAll('[data-preset]').forEach((btnEl) => {
+    btnEl.classList.toggle('active', btnEl.dataset.preset === presetKey);
+  });
+
+  renderFilterTokens();
+  applyEventsFilterChange();
+}
+
+function initEventsTable() {
+  const tableEl = document.getElementById('eventsTable');
+  if (!tableEl || typeof Tabulator === 'undefined') return;
+
+  const startPage = Math.max(1, Number(PARSED_URL.searchParams.get('page')) || 1);
+
+  eventsTable = new Tabulator('#eventsTable', {
+    height: zmGetTabulatorHeight(),
+    layout: 'fitColumns',
+    autoResize: false,
+    renderVertical: 'basic',
+    selectableRows: 'highlight',
+    pagination: true,
+    paginationMode: 'remote',
+    paginationSize: PAGE_SIZE,
+    paginationInitialPage: startPage,
+    paginationSizeSelector: [10, 25, 50, 100, 200, 500, 1000],
+    paginationCounter: (pageSize, currentRow, currentPage, totalRows) => {
+      const totalLabel = escapeHTML(i18n.total || 'Total');
+      if (!totalRows) return `${totalLabel}: 0`;
+      const endRow = Math.min(currentRow + pageSize - 1, totalRows);
+      return `${currentRow}–${endRow} / ${totalLabel}: ${totalRows}`;
+    },
+    sortMode: 'remote',
+    initialSort: [{column: CFG.sortField || 'StartDateTime', dir: CFG.defaultSortOrder || 'desc'}],
+    ajaxURL: thisUrl,
+    ajaxRequestFunc: fetchEventsPage,
+    placeholder: i18n.noData || 'No events found',
+    langs: {
+      default: {
+        data: {
+          loading: i18n.loading || 'Loading...',
+          error: i18n.error || 'Error'
+        },
+        pagination: {
+          page_size: '',
+          first: '«',
+          first_title: i18n.firstPage || 'First',
+          last: '»',
+          last_title: i18n.lastPage || 'Last',
+          prev: '‹',
+          prev_title: i18n.prevPage || 'Prev',
+          next: '›',
+          next_title: i18n.nextPage || 'Next'
+        }
+      }
+    },
+    columnDefaults: {
+      resizable: false
+    },
+    columns: buildColumns()
+  });
+
+  zmBindTabulatorResponsive(eventsTable);
+  zmBindTabulatorRowSelection(eventsTable);
+
+  eventsTable.on('rowSelectionChanged', (selectedRows) => {
+    updateBulkActions(selectedRows);
+  });
+
+  eventsTable.on('dataProcessed', () => {
+    baseColWidths.clear();
+    updateBulkActions(eventsTable.getSelectedData());
+  });
+
+  eventsTable.on('renderComplete', () => {
+    tableEl.querySelectorAll('.objDetectLink').forEach((linkEl) => {
+      linkEl.addEventListener('click', (evt) => {
+        evt.preventDefault();
+        openObjDetectModal(linkEl.dataset.eid);
+      });
+    });
+    if (typeof initThumbAnimation === 'function') {
+      initThumbAnimation();
+    }
+  });
+}
+
+function bindEventsHandlers() {
+  const filterCanvasEl = document.getElementById('filterCanvas');
+  if (filterCanvasEl) {
+    let filterDebounceTimer = null;
+    filterCanvasEl.addEventListener('change', () => {
+      if (isProgrammaticFilterReset) return;
+      applyEventsFilterChange();
+    });
+    filterCanvasEl.addEventListener('input', (event) => {
+      if (event.target.closest('.zm-ms-menu')) return;
+      clearTimeout(filterDebounceTimer);
+      filterDebounceTimer = setTimeout(applyEventsFilterChange, 180);
+    });
+    filterCanvasEl.addEventListener('hide.bs.offcanvas', () => {
+      applyEventsFilterChange();
+    });
+  }
+
+  document.getElementById('resetFiltersBtn')?.addEventListener('click', () => {
+    clearAllFilterControls();
+    applyEventsFilterChange();
+  });
+
+  zmBindDateRangeControls(applyEventsFilterChange);
+
+  document.querySelectorAll('[data-date-preset]').forEach((btnEl) => {
+    btnEl.addEventListener('click', () => {
+      zmApplyDatePreset(btnEl.dataset.datePreset);
+      applyEventsFilterChange();
+    });
+  });
+
+  document.getElementById('btnTableRefresh')?.addEventListener('click', (evt) => {
+    evt.preventDefault();
+    if (!eventsTable) return;
+    const btn = evt.currentTarget;
+    const icon = btn.querySelector('.material-icons');
+    btn.disabled = true;
+    if (icon) icon.classList.add('zm-spin');
+
+    Promise.resolve(eventsTable.replaceData()).finally(() => {
+      btn.disabled = false;
+      if (icon) icon.classList.remove('zm-spin');
+    });
+  });
+
+  document.getElementById('btnTimeline')?.addEventListener('click', () => {
+    window.location.assign('?view=timeline' + buildFilterQueryString());
+  });
+
+  document.getElementById('btnManageTags')?.addEventListener('click', () => {
+    openEventsModal('managetags', getSelectedEventIds());
+  });
+
+  document.getElementById('btnOpenAdvancedFilter')?.addEventListener('click', () => {
+    window.location.assign('?view=filter' + buildFilterQueryString());
+  });
+
+  document.getElementById('btnApplyFilters')?.addEventListener('click', () => {
+    renderFilterTokens();
+    applyEventsFilterChange();
+  });
+
+  document.querySelectorAll('[data-preset]').forEach((btnEl) => {
+    btnEl.addEventListener('click', () => {
+      applyQuickPreset(btnEl.dataset.preset);
+    });
+  });
+
+  let searchTimer = null;
+  document.getElementById('quickSearch')?.addEventListener('input', (evt) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      quickSearchVal = evt.target.value.trim();
+      applyEventsFilterChange();
+    }, 250);
+  });
+
+  document.getElementById('btnViewEvents')?.addEventListener('click', () => {
+    const eidsList = getSelectedEventIds();
+    if (!eidsList.length) return;
+    const queryParams = eidsList.map((eidVal) => 'eids[]=' + encodeURIComponent(String(eidVal))).join('&');
+    window.location.assign('?view=event&' + queryParams + buildFilterQueryString());
+  });
+
+  document.getElementById('btnArchiveEvents')?.addEventListener('click', () => {
+    runBulkTask('archive', getSelectedEventIds());
+  });
+
+  document.getElementById('btnUnarchiveEvents')?.addEventListener('click', () => {
+    runBulkTask('unarchive', getSelectedEventIds());
+  });
+
+  document.getElementById('btnEditEvents')?.addEventListener('click', () => {
+    const eidsList = getSelectedEventIds();
+    if (eidsList.length) openEventsModal('eventdetail', eidsList);
+  });
+
+  document.getElementById('btnExportEvents')?.addEventListener('click', () => {
+    const eidsList = getSelectedEventIds();
+    if (eidsList.length) openEventsModal('export', eidsList);
+  });
+
+  document.getElementById('btnDownloadEvents')?.addEventListener('click', () => {
+    const eidsList = getSelectedEventIds();
+    if (eidsList.length) openEventsModal('download', eidsList);
+  });
+
+  document.getElementById('btnDeleteEvents')?.addEventListener('click', () => {
+    const eidsList = getSelectedEventIds();
+    if (!eidsList.length) return;
+    if (typeof window.zmConfirm === 'function') {
+      window.zmConfirm('ConfirmDeleteSelectedEvents', () => {
+        runBulkTask('delete', eidsList);
+      });
+    } else {
+      runBulkTask('delete', eidsList);
+    }
+  });
+
+  const tableEl = document.getElementById('eventsTable');
+  if (tableEl && window.ResizeObserver) {
+    let lastWidth = 0;
+    let rafId = null;
+    new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (!width || width === lastWidth) return;
+      lastWidth = width;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(fitTableToContainer);
+    }).observe(tableEl);
+  }
+
+  const mainSidebar = document.getElementById('sidebarMain');
+  if (mainSidebar) {
+    mainSidebar.addEventListener('transitionend', (evt) => {
+      if (evt.propertyName === 'width' && eventsTable) {
+        eventsTable.redraw();
+        fitTableToContainer();
+      }
+    });
+  }
+}
+
+function initPage() {
+  const hasUrlFilter = Array.from(PARSED_URL.searchParams.keys()).some(
+    (paramKey) => paramKey.startsWith('filter[') || paramKey === 'filter_id'
+  );
+  if (hasUrlFilter) {
+    applyInitialFilterTerms();
+  } else {
+    const isRestored = zmFilterStorage.restore(EVENTS_FILTER_STORAGE_KEY, '#filterCanvas', (stateFlag) => {
+      isProgrammaticFilterReset = stateFlag;
+    });
+    if (!isRestored) {
+      applyInitialFilterTerms();
+    }
+    isProgrammaticFilterReset = true;
+    zmSyncSharedMultiSelect('fGroup', 'zmFilter_GroupId');
+    zmSyncSharedMultiSelect('fMonitor', 'zmFilter_MonitorId');
+    isProgrammaticFilterReset = false;
+    zmFilterStorage.save(EVENTS_FILTER_STORAGE_KEY);
+  }
+  renderFilterTokens();
+  initEventsTable();
+  bindEventsHandlers();
+}
+
+$j(document).ready(initPage);

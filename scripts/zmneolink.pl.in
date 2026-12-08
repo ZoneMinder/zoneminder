@@ -189,10 +189,8 @@ while (!$zm_terminate) {
 }
 
 Info('Received TERM, stopping neolink');
-foreach my $id (keys %neolinks) {
-  stop_neolink($id);
-  unlink($neolinks{$id}{file});
-}
+stop_neolink(keys %neolinks);
+unlink($neolinks{$_}{file}) foreach keys %neolinks;
 exit(0);
 
 # ---------------------------------------------------------------------------
@@ -294,25 +292,37 @@ sub start_neolink {
   Debug("Monitor $id: neolink started, pid $pid");
 }
 
+# Stops the given monitors' neolinks together: TERM to all, then KILL to
+# those still running after STOP_TIMEOUT. One after the other, a few slow
+# ones would outlast zmdc's KILL_DELAY, and zmdc's KILL of this script would
+# leave them running on their ports.
 sub stop_neolink {
-  my $id = shift;
-  my $n = $neolinks{$id};
-  return if !$n or !$$n{pid};
-  kill('TERM', $$n{pid});
+  my @ids = grep { $neolinks{$_} and $neolinks{$_}{pid} } @_;
+  kill('TERM', $neolinks{$_}{pid}) foreach @ids;
+  my %running = map { $_ => 1 } @ids;
   my $deadline = time() + STOP_TIMEOUT;
-  while (waitpid($$n{pid}, WNOHANG) == 0) {
+  while (%running) {
+    foreach my $id (keys %running) {
+      delete $running{$id} if waitpid($neolinks{$id}{pid}, WNOHANG) != 0;
+    }
+    last if !%running;
     if (time() >= $deadline) {
-      Warning("Monitor $id: neolink (pid $$n{pid}) did not exit on TERM, killing it");
-      kill('KILL', $$n{pid});
-      waitpid($$n{pid}, 0);
+      foreach my $id (sort { $a <=> $b } keys %running) {
+        Warning("Monitor $id: neolink (pid $neolinks{$id}{pid}) did not exit on TERM, killing it");
+        kill('KILL', $neolinks{$id}{pid});
+        waitpid($neolinks{$id}{pid}, 0);
+      }
       last;
     }
     select(undef, undef, undef, 0.1);
   }
-  close($$n{output}) if $$n{output};
-  $$n{output} = undef;
-  $$n{pid} = 0;
-  $$n{lost} = {};
+  foreach my $id (@ids) {
+    my $n = $neolinks{$id};
+    close($$n{output}) if $$n{output};
+    $$n{output} = undef;
+    $$n{pid} = 0;
+    $$n{lost} = {};
+  }
 }
 
 # A neolink exited by itself: start it again later, waiting longer each time.

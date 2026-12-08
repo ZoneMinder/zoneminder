@@ -443,7 +443,7 @@ function bindSkinCssSelector(skinSelector, cssSelector) {
           checked: style === nextCss,
           disabled: isDisabled
         });
-        $label.append($radio).append(' ' + style + '\n');
+        $label.append($radio).append(document.createTextNode(' ' + style + '\n'));
         $cssGroup.append($label);
       });
     }

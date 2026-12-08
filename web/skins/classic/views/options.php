@@ -70,27 +70,18 @@ if ($tab == 'display') {
               <label for="skin" class="col-sm-3 col-form-label"><?php echo translate('Skin')?></label>
               <div class="col-sm-6">
 <?php
-$skinCssMap = array();
-foreach (glob('skins/*', GLOB_ONLYDIR) as $skinDir) {
-  $skinName = basename($skinDir);
-  $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR));
-}
+$skinCssMap = getSkinCssMap();
 
-$selectedSkin = $skin;
-if (isset($_REQUEST['skin']) && isset($skinCssMap[$_REQUEST['skin']])) {
-  $selectedSkin = $_REQUEST['skin'];
-} else if (isset($_COOKIE['zmSkin']) && isset($skinCssMap[$_COOKIE['zmSkin']])) {
-  $selectedSkin = $_COOKIE['zmSkin'];
+$selectedSkin = defined('ZM_SKIN_NAME') ? ZM_SKIN_NAME : $skin;
+if (!isset($skinCssMap[$selectedSkin])) {
+  $selectedSkin = isset($skinCssMap['classic']) ? 'classic' : (array_key_first($skinCssMap) ?? '');
 }
 
 $activeCssList = isset($skinCssMap[$selectedSkin]) ? $skinCssMap[$selectedSkin] : array();
 
-$selectedCss = $css;
-if (isset($_REQUEST['css']) && in_array($_REQUEST['css'], $activeCssList, true)) {
-  $selectedCss = $_REQUEST['css'];
-} else if (isset($_COOKIE['zmCSS']) && in_array($_COOKIE['zmCSS'], $activeCssList, true)) {
-  $selectedCss = $_COOKIE['zmCSS'];
-}
+$selectedCss = in_array($css, $activeCssList, true)
+  ? $css
+  : (in_array('base', $activeCssList, true) ? 'base' : ($activeCssList[0] ?? ''));
 ?>
                 <select id="skin" name="skin" class="form-control chosen" data-css-map="<?php echo htmlspecialchars(json_encode($skinCssMap), ENT_QUOTES, 'UTF-8'); ?>">
 <?php
@@ -217,13 +208,7 @@ foreach ($activeCssList as $dir) {
     } else {
       $configCats[$tab]['ZM_CSS_DEFAULT']['Hint'] = join('|', array_map ( 'basename', glob('skins/'.ZM_SKIN_DEFAULT.'/css/*',GLOB_ONLYDIR) ));
     }
-    $skinCssMap = array();
-    foreach (glob('skins/*', GLOB_ONLYDIR) as $skinDir) {
-      $skinName = basename($skinDir);
-      $skinCssMap[$skinName] = defined('ZM_FORCE_CSS_DEFAULT')
-        ? array(ZM_FORCE_CSS_DEFAULT)
-        : array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR));
-    }
+    $skinCssMap = getSkinCssMap(null, defined('ZM_FORCE_CSS_DEFAULT') ? ZM_FORCE_CSS_DEFAULT : null);
     $configCats[$tab]['ZM_BANDWIDTH_DEFAULT']['Hint'] = $bandwidth_options;
 
 // create new multidim array for languages (code1|translation)
@@ -389,14 +374,17 @@ foreach ($activeCssList as $dir) {
                   }
                   echo htmlSelect("newConfig[$name]", configSelectChoices($html_options, $value['Value']), $value['Value'], $attributes);
                 } else {
-                  $groupAttrs = 'id="'.$name.'_group"';
-                  if ($name == 'ZM_SKIN_DEFAULT' && isset($skinCssMap)) {
-                    $groupAttrs .= ' data-css-map="'.htmlspecialchars(json_encode($skinCssMap), ENT_QUOTES, 'UTF-8').'"';
+                  $isSkinCssGroup = ($name === 'ZM_SKIN_DEFAULT' || $name === 'ZM_CSS_DEFAULT');
+                  if ($isSkinCssGroup) {
+                    $groupAttrs = 'id="'.$name.'_group"';
+                    if ($name == 'ZM_SKIN_DEFAULT' && isset($skinCssMap)) {
+                      $groupAttrs .= ' data-css-map="'.htmlspecialchars(json_encode($skinCssMap), ENT_QUOTES, 'UTF-8').'"';
+                    }
+                    if (!$optionCanEdit) {
+                      $groupAttrs .= ' data-disabled="1"';
+                    }
+                    echo '<span '.$groupAttrs.'>';
                   }
-                  if (!$optionCanEdit) {
-                    $groupAttrs .= ' data-disabled="1"';
-                  }
-                  echo '<span '.$groupAttrs.'>';
  
                   foreach ($options as $option) {
                     if (preg_match('/^([^=]+)=(.+)$/', $option)) {
@@ -412,7 +400,9 @@ foreach ($activeCssList as $dir) {
                     </label>
 <?php
                   } # end foreach option
-                  echo '</span>';
+                  if ($isSkinCssGroup) {
+                    echo '</span>';
+                  }
                 } # end if count options > 3
               } else if ( $value['Type'] == 'text' ) {
                 echo '<textarea class="form-control-sm" id="'.$name.'" name="newConfig['.$name.']" rows="5" cols="40"'.($optionCanEdit?'':' disabled="disabled"').'>'.validHtmlStr($value['Value']).'</textarea>'.PHP_EOL;

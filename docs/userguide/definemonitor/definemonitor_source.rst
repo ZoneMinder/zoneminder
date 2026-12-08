@@ -105,7 +105,7 @@ Setup, once per server:
 Then add a monitor with Source Type ``FFmpeg`` and:
 
 - **Source Path**: ``neolink://camera`` where camera is the host name or address of the camera itself (ZoneMinder runs neolink; there is no neolink server to point at). The full form is ``neolink://host[:port][/main|/sub|/extern][?channel=N]``. The port defaults to 9000, the stream to ``main`` and the channel to 0. A camera attached to a Reolink NVR is reached at the NVR's address with its channel number.
-- **Username** and **Password**: the camera's own login. ZoneMinder writes them into neolink's configuration, which only the web server user can read. They are not placed in a URL.
+- **Username** and **Password**: the camera's own login. ZoneMinder writes them into neolink's configuration, which only the web server user can read. They are not placed in a URL. Credentials can also be given in the path as ``neolink://user:password@camera``; there a ``/``, ``?``, ``#`` or ``%`` in them must be percent-encoded (``%2F``, ``%3F``, ``%23``, ``%25``). The Username and Password fields need no encoding and keep the password out of the path.
 - **Secondary Path**: optionally the camera's other stream, for example ``neolink://camera/sub`` when the Source Path is the main stream. Both come from the same neolink.
 
 The stream is chosen in the path; there is no separate setting for it. ``/main`` is the full resolution stream, ``/sub`` the low resolution one. Set the monitor's width and height to match the stream.

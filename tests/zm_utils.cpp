@@ -758,8 +758,13 @@ TEST_CASE("NeolinkHelperUrl: the neolink RTSP url for a neolink:// path") {
 
 TEST_CASE("NeolinkHelperUrl: credentials never reach the RTSP url") {
   REQUIRE(NeolinkHelperUrl("neolink://admin:secret@192.168.1.60/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/subStream");
-  // A raw '@' and '/' in the password.
+  // A raw '@' in the password.
   REQUIRE(NeolinkHelperUrl("neolink://admin:p@ss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  // A '/', '?' or '#' in the password must be percent-encoded, as zmneolink.pl reads it.
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p%2Fss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p/ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p?ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p#ss@192.168.1.60", 8654) == "");
   REQUIRE(NeolinkHelperUrl("neolink://admin@cam", 8654) == "rtsp://127.0.0.1:8654/cam_9000_0/mainStream");
 }
 

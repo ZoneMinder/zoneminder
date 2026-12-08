@@ -594,11 +594,15 @@ bool IsExecutableFile(const std::string &path) {
 std::string NeolinkHelperUrl(const std::string &url, int helper_port) {
   if (!IsNeolinkUrl(url) or helper_port < 1 or helper_port > 65535) return "";
 
+  // The authority ends at the first '/', '?' or '#', as in zmneolink.pl
+  // (ZoneMinder::Neolink::parse_neolink_url): a password holding one of them
+  // must be percent-encoded. userinfo_end() would guess past it, and zmc would
+  // then read a port that zmneolink.pl, refusing the path, never serves.
   std::size_t start = kNeolinkSchemeLength;
-  const std::size_t at_at = userinfo_end(url);
-  if (at_at != std::string::npos) start = at_at + 1;
   std::size_t authority_end = url.find_first_of("/?#", start);
   if (authority_end == std::string::npos) authority_end = url.size();
+  const std::size_t at_at = url.rfind('@', authority_end - 1);
+  if (at_at != std::string::npos and at_at >= start) start = at_at + 1;
   const std::string authority = url.substr(start, authority_end - start);
 
   std::string host;

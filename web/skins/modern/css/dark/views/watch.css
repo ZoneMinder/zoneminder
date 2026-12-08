@@ -1,0 +1,401 @@
+body.sticky #content.zm-main {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+/* === Сцена просмотра и адаптивная сетка === */
+.zm-watch-stage {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.zm-watch-grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 260px;
+  gap: 12px;
+  align-items: start;
+}
+.zm-watch-stage.no-left-sidebar .zm-watch-grid {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.zm-watch-stage.no-right-sidebar .zm-watch-grid {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+.zm-watch-stage.no-left-sidebar.no-right-sidebar .zm-watch-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* === Левая панель цикла === */
+.zm-watch-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+}
+.zm-cycle-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--zm-border);
+}
+.zm-cycle-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zm-monitor-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  margin-top: 8px;
+  gap: 4px;
+}
+.zm-watch-ptz {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+}
+/* === Центральная сцена и верхний тулбар === */
+.zm-watch-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 10px;
+  background: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  overflow: hidden;
+}
+.zm-stream-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--zm-border);
+}
+.zm-ctrl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.zm-ctrl-group label {
+  white-space: nowrap;
+  margin: 0;
+}
+
+.zm-stream-toolbar .form-select-sm {
+  width: auto;
+  min-width: 110px;
+  height: 30px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.zm-monitor-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  background: var(--zm-base);
+  overflow: auto;
+}
+.zm-watch-stage.is-auto-scale .zm-monitor-viewport {
+  overflow: hidden;
+}
+/* === Область видеопотока и наложение элементов ZM === */
+#monitor,
+#monitor [id^="monitor"].monitor {
+  display: flex;
+  flex-direction: column;
+  margin: 0 auto;
+  max-width: 100%;
+}
+.monitorStream {
+  position: relative;
+  text-align: center;
+  margin: 0 auto;
+  display: grid;
+  align-items: center;
+  border: 0;
+  padding: 0;
+}
+.monitorStream .button_zoom,
+.monitorStream .zoompan {
+  grid-area: 1/1;
+}
+
+.hide-zones [id^="zones"],
+.hide-zones .zones,
+button.btn.btn-view-watch,
+button.btn.btn-fullscreen,
+.ratioControl {
+  display: none;
+}
+.monitor .imageFeed {
+  border: none;
+  position: relative;
+}
+.monitor.alarm .imageFeed::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 15;
+  box-shadow: inset 0 0 0 3px var(--zm-alarm);
+}
+.monitor.alert .imageFeed::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 15;
+  box-shadow: inset 0 0 0 3px var(--zm-alert);
+}
+
+.monitor .imageFeed img,
+.monitor .imageFeed video,
+.monitor .imageFeed video-stream,
+.monitor .imageFeed svg {
+  border: none;
+  display: block;
+  width: 100%;
+}
+.zm-watch-stage.is-auto-scale #monitor img,
+.zm-watch-stage.is-auto-scale #monitor video,
+.zm-watch-stage.is-auto-scale #monitor video-stream,
+.zm-watch-stage.is-auto-scale #monitor canvas:not(.am-canvas) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.monitorStatus {
+  width: 100%;
+  margin: 4px 0;
+  padding: 0 6px;
+}
+.monitorStatus > .monitorState {
+  display: inline;
+}
+.monitor .monitorStatus > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+[id^="stateValue"],
+[id^="viewingFPSValue"],
+[id^="captureFPSValue"],
+[id^="analysisFPSValue"] {
+  display: inline-block;
+  min-width: 40px;
+  text-align: right;
+}
+/* === Нижний док-бар управления плеером === */
+.zm-player-dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--zm-border);
+}
+.zm-player-dock .buttons {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.zm-player-dock .buttons button:not(.hidden) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+}
+.zm-player-dock .buttons button {
+  border-radius: 6px;
+}
+.zm-player-dock .buttons button:disabled,
+.zm-player-dock .buttons button.unavail {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.zm-player-dock .volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+}
+.zm-player-dock .volume.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.zm-player-dock .volumeSlider {
+  width: 84px;
+  height: 6px;
+}
+.zm-watch-events-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+}
+.zm-events-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+span.alarm { color: var(--zm-alarm); font-weight: bold; }
+span.alert { color: var(--zm-alert); font-weight: bold; }
+@media (max-width: 991.98px) {
+  .zm-watch-stage.is-auto-scale {
+    min-height: auto;
+  }
+  #watchStage .zm-watch-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #wrapperMonitor {
+    width: 100%;
+    min-width: 0;
+  }
+  #watchStage aside {
+    width: 100%;
+    max-width: none;
+    border-left: 0;
+    border-top: 1px solid var(--zm-border);
+  }
+}
+
+/* === Панель фильтров watch === */
+#watchFilterForm .controlHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+#watchFilterForm .term {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  width: 100%;
+}
+
+#watchFilterForm .term > label {
+  font-size: 0.75rem;
+  color: var(--zm-muted);
+  margin: 0 0 4px 0;
+}
+
+#watchFilterForm .term-value-wrapper {
+  display: block;
+  width: 100%;
+}
+
+#watchStage.is-auto-scale #monitor,
+#watchStage.is-auto-scale .imageFeed,
+#watchStage.is-auto-scale video-stream {
+  width: 100%;
+  height: 100%;
+}
+
+.zm-edge-toggle {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 20;
+  width: 20px; height: 56px; padding: 0; border: 1px solid var(--zm-border);
+  background: var(--zm-elevated); color: var(--zm-muted);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.zm-edge-toggle.is-left { left: 0; border-left: 0; border-radius: 0 8px 8px 0; }
+.zm-edge-toggle.is-right { right: 0; border-right: 0; border-radius: 8px 0 0 8px; }
+.zm-edge-toggle:hover:not(:disabled) { background: var(--zm-accent); color: var(--zm-text); border-color: var(--zm-accent); }
+.zm-edge-toggle:disabled { opacity: 0.35; cursor: not-allowed; }
+#watchStage.no-left-sidebar .zm-edge-toggle.is-left i,
+#watchStage.no-right-sidebar .zm-edge-toggle.is-right i {
+  transform: rotate(180deg);
+}
+
+/* +++ Events table */
+#events #eventList.tabulator {
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 10px;
+  color: var(--zm-text);
+  font-size: 0.85rem;
+}
+#events #eventList .tabulator-header {
+  background-color: var(--zm-elevated);
+  border-bottom: 1px solid var(--zm-border);
+  color: var(--zm-muted);
+}
+#events #eventList .tabulator-col {
+  background-color: transparent;
+  border-right: none;
+}
+#events #eventList .tabulator-col-title {
+  color: var(--zm-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+#events #eventList .tabulator-tableholder,
+#events #eventList .tabulator-table,
+#events #eventList .tabulator-row {
+  background-color: transparent;
+  color: var(--zm-text);
+}
+#events #eventList .tabulator-tableholder {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+#events #eventList .tabulator-row {
+  border-bottom: 1px solid var(--zm-border);
+}
+#events #eventList .tabulator-row:hover {
+  background-color: var(--zm-elevated);
+}
+#events #eventList .tabulator-cell {
+  border-right: none;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  white-space: normal;
+  word-break: break-word;
+}
+.zm-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--zm-border);
+}
+.zm-badge-info {
+  background-color: color-mix(in srgb, var(--zm-accent) 16%, transparent);
+  color: var(--zm-accent);
+  border-color: color-mix(in srgb, var(--zm-accent) 35%, transparent);
+}
+.zm-badge-danger {
+  background-color: color-mix(in srgb, var(--zm-alarm) 16%, transparent);
+  color: var(--zm-alarm);
+  border-color: color-mix(in srgb, var(--zm-alarm) 35%, transparent);
+}
+.zm-badge-neutral {
+  background-color: var(--zm-elevated);
+  color: var(--zm-muted);
+}
+.zm-ev-del {
+  font-size: 19px;
+  color: var(--zm-muted);
+  cursor: pointer;
+}
+.zm-ev-del:hover {
+  color: var(--zm-alarm);
+}
+
+
+
+
+
+/* --- Events table */

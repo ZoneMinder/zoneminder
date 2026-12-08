@@ -48,6 +48,15 @@ function getStorageModal(sid) {
       .done(function(data) {
         insertModalHtml('storageModal', data.html);
         $j('#storageModal').modal('show');
+        // The modal saves with a native submit, so a second click on Save while the
+        // first request loads posted it again and inserted a second row.
+        $j('#storageModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+        });
       })
       .fail(logAjaxFail);
 }

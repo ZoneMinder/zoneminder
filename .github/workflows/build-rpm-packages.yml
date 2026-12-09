@@ -23,23 +23,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Rocky stopped publishing the official rockylinux image after 9.
+          - distro: "rockylinux/rockylinux:10"
+            releasever: "10"
+            family: "el"
           - distro: "rockylinux:9"
             releasever: "9"
             family: "el"
           - distro: "rockylinux:8"
             releasever: "8"
             family: "el"
+          - distro: "fedora:45"
+            releasever: "45"
+            family: "fedora"
           - distro: "fedora:44"
             releasever: "44"
-            family: "fedora"
-          - distro: "fedora:43"
-            releasever: "43"
-            family: "fedora"
-          - distro: "fedora:42"
-            releasever: "42"
-            family: "fedora"
-          - distro: "fedora:41"
-            releasever: "41"
             family: "fedora"
     container:
       image: ${{ matrix.distro }}
@@ -77,7 +75,6 @@ jobs:
           # in container images (needed by net-tools, mosquitto, etc.)
           dnf -y install --allowerasing systemd
           dnf -y install \
-            arp-scan \
             git \
             rpm-build \
             rpmdevtools \

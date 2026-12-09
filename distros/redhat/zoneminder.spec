@@ -237,6 +237,7 @@ mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
         -DZM_WEB_USER="%{zmuid_final}" \
         -DZM_WEB_GROUP="%{zmgid_final}" \
         -DZM_TARGET_DISTRO="%{zmtargetdistro}" \
+        -DPERL_EXECUTABLE=%{__perl} \
         -DZM_PATH_ARP="/usr/sbin/ip neigh" \
         -DZM_PATH_ARP_SCAN="/usr/sbin/arp-scan" \
         -DZM_PATH_IP="/usr/sbin/ip" \

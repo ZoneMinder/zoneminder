@@ -177,7 +177,6 @@ class AnalysisFeed : public SecondaryStreamSink {
   }
   // Free Item::par of anything dropped from the queue
   static void Release(Item &item);
-  static int64_t SteadyNs(std::chrono::steady_clock::time_point tp);
 
   unsigned int monitor_id_;
   Options options_;

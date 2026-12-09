@@ -32,10 +32,6 @@ AnalysisFeed::~AnalysisFeed() {
   Stop();
 }
 
-int64_t AnalysisFeed::SteadyNs(std::chrono::steady_clock::time_point tp) {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(tp.time_since_epoch()).count();
-}
-
 void AnalysisFeed::Release(Item &item) {
   if (item.par)
     avcodec_parameters_free(&item.par);
@@ -166,21 +162,21 @@ void AnalysisFeed::StreamClosed() {
 
 bool AnalysisFeed::Wanted(std::chrono::steady_clock::time_point now) const {
   int64_t lease = lease_ns_;
-  return lease and SteadyNs(now) - lease < std::chrono::duration_cast<std::chrono::nanoseconds>(options_.lease).count();
+  return lease and SteadyClockNanos(now) - lease < std::chrono::duration_cast<std::chrono::nanoseconds>(options_.lease).count();
 }
 
 void AnalysisFeed::Lease(std::chrono::steady_clock::time_point now) {
   if (!Wanted(now)) {
     // Analysis has just started (again): the relay is only now asked to open
     // the stream, so the wait for its first frames starts here.
-    wanted_since_ns_ = SteadyNs(now);
+    wanted_since_ns_ = SteadyClockNanos(now);
     never_healthy_warned_ = false;
     // Frames from before the gap say nothing about the stream now, and their
     // going stale while nobody asked is not the stream stopping
     fresh_frames_ = 0;
     reported_ = 0;
   }
-  lease_ns_ = SteadyNs(now);
+  lease_ns_ = SteadyClockNanos(now);
 }
 
 bool AnalysisFeed::Healthy(std::chrono::steady_clock::time_point now) const {
@@ -188,7 +184,7 @@ bool AnalysisFeed::Healthy(std::chrono::steady_clock::time_point now) const {
   // there is nothing to report
   if (!Wanted(now))
     return false;
-  const int64_t now_ns = SteadyNs(now);
+  const int64_t now_ns = SteadyClockNanos(now);
   bool healthy = fresh_frames_ >= options_.healthy_after
                  and now_ns - last_frame_ns_ < std::chrono::duration_cast<std::chrono::nanoseconds>(options_.stale_after).count();
 
@@ -437,7 +433,7 @@ void AnalysisFeed::Publish(av_frame_ptr frame, const Pending &times) {
       ring_.pop_front();
     }
   }
-  const int64_t now_ns = SteadyNs(std::chrono::steady_clock::now());
+  const int64_t now_ns = SteadyClockNanos(std::chrono::steady_clock::now());
   const int64_t last_ns = last_frame_ns_.exchange(now_ns);
   ++frames_decoded_;
   // After a silence the count starts again: a few late frames are not a

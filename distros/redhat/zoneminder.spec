@@ -141,6 +141,11 @@ Requires: libavdevice.so.%(pkg-config --modversion libavdevice | cut -d. -f1)
 %endif
 Requires: perl(:MODULE_COMPAT_%(eval "`%{__perl} -V:version`"; echo $version))
 Requires: perl(DBD::mysql)
+# DBD::mysql on Fedora 45 can't log in to MariaDB (its MySQL 9 client has no
+# mysql_native_password); ZoneMinder uses DBD::MariaDB when it is installed.
+%if 0%{?fedora} >= 45
+Requires: perl(DBD::MariaDB)
+%endif
 Requires: perl(Archive::Tar)
 Requires: perl(Archive::Zip)
 Requires: perl(MIME::Entity)

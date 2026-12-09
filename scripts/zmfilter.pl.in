@@ -1104,6 +1104,11 @@ sub substituteTags {
         }
       }
       if ( $text =~ s/%EVM%//g ) {
+        # The phone video is made from the recording, so it waits for the event to end as %EV% does.
+        if ( !$Event->{EndDateTime} and basename($Event->{DefaultVideo}//'') =~ /^incomplete\./ ) {
+          Debug("Not emailing event $Event->{Id}, its video is still being recorded");
+          return undef;
+        }
         my ( $format, $path ) = generateVideo($filter, $Event, 1);
         if ( !$format ) {
           return undef;
@@ -1142,9 +1147,9 @@ sub sendSummaryEmail {
     Error('Failed finding summary part of email body');
     return 0;
   }
-  # A summary that attaches %EV% waits for an event still recording its video, as
+  # A summary that attaches %EV% or %EVM% waits for an event still recording its video, as
   # substituteTags does for an individual email, so it is emailed on a later run.
-  if ( $summary_part =~ /%EV%/ ) {
+  if ( $summary_part =~ /%EVM?%/ ) {
     my %waiting = map { $$_{Id} => 1 }
       grep { !$$_{EndDateTime} and basename($$_{DefaultVideo}//'') =~ /^incomplete\./ } @events;
     # Marked on the caller's rows so AutoDelete keeps them for a later summary

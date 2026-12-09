@@ -22,7 +22,7 @@
 
 #include <string>
 
-// A video decoder, and everything that has to live as long as it does.
+// A decoder, and everything that has to live as long as it does.
 //
 //   FFmpeg_Decoder decoder;
 //   if (!decoder.Open(stream)) return;
@@ -30,9 +30,10 @@
 //   av_frame_ptr frame;
 //   while (decoder.Receive(frame) > 0) { ... }
 //
-// Open() picks the decoder the same way open_video_decoder() does: the
+// For video, Open() picks the decoder the way open_video_decoder() does: the
 // preferred decoders for the codec in order, hardware decoding if it was asked
-// for and can be had, then whatever decoder this ffmpeg build has.
+// for and can be had, then whatever decoder this ffmpeg build has. Anything
+// else, such as audio, gets the decoder this ffmpeg build has for it.
 //
 // The object owns the codec context, the hardware device, and the hardware
 // pixel format the context points at, and frees them in the order they need.
@@ -42,6 +43,7 @@
 class FFmpeg_Decoder {
  public:
   struct Options {
+    // The first four apply to video only.
     // A decoder by name, or "" or "auto" for the preferred ones in order
     std::string decoder_name;
     // "" for none, "auto" to probe, or a comma separated list of device types
@@ -54,10 +56,11 @@ class FFmpeg_Decoder {
     std::string codec_options;
     // Names the source in log lines
     std::string label;
-    // Set on the context when given. Open(const AVStream *) fills in whichever
-    // of the two is left at 0 from the stream.
-    AVRational framerate = {0, 1};
+    // The time base of the packets that will be sent, and for video the frame
+    // rate. Each is set on the context when given. Open(const AVStream *)
+    // takes whichever is left at 0 from the stream.
     AVRational time_base = {0, 1};
+    AVRational framerate = {0, 1};
   };
 
   FFmpeg_Decoder() = default;
@@ -82,7 +85,10 @@ class FFmpeg_Decoder {
   // Takes the next decoded frame. A frame decoded on a hardware device is
   // downloaded, so the caller always gets one in system memory.
   // Returns 1 with a frame, 0 when the decoder needs more input, and an
-  // AVERROR below 0 otherwise. frame is empty unless 1 is returned.
+  // AVERROR below 0 otherwise.
+  // frame is allocated if it is empty and reused if it is not, so one can be
+  // kept across calls. It holds a picture only when 1 is returned. A frame
+  // downloaded from a device is a new one that replaces it.
   int Receive(av_frame_ptr &frame);
   // Drops everything the decoder holds, for a seek or a break in the stream
   void Flush();
@@ -91,7 +97,8 @@ class FFmpeg_Decoder {
   AVCodecContext *context() const { return context_; }
   // The decoder in use, such as "h264". "" when closed.
   const char *name() const;
-  // Whether frames are being decoded on a hardware device
+  // Whether a hardware device is attached. A stream the device turns out not
+  // to handle is still decoded in software.
   bool UsesHardware() const { return context_ and context_->hw_device_ctx; }
 
  private:

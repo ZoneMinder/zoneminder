@@ -105,6 +105,11 @@ Decoded DecodeAll(Clip &clip, FFmpeg_Decoder &decoder) {
   return out;
 }
 
+// No picture in it: nothing was received, or it was never allocated
+bool Blank(const av_frame_ptr &frame) {
+  return !frame or !frame->buf[0];
+}
+
 bool Ascending(const std::vector<int64_t> &values) {
   for (size_t i = 1; i < values.size(); i++) {
     if (values[i] <= values[i - 1])
@@ -201,7 +206,7 @@ TEST_CASE("FFmpeg_Decoder::Flush drops what the decoder holds and decodes again"
   decoder.Flush();
   av_frame_ptr frame;
   REQUIRE(decoder.Receive(frame) == 0);
-  REQUIRE_FALSE(frame);
+  REQUIRE(Blank(frame));
 
   REQUIRE(clip.Rewind());
   Decoded decoded = DecodeAll(clip, decoder);
@@ -279,6 +284,69 @@ TEST_CASE("FFmpeg_Decoder opens a codec that is not in the preferred list", "[ff
   avcodec_parameters_free(&par);
 }
 
+TEST_CASE("FFmpeg_Decoder opens an audio decoder", "[ffmpeg][ffmpeg_decoder]") {
+  // MP2 has a native decoder that needs nothing but its parameters
+  if (!avcodec_find_decoder(AV_CODEC_ID_MP2)) {
+    WARN("mp2 decoder not present in this ffmpeg build; skipping");
+    return;
+  }
+  AVCodecParameters *par = avcodec_parameters_alloc();
+  par->codec_type = AVMEDIA_TYPE_AUDIO;
+  par->codec_id = AV_CODEC_ID_MP2;
+  par->sample_rate = 48000;
+
+  FFmpeg_Decoder::Options options;
+  options.time_base = {1, 48000};
+  // Asked for, but hardware decoding is for video
+  options.hwaccel_name = "auto";
+  FFmpeg_Decoder decoder;
+  REQUIRE(decoder.Open(par, options));
+  REQUIRE(decoder.context()->codec_type == AVMEDIA_TYPE_AUDIO);
+  REQUIRE(decoder.context()->codec_id == AV_CODEC_ID_MP2);
+  REQUIRE(av_cmp_q(decoder.context()->pkt_timebase, AVRational{1, 48000}) == 0);
+  REQUIRE_FALSE(decoder.UsesHardware());
+  avcodec_parameters_free(&par);
+}
+
+TEST_CASE("FFmpeg_Decoder::Receive reuses the frame it is given", "[ffmpeg][ffmpeg_decoder]") {
+  Clip clip("video-only.mp4");
+  REQUIRE(clip.video);
+  FFmpeg_Decoder decoder;
+  REQUIRE(decoder.Open(clip.video));
+
+  // One frame object for the whole clip
+  av_frame_ptr frame;
+  av_packet_ptr packet{av_packet_alloc()};
+  int frames = 0;
+  int64_t last_pts = AV_NOPTS_VALUE;
+  const AVFrame *kept = nullptr;
+  auto take = [&]() {
+    int ret;
+    while ((ret = decoder.Receive(frame)) > 0) {
+      REQUIRE_FALSE(Blank(frame));
+      REQUIRE(frame->best_effort_timestamp > last_pts);
+      last_pts = frame->best_effort_timestamp;
+      frames++;
+    }
+    // Whatever it said, the frame does not keep the last picture
+    REQUIRE(Blank(frame));
+    if (!kept)
+      kept = frame.get();
+    REQUIRE(frame.get() == kept);
+    return ret;
+  };
+  while (av_read_frame(clip.format, packet.get()) >= 0) {
+    if (packet->stream_index == clip.video->index) {
+      REQUIRE(decoder.Send(packet.get()) == 1);
+      REQUIRE(take() == 0);
+    }
+    av_packet_unref(packet.get());
+  }
+  REQUIRE(decoder.Send(nullptr) == 1);
+  REQUIRE(take() == AVERROR_EOF);
+  REQUIRE(frames == 5);
+}
+
 TEST_CASE("FFmpeg_Decoder refuses what it cannot decode", "[ffmpeg][ffmpeg_decoder]") {
   FFmpeg_Decoder decoder;
 
@@ -290,14 +358,6 @@ TEST_CASE("FFmpeg_Decoder refuses what it cannot decode", "[ffmpeg][ffmpeg_decod
 
   SECTION("a codec with no decoder") {
     AVCodecParameters *par = VideoParameters(AV_CODEC_ID_NONE);
-    REQUIRE_FALSE(decoder.Open(par));
-    REQUIRE_FALSE(decoder.IsOpen());
-    avcodec_parameters_free(&par);
-  }
-
-  SECTION("parameters that are not video") {
-    AVCodecParameters *par = VideoParameters(AV_CODEC_ID_AAC);
-    par->codec_type = AVMEDIA_TYPE_AUDIO;
     REQUIRE_FALSE(decoder.Open(par));
     REQUIRE_FALSE(decoder.IsOpen());
     avcodec_parameters_free(&par);

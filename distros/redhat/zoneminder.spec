@@ -115,6 +115,8 @@ ZoneMinder user base.
 %package common
 Summary: Common files for ZoneMinder, not tied to a specific web server
 
+# The post-install script makes the self-signed TLS cert with openssl
+Requires(post): openssl
 Requires: php-mysqli
 Requires: php-common
 Requires: php-gd
@@ -228,6 +230,7 @@ mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
         -DZM_WEB_USER="%{zmuid_final}" \
         -DZM_WEB_GROUP="%{zmgid_final}" \
         -DZM_TARGET_DISTRO="%{zmtargetdistro}" \
+        -DPERL_EXECUTABLE=%{__perl} \
         -DZM_PATH_ARP="/usr/sbin/ip neigh" \
         -DZM_PATH_ARP_SCAN="/usr/sbin/arp-scan" \
         -DZM_PATH_IP="/usr/sbin/ip" \

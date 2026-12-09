@@ -1347,6 +1347,17 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // that is not delivering, the main stream is decoded in full so motion
   // detection carries on. Pure, for tests.
   static DecodingOption EffectiveDecoding(DecodingOption configured, FeedState feed);
+  // What, besides the mode, decides whether the decoder has work to do
+  struct DecodeDemand {
+    bool viewers = false;        // someone is watching
+    bool no_image_yet = false;   // nothing has been written to the image buffer
+    bool next_packet = false;    // the decoder asked for the packet after this one
+  };
+  DecodeDemand GetDecodeDemand();
+  // Whether frames still inside the decoder are worth receiving. Pure, for tests.
+  static bool DecoderOutputWanted(DecodingOption mode, const DecodeDemand &demand);
+  // Whether a packet should be sent to the decoder. Pure, for tests.
+  static bool PacketDecodeWanted(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
   int FeedFramesDecoded() const;
   // Scores the feed frame that goes with this main packet. Returns the
   // motion score, or -1 when no new frame was due.

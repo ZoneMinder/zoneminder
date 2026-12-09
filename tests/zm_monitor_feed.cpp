@@ -161,6 +161,65 @@ int ScoreClip(FeedMonitor &monitor, SystemTimePoint base, int frames) {
 
 }  // namespace
 
+TEST_CASE("Monitor::DecoderOutputWanted says when frames in the decoder are worth receiving", "[Monitor]") {
+  using M = Monitor;
+  const M::DecodeDemand idle;
+  M::DecodeDemand viewers, no_image, next;
+  viewers.viewers = true;
+  no_image.no_image_yet = true;
+  next.next_packet = true;
+
+  for (const auto &demand : {idle, viewers, no_image, next}) {
+    REQUIRE(M::DecoderOutputWanted(M::DECODING_ALWAYS, demand));
+    REQUIRE(M::DecoderOutputWanted(M::DECODING_KEYFRAMES, demand));
+    REQUIRE_FALSE(M::DecoderOutputWanted(M::DECODING_NONE, demand));
+  }
+  REQUIRE_FALSE(M::DecoderOutputWanted(M::DECODING_ONDEMAND, idle));
+  REQUIRE(M::DecoderOutputWanted(M::DECODING_ONDEMAND, viewers));
+  REQUIRE(M::DecoderOutputWanted(M::DECODING_ONDEMAND, no_image));
+  REQUIRE_FALSE(M::DecoderOutputWanted(M::DECODING_ONDEMAND, next));
+
+  REQUIRE_FALSE(M::DecoderOutputWanted(M::DECODING_KEYFRAMESONDEMAND, idle));
+  REQUIRE(M::DecoderOutputWanted(M::DECODING_KEYFRAMESONDEMAND, viewers));
+  REQUIRE_FALSE(M::DecoderOutputWanted(M::DECODING_KEYFRAMESONDEMAND, no_image));
+  REQUIRE(M::DecoderOutputWanted(M::DECODING_KEYFRAMESONDEMAND, next));
+}
+
+TEST_CASE("Monitor::PacketDecodeWanted says which packets go to the decoder", "[Monitor]") {
+  using M = Monitor;
+  const M::DecodeDemand idle;
+  M::DecodeDemand viewers, no_image, next;
+  viewers.viewers = true;
+  no_image.no_image_yet = true;
+  next.next_packet = true;
+
+  for (bool keyframe : {false, true}) {
+    for (const auto &demand : {idle, viewers, no_image, next}) {
+      REQUIRE(M::PacketDecodeWanted(M::DECODING_ALWAYS, keyframe, demand));
+      REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_NONE, keyframe, demand));
+    }
+    // On demand ignores keyframes: only a viewer or an empty buffer counts
+    REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_ONDEMAND, keyframe, idle));
+    REQUIRE(M::PacketDecodeWanted(M::DECODING_ONDEMAND, keyframe, viewers));
+    REQUIRE(M::PacketDecodeWanted(M::DECODING_ONDEMAND, keyframe, no_image));
+    REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_ONDEMAND, keyframe, next));
+  }
+
+  // Keyframes: a keyframe, or the packet the decoder asked for after one
+  REQUIRE(M::PacketDecodeWanted(M::DECODING_KEYFRAMES, true, idle));
+  REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_KEYFRAMES, false, idle));
+  REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_KEYFRAMES, false, viewers));
+  REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_KEYFRAMES, false, no_image));
+  REQUIRE(M::PacketDecodeWanted(M::DECODING_KEYFRAMES, false, next));
+
+  // Keyframes on demand: the same, and everything while someone watches
+  REQUIRE(M::PacketDecodeWanted(M::DECODING_KEYFRAMESONDEMAND, true, idle));
+  REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_KEYFRAMESONDEMAND, false, idle));
+  REQUIRE(M::PacketDecodeWanted(M::DECODING_KEYFRAMESONDEMAND, false, viewers));
+  REQUIRE_FALSE(M::PacketDecodeWanted(M::DECODING_KEYFRAMESONDEMAND, false, no_image));
+  REQUIRE(M::PacketDecodeWanted(M::DECODING_KEYFRAMESONDEMAND, false, next));
+}
+
 TEST_CASE("Monitor::EffectiveDecoding follows the analysis feed", "[Monitor][AnalysisFeed]") {
   using M = Monitor;
   // No feed configured: whatever the monitor is set to

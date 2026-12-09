@@ -3852,11 +3852,7 @@ bool Monitor::Decode() {
   if (!decoder_queue.empty()) {
     // If decoding is on-demand and no longer needed, flush rather than
     // trying to receive stale frames from the decoder.
-    bool needs_decoding =
-      (effective_decoding == DECODING_ALWAYS) ||
-      (effective_decoding == DECODING_KEYFRAMES) ||
-      ((effective_decoding == DECODING_ONDEMAND) && (hasViewers() || shared_data->last_write_index == image_buffer_count)) ||
-      ((effective_decoding == DECODING_KEYFRAMESONDEMAND) && (hasViewers() || decoder_requires_next_packet));
+    bool needs_decoding = DecoderOutputWanted(effective_decoding, GetDecodeDemand());
 
     if (!needs_decoding) {
       Debug(1, "Flushing decoder in phase 1: %zu packets queued but decoding no longer needed",
@@ -3941,12 +3937,8 @@ bool Monitor::Decode() {
 
     // Check if this packet needs to be sent to the decoder
     bool already_decoded = packet->image || packet->in_frame || !packet->packet->size;
-    bool should_decode = !already_decoded && (
-      (effective_decoding == DECODING_ALWAYS) ||
-      ((effective_decoding == DECODING_ONDEMAND) && (hasViewers() || shared_data->last_write_index == image_buffer_count)) ||
-      ((effective_decoding == DECODING_KEYFRAMES) && (packet->keyframe || decoder_requires_next_packet)) ||
-      ((effective_decoding == DECODING_KEYFRAMESONDEMAND) && (hasViewers() || packet->keyframe || decoder_requires_next_packet))
-    );
+    bool should_decode = !already_decoded
+      && PacketDecodeWanted(effective_decoding, packet->keyframe, GetDecodeDemand());
     if (should_decode && SkipUntilKeyframe(packet->keyframe)) {
       Debug(2, "Not sending packet %d to the decoder, waiting for a keyframe after the flush", packet->image_index);
       should_decode = false;
@@ -4645,6 +4637,43 @@ Monitor::FeedState Monitor::GetFeedState() const {
       or shared_data->analysing == ANALYSING_NONE)
     return FeedState::None;
   return analysis_feed->Healthy() ? FeedState::Healthy : FeedState::Unhealthy;
+}
+
+Monitor::DecodeDemand Monitor::GetDecodeDemand() {
+  DecodeDemand demand;
+  demand.viewers = hasViewers();
+  demand.no_image_yet = shared_data->last_write_index == image_buffer_count;
+  demand.next_packet = decoder_requires_next_packet;
+  return demand;
+}
+
+bool Monitor::DecoderOutputWanted(DecodingOption mode, const DecodeDemand &demand) {
+  switch (mode) {
+    case DECODING_ALWAYS:
+    case DECODING_KEYFRAMES:
+      return true;
+    case DECODING_ONDEMAND:
+      return demand.viewers or demand.no_image_yet;
+    case DECODING_KEYFRAMESONDEMAND:
+      return demand.viewers or demand.next_packet;
+    default:
+      return false;
+  }
+}
+
+bool Monitor::PacketDecodeWanted(DecodingOption mode, bool keyframe, const DecodeDemand &demand) {
+  switch (mode) {
+    case DECODING_ALWAYS:
+      return true;
+    case DECODING_ONDEMAND:
+      return demand.viewers or demand.no_image_yet;
+    case DECODING_KEYFRAMES:
+      return keyframe or demand.next_packet;
+    case DECODING_KEYFRAMESONDEMAND:
+      return demand.viewers or keyframe or demand.next_packet;
+    default:
+      return false;
+  }
 }
 
 Monitor::DecodingOption Monitor::EffectiveDecoding(DecodingOption configured, FeedState feed) {

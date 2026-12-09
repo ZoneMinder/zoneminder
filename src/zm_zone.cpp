@@ -1165,14 +1165,14 @@ std::vector<Zone::Spec> Zone::LoadSpecs(const std::shared_ptr<Monitor> &monitor)
   uint32 n_zones = mysql_num_rows(result);
   Debug(1, "Got %d zones for monitor %s", n_zones, monitor->Name());
 
-  std::vector<Spec> specs;
-  specs.reserve(n_zones);
+  std::vector<Spec> zone_specs;
+  zone_specs.reserve(n_zones);
 
   for (MYSQL_ROW dbrow = mysql_fetch_row(result); dbrow; dbrow = mysql_fetch_row(result)) {
-    specs.push_back(SpecFromRow(dbrow));
+    zone_specs.push_back(SpecFromRow(dbrow));
   }
   mysql_free_result(result);
-  return specs;
+  return zone_specs;
 } // end std::vector<Zone::Spec> Zone::LoadSpecs(Monitor *monitor)
 
 std::vector<Zone> Zone::Load(const std::shared_ptr<Monitor> &monitor) {
@@ -1346,10 +1346,10 @@ bool Zone::Build(const std::shared_ptr<Monitor> &monitor, const Spec &spec, Dime
 } // end Zone::Build
 
 std::vector<Zone> Zone::Build(const std::shared_ptr<Monitor> &monitor,
-                              const std::vector<Spec> &specs, Dimensions size) {
+                              const std::vector<Spec> &zone_specs, Dimensions size) {
   std::vector<Zone> zones;
-  zones.reserve(specs.size());
-  for (const Spec &spec : specs)
+  zones.reserve(zone_specs.size());
+  for (const Spec &spec : zone_specs)
     Build(monitor, spec, size, zones);
   return zones;
 }

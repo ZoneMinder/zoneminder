@@ -2991,12 +2991,12 @@ void Monitor::Reload() {
 
 void Monitor::ReloadZones() {
   Debug(3, "Reloading zones for monitor %s have %zu", name.c_str(), zones.size());
-  std::vector<Zone::Spec> specs = Zone::LoadSpecs(shared_from_this());
-  zones = Zone::Build(shared_from_this(), specs, Zone::MonitorDimensions(shared_from_this()));
+  std::vector<Zone::Spec> loaded_zone_specs = Zone::LoadSpecs(shared_from_this());
+  zones = Zone::Build(shared_from_this(), loaded_zone_specs, Zone::MonitorDimensions(shared_from_this()));
   {
     // The analysis thread builds its zones at the secondary stream's size from these
     std::lock_guard<std::mutex> lock(zone_specs_mutex);
-    zone_specs = std::move(specs);
+    zone_specs = std::move(loaded_zone_specs);
     ++zone_specs_version;
   }
   Debug(1, "Reloading zones for monitor %s have %zu", name.c_str(), zones.size());
@@ -4719,14 +4719,14 @@ void Monitor::UpdateFeedSettings() {
 }
 
 void Monitor::BuildFeedZones(Zone::Dimensions size) {
-  std::vector<Zone::Spec> specs;
+  std::vector<Zone::Spec> zone_specs_now;
   uint64_t version;
   {
     std::lock_guard<std::mutex> lock(zone_specs_mutex);
-    specs = zone_specs;
+    zone_specs_now = zone_specs;
     version = zone_specs_version;
   }
-  feed_analysis.zones = Zone::Build(shared_from_this(), specs, size);
+  feed_analysis.zones = Zone::Build(shared_from_this(), zone_specs_now, size);
   feed_analysis.size = size;
   feed_analysis.zones_version = version;
 

@@ -327,7 +327,7 @@ class Zone {
   static bool Build(const std::shared_ptr<Monitor> &monitor, const Spec &spec, Dimensions size,
                     std::vector<Zone> &zones);
   static std::vector<Zone> Build(const std::shared_ptr<Monitor> &monitor,
-                                 const std::vector<Spec> &specs, Dimensions size);
+                                 const std::vector<Spec> &zone_specs, Dimensions size);
   static Dimensions MonitorDimensions(const std::shared_ptr<Monitor> &monitor);
   inline Dimensions Size() const { return {width_, height_}; }
   // Stats measured on frames of size `from`, restated for frames of size `to`:

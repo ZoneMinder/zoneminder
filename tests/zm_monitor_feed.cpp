@@ -42,7 +42,7 @@ using FeedState = Monitor::FeedState;
 // the test fills itself.
 class FeedMonitor : public Monitor {
  public:
-  FeedMonitor(unsigned int w, unsigned int h, std::vector<Zone::Spec> specs) : Monitor() {
+  FeedMonitor(unsigned int w, unsigned int h, std::vector<Zone::Spec> initial_zone_specs) : Monitor() {
     width = w;
     height = h;
     camera_width = w;
@@ -52,7 +52,7 @@ class FeedMonitor : public Monitor {
     shared_data = &data_;
     data_.analysing = ANALYSING_ALWAYS;
     analysis_source = ANALYSIS_SECONDARY;
-    zone_specs = std::move(specs);
+    zone_specs = std::move(initial_zone_specs);
     zone_specs_version = 1;
     zone_scores = scores_;
     savejpegs = 0;

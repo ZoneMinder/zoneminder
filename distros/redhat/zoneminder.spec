@@ -115,6 +115,8 @@ ZoneMinder user base.
 %package common
 Summary: Common files for ZoneMinder, not tied to a specific web server
 
+# The post-install script makes the self-signed TLS cert with openssl
+Requires(post): openssl
 Requires: php-mysqli
 Requires: php-common
 Requires: php-gd

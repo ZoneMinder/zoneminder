@@ -85,9 +85,6 @@ jobs:
           - distro: "fedora:44"
             releasever: "44"
             family: "fedora"
-          - distro: "fedora:43"
-            releasever: "43"
-            family: "fedora"
     container:
       image: ${{ matrix.distro }}
 

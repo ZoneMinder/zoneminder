@@ -58,7 +58,8 @@ bool EventStream::loadInitialEventData(int monitor_id, SystemTimePoint event_tim
                              " WHEN `EndDateTime` IS NOT NULL THEN unix_timestamp(`EndDateTime`)"
                              " WHEN `Length` > 0 THEN unix_timestamp(`StartDateTime`) + `Length`"
                              " ELSE unix_timestamp(`StartDateTime`) END) > %jd "
-                             "ORDER BY `Id` ASC LIMIT 1", monitor_id, std::chrono::system_clock::to_time_t(event_time));
+                             "ORDER BY `Id` ASC LIMIT 1", monitor_id,
+                             static_cast<intmax_t>(std::chrono::system_clock::to_time_t(event_time)));
 
   MYSQL_RES *result = zmDbFetch(sql);
   if (!result) exit(-1);

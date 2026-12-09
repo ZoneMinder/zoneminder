@@ -1699,8 +1699,14 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
         WarningEvery(Seconds(1), stream->index, "non increasing dts, fixing. our dts %" PRId64 " stream %d last_dts %" PRId64 " last_duration %" PRId64 " (%.3f seconds back). reorder_queue_size=%zu",
             pkt->dts, stream->index, last_dts[stream->index], last_duration[stream->index],
             (last_dts[stream->index] - pkt->dts) * av_q2d(stream->time_base), reorder_queue_size);
-        // A packet with no duration must still move dts forward, the muxer refuses equal values.
-        pkt->dts = last_dts[stream->index]+std::max<int64_t>(last_duration[stream->index], 1);
+        // Move dts to the minimal strictly-greater value. Bumping by a whole
+        // last_duration overshoots the true stream: the encode path derives
+        // duration from pts gaps, so it varies (4500, 6300, 8100 ...), and a
+        // bump past the next genuine, correctly-ordered packet drags that one
+        // into this branch too, turning a single sub-frame timestamp blip into
+        // a permanent one-frame-behind cascade. +1 keeps the output monotonic
+        // without running ahead of the stream.
+        pkt->dts = last_dts[stream->index] + 1;
         if (pkt->dts > pkt->pts) pkt->pts = pkt->dts; // Do it here to avoid warning below
       } else if (pkt->dts == last_dts[stream->index]) {
         // Commonly seen

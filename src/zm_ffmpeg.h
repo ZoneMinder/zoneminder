@@ -393,4 +393,21 @@ AVCodecContext *open_video_decoder(
     AVPixelFormat &hw_pix_fmt,
     AVBufferRef *&hw_device_ctx);
 
+// The same, for a caller that has codec parameters and no AVStream, such as a
+// sink on a relay. framerate goes on the context as given. pkt_timebase is the
+// time base of the packets that will be sent, and is set when it is not 0.
+//
+// FFmpeg_Decoder wraps this and owns what it returns; prefer that.
+AVCodecContext *open_video_decoder(
+    const AVCodecParameters *codecpar,
+    AVRational framerate,
+    AVRational pkt_timebase,
+    const std::string &decoder_name,
+    const std::string &hwaccel_name,
+    const std::string &hwaccel_device,
+    const std::string &options,
+    const std::string &label,
+    AVPixelFormat &hw_pix_fmt,
+    AVBufferRef *&hw_device_ctx);
+
 #endif // ZM_FFMPEG_H

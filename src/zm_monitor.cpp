@@ -3495,7 +3495,7 @@ int Monitor::Capture() {
                                  packet->keyframe, packet->pts);
       // The main stream's camera time, for matching secondary frames to packets
       if (analysis_feed)
-        analysis_feed->MainPacket(packet->timestamp, PacketCameraTimeUs(packet->packet.get()));
+        analysis_feed->MainPacket(packet->timestamp, packet->camera_time_us());
     } else if (packet->codec_type == AVMEDIA_TYPE_AUDIO) {
       if (stream_socket)
         stream_socket->SendMedia(packet->packet.get(), zm::stream_socket::StreamId::Audio,

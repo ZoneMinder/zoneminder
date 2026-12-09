@@ -20,6 +20,7 @@
 #include "zm_analysis_feed.h"
 #include "zm_config.h"
 #include "zm_image.h"
+#include "zm_packet.h"
 
 #include <filesystem>
 #include <set>
@@ -187,6 +188,11 @@ TEST_CASE("PacketCameraTimeUs reads the camera time FFmpeg attaches", "[analysis
   prft->wallclock = 1796000000123456;
   prft->flags = 24;
   REQUIRE(PacketCameraTimeUs(packet.get()) == 1796000000123456);
+  // The packet object answers for the AVPacket it holds
+  ZMPacket zm_packet;
+  REQUIRE(zm_packet.camera_time_us() == 0);
+  REQUIRE(av_packet_ref(zm_packet.av_packet(), packet.get()) == 0);
+  REQUIRE(zm_packet.camera_time_us() == 1796000000123456);
   prft->wallclock = 0;
   REQUIRE(PacketCameraTimeUs(packet.get()) == 0);
 #endif

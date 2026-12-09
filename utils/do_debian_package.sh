@@ -293,14 +293,7 @@ EOF
   cat <<EOF > debian/changelog
 zoneminder ($VERSION+$DISTRO${PACKAGE_VERSION}) $DISTRO; urgency=$URGENCY
 
-  * 
-
- -- $AUTHOR  $DATE
-EOF
-  cat <<EOF > debian/changelog
-zoneminder ($VERSION+$DISTRO${PACKAGE_VERSION}) $DISTRO; urgency=$URGENCY
-
-  * 
+  * Snapshot $VERSION
 
  -- $AUTHOR  $DATE
 EOF

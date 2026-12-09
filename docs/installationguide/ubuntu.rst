@@ -24,7 +24,7 @@ To use this repository instead of the official Ubuntu repository, enter the foll
 ::
 
         sudo apt install -y software-properties-common
-        sudo add-apt-repository ppa:iconnor/zoneminder-1.36
+        sudo add-apt-repository ppa:iconnor/zoneminder-1.38
         sudo apt update
 
 **Step 3:** Configuration MySQL/MariaDB

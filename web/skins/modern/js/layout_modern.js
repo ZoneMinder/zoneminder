@@ -86,7 +86,7 @@ function syncHeaderStatsFromReload() {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+function initLayoutChrome() {
   const sidebarEl = document.getElementById("sidebarMain");
   if (sidebarEl) {
     const savedMatch = document.cookie.match(/(?:^|;\s*)zmSidebarMainCollapse=(true|false)/);
@@ -144,9 +144,9 @@ document.addEventListener("DOMContentLoaded", () => {
     event.preventDefault();
     bootstrap.Modal.getOrCreateInstance(modalEl).hide();
   });
-});
+}
 
-window.zmConfirm = function zmConfirm(langKey, onConfirm, titleKey = "ConfirmDeleteTitle") {
+function zmConfirm(langKey, onConfirm, titleKey = "ConfirmDeleteTitle") {
   if (typeof bootstrap === "undefined") return;
 
   const showModal = (modalEl) => {
@@ -291,7 +291,7 @@ document.addEventListener('show.bs.modal', (event) => {
   });
 });
 
-document.addEventListener('DOMContentLoaded', () => {
+function initNonConsoleStatsSync() {
   // Sync header status and storage stats on non-console pages via global status AJAX responses
   if (document.body.classList.contains('console-page')) return;
   if (!document.getElementById('zmStatsBar')) return;
@@ -304,7 +304,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (s.url?.includes('request=status')) checkStatus();
   });
   zmUpdateStorageStat();
-});
+}
 
 
 const zmFilterStorage = {
@@ -518,7 +518,7 @@ function zmRenderGenericFilterTokens(containerSelector = '#filterCanvas', stripI
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+function initGenericFilterCanvas() {
   const filterCanvasEl = document.getElementById('filterCanvas');
   if (!filterCanvasEl) return;
 
@@ -568,7 +568,7 @@ document.addEventListener('DOMContentLoaded', () => {
       applyBtn.addEventListener('click', submitGenericForm);
     }
   }
-});
+}
 
 // Unified Tabulator row selection: toggle row only when clicking empty row area
 // or the rowSelection checkbox, ignoring links, buttons, badges, and inputs
@@ -715,4 +715,11 @@ function zmFormatDuration(rawSeconds) {
   }
   return parts.length ? parts.join(' ') : formatUnit(0, 'second', 0);
 }
-window.zmFormatDuration = zmFormatDuration;
+
+function initPageGlobalModern() {
+  initLayoutChrome();
+  initNonConsoleStatsSync();
+  initGenericFilterCanvas();
+}
+
+document.addEventListener('DOMContentLoaded', initPageGlobalModern);

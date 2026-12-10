@@ -18,7 +18,10 @@
 #include "zm_catch2.h"
 
 #include "zm_config.h"
+#include "zm_image.h"
 #include "zm_monitor.h"
+
+#include <cstring>
 
 namespace {
 
@@ -32,6 +35,89 @@ class StateMonitor : public Monitor {
   using Data = SharedData;
   explicit StateMonitor(SharedData *data) : Monitor() { shared_data = data; }
   ~StateMonitor() { shared_data = nullptr; }
+};
+
+class MaxFpsMonitor : public Monitor {
+ public:
+  MaxFpsMonitor(const std::string &source, double analysis_limit = 0, int event_frames = 0) {
+    EnsureConfig();
+    type = FFMPEG;
+    path = source;
+    videowriter = PASSTHROUGH;
+    capture_delay = alarm_capture_delay = Milliseconds(200);
+    analysis_fps_limit = analysis_limit;
+    alarm_frame_count = 1;
+    pre_event_count = post_event_count = event_frames;
+    shared_data = &data;
+    data.capture_fps = 25;
+    data.analysing = ANALYSING_ALWAYS;
+    data.recording = RECORDING_NONE;
+    data.state = IDLE;
+    data.signal = last_signal = true;
+    trigger_data = &trigger;
+    trigger.trigger_state = TriggerState::TRIGGER_CANCEL;
+    analysis_image = ANALYSISIMAGE_FULLCOLOUR;
+    decoding = DECODING_ALWAYS;
+    camera_width = camera_height = 16;
+    image_buffer_count = 1;
+    image_buffer.push_back(&capture_image);
+    analysis_image_buffer.push_back(&alarm_image);
+    image_pixelformats = &pixel_format;
+    shared_timestamps = &timestamp;
+    mVideoCodecContext = avcodec_alloc_context3(nullptr);
+    REQUIRE(mVideoCodecContext);
+    video_stream_id = packetqueue.addStream();
+    packetqueue.setKeepKeyframes(true);
+    decoder_it = packetqueue.get_video_it(false);
+    analysis_it = packetqueue.get_video_it(false);
+  }
+
+  ~MaxFpsMonitor() {
+    image_buffer.clear();
+    analysis_image_buffer.clear();
+    shared_data = nullptr;
+    trigger_data = nullptr;
+  }
+
+  void QueueFrame(int index) {
+    auto packet = std::make_shared<ZMPacket>();
+    packet->image_index = index;
+    packet->codec_type = AVMEDIA_TYPE_VIDEO;
+    packet->packet->stream_index = video_stream_id;
+    packet->keyframe = (index % 25 == 0);
+    packet->timestamp = start + Milliseconds(index * 40);
+    packet->in_frame.reset(av_frame_alloc());
+    REQUIRE(packet->in_frame);
+    packet->in_frame->format = AV_PIX_FMT_GRAY8;
+    packet->in_frame->width = camera_width;
+    packet->in_frame->height = camera_height;
+    REQUIRE(av_frame_get_buffer(packet->in_frame.get(), 0) == 0);
+    std::memset(packet->in_frame->data[0], 0, packet->in_frame->linesize[0] * camera_height);
+    REQUIRE(packetqueue.queuePacket(packet));
+    REQUIRE(Decode());
+  }
+
+  void SetPacketCount(int offset) { analysis_image_count = offset; }
+  int PublishedFrames() const { return decoding_image_count; }
+  int MotionDetections() const { return motion_frame_count; }
+  void DisableMotionDetection() { data.analysing = ANALYSING_NONE; }
+
+  SystemTimePoint PreEventStart() {
+    auto *event_start = packetqueue.get_event_start_packet_it(*analysis_it, PreEventWalkBack());
+    const auto result = (**event_start)->timestamp;
+    packetqueue.free_it(event_start);
+    return result;
+  }
+
+  const SystemTimePoint start = std::chrono::system_clock::now();
+
+ private:
+  SharedData data{};
+  TriggerData trigger{};
+  Image capture_image;
+  Image alarm_image;
+  AVPixelFormat pixel_format = AV_PIX_FMT_NONE;
+  struct timeval timestamp{};
 };
 
 }  // namespace
@@ -142,14 +228,29 @@ TEST_CASE("Monitor::FrameDue keeps MaxFPS frames of a faster source", "[Monitor]
   }
 }
 
-TEST_CASE("Monitor::MaxFPSByDropping applies only to decoder-fed cameras", "[Monitor][maxfps]") {
-  REQUIRE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::PASSTHROUGH));
-  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::ENCODE));
-  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::LOCAL, Monitor::PASSTHROUGH));
-  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::FILE, Monitor::PASSTHROUGH));
-  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::REMOTE, Monitor::PASSTHROUGH));
-  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::LIBCURL, Monitor::PASSTHROUGH));
-  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::VNC, Monitor::PASSTHROUGH));
+TEST_CASE("Monitor::MaxFPSByDropping applies only to network Ffmpeg sources", "[Monitor][maxfps]") {
+  const std::string url = "rtsp://camera/stream";
+  REQUIRE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::PASSTHROUGH, url));
+  REQUIRE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::DISABLED, "http://camera/mjpeg"));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::ENCODE, url));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::PASSTHROUGH, "v4l2:///dev/video0"));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::FFMPEG, Monitor::PASSTHROUGH, "V4L2:///dev/video0"));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::LOCAL, Monitor::PASSTHROUGH, "/dev/video0"));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::FILE, Monitor::PASSTHROUGH, "/image.jpg"));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::REMOTE, Monitor::PASSTHROUGH, url));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::LIBCURL, Monitor::PASSTHROUGH, url));
+  REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::VNC, Monitor::PASSTHROUGH, url));
+}
+
+TEST_CASE("MaxFPS keeps capture pacing for local Ffmpeg files", "[Monitor][maxfps]") {
+  for (const auto *path : {"/var/videos/loop.mp4", "clips/loop.mp4", "file:///var/videos/loop.mp4"}) {
+    CAPTURE(path);
+    MaxFpsMonitor monitor(path);
+    CHECK_FALSE(monitor.MaxFPSByDropping());
+    monitor.QueueFrame(0);
+    monitor.QueueFrame(1);
+    CHECK(monitor.PublishedFrames() == 2);
+  }
 }
 
 // An event that rolls over on a packet carrying no score (an audio packet, or

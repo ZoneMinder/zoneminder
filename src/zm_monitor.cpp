@@ -47,6 +47,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <strings.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -2085,8 +2086,13 @@ bool Monitor::FrameDue(SystemTimePoint ts, SystemTimePoint &next_due, Microsecon
 // dropped after decoding instead, so the packets and the recording stay whole.
 // Cameras that fill packet->image directly (File, Remote HTTP, libcurl, VNC),
 // local cameras, and monitors that encode their recording keep the sleep.
-bool Monitor::MaxFPSByDropping(CameraType type, VideoWriter writer) {
-  return type == FFMPEG and writer != ENCODE;
+bool Monitor::MaxFPSByDropping(CameraType type, VideoWriter writer, const std::string &path) {
+  if (type != FFMPEG or writer == ENCODE) return false;
+
+  const auto scheme_end = path.find_first_of(":/");
+  if (scheme_end == std::string::npos or path.compare(scheme_end, 3, "://") != 0) return false;
+  return scheme_end != 4
+      or (strncasecmp(path.c_str(), "file", 4) != 0 and strncasecmp(path.c_str(), "v4l2", 4) != 0);
 }
 
 bool Monitor::TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t section_length_sec) {

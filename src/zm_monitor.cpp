@@ -2532,14 +2532,18 @@ bool Monitor::Analyse() {
             Debug(3, "signal and capturing and doing motion detection %d", shared_data->analysing.load());
 
             if (analysis_fps_limit) {
-              double capture_fps = get_capture_fps();
-              int new_skip = AnalysisFrameSkip(capture_fps, analysis_fps_limit);
+              double image_fps = get_capture_fps();
+              const Microseconds frame_delay = state == ALARM ? alarm_capture_delay : capture_delay;
+              if (limit_by_dropping and frame_delay > Microseconds(0)) {
+                image_fps = std::min(image_fps, 1.0 / FPSeconds(frame_delay).count());
+              }
+              int new_skip = AnalysisFrameSkip(image_fps, analysis_fps_limit);
               if (new_skip != motion_frame_skip) {
                 motion_frame_skip = new_skip;
                 packetqueue.setPreEventVideoPackets(PreEventWalkBack());
               }
-              Debug(1, "Recalculating motion_frame_skip (%d) = capture_fps(%f) / analysis_fps(%f)",
-                    motion_frame_skip, capture_fps, analysis_fps_limit);
+              Debug(1, "Recalculating motion_frame_skip (%d) from image fps %f, analysis fps limit %f",
+                    motion_frame_skip, image_fps, analysis_fps_limit);
             }
 
             Event::StringSet zoneSet;
@@ -2555,13 +2559,15 @@ bool Monitor::Analyse() {
                   if (y_image) ref_image.Assign(*y_image);
                 } else if (packet->image) {
                   ref_image.Assign(*(packet->image));
+            const bool limit_by_dropping = (capture_delay.count() or alarm_capture_delay.count()) and MaxFPSByDropping();
                 } else {
                   Debug(1, "No image to ref yet");
                 }
                 WriteAlarmImage(*(packet->image));
               } else {
                 // didn't assign, do motion detection maybe and blending definitely
-                if (!(analysis_image_count % (motion_frame_skip+1))) {
+                const uint64_t motion_index = limit_by_dropping ? motion_image_index_++ : analysis_image_count;
+                if (!(motion_index % (motion_frame_skip+1))) {
                   motion_score = 0;
                   // Get new score.
                   if (analysis_image == ANALYSISIMAGE_YCHANNEL) {

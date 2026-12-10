@@ -1448,6 +1448,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // Packets in a row the decoder has rejected; only the first is a Warning.
   unsigned int decode_send_failures = 0;
 };
+  uint64_t motion_image_index_ = 0;
 
 #define MOD_ADD( var, delta, limit ) (((var)+(limit)+(delta))%(limit))
 

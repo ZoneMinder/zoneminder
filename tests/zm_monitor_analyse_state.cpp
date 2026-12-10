@@ -242,6 +242,22 @@ TEST_CASE("Monitor::MaxFPSByDropping applies only to network Ffmpeg sources", "[
   REQUIRE_FALSE(Monitor::MaxFPSByDropping(Monitor::VNC, Monitor::PASSTHROUGH, url));
 }
 
+TEST_CASE("Motion analysis follows the kept MaxFPS frames at every packet offset", "[Monitor][maxfps]") {
+  for (const int offset : {0, 1, 2}) {
+    for (const double analysis_limit : {5.0, 2.0}) {
+      CAPTURE(offset, analysis_limit);
+      MaxFpsMonitor monitor("rtsp://camera/stream", analysis_limit);
+      monitor.SetPacketCount(offset);
+      for (int index = 0; index <= 250; ++index) {
+        monitor.QueueFrame(index);
+        REQUIRE(monitor.Analyse());
+      }
+      CHECK(monitor.PublishedFrames() == 51);
+      CHECK(monitor.MotionDetections() == (analysis_limit == 5 ? 50 : 17));
+    }
+  }
+}
+
 TEST_CASE("MaxFPS keeps capture pacing for local Ffmpeg files", "[Monitor][maxfps]") {
   for (const auto *path : {"/var/videos/loop.mp4", "clips/loop.mp4", "file:///var/videos/loop.mp4"}) {
     CAPTURE(path);

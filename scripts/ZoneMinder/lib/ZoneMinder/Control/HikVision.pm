@@ -860,7 +860,7 @@ sub check_firmware {
     my %result = %{$latest_firmware{$model}};
     $result{current_version} = $firmware;
     $result{current_build} = $$config{'ISAPI/System/deviceInfo'}{firmwareReleasedDate};
-    $result{update_available} = ($firmware lt $result{latest_version});
+    $result{update_available} = $self->firmware_older($firmware, $result{latest_version});
     return %result;
   } else {
     Debug("We don't have a listing for latest firmware for ($model)");

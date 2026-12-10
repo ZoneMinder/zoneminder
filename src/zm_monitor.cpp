@@ -520,6 +520,46 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   second_path = dbrow[col] ? dbrow[col] : "";
   col++;
+  // A Baichuan-only camera is read through neolink, which zmneolink.pl runs,
+  // one for each such monitor on ZM_NEOLINK_PORT plus the monitor's Id, and
+  // which serves it as RTSP on loopback. Everything that uses the path
+  // from here on (capture, the second path, go2rtc) gets that RTSP url; the
+  // camera's credentials stay with zmneolink.pl.
+  // Only zmc reports a path it can't use; zms and zmu load the same monitor
+  // for every request.
+  const Logger::Level neolink_problem = (purpose == CAPTURE) ? Logger::ERROR : Logger::DEBUG1;
+  for (std::string *source : {&path, &second_path}) {
+    if (!IsNeolinkUrl(*source)) continue;
+    // Without neolink installed nothing listens on that port. The path is
+    // left as it is, which ffmpeg refuses as an unknown protocol: no
+    // connection is made. zmpkg.pl starts zmneolink.pl on the same test.
+    if (staticConfig.PATH_NEOLINK.empty()) {
+      logPrintf(neolink_problem, "Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK is empty",
+            id, url_for_log(*source).c_str());
+      continue;
+    }
+    if (!IsExecutableFile(staticConfig.PATH_NEOLINK)) {
+      logPrintf(neolink_problem, "Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK (%s) is not an executable file",
+            id, url_for_log(*source).c_str(), staticConfig.PATH_NEOLINK.c_str());
+      continue;
+    }
+    const std::string helper_url = NeolinkHelperUrl(
+        *source, (config.neolink_port > 0 and id <= 65535) ? config.neolink_port + static_cast<int>(id) : 0);
+    if (helper_url.empty()) {
+      logPrintf(neolink_problem, "Monitor %u: %s is not a valid neolink:// path "
+            "(neolink://host[:port][/main|/sub|/extern][?channel=N]), "
+            "or ZM_NEOLINK_PORT plus the monitor's Id is not a port",
+            id, url_for_log(*source).c_str());
+      continue;
+    }
+    Debug(1, "Monitor %u: %s is read through neolink at %s", id, url_for_log(*source).c_str(), helper_url.c_str());
+    if (source == &path) {
+      method = "rtpRtsp";
+      user.clear();
+      pass.clear();
+    }
+    *source = helper_url;
+  }
   camera_width = atoi(dbrow[col]);
   col++;
   camera_height = atoi(dbrow[col]);

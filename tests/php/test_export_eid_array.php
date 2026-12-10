@@ -91,7 +91,8 @@ function nextRequest($r) {
 }
 
 $nothing = array(null, '0', array());
-$all = array(null, '1', array());
+// Every event, without events of deleted monitors
+$all = array(null, 'M.Deleted = false', array());
 
 // Whether a summary() selects no event: a false WHERE, or only ids that are 0.
 function selectsNothing($s) {
@@ -148,7 +149,7 @@ $bad = array(
 foreach ($bad as $name => $request) {
   $r = run($block, array('view' => 'export') + $request);
   check("$name: no event", selectsNothing(summary($r)), true);
-  check("$name: no filter and no every-event query", strpos($r['sql'], 'E.Id > 100') === false and summary($r)[1] !== '1', true);
+  check("$name: no filter and no every-event query", strpos($r['sql'], 'E.Id > 100') === false and summary($r)[1] !== 'M.Deleted = false', true);
   $next = nextRequest($r);
   check("$name: the sort link selects no event", selectsNothing(summary(run($block, $next))), true);
   // the link must not be a request that falls through
@@ -200,9 +201,9 @@ check('eids null: as missing', summary(run($block, array('view' => 'export', 'ei
 check('eids empty string: as missing', summary(run($block, array('view' => 'export', 'eids' => ''))), $all);
 check('eid and eids empty: as missing', summary(run($block, array('view' => 'export', 'eid' => '', 'eids' => ''))), $all);
 $r = run($block, array('view' => 'export', 'filter' => array('Query' => array('terms' => array()))));
-check('a filter alone: the filter selects', array($r['error'], summary($r)[1], $r['values']), array(null, '(E.Id > 100)', array()));
+check('a filter alone: the filter selects', array($r['error'], summary($r)[1], $r['values']), array(null, 'M.Deleted = false AND (E.Id > 100)', array()));
 $r = run($block, array('view' => 'export', 'eid' => '', 'eids' => '', 'filter' => array('Query' => array('terms' => array()))));
-check('empty eid and eids beside a filter: the filter selects', summary($r)[1], '(E.Id > 100)');
+check('empty eid and eids beside a filter: the filter selects', summary($r)[1], 'M.Deleted = false AND (E.Id > 100)');
 
 // A user limited to some monitors, and one who can view none: the limit stays in the join condition
 // whatever the selection is. The WHERE holds only the selection, joined by AND, so it cannot widen
@@ -222,8 +223,8 @@ $cases = array(
   'eids nested' => array(array('eids' => array(array('9'))), '0', array()),
   'eids empty list' => array(array('eids' => array()), '0', array()),
   'eids[]=' => array(array('eids' => array('')), '0', array()),
-  'nothing given' => array(array(), '1', array()),
-  'a filter' => array(array('filter' => $filterReq), '(E.Id > 100)', array()),
+  'nothing given' => array(array(), 'M.Deleted = false', array()),
+  'a filter' => array(array('filter' => $filterReq), 'M.Deleted = false AND (E.Id > 100)', array()),
 );
 foreach (array('limited user' => array(array(3, 4), '3,4'), 'user who views none' => array(array(), '0')) as $who => $u) {
   foreach ($cases as $name => $c) {

@@ -37,6 +37,11 @@ class PacketQueue;
 enum class VideoStoreFinalizeAction { kWriteTrailer, kSkipWriteFailed, kSkipNoPackets };
 VideoStoreFinalizeAction videostore_finalize_action(bool write_packet_failed, unsigned int packets_written);
 
+// Whether an av_interleaved_write_frame error leaves the muxer unusable (so the
+// rest of the event must be dropped) rather than being a single rejected packet
+// the event can continue past.
+bool write_error_is_fatal(int averror);
+
 class VideoStore {
  public:
   struct Fragment {

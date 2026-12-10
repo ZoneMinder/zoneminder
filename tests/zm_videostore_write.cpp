@@ -21,6 +21,7 @@
 #include "zm_packet.h"
 #include "zm_videostore.h"
 
+#include <cerrno>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -267,6 +268,23 @@ TEST_CASE("videostore_finalize_action", "[videostore]") {
   }
   SECTION("a prior failure takes priority over the empty case") {
     REQUIRE(videostore_finalize_action(true, 0) == VideoStoreFinalizeAction::kSkipWriteFailed);
+  }
+}
+
+// Only an error that leaves the muxer unusable may stop the event; a single
+// packet the muxer rejects (bad timestamps, say) is dropped while later packets
+// still write, so write_packet must not make the whole event sticky on it.
+TEST_CASE("write_error_is_fatal", "[videostore]") {
+  SECTION("an unusable output (full or failing disk) is fatal") {
+    CHECK(write_error_is_fatal(AVERROR(EIO)));
+    CHECK(write_error_is_fatal(AVERROR(ENOSPC)));
+    CHECK(write_error_is_fatal(AVERROR(ENOMEM)));
+  }
+  SECTION("a rejected packet is not fatal, so the event continues") {
+    CHECK_FALSE(write_error_is_fatal(AVERROR(EINVAL)));
+    CHECK_FALSE(write_error_is_fatal(AVERROR_INVALIDDATA));
+    CHECK_FALSE(write_error_is_fatal(AVERROR(EAGAIN)));
+    CHECK_FALSE(write_error_is_fatal(0));
   }
 }
 

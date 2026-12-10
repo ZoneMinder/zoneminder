@@ -1680,12 +1680,23 @@ VideoStoreFinalizeAction videostore_finalize_action(bool write_packet_failed, un
   return VideoStoreFinalizeAction::kWriteTrailer;
 }
 
+bool write_error_is_fatal(int averror) {
+  // A full or failing output leaves the muxer unusable, and feeding it another
+  // packet can trip ffmpeg's internal abort(); only these justify dropping the
+  // rest of the event. Any other error (most often a packet the muxer rejects
+  // for its own reasons, such as its timestamps) is handled without corrupting
+  // the muxer, so the event keeps writing.
+  return averror == AVERROR(EIO)
+      || averror == AVERROR(ENOSPC)
+      || averror == AVERROR(ENOMEM);
+}
+
 int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
   if (write_packet_failed_) {
-    // The muxer may be in an inconsistent state after a prior failure; another
-    // av_interleaved_write_frame can trigger ffmpeg's internal abort(). Still
-    // count the packet as dropped so finalize()'s summary covers the whole tail
-    // of the event, not just the first failure.
+    // A prior write hit an unrecoverable output error, so the muxer is unusable;
+    // another av_interleaved_write_frame could trigger ffmpeg's internal
+    // abort(). Still count the packet as dropped so finalize()'s summary covers
+    // the whole tail of the event, not just the first failure.
     packet_write_failures++;
     return AVERROR(EINVAL);
   }
@@ -1750,13 +1761,24 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
 
   int ret = av_interleaved_write_frame(oc, pkt);
   if (ret != 0) {
-    if (packet_write_failures == 0) {
-      Error("Error writing packet to %s: %s. The muxer may now be inconsistent, so the "
-            "remaining packets of this event will be dropped rather than risk an abort.",
+    packet_write_failures++;
+    if (write_error_is_fatal(ret)) {
+      // The output is unusable (a full or failing disk): feeding the muxer
+      // another packet could trip ffmpeg's internal abort(), so stop writing
+      // and let finalize() skip the trailer.
+      write_packet_failed_ = true;
+      Error("Error writing packet to %s: %s. The output looks unusable, so the "
+            "remaining packets of this event are dropped rather than risk a muxer abort.",
+            filename.c_str(), av_make_error_string(ret).c_str());
+    } else {
+      // The muxer rejected this one packet on its own merits (its timestamps,
+      // say) but stays usable, so drop just this packet and keep writing the
+      // event. Logged so that, if an abort ever does follow, the error that
+      // preceded it is on record.
+      WarningEvery(Seconds(1), stream->index,
+            "Dropping a packet the muxer rejected for %s: %s. Continuing the event.",
             filename.c_str(), av_make_error_string(ret).c_str());
     }
-    packet_write_failures++;
-    write_packet_failed_ = true;
   } else {
     Debug(4, "Success writing packet");
     packets_written++;

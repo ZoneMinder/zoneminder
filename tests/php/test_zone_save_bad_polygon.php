@@ -48,6 +48,7 @@ namespace {
   function dbFetchOne($sql, $col = null, $args = array()) { return null; }
   function dbQuery($sql, $args = array()) {
     ZM\Rec::$queries[] = array($sql, $args);
+    return true;
   }
   // As the real helpers: "x,y x,y ..." to points and back.
   function coordsToPoints($c) {
@@ -59,6 +60,7 @@ namespace {
   }
   function pointsToCoords($p) { return implode(' ', array_map(function($q) { return $q['x'].','.$q['y']; }, $p)); }
   function getPolyArea($p) { return 10000; }
+  function isSelfIntersecting($p) { return false; }
   function localRedirectUrl($referer, $default) { return $default; }
   function daemonCheck() { return false; }
   function translate($s) { return $s; }

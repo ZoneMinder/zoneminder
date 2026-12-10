@@ -21,9 +21,54 @@
 namespace {
 class IdMonitor : public Monitor {
  public:
-  explicit IdMonitor(unsigned int monitor_id) : Monitor() { id = monitor_id; }
+  explicit IdMonitor(unsigned int monitor_id, const std::string &stream_name = "") : Monitor() {
+    id = monitor_id;
+    rtsp_streamname = stream_name;
+  }
 };
 }  // namespace
+
+// Two monitors with the same RTSPStreamName: xop streams the first whose session
+// it registers, while the authenticator checked requests against whichever came
+// last in the map, so a user allowed to view one monitor could be streamed the
+// other. A shared name is refused instead.
+TEST_CASE("zm_rtsp_server refuses a stream name two monitors share", "[zm_rtsp_server]") {
+  std::unordered_map<unsigned int, std::shared_ptr<Monitor>> monitors;
+  monitors[1] = std::make_shared<IdMonitor>(1, "front");
+  monitors[2] = std::make_shared<IdMonitor>(2, "front");
+  monitors[3] = std::make_shared<IdMonitor>(3, "back");
+  monitors[4] = std::make_shared<IdMonitor>(4, "");
+
+  std::set<std::string> shared;
+  std::map<std::string, unsigned int> streams = StreamMonitors(monitors, shared);
+  REQUIRE(streams.at("front") == 0);
+  REQUIRE(shared == std::set<std::string>{"front"});
+  REQUIRE(streams.size() == 2);
+  REQUIRE(streams.at("back") == 3);
+
+  ZM_RtspServer_Authenticator authenticator;
+  authenticator.SetStreams(streams);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/front?token=x") == 0);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/back?token=x") == 3);
+}
+
+// A stream name may contain '/'. If a shared name were dropped from the map, a
+// shorter name that is a prefix of it would match the request and pass the
+// check for a monitor other than the one xop streams.
+TEST_CASE("zm_rtsp_server does not fall back to a shorter name for a shared one", "[zm_rtsp_server]") {
+  std::unordered_map<unsigned int, std::shared_ptr<Monitor>> monitors;
+  monitors[1] = std::make_shared<IdMonitor>(1, "cams");
+  monitors[2] = std::make_shared<IdMonitor>(2, "cams/garage");
+  monitors[3] = std::make_shared<IdMonitor>(3, "cams/garage");
+
+  std::set<std::string> shared;
+  ZM_RtspServer_Authenticator authenticator;
+  authenticator.SetStreams(StreamMonitors(monitors, shared));
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams/garage?token=x") == 0);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams/garage/track0?token=x") == 0);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams?token=x") == 1);
+  REQUIRE(authenticator.MonitorIdForUrl("rtsp://host:8554/cams/track0?token=x") == 1);
+}
 
 // zm_rtsp_server keeps the Monitor it loaded first. After zmc restarts with a
 // different image buffer count the old copy's shared memory size is wrong and

@@ -9,7 +9,7 @@ const src = fs.readFileSync(
     path.join(__dirname, '../../web/skins/classic/views/js/snapshots.js'), 'utf8');
 
 function load() {
-  const state = {tableCalls: [], alerts: [], ajaxFails: 0, req: null};
+  const state = {tableCalls: [], alerts: [], ajaxFails: 0, req: null, logins: 0};
   const fakeEl = {
     prop: () => {},
     on: () => {},
@@ -41,6 +41,10 @@ function load() {
     thisUrl: 'index.php',
     deferTableRequestWhileHidden: () => false,
     logAjaxFail: () => state.ajaxFails++,
+    authFailureAction: (status) => (status === 401 || status === 403) ? 'login' : 'ignore',
+    goToLogin: () => {
+      state.logins++;
+    },
     alert: (message) => state.alerts.push(message),
     console: console,
   };
@@ -67,5 +71,25 @@ function load() {
   assert.ok(state.tableCalls.includes('hideLoading'));
   assert.ok(!state.tableCalls.includes('refresh'), 'refresh re-runs the failing request without end');
   assert.strictEqual(state.ajaxFails, 1);
+  assert.strictEqual(state.logins, 0, 'a 500 is not an auth failure');
   console.log('ok - a failed request stops the loading indicator without refreshing');
+}
+
+{
+  const {sandbox, state} = load();
+  sandbox.ajaxRequest({data: {}});
+  state.req.failFn({status: 401, statusText: 'Unauthorized'});
+  assert.strictEqual(state.logins, 1, 'a dead session must redirect to login');
+  assert.strictEqual(state.ajaxFails, 0, 'the stale table is replaced by login');
+  assert.ok(!state.tableCalls.includes('hideLoading'), 'goToLogin owns the page from here');
+  console.log('ok - a 401 sends the user to login');
+}
+
+{
+  const {sandbox, state} = load();
+  sandbox.ajaxRequest({data: {}});
+  state.req.failFn({status: 403, statusText: 'Forbidden'});
+  assert.strictEqual(state.logins, 1, 'an expired auth hash also needs a login');
+  assert.strictEqual(state.ajaxFails, 0);
+  console.log('ok - a 403 sends the user to login');
 }

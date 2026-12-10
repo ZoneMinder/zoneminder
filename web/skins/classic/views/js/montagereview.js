@@ -140,12 +140,25 @@ function findEventByTime(arr, time, debug=false) {
   return false;
 } // end function findEventByTime
 
+// getFrame() searches FramesById for every monitor on every playback tick, and
+// Object.keys() copies every FrameId of the event each time, so keep the list
+// until loadFrames() adds a frame.
+const frameKeysCache = new WeakMap();
+function frameKeys(arr) {
+  let keys = frameKeysCache.get(arr);
+  if (!keys) {
+    keys = Object.keys(arr);
+    frameKeysCache.set(arr, keys);
+  }
+  return keys;
+}
+
 function findFrameByTime(arr, time, debug=false) {
   if (!arr) {
     console.warn("No array in findFrameByTime");
     return false;
   }
-  const keys = Object.keys(arr);
+  const keys = frameKeys(arr);
   let start = 0;
   let end = keys.length-1;
 
@@ -1039,6 +1052,35 @@ function setSpeed(speed_index) {
   timerFire();
 }
 
+function carryDisplayStateInForm(form) {
+  function setHidden(name, value) {
+    if (!form.elements[name]) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      form.appendChild(input);
+    }
+    form.elements[name].value = value;
+  }
+
+  // Fit, scale, zoom, the playhead and the display interval are changed in
+  // script only, so a form submit has to carry them or the reload starts from
+  // the values the page was rendered with.
+  form.elements['fit'].value = (fitMode == 1) ? '1' : '0';
+  setHidden('scale', currentScale);
+  setHidden('displayinterval', currentDisplayInterval);
+  if (currentTimeSecs > minTimeSecs && currentTimeSecs < maxTimeSecs) {
+    setHidden('current', secs2dbstr(currentTimeSecs));
+  }
+  for (let i = 0; i < numMonitors; i++) {
+    const monId = monitorPtr[i];
+    const zoom = monitorZoomScale[monId];
+    if (zoom < 0.99 || zoom > 1.01) {
+      setHidden('z' + monId, zoom.toFixed(2));
+    }
+  }
+}
+
 function setLive(value) {
   // Stop all EventStreams before switching modes
   if (eventStreamsActive) {
@@ -1056,15 +1098,7 @@ function setLive(value) {
   liveMode = value;
   var form = document.getElementById('montagereview_form');
   form.elements['live'].value = value;
-  // Fit and scale are changed in script only, so carry the current values over
-  form.elements['fit'].value = (fitMode == 1) ? '1' : '0';
-  if (!form.elements['scale']) {
-    const scaleInput = document.createElement('input');
-    scaleInput.type = 'hidden';
-    scaleInput.name = 'scale';
-    form.appendChild(scaleInput);
-  }
-  form.elements['scale'].value = currentScale;
+  carryDisplayStateInForm(form);
   form.submit();
   return false;
 }
@@ -1083,7 +1117,12 @@ function clicknav(minSecs, maxSecs, live) {// we use the current time if we can
   var currentStr = "";
   if ( minSecs > 0 ) {
     if ( maxSecs > now ) {
+      // Slide the whole window back instead of shrinking it, as the timeline
+      // does. Shift the playhead with it so it stays at the same position.
+      var shift = maxSecs - now;
       maxSecs = parseInt(now);
+      minSecs -= shift;
+      currentTimeSecs -= shift;
     }
     maxStr = "&maxTime=" + secs2inputstr(maxSecs);
     minStr = "&minTime=" + secs2inputstr(minSecs);
@@ -1853,6 +1892,7 @@ function loadFrames(zm_events) {
 
                 //if (!zm_event.FramesById) zm_event.FramesById = [];
                 zm_event.FramesById[frame.FrameId] = frame;
+                frameKeysCache.delete(zm_event.FramesById);
                 // maxScore is emitted as 0 by the page, so track it as frames arrive
                 const frameScore = parseInt(frame.Score);
                 if (frameScore > maxScore) maxScore = frameScore;

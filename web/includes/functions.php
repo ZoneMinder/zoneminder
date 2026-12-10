@@ -99,6 +99,24 @@ function outputVideoStream($id, $src, $width, $height, $format, $title='') {
   echo getVideoStreamHTML($id, $src, $width, $height, $format, $title);
 }
 
+// The media type of a video container or file extension. The short name is not the type:
+// "video/mkv", "video/wmv" and "video/3gp" are not media types.
+function videoMimeType($format) {
+  $types = array(
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  $format = strtolower((string)$format);
+  return isset($types[$format]) ? $types[$format] : 'video/'.$format;
+}
+
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   $html = '';
   $width = validInt($width);
@@ -108,31 +126,7 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   if ( file_exists($src) ) {
     $mimeType = getMimeType($src);
   } else {
-    switch( $format ) {
-      case 'asf' :
-        $mimeType = 'video/x-ms-asf';
-        break;
-      case 'avi' :
-      case 'wmv' :
-        $mimeType = 'video/x-msvideo';
-        break;
-      case 'mov' :
-        $mimeType = 'video/quicktime';
-        break;
-      case 'mpg' :
-      case 'mpeg' :
-        $mimeType = 'video/mpeg';
-        break;
-      case 'swf' :
-        $mimeType = 'application/x-shockwave-flash';
-        break;
-      case '3gp' :
-        $mimeType = 'video/3gpp';
-        break;
-      default :
-        $mimeType = 'video/'.$format;
-        break;
-    }
+    $mimeType = videoMimeType($format);
   }
   if ( !$mimeType || ($mimeType == 'application/octet-stream') )
     $mimeType = 'video/'.$format;
@@ -569,7 +563,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
           ob_end_clean();
           break;
       case 'raw' :
-          if ( (!isset($values[$key])) or ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) or scalar_values_differ($values[$key], $value) ) {
             $changes[$key] = $key . ' = '.dbEscape($value);
           }
           break;
@@ -589,7 +583,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
         }
         break;
       default :
-          if ( !isset($values[$key]) || ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) || scalar_values_differ($values[$key], $value) ) {
             if ( ! isset($value) || $value == '' ) {
               $changes[$key] = "`$key` = NULL";
             } else {
@@ -1278,89 +1272,38 @@ function firstSet() {
 function linesIntersect($line1, $line2) {
   global $debug;
 
-  $min_x1 = min($line1[0]['x'], $line1[1]['x']);
-  $max_x1 = max($line1[0]['x'], $line1[1]['x']);
-  $min_x2 = min($line2[0]['x'], $line2[1]['x']);
-  $max_x2 = max($line2[0]['x'], $line2[1]['x']);
-  $min_y1 = min($line1[0]['y'], $line1[1]['y']);
-  $max_y1 = max($line1[0]['y'], $line1[1]['y']);
-  $min_y2 = min($line2[0]['y'], $line2[1]['y']);
-  $max_y2 = max($line2[0]['y'], $line2[1]['y']);
+  // Same orientation test as the zone editor's segmentsIntersect(), so the
+  // browser and the server agree about a shape. Slope and intercept maths
+  // broke on vertical edges and at endpoints.
+  $orientation = function($p, $q, $r) {
+    return ($q['x'] - $p['x']) * ($r['y'] - $p['y']) - ($q['y'] - $p['y']) * ($r['x'] - $p['x']);
+  };
+  $within = function($p, $q, $r) {
+    return min($p['x'], $q['x']) <= $r['x'] && $r['x'] <= max($p['x'], $q['x']) &&
+      min($p['y'], $q['y']) <= $r['y'] && $r['y'] <= max($p['y'], $q['y']);
+  };
 
-  // Checking if bounding boxes intersect
-  if ( $max_x1 < $min_x2 || $max_x2 < $min_x1 ||$max_y1 < $min_y2 || $max_y2 < $min_y1 ) {
-    if ( $debug ) echo 'Not intersecting, out of bounds<br>';
-    return false;
+  $a = $line1[0];
+  $b = $line1[1];
+  $c = $line2[0];
+  $d = $line2[1];
+
+  $d1 = $orientation($c, $d, $a);
+  $d2 = $orientation($c, $d, $b);
+  $d3 = $orientation($a, $b, $c);
+  $d4 = $orientation($a, $b, $d);
+
+  if ( (($d1 > 0 && $d2 < 0) || ($d1 < 0 && $d2 > 0)) &&
+       (($d3 > 0 && $d4 < 0) || ($d3 < 0 && $d4 > 0)) ) {
+    if ( $debug ) echo "Intersecting<br>";
+    return true;
   }
-
-  $dx1 = $line1[1]['x'] - $line1[0]['x'];
-  $dy1 = $line1[1]['y'] - $line1[0]['y'];
-  $dx2 = $line2[1]['x'] - $line2[0]['x'];
-  $dy2 = $line2[1]['y'] - $line2[0]['y'];
-
-  if ( $dx1 ) {
-    $m1 = $dy1/$dx1;
-    $b1 = $line1[0]['y'] - ($m1 * $line1[0]['x']);
-  } else {
-    $b1 = $line1[0]['y'];
+  if ( ($d1 == 0 && $within($c, $d, $a)) || ($d2 == 0 && $within($c, $d, $b)) ||
+       ($d3 == 0 && $within($a, $b, $c)) || ($d4 == 0 && $within($a, $b, $d)) ) {
+    if ( $debug ) echo "Intersecting, touching<br>";
+    return true;
   }
-  if ( $dx2 ) {
-    $m2 = $dy2/$dx2;
-    $b2 = $line2[0]['y'] - ($m2 * $line2[0]['x']);
-  } else {
-    $b2 = $line2[0]['y'];
-  }
-
-  if ( $dx1 && $dx2 ) { // Both not vertical
-    if ( $m1 != $m2 ) { // Not parallel or colinear
-      $x = ( $b2 - $b1 ) / ( $m1 - $m2 );
-
-      if ( $x >= $min_x1 && $x <= $max_x1 && $x >= $min_x2 && $x <= $max_x2 ) {
-        if ( $debug ) echo "Intersecting, at x $x<br>";
-        return true;
-      } else {
-        if ( $debug ) echo "Not intersecting, out of range at x $x<br>";
-        return false;
-      }
-    } elseif ( $b1 == $b2 ) {
-      // Colinear, must overlap due to box check, intersect?
-      if ( $debug ) echo 'Intersecting, colinear<br>';
-      return true;
-    } else {
-      // Parallel
-      if ( $debug ) echo 'Not intersecting, parallel<br>';
-      return false;
-    }
-  } elseif ( !$dx1 ) { // Line 1 is vertical
-    $y = ( $m2 * $line1[0]['x'] ) * $b2;
-    if ( $y >= $min_y1 && $y <= $max_y1 ) {
-      if ( $debug ) echo "Intersecting, at y $y<br>";
-      return true;
-    } else {
-      if ( $debug ) echo "Not intersecting, out of range at y $y<br>";
-      return false;
-    }
-  } elseif ( !$dx2 ) { // Line 2 is vertical
-    $y = ( $m1 * $line2[0]['x'] ) * $b1;
-    if ( $y >= $min_y2 && $y <= $max_y2 ) {
-      if ( $debug ) echo "Intersecting, at y $y<br>";
-      return true;
-    } else {
-      if ( $debug ) echo "Not intersecting, out of range at y $y<br>";
-      return false;
-    }
-  } else { // Both lines are vertical
-    if ( $line1[0]['x'] == $line2[0]['x'] ) {
-      // Colinear, must overlap due to box check, intersect?
-      if ( $debug ) echo 'Intersecting, vertical, colinear<br>';
-      return true;
-    } else {
-      // Parallel
-      if ( $debug ) echo 'Not intersecting, vertical, parallel<br>';
-      return false;
-    }
-  }
-  if ( $debug ) echo 'Whoops, unexpected scenario<br>';
+  if ( $debug ) echo 'Not intersecting<br>';
   return false;
 }
 
@@ -1464,12 +1407,10 @@ function coordsToPoints($coords) {
       if ( preg_match('/([\d.]+),([\d.]+)/', $matches[1][$i], $cmatches) ) {
         $points[] = array('x'=>(float)$cmatches[1], 'y'=>(float)$cmatches[2]);
       } else {
-        echo('Bogus coordinates ('.$matches[$i].')');
         return false;
       }
     }
   } else {
-    echo('Bogus coordinate string '.$coords);
     return false;
   }
   return $points;
@@ -1927,20 +1868,75 @@ function detaintPath($path) {
 }
 
 function cache_bust($file) {
-  # Use the last modified timestamp to create a link that gets a different filename
-  # To defeat caching.  Should probably use md5 hash
+  // Use the last modified timestamp to create a link that gets a different filename. To defeat caching.
   $parts = pathinfo($file);
   global $css;
   $dirname = str_replace('/', '_', $parts['dirname']);
-  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($file).'.'.$parts['extension'];
-  if (
-    @symlink(ZM_PATH_WEB.'/'.$file, ZM_DIR_CACHE.'/'.$cacheFile)
-    or
-    file_exists(ZM_DIR_CACHE.'/'.$cacheFile)
-  ) {
+  $srcPath = ZM_PATH_WEB.'/'.$file;
+  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($srcPath).'.'.$parts['extension'];
+  $dstPath = ZM_DIR_CACHE.'/'.$cacheFile;
+
+  if (file_exists($dstPath)) {
+    return 'cache/'.$cacheFile;
+  }
+
+  $ext = strtolower($parts['extension'] ?? '');
+  if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
+    $content = @file_get_contents($srcPath);
+    if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
+      $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
+      $webRoot = realpath(ZM_PATH_WEB);
+      $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix) {
+        $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
+        if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
+          return $matches[0];
+        }
+        $mapClean = strtok($mapRef, '?#');
+        $mapBase = basename($mapClean);
+        $mapSrcPath = realpath(dirname($srcPath).'/'.$mapClean);
+        if (
+          dirname($mapClean) === '.' &&
+          $mapBase !== '' &&
+          $mapSrcPath !== false &&
+          $webPrefix !== false &&
+          strpos($mapSrcPath, $webPrefix) === 0 &&
+          is_file($mapSrcPath)
+        ) {
+          $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
+          if (is_link($mapDstPath) && !file_exists($mapDstPath)) {
+            @unlink($mapDstPath);
+          }
+          if (!file_exists($mapDstPath) && !is_link($mapDstPath)) {
+            @symlink($mapSrcPath, $mapDstPath);
+          }
+          if (is_link($mapDstPath) && @readlink($mapDstPath) === $mapSrcPath) {
+            return $matches[0];
+          }
+        }
+        return '';
+      }, $content);
+
+      if ($stripped !== null && $stripped !== $content) {
+        $tmpFile = @tempnam(ZM_DIR_CACHE, 'cb_');
+        if ($tmpFile !== false) {
+          $written = @file_put_contents($tmpFile, $stripped);
+          if ($written === strlen($stripped) && @chmod($tmpFile, 0644) && @rename($tmpFile, $dstPath)) {
+            return 'cache/'.$cacheFile;
+          }
+          @unlink($tmpFile);
+        }
+      }
+    }
+  }
+
+  if (is_link($dstPath) && !file_exists($dstPath)) {
+    @unlink($dstPath);
+  }
+  if (@symlink($srcPath, $dstPath) or file_exists($dstPath)) {
     return 'cache/'.$cacheFile;
   } else {
-    ZM\Warning('Failed linking '.ZM_PATH_WEB.'/'.$file.' to '.ZM_DIR_CACHE.'/'.$cacheFile);
+    ZM\Warning('Failed linking '.$srcPath.' to '.$dstPath);
   }
   return $file;
 }
@@ -2656,6 +2652,12 @@ function check_datetime($x) {
   return (date('Y-m-d H:i:s', strtotime($x)) == $x);
 }
 
+// A view switched off by an option cannot be the home view, or every login would
+// land on its error page.
+function homeViewDisabled($view) {
+  return ($view == 'map') and !(defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION);
+}
+
 function getHomeView() {
   global $user;
   global $skin;
@@ -2664,7 +2666,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist at '.$path);
       }
@@ -2677,7 +2679,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist at '.$path);
       }
@@ -2799,5 +2801,37 @@ function dnsmasqConfText($config) {
     }
   }
   return $conf;
+}
+
+function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
+  if ($skinsPath === null) {
+    $skinsPath = defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
+  }
+  $map = array();
+
+  if (!is_dir($skinsPath)) {
+    return $map;
+  }
+
+  foreach (scandir($skinsPath) as $skin) {
+    if ($skin === '.' || $skin === '..' || !is_dir($skinsPath . '/' . $skin)) {
+      continue;
+    }
+    if ($forcedCss !== null) {
+      $map[$skin] = array($forcedCss);
+      continue;
+    }
+    $cssPath = $skinsPath . '/' . $skin . '/css';
+    $styles = array();
+    if (is_dir($cssPath)) {
+      foreach (scandir($cssPath) as $style) {
+        if ($style !== '.' && $style !== '..' && is_dir($cssPath . '/' . $style)) {
+          $styles[] = $style;
+        }
+      }
+    }
+    $map[$skin] = $styles;
+  }
+  return $map;
 }
 ?>

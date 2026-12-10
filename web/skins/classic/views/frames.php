@@ -59,6 +59,7 @@ echo getNavBarHTML();
         data-cookie="true"
         data-cookie-id-table="zmFramesTable"
         data-cookie-expire="2y"
+        data-cookies-enabled="['bs.table.sortOrder','bs.table.sortName','bs.table.pageList','bs.table.hiddenColumns','bs.table.columns']"
         data-remember-order="true"
         data-show-columns="true"
         data-show-export="true"

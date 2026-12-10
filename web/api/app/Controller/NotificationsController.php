@@ -7,7 +7,7 @@ class NotificationsController extends AppController {
 
   private function _isAdmin() {
     global $user;
-    return (!$user) || ($user->System() == 'Edit');
+    return (!$user) || ($user->canEdit('System'));
   }
 
   private function _userId() {

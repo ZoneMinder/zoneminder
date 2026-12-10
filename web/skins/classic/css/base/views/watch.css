@@ -193,16 +193,16 @@ span.alert {
   width: 100%;
 }
 
-#viewingFPS,
-#captureFPS,
-#analysisFPS
+.viewingFPS,
+.captureFPS,
+.analysisFPS
 {
   display: inline-block;
 }
-#stateValue,
-#viewingFPSValue,
-#captureFPSValue,
-#analysisFPSValue
+[id^="stateValue"],
+[id^="viewingFPSValue"],
+[id^="captureFPSValue"],
+[id^="analysisFPSValue"]
 {
   display: inline-block;
   min-width: 40px;
@@ -229,6 +229,19 @@ button.btn.btn-view-watch, button.btn.btn-fullscreen, .ratioControl {
 #sizeControl > span {
   white-space: nowrap;
   line-height: 36px;
+}
+
+#extButton button.active,
+#extButton button.active:hover {
+  background-color: #337ab7;
+  color: #ffffff;
+  border-color: #2e6da4;
+}
+
+#extButton button.unavail,
+#extButton button[disabled] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 @media screen and (max-width: 767px) {

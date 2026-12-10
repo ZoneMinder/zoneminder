@@ -1,0 +1,484 @@
+#!@PERL_EXECUTABLE@ -wT
+#
+# ==========================================================================
+#
+# ZoneMinder Neolink Supervisor Script
+# Copyright (C) 2026 ZoneMinder Inc
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+# ==========================================================================
+
+=head1 NAME
+
+zmneolink.pl - Run a neolink for each monitor with a neolink:// Source Path
+
+=head1 SYNOPSIS
+
+ zmneolink.pl
+
+=head1 DESCRIPTION
+
+Some Reolink cameras have no RTSP or ONVIF and speak only the vendor's
+Baichuan protocol on TCP port 9000. neolink logs in to such a camera and
+serves it as RTSP. This script, started by zmpkg.pl when neolink is
+installed at ZM_PATH_NEOLINK, runs one neolink for each monitor of this server whose Source Path or
+Secondary Path is neolink://host[:port][/main|/sub|/extern][?channel=N],
+the way each monitor has its own zmc: a camera that is away, or a monitor
+being edited, does not interrupt the others.
+
+For each such monitor it
+
+ - writes neolink's configuration from the monitor (the camera's Username
+   and Password come from the monitor), readable by this user only;
+ - starts neolink on 127.0.0.1, port ZM_NEOLINK_PORT plus the monitor's Id,
+   and restarts it when the monitor changes, when it exits, when it loses
+   the camera, and when zmc cannot open its stream for 90 seconds;
+ - stops it when the monitor no longer needs it.
+
+zmc opens the camera at rtsp://127.0.0.1:<that port>/<camera>/<stream>Stream.
+
+=cut
+use strict;
+use warnings;
+use bytes;
+
+# ==========================================================================
+#
+# These are the elements you can edit to suit your installation
+#
+# ==========================================================================
+
+use constant POLL_INTERVAL => 10;    # Seconds between looks at the monitors
+use constant LOST_RESTART => 60;     # Restart neolink when a camera has been lost this long
+use constant STALL_RESTART => 90;    # ... or zmc has had no stream this long
+use constant STALL_MAX => 900;       # ... doubling up to this while it does not help
+use constant LOGIN_RETRY => 300;     # ... or this long after a refused login: cameras lock out repeated failures
+use constant RESPAWN_MIN => 5;       # First wait before starting neolink again after it exited
+use constant RESPAWN_MAX => 60;      # ... doubling up to this
+use constant STOP_TIMEOUT => 5;      # Seconds neolink gets to exit on TERM before KILL
+
+# ==========================================================================
+#
+# Don't change anything below here
+#
+# ==========================================================================
+
+@EXTRA_PERL_LIB@
+use ZoneMinder;
+use ZoneMinder::Neolink qw(build_config monitor_port neolink_binary monitor_secrets);
+use Fcntl qw(O_WRONLY O_CREAT O_TRUNC O_NONBLOCK F_GETFL F_SETFL);
+use POSIX qw(:sys_wait_h);
+use autouse 'Pod::Usage'=>qw(pod2usage);
+
+$| = 1;
+
+$ENV{PATH}  = '@ZM_SCRIPT_PATH@';
+$ENV{SHELL} = '/bin/sh' if exists $ENV{SHELL};
+delete @ENV{qw(IFS CDPATH ENV BASH_ENV)};
+
+if (@ARGV) {
+  pod2usage(-exitstatus => (($ARGV[0] eq '-h' or $ARGV[0] eq '--help') ? 0 : 1));
+}
+
+logInit();
+logSetSignal();
+
+my $zm_terminate = 0;
+sub TermHandler {
+  $zm_terminate = 1;
+}
+$SIG{TERM} = \&TermHandler;
+$SIG{INT} = \&TermHandler;
+
+# The program is run as it is named, without a shell.
+# A conf.d or a database from before these options existed has neither. zmc
+# then uses what it was built with, and this must agree with it on both.
+my $neolink_path = $Config{ZM_PATH_NEOLINK} // '@ZM_PATH_NEOLINK@';
+my $neolink = neolink_binary($neolink_path);
+if (!$neolink) {
+  Error("ZM_PATH_NEOLINK ($neolink_path) is not the path of an executable neolink: not started");
+  exit(1);
+}
+my $port_option = $Config{ZM_NEOLINK_PORT};
+if (!defined($port_option)) {
+  ZoneMinder::Config::loadConfigData();
+  $port_option = $ZoneMinder::ConfigData::options_hash{ZM_NEOLINK_PORT}{default};
+  Warning("ZM_NEOLINK_PORT is not in the database, using $port_option. Run zmupdate.pl -f to add it.");
+}
+my ($base_port) = $port_option =~ /^([0-9]{1,5})$/;
+if (!$base_port or $base_port > 65535) {
+  Error("ZM_NEOLINK_PORT ($port_option) is not a port: not started");
+  exit(1);
+}
+my ($socks) = $Config{ZM_PATH_SOCKS} =~ m{^(/[\w.+/-]+)$};
+if (!$socks or !-d $socks) {
+  Error('ZM_PATH_SOCKS is not a directory: not started');
+  exit(1);
+}
+# One entry per monitor that has a neolink, or is waiting to start one again:
+#   pid, output, buffer   neolink and its stdout and stderr
+#   config                the text it was started with
+#   file                  where that text is
+#   cameras               camera name => 1, as neolink names them in its messages
+#   lost                  camera name => when its connection was lost
+#   hold_until            no start before this time
+#   respawn_wait          seconds to wait after the next exit
+#   secrets               the monitor's passwords, never logged
+#   primary               the monitor's Source Path is the neolink:// one
+#   started               when neolink was last started
+#   stalled_since         since when zmc has no stream
+#   stall_wait            seconds of that before neolink is restarted
+my %neolinks;
+my %reported;           # monitor id => the problem last reported for it
+
+Info("Neolink supervisor starting, $neolink on 127.0.0.1 from port $base_port");
+
+while (!$zm_terminate) {
+  my $wanted = wanted_configs();
+  # When the database could not be read, keep what runs.
+  if ($wanted) {
+    foreach my $id (sort { $a <=> $b } keys %neolinks) {
+      next if $$wanted{$id};
+      Info("Monitor $id no longer has a neolink:// path, stopping its neolink");
+      stop_neolink($id);
+      unlink($neolinks{$id}{file});
+      delete $neolinks{$id};
+    }
+    foreach my $id (sort { $a <=> $b } keys %$wanted) {
+      my $want = $$wanted{$id};
+      my $have = $neolinks{$id};
+      if (!$have or $$have{config} ne $$want{config}) {
+        Info(($have ? "Monitor $id changed, restarting" : "Monitor $id: starting")
+          .' neolink for '.join(', ', sort keys %{$$want{cameras}})." on port $$want{port}");
+        stop_neolink($id) if $have;
+        $neolinks{$id} = {
+          %$want,
+          pid => 0, output => undef, buffer => '', lost => {},
+          hold_until => 0, respawn_wait => RESPAWN_MIN,
+          started => 0, stalled_since => 0, stall_wait => STALL_RESTART,
+          file => $socks.'/zmneolink-'.$id.'.toml',
+        };
+        start_neolink($id);
+      } elsif (!$$have{pid} and time() >= $$have{hold_until}) {
+        start_neolink($id);
+      } elsif ($$have{pid}) {
+        check_stalled($id, $$want{zmc});
+      }
+    }
+  }
+
+  my $until = time() + POLL_INTERVAL;
+  while (!$zm_terminate and time() < $until) {
+    read_output(1);
+    reap();
+    check_lost();
+  }
+}
+
+Info('Received TERM, stopping neolink');
+stop_neolink(keys %neolinks);
+unlink($neolinks{$_}{file}) foreach keys %neolinks;
+exit(0);
+
+# ---------------------------------------------------------------------------
+
+# { monitor id => { config, cameras, port, secrets } } for this server's
+# monitors that need a neolink, or undef when the database could not be read.
+sub wanted_configs {
+  my $dbh = zmDbConnect();
+  return undef if !$dbh;
+  my $sql = 'SELECT `Id`, `Path`, `SecondPath`, `User`, `Pass`,
+    (SELECT COUNT(*) FROM `Monitor_Status` WHERE `MonitorId`=`Monitors`.`Id`
+      AND `Status`=\'Connected\' AND `UpdatedOn` > NOW() - INTERVAL 60 SECOND) AS `Capturing`
+    FROM `Monitors`
+    WHERE `Deleted`=0 AND `Capturing`!=\'None\'
+    AND (`Path` LIKE \'neolink://%\' OR `SecondPath` LIKE \'neolink://%\')';
+  my @values;
+  if ($Config{ZM_SERVER_ID}) {
+    $sql .= ' AND `ServerId`=?';
+    push @values, $Config{ZM_SERVER_ID};
+  }
+  $sql .= ' ORDER BY `Id`';
+  my $monitors = $dbh->selectall_arrayref($sql, { Slice => {} }, @values);
+  if (!$monitors) {
+    Error('Unable to read the monitors: '.$dbh->errstr());
+    return undef;
+  }
+
+  my (%wanted, %problem);
+  foreach my $monitor (@$monitors) {
+    my ($id) = $$monitor{Id} =~ /^([0-9]+)$/;
+    next if !$id;
+    my $port = monitor_port($base_port, $id);
+    if (!$port) {
+      $problem{$id} = "Monitor $id: ZM_NEOLINK_PORT ($base_port) plus the monitor's Id is not a port";
+      next;
+    }
+    my ($text, $cameras, $problems) = build_config($port, [ $monitor ]);
+    $problem{$id} = join('; ', @$problems) if @$problems;
+    next if !defined($text);
+    $wanted{$id} = {
+      config  => $text,
+      cameras => { map { $_ => 1 } keys %$cameras },
+      port    => $port,
+      secrets => monitor_secrets($monitor),
+      primary => ($$monitor{Path} =~ m{^neolink://}i ? 1 : 0),
+      zmc     => ($$monitor{Capturing} ? 1 : 0),
+    };
+  }
+  # Say each problem once, and again only after it changed.
+  foreach my $id (sort { $a <=> $b } keys %problem) {
+    next if defined($reported{$id}) and $reported{$id} eq $problem{$id};
+    Error($problem{$id});
+  }
+  %reported = %problem;
+  return \%wanted;
+}
+
+sub start_neolink {
+  my $id = shift;
+  my $n = $neolinks{$id};
+  my $temp = $$n{file}.'.new';
+  unlink($temp);
+  my $fh;
+  if (!sysopen($fh, $temp, O_WRONLY|O_CREAT|O_TRUNC, 0600)) {
+    Error("Can't write $temp: $!");
+    $$n{hold_until} = time() + $$n{respawn_wait};
+    return;
+  }
+  print $fh $$n{config};
+  if (!close($fh) or !rename($temp, $$n{file})) {
+    Error("Can't write $$n{file}: $!");
+    unlink($temp);
+    $$n{hold_until} = time() + $$n{respawn_wait};
+    return;
+  }
+
+  my $output;
+  my $pid = open($output, '-|');
+  if (!defined($pid)) {
+    Error("Can't fork for neolink: $!");
+    $$n{hold_until} = time() + $$n{respawn_wait};
+    return;
+  }
+  if (!$pid) {
+    # neolink, with its messages on the pipe
+    open(STDERR, '>&', \*STDOUT);
+    $SIG{TERM} = 'DEFAULT';
+    $SIG{INT} = 'DEFAULT';
+    exec { $neolink } $neolink, 'rtsp', '--config', $$n{file} or POSIX::_exit(127);
+  }
+  my $flags = fcntl($output, F_GETFL, 0);
+  fcntl($output, F_SETFL, $flags | O_NONBLOCK) if defined($flags);
+  $$n{pid} = $pid;
+  $$n{output} = $output;
+  $$n{buffer} = '';
+  $$n{lost} = {};
+  $$n{started} = time();
+  $$n{stalled_since} = 0;
+  Debug("Monitor $id: neolink started, pid $pid");
+}
+
+# Stops the given monitors' neolinks together: TERM to all, then KILL to
+# those still running after STOP_TIMEOUT. One after the other, a few slow
+# ones would outlast zmdc's KILL_DELAY, and zmdc's KILL of this script would
+# leave them running on their ports.
+sub stop_neolink {
+  my @ids = grep { $neolinks{$_} and $neolinks{$_}{pid} } @_;
+  kill('TERM', $neolinks{$_}{pid}) foreach @ids;
+  my %running = map { $_ => 1 } @ids;
+  my $deadline = time() + STOP_TIMEOUT;
+  while (%running) {
+    foreach my $id (keys %running) {
+      delete $running{$id} if waitpid($neolinks{$id}{pid}, WNOHANG) != 0;
+    }
+    last if !%running;
+    if (time() >= $deadline) {
+      foreach my $id (sort { $a <=> $b } keys %running) {
+        Warning("Monitor $id: neolink (pid $neolinks{$id}{pid}) did not exit on TERM, killing it");
+        kill('KILL', $neolinks{$id}{pid});
+        waitpid($neolinks{$id}{pid}, 0);
+      }
+      last;
+    }
+    select(undef, undef, undef, 0.1);
+  }
+  foreach my $id (@ids) {
+    my $n = $neolinks{$id};
+    close($$n{output}) if $$n{output};
+    $$n{output} = undef;
+    $$n{pid} = 0;
+    $$n{lost} = {};
+  }
+}
+
+# A neolink exited by itself: start it again later, waiting longer each time.
+sub reap {
+  foreach my $id (keys %neolinks) {
+    my $n = $neolinks{$id};
+    next if !$$n{pid};
+    my $done = waitpid($$n{pid}, WNOHANG);
+    next if $done != $$n{pid};
+    my $status = $?;
+    read_from($id);
+    close($$n{output}) if $$n{output};
+    $$n{output} = undef;
+    $$n{pid} = 0;
+    $$n{lost} = {};
+    next if $zm_terminate;
+    my $wait = $$n{respawn_wait};
+    $$n{hold_until} = time() + $wait if $$n{hold_until} < time() + $wait;
+    Warning("Monitor $id: neolink exited ("
+      .(($status & 127) ? 'signal '.($status & 127) : 'status '.($status >> 8))
+      ."), starting it again in $wait seconds");
+    $$n{respawn_wait} = $wait * 2 > RESPAWN_MAX ? RESPAWN_MAX : $wait * 2;
+  }
+}
+
+# neolink can stop serving a stream without exiting or reporting a lost
+# camera. zmc then fails to open it, stops refreshing its Monitor_Status row
+# and zmstats.pl removes the row after a minute. Seen from zmc's side so that
+# no extra RTSP client is put on neolink. A zmc that is down for another
+# reason looks the same, so each restart that did not help doubles the wait.
+sub check_stalled {
+  my ($id, $capturing) = @_;
+  my $n = $neolinks{$id};
+  return if !$$n{primary};
+  my $now = time();
+  if ($capturing) {
+    $$n{stalled_since} = 0;
+    $$n{stall_wait} = STALL_RESTART;
+    return;
+  }
+  # A lost camera has its own, shorter, restart.
+  if (%{$$n{lost}}) {
+    $$n{stalled_since} = 0;
+    return;
+  }
+  $$n{stalled_since} = $now if !$$n{stalled_since};
+  my $since = $$n{stalled_since} > $$n{started} ? $$n{stalled_since} : $$n{started};
+  return if $now - $since < $$n{stall_wait};
+  my $wait = $$n{stall_wait};
+  Warning("Monitor $id: zmc has had no stream for $wait seconds while neolink reports the camera connected, restarting neolink");
+  stop_neolink($id);
+  start_neolink($id);
+  $$n{stall_wait} = $wait * 2 > STALL_MAX ? STALL_MAX : $wait * 2;
+}
+
+# After a camera drops the connection, neolink (0.6.3) retries for some
+# seconds and then stops, answering RTSP requests with 400 from then on.
+sub check_lost {
+  my $now = time();
+  foreach my $id (keys %neolinks) {
+    my $n = $neolinks{$id};
+    next if !$$n{pid};
+    foreach my $camera (sort keys %{$$n{lost}}) {
+      next if $now - $$n{lost}{$camera} < LOST_RESTART;
+      Warning("Monitor $id: neolink has not had camera $camera back, restarting it");
+      stop_neolink($id);
+      start_neolink($id);
+      last;
+    }
+  }
+}
+
+sub read_output {
+  my $timeout = shift;
+  my $rin = '';
+  my %by_fileno;
+  foreach my $id (keys %neolinks) {
+    my $output = $neolinks{$id}{output};
+    next if !$output;
+    vec($rin, fileno($output), 1) = 1;
+    $by_fileno{fileno($output)} = $id;
+  }
+  if (!%by_fileno) {
+    select(undef, undef, undef, $timeout) if $timeout;
+    return;
+  }
+  my $ready = select(my $rout = $rin, undef, undef, $timeout);
+  return if !$ready or $ready < 0;
+  foreach my $fileno (keys %by_fileno) {
+    read_from($by_fileno{$fileno}) if vec($rout, $fileno, 1);
+  }
+}
+
+sub read_from {
+  my $id = shift;
+  my $n = $neolinks{$id};
+  return if !$n or !$$n{output};
+  while (1) {
+    my $got = sysread($$n{output}, my $chunk, 8192);
+    last if !$got;
+    $$n{buffer} .= $chunk;
+    last if $got < 8192;
+  }
+  while ($$n{buffer} =~ s/^([^\n]*)\n//) {
+    neolink_line($id, $1);
+  }
+  # A line that never ends must not grow without limit.
+  $$n{buffer} = substr($$n{buffer}, -4096) if length($$n{buffer}) > 65536;
+}
+
+# [2026-12-06T21:33:43Z INFO  neolink::utils] 192.168.1.60_9000_0: Connected and logged in
+sub neolink_line {
+  my ($id, $line) = @_;
+  my $n = $neolinks{$id};
+  $line =~ s/\r$//;
+  return if $line =~ /^\s*$/;
+  foreach my $secret (@{$$n{secrets}}) {
+    $line =~ s/\Q$secret\E/***/g;
+  }
+  my $who = "Monitor $id neolink";
+  my ($level, $message) = $line =~ /^\[\S+\s+(\w+)\s+[^\]]*\]\s*(.*)$/;
+  if (!defined($level)) {
+    Debug("$who: $line");
+    return;
+  }
+  my ($camera) = $message =~ /^(\S+): /;
+  $camera = undef if defined($camera) and !$$n{cameras}{$camera};
+  if ($camera and $message =~ /: Connected and logged in/) {
+    delete $$n{lost}{$camera};
+    $$n{respawn_wait} = RESPAWN_MIN;
+    Info("$who: $message");
+  } elsif ($camera and $message =~ /: Connection Lost/) {
+    if (!exists $$n{lost}{$camera}) {
+      $$n{lost}{$camera} = time();
+      Warning("$who: $message");
+    } else {
+      Debug("$who: $message");
+    }
+  } elsif ($camera and $message =~ /: Login credentials were not accepted/) {
+    # Not before LOGIN_RETRY: a camera locks the account after repeated failures.
+    $$n{lost}{$camera} = time() + LOGIN_RETRY - LOST_RESTART;
+    Error("$who: the camera refused the monitor's Username and Password; trying again in "
+      .LOGIN_RETRY.' seconds, or when the monitor is changed');
+  } elsif ($level eq 'ERROR') {
+    Error("$who: $message");
+  } elsif ($level eq 'WARN') {
+    # Flow-control chatter while a client is slow or has just left.
+    if ($message =~ /^(?:Reaching limit of channel|Remaining: \d+ of \d+ message space)/) {
+      Debug("$who: $message");
+    } else {
+      Warning("$who: $message");
+    }
+  } else {
+    Debug("$who: $message");
+  }
+}
+
+1;
+__END__

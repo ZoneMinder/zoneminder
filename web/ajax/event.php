@@ -123,8 +123,10 @@ if ( canView('Events') or canView('Snapshots') ) {
 
     $filter = isset($_REQUEST['filter']) ? ZM\Filter::parse($_REQUEST['filter']) : null;
     if ($filter and !count($exportIds)) {
-      $eventsSql = 'SELECT E.Id FROM Events AS E WHERE ';
-      $eventsSql .= $filter->sql();
+      # The same events as the download dialog counts: none of deleted monitors
+      $filter_sql = $filter->sql();
+      $eventsSql = 'SELECT E.Id FROM Events AS E INNER JOIN Monitors AS M ON E.MonitorId = M.Id WHERE M.Deleted = false';
+      if ($filter_sql) $eventsSql .= ' AND ('.$filter_sql.')';
       $results = dbQuery($eventsSql);
       while ($event_row = dbFetchNext($results)) {
         $exportIds[] = $event_row['Id'];
@@ -281,7 +283,8 @@ if ( canEdit('Events') ) {
     if (!dbQuery('DELETE FROM Events_Tags WHERE TagId = ? AND EventId = ?', array($tagId, $eventId)))
       ajaxError('Failed to remove tag');
     $rowCount = dbNumRows('SELECT * FROM Events_Tags WHERE TagId=?', [ $tagId ]);
-    if ($rowCount < 1) {
+    # A filter that auto tags with it still needs the tag
+    if ($rowCount < 1 and !dbFetchOne('SELECT Id FROM Filters WHERE AutoTag = 1 AND AutoTagId = ? LIMIT 1', 'Id', [$tagId])) {
       $response = dbNumRows('DELETE FROM Tags WHERE Id=?', [$tagId]);
       ajaxResponse(array('response'=>$response));
     }

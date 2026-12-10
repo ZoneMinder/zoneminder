@@ -131,6 +131,7 @@ mark_as_advanced(
   ZM_PATH_UNAME
   ZM_PATH_IP
   ZM_PATH_IFCONFIG
+  ZM_PATH_NEOLINK
   ZM_CONFIG_DIR
   ZM_CONFIG_SUBDIR
   ZM_DETECT_SYSTEMD
@@ -249,6 +250,8 @@ set(ZM_PATH_IP "" CACHE PATH
   "Full path to compatible ip binary. Leave empty for automatic detection.")
 set(ZM_PATH_IFCONFIG "" CACHE PATH
   "Full path to compatible ifconfig binary. Leave empty for automatic detection.")
+set(ZM_PATH_NEOLINK "" CACHE PATH
+  "Full path to the optional neolink binary. Leave empty for automatic detection.")
 set(ZM_CONFIG_DIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}/zm" CACHE PATH
   "Location of ZoneMinder configuration, default system config directory")
 set(ZM_CONFIG_SUBDIR "${ZM_CONFIG_DIR}/conf.d" CACHE PATH
@@ -943,6 +946,19 @@ if(ZM_PATH_ARP STREQUAL "")
     else()
       message(WARNING "Unable to find a compatible arp binary. Monitor probe will not function.")
     endif()
+  endif()
+endif()
+
+# Find the path to neolink (optional, for neolink:// monitor paths). It is
+# often installed after ZoneMinder is built, and ZoneMinder checks for it again
+# each time it starts, so a build host without it gets the usual place.
+if(ZM_PATH_NEOLINK STREQUAL "")
+  find_program(NEOLINK_EXECUTABLE neolink)
+  if(NEOLINK_EXECUTABLE)
+    set(ZM_PATH_NEOLINK "${NEOLINK_EXECUTABLE}")
+    mark_as_advanced(NEOLINK_EXECUTABLE)
+  else()
+    set(ZM_PATH_NEOLINK "/usr/bin/neolink")
   endif()
 endif()
 

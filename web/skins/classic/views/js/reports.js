@@ -55,6 +55,11 @@ function ajaxRequest(params) {
       .fail(function(jqXHR, textStatus, errorThrown) {
         // A superseded request is aborted; a newer request owns the loading overlay.
         if (jqXHR.statusText == 'abort') return;
+        // A dead session returns 401 here; go to login rather than leave a dead table.
+        if (typeof authFailureAction === 'function' && authFailureAction(jqXHR.status) == 'login') {
+          goToLogin();
+          return;
+        }
         ajax = null;
         // Refreshing here would re-run the failing request without end.
         table.bootstrapTable('hideLoading');
@@ -177,7 +182,10 @@ function initPage() {
     getDelConfirmModal('ConfirmDeleteReport');
   });
 
-  table.bootstrapTable('resetSearch');
+  // Drop a search text restored from the cookie. resetSearch also sets the page
+  // to 1 and stores that, so it is skipped when there is nothing to clear and the
+  // page the cookie remembers is kept when coming back from the report view.
+  if (table.bootstrapTable('getOptions').searchText) table.bootstrapTable('resetSearch');
   // The table is initially given a hidden style, so now that we are done rendering, show it
   table.show();
 }

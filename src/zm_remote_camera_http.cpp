@@ -148,9 +148,9 @@ void RemoteCameraHttp::Initialise() {
     if ( !connection_expr )
       connection_expr = new RegExpr("Connection: ?(.+?)\r?\n", PCRE2_CASELESS);
     if ( !content_length_expr )
-      content_length_expr = new RegExpr("Content-length: ?([0-9]+)\r?\n", PCRE2_CASELESS);
+      content_length_expr = new RegExpr("Content-length:[ \t]*([0-9]+)\r?\n", PCRE2_CASELESS);
     if ( !content_type_expr )
-      content_type_expr = new RegExpr("Content-type: ?([^;\r\n]+?)[ \t]*(?:;(?:[^\r\n]*?boundary=\x22?([^\x22;\r\n ]+))?[^\r\n]*)?\r?\n", PCRE2_CASELESS);
+      content_type_expr = new RegExpr("Content-type:[ \t]*([^;\r\n]+?)[ \t]*(?:;(?:[^\r\n]*?boundary=\x22?([^\x22;\r\n ]+))?[^\r\n]*)?\r?\n", PCRE2_CASELESS);
   }
 #endif
 } // end void RemoteCameraHttp::Initialise()
@@ -409,7 +409,7 @@ int RemoteCameraHttp::ParseContentLength(const char *text, unsigned long long im
     std::min(kMaxContentLength, 2 * image_size + ZM_NETWORK_BUFSIZ);
 
   if (!text) return -1;
-  while (*text == ' ') text++;
+  while (*text == ' ' || *text == '\t') text++;
   if (*text < '0' or *text > '9') return -1;
   char *end = nullptr;
   errno = 0;
@@ -490,7 +490,8 @@ int RemoteCameraHttp::GetResponse() {
             }
 
           } else if ( status_code < 200 || status_code > 299 ) {
-            Error( "Invalid response status %d: %s\n%s", status_code, status_mesg, (char *)buffer );
+            Error( "Invalid response status %d: %s\n%.*s", status_code, status_mesg,
+                   static_cast<int>(buffer.size()), (const char *)buffer );
             return( -1 );
           } else {
             mNeedAuth = false;
@@ -585,7 +586,7 @@ int RemoteCameraHttp::GetResponse() {
           Debug( 4, "Captured subheader (%d bytes):'%s'", subheader_len, subheader );
 
           if ( !subcontent_length_expr )
-            subcontent_length_expr = new RegExpr( "Content-length: ?([0-9]+)\r?\n", PCRE2_CASELESS );
+            subcontent_length_expr = new RegExpr( "Content-length:[ \t]*([0-9]+)\r?\n", PCRE2_CASELESS );
           if ( subcontent_length_expr->Match( subheader, subheader_len ) == 2 ) {
             content_length = ParseContentLength(subcontent_length_expr->MatchString(1), imagesize);
             if (content_length < 0) {
@@ -596,7 +597,7 @@ int RemoteCameraHttp::GetResponse() {
           }
 
           if ( !subcontent_type_expr )
-            subcontent_type_expr = new RegExpr( "Content-type: ?(.+?)\r?\n", PCRE2_CASELESS );
+            subcontent_type_expr = new RegExpr( "Content-type:[ \t]*(.+?)\r?\n", PCRE2_CASELESS );
           if ( subcontent_type_expr->Match( subheader, subheader_len ) == 2 ) {
             content_type = subcontent_type_expr->MatchString( 1 );
             Debug( 3, "Got subcontent type '%s'", content_type );
@@ -911,12 +912,12 @@ int RemoteCameraHttp::GetResponse() {
           Debug(3, "Got status '%d' (%s), http version %s", status, status_mesg, http_version);
 
           if (connection_header) {
-            start_ptr = connection_header + strspn(connection_header, " ");
+            start_ptr = connection_header + strspn(connection_header, " \t");
             zm_strncpy(connection_type, start_ptr, sizeof(connection_type));
             Debug(3, "Got connection '%s'", connection_type);
           }
           if (content_length_header) {
-            start_ptr = content_length_header + strspn(content_length_header, " ");
+            start_ptr = content_length_header + strspn(content_length_header, " \t");
             content_length = ParseContentLength(start_ptr, imagesize);
             if (content_length < 0) {
               Error("Invalid content length '%.32s'", start_ptr);
@@ -926,7 +927,7 @@ int RemoteCameraHttp::GetResponse() {
           }
           if (content_type_header) {
             //memset(content_type, 0, sizeof(content_type));
-            start_ptr = content_type_header + strspn(content_type_header, " ");
+            start_ptr = content_type_header + strspn(content_type_header, " \t");
             if ((end_ptr = strchr(start_ptr, ';'))) {
               zm_strncpy(content_type, start_ptr, sizeof(content_type), end_ptr-start_ptr);
               Debug(3, "Got content type '%s'", content_type);
@@ -1044,19 +1045,14 @@ int RemoteCameraHttp::GetResponse() {
               &&
               (strncasecmp(subheader_ptr, content_length_match, content_length_match_len) == 0)
             ) {
-              strncpy(
-                subcontent_length_header,
-                subheader_ptr+content_length_match_len,
-                sizeof(subcontent_length_header)-1
-              );
+              // Only to the line end: the buffer holds the camera's bytes and has no terminating NUL.
+              zm_strncpy(subcontent_length_header, subheader_ptr+content_length_match_len,
+                         sizeof(subcontent_length_header), crlf-(subheader_ptr+content_length_match_len));
               *(subcontent_length_header+strcspn(subcontent_length_header, "\r\n")) = '\0';
               Debug(4, "Got content length subheader '%s'", subcontent_length_header);
             } else if ( !subcontent_type_header[0] && (strncasecmp( subheader_ptr, content_type_match, content_type_match_len) == 0) ) {
-              strncpy(
-                subcontent_type_header,
-                subheader_ptr+content_type_match_len,
-                sizeof(subcontent_type_header)-1
-              );
+              zm_strncpy(subcontent_type_header, subheader_ptr+content_type_match_len,
+                         sizeof(subcontent_type_header), crlf-(subheader_ptr+content_type_match_len));
               *(subcontent_type_header+strcspn(subcontent_type_header, "\r\n")) = '\0';
               Debug(4, "Got content type subheader '%s'", subcontent_type_header);
             } else {
@@ -1076,7 +1072,7 @@ int RemoteCameraHttp::GetResponse() {
           Debug(3, "Got boundary '%s'", boundary_header);
 
           if (subcontent_length_header[0]) {
-            start_ptr = subcontent_length_header + strspn(subcontent_length_header, " ");
+            start_ptr = subcontent_length_header + strspn(subcontent_length_header, " \t");
             content_length = ParseContentLength(start_ptr, imagesize);
             if (content_length < 0) {
               Error("Invalid subcontent length '%.32s'", start_ptr);
@@ -1086,7 +1082,7 @@ int RemoteCameraHttp::GetResponse() {
           }
           if (subcontent_type_header[0]) {
             //memset(content_type, 0, sizeof(content_type));
-            start_ptr = subcontent_type_header + strspn(subcontent_type_header, " ");
+            start_ptr = subcontent_type_header + strspn(subcontent_type_header, " \t");
             zm_strncpy(content_type, start_ptr, sizeof(content_type));
             Debug(3, "Got subcontent type '%s'", content_type);
           }

@@ -29,6 +29,7 @@
 #include "zm_remote_camera.h"
 #include "zm_remote_camera_http.h"
 #include "zm_signal.h"
+#include "zm_secondary_stream.h"
 #include "zm_stream_socket.h"
 #include "zm_time.h"
 #include "zm_uri.h"
@@ -519,6 +520,46 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   second_path = dbrow[col] ? dbrow[col] : "";
   col++;
+  // A Baichuan-only camera is read through neolink, which zmneolink.pl runs,
+  // one for each such monitor on ZM_NEOLINK_PORT plus the monitor's Id, and
+  // which serves it as RTSP on loopback. Everything that uses the path
+  // from here on (capture, the second path, go2rtc) gets that RTSP url; the
+  // camera's credentials stay with zmneolink.pl.
+  // Only zmc reports a path it can't use; zms and zmu load the same monitor
+  // for every request.
+  const Logger::Level neolink_problem = (purpose == CAPTURE) ? Logger::ERROR : Logger::DEBUG1;
+  for (std::string *source : {&path, &second_path}) {
+    if (!IsNeolinkUrl(*source)) continue;
+    // Without neolink installed nothing listens on that port. The path is
+    // left as it is, which ffmpeg refuses as an unknown protocol: no
+    // connection is made. zmpkg.pl starts zmneolink.pl on the same test.
+    if (staticConfig.PATH_NEOLINK.empty()) {
+      logPrintf(neolink_problem, "Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK is empty",
+            id, url_for_log(*source).c_str());
+      continue;
+    }
+    if (!IsExecutableFile(staticConfig.PATH_NEOLINK)) {
+      logPrintf(neolink_problem, "Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK (%s) is not an executable file",
+            id, url_for_log(*source).c_str(), staticConfig.PATH_NEOLINK.c_str());
+      continue;
+    }
+    const std::string helper_url = NeolinkHelperUrl(
+        *source, (config.neolink_port > 0 and id <= 65535) ? config.neolink_port + static_cast<int>(id) : 0);
+    if (helper_url.empty()) {
+      logPrintf(neolink_problem, "Monitor %u: %s is not a valid neolink:// path "
+            "(neolink://host[:port][/main|/sub|/extern][?channel=N]), "
+            "or ZM_NEOLINK_PORT plus the monitor's Id is not a port",
+            id, url_for_log(*source).c_str());
+      continue;
+    }
+    Debug(1, "Monitor %u: %s is read through neolink at %s", id, url_for_log(*source).c_str(), helper_url.c_str());
+    if (source == &path) {
+      method = "rtpRtsp";
+      user.clear();
+      pass.clear();
+    }
+    *source = helper_url;
+  }
   camera_width = atoi(dbrow[col]);
   col++;
   camera_height = atoi(dbrow[col]);
@@ -1096,7 +1137,9 @@ bool Monitor::connect() {
     return false;
   }
 #else // ZM_MEM_MAPPED
-  shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, IPC_CREAT|0700);
+  // Match the Perl Shared backend: the segment is shared with zms/zma, which may
+  // run as another member of the same group. SysV modes are not filtered by the umask.
+  shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, IPC_CREAT|0660);
   if (shm_id < 0) {
     Fatal("Can't shmget, probably not enough shared memory space free: %s", strerror(errno));
   }
@@ -1298,8 +1341,8 @@ bool Monitor::connect() {
   // mis-interpret any slot whose actual format differs from the placeholder.
 
   // We set these here because otherwise the first fps calc is meaningless
-  last_fps_time = std::chrono::system_clock::now();
-  last_analysis_fps_time = std::chrono::system_clock::now();
+  last_fps_time = std::chrono::steady_clock::now();
+  last_analysis_fps_time = std::chrono::steady_clock::now();
   last_capture_image_count = 0;
   last_fps_report_count = 0;
   fps_reported = false;
@@ -1386,6 +1429,11 @@ bool Monitor::disconnect() {
 }  // end bool Monitor::disconnect()
 
 Monitor::~Monitor() {
+  // First: the relay writes to its socket from a thread of its own
+  if (secondary_stream)
+    secondary_stream->Stop();
+  secondary_stream.reset();
+  secondary_stream_socket.reset();
 #if MOSQUITTOPP_FOUND
   if (mqtt) {
     mqtt->send("offline");
@@ -2124,7 +2172,7 @@ void Monitor::CheckAction() {
 }
 
 void Monitor::UpdateFPS() {
-  SystemTimePoint now = std::chrono::system_clock::now();
+  TimePoint now = std::chrono::steady_clock::now();
   FPSeconds elapsed = now - last_fps_time;
 
   // If we are too fast, we get div by zero. This seems to happen in the case of audio packets.
@@ -2184,7 +2232,7 @@ void Monitor::UpdateFPS() {
 
 // Time spent connecting and priming is not capture time: count from here
 void Monitor::ResetFPSBaseline() {
-  last_fps_time = std::chrono::system_clock::now();
+  last_fps_time = std::chrono::steady_clock::now();
   last_capture_image_count = shared_data->image_count;
   last_motion_frame_count = motion_frame_count;
   last_camera_bytes = camera->Bytes();
@@ -4801,6 +4849,44 @@ void Monitor::StartStreamSocket() {
   RefreshStreamSnapshot();
 }
 
+void Monitor::StartSecondaryStream() {
+  // Only the capture daemon relays
+  if (purpose != CAPTURE)
+    return;
+  SecondaryStream::Config config;
+  config.path = second_path;
+  config.user = user;
+  config.pass = pass;
+  if (!method.empty())
+    config.method = method;
+
+  if (secondary_stream) {
+    const SecondaryStream::Config &running = secondary_stream->GetConfig();
+    if (type == FFMPEG and running.path == config.path and running.user == config.user
+        and running.pass == config.pass and running.method == config.method)
+      return;
+    // A reload changed what the relay opens, or took it away
+    secondary_stream->Stop();
+    secondary_stream.reset();
+    secondary_stream_socket.reset();
+  }
+
+  // Only a stream FfmpegCamera could open
+  if (type != FFMPEG or second_path.empty())
+    return;
+  secondary_stream_socket = zm::make_unique<StreamSocket>(
+      id,
+      stringtf("%s/stream_%u_secondary.sock", staticConfig.PATH_SOCKS.c_str(), id),
+      StreamSocket::ConfigFromStatic());
+  if (!secondary_stream_socket->Start()) {
+    Error("Unable to start secondary stream socket for monitor %u", id);
+    secondary_stream_socket.reset();
+    return;
+  }
+  secondary_stream = zm::make_unique<SecondaryStream>(id, config, secondary_stream_socket.get());
+  secondary_stream->Start();
+}
+
 void Monitor::SendStreamHealthEvent(uint16_t code, const std::string &message, int detail) {
   // A *_failed code records the active fault; any other (restored/resumed)
   // clears it for the snapshot. Recorded even when the socket is not up yet so
@@ -4966,6 +5052,7 @@ int Monitor::PrimeCapture() {
   // it before the first connect (so startup faults are observable); this is
   // the fallback for the first successful prime.
   StartStreamSocket();
+  StartSecondaryStream();
   if (stream_socket) {
     // Apply both streams in one step so a re-prime that changes audio and
     // video costs a single generation, and no consumer ever sees (or is handed

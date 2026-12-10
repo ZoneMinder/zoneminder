@@ -54,7 +54,7 @@ if ( !$snapshot->Id() ) {
 <!--
         <button id="editBtn" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="<?php echo translate('Edit') ?>" disabled><i class="fa fa-pencil"></i></button>
 -->
-        <button type="submit" name="action" value="save" id="saveBtn" class="btn btn-normal"<?php echo (canEdit('Events') or $snapshot->CreatedBy() == $user->Id()) ? '' : ' disabled="disabled"' ?> data-toggle="tooltip" data-placement="top" title="<?php echo translate('Save') ?>"><i class="fa fa-save"></i></button>
+        <button type="submit" name="action" value="save" id="saveBtn" class="btn btn-normal"<?php echo (canEdit('Snapshots') or $snapshot->CreatedBy() == $user->Id()) ? '' : ' disabled="disabled"' ?> data-toggle="tooltip" data-placement="top" title="<?php echo translate('Save') ?>"><i class="fa fa-save"></i></button>
         <button type="button" id="exportBtn" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="<?php echo translate('Export') ?>"><i class="fa fa-external-link"></i></button>
         <button type="button" id="downloadBtn" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="<?php echo translate('Download') ?>" disabled><i class="fa fa-download"></i></button>
         <button type="button" id="deleteBtn" class="btn btn-danger" data-toggle="tooltip" data-placement="top" title="<?php echo translate('Delete') ?>"><i class="fa fa-trash"></i></button>
@@ -86,9 +86,9 @@ if ( !$snapshot->Id() ) {
     $events = $snapshot->Events();
     $width = 100 / ( count($events) < 2 ? 1 : ( ( count($events) < 4 ) ? count($events) : 4 ) )-1;
     foreach ( $snapshot->Events() as $event ) {
-      $imgSrc = $event->getThumbnailSrc(array(), '&amp;');
+      $imgSrc = $event->getThumbnailSrc(array('fid'=>'snapshot', 'width'=>null, 'height'=>null), '&amp;');
       $eid = validInt($event->Id());
-      $img = '<img src="?view=image&eid='.$eid.'&fid=snapshot" width="'.$width.'%"/>';
+      $img = '<img src="'.$imgSrc.'" width="'.$width.'%"/>';
       if ( $event->canView() ) {
         echo '<a href="?view=event&amp;eid='.$eid.'">'.$img.'</a>';
       } else {

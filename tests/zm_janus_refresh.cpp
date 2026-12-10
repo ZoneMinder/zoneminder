@@ -61,6 +61,8 @@ class JanusMonitor : public Monitor {
 
 std::string g_endpoint;
 const char *g_pin = "";
+// When set, the plugin refuses every create the way the streaming plugin does
+bool g_refuse_create = false;
 
 std::string JanusReply(const std::string &id) {
   return "{\n   \"janus\": \"success\",\n   \"transaction\": \"randomString\",\n   \"data\": {\n      \"id\": " +
@@ -71,6 +73,10 @@ std::string JanusReply(const std::string &id) {
 std::string JanusHandler(const FakeHttpServer::Request &request) {
   if (request.target == "/janus") return JanusReply("1234567890123456");
   if (request.target == "/janus/1234567890123456") return JanusReply("6543210987654321");
+  if (g_refuse_create && request.body.find("\"request\" : \"create\"") != std::string::npos) {
+    return "{\"janus\": \"success\", \"plugindata\": {\"plugin\": \"janus.plugin.streaming\", "
+           "\"data\": {\"streaming\": \"event\", \"error_code\": 456, \"error\": \"already exists\"}}}";
+  }
   return std::string("{\"janus\": \"success\", \"plugindata\": {\"data\": {\"info\": {\"pin\": \"") +
          g_pin + "\"}}}}";
 }
@@ -143,6 +149,100 @@ TEST_CASE("JanusManager: a restream without auth is not remounted", "[Janus]") {
   INFO("destroy and create requests: " << remounts);
   REQUIRE(result == 1);
   REQUIRE(remounts == 0);
+}
+
+// The browser caches the Janus pin for the life of the page. An auth-hash
+// refresh remounts the mountpoint, so it must keep the pin or every viewer
+// already attached with that pin is rejected until the page is reloaded.
+TEST_CASE("JanusManager: a restream refresh keeps the pin", "[Janus]") {
+  FakeHttpServer server(JanusHandler);
+  g_endpoint = server.Url() + "/janus";
+  config.janus_path = g_endpoint.c_str();
+  config.janus_secret = "secret";
+  config.min_rtsp_port = 8554;
+  config.opt_use_auth = true;
+  config.auth_hash_ttl = 2;
+  std::string db_host = staticConfig.DB_HOST;
+  staticConfig.DB_HOST = "127.0.0.1:1";
+
+  JanusMonitor monitor;
+  monitor.Create();
+  g_pin = monitor.Pin();
+  std::string before = monitor.Pin();
+  monitor.Age();
+
+  monitor.Check();
+  std::string after = monitor.Pin();
+  monitor.Destroy();
+  g_pin = "";
+  staticConfig.DB_HOST = db_host;
+  config.opt_use_auth = false;
+
+  REQUIRE(!before.empty());
+  REQUIRE(after == before);
+}
+
+// A refresh whose create was refused leaves the old mountpoint in place with the
+// same pin, so the info request would call it healthy. It has to be retried.
+TEST_CASE("JanusManager: a refresh whose create fails is retried on the next check", "[Janus]") {
+  FakeHttpServer server(JanusHandler);
+  g_endpoint = server.Url() + "/janus";
+  config.janus_path = g_endpoint.c_str();
+  config.janus_secret = "secret";
+  config.min_rtsp_port = 8554;
+  config.opt_use_auth = true;
+  config.auth_hash_ttl = 2;
+  std::string db_host = staticConfig.DB_HOST;
+  staticConfig.DB_HOST = "127.0.0.1:1";
+
+  JanusMonitor monitor;
+  monitor.Create();
+  g_pin = monitor.Pin();
+  monitor.Age();
+  g_refuse_create = true;
+
+  int first = monitor.Check();
+  int second = monitor.Check();
+  size_t creates = CountRequests(server, "create");
+  size_t infos = CountRequests(server, "info");
+  monitor.Destroy();
+  g_refuse_create = false;
+  g_pin = "";
+  staticConfig.DB_HOST = db_host;
+  config.opt_use_auth = false;
+
+  INFO("first " << first << ", second " << second << ", creates " << creates << ", infos " << infos);
+  REQUIRE(first < 0);
+  REQUIRE(creates == 2);
+  REQUIRE(infos == 0);
+}
+
+// And a refresh that worked is not repeated.
+TEST_CASE("JanusManager: a refresh whose create works is not repeated", "[Janus]") {
+  FakeHttpServer server(JanusHandler);
+  g_endpoint = server.Url() + "/janus";
+  config.janus_path = g_endpoint.c_str();
+  config.janus_secret = "secret";
+  config.min_rtsp_port = 8554;
+  config.opt_use_auth = true;
+  config.auth_hash_ttl = 2;
+  std::string db_host = staticConfig.DB_HOST;
+  staticConfig.DB_HOST = "127.0.0.1:1";
+
+  JanusMonitor monitor;
+  monitor.Create();
+  g_pin = monitor.Pin();
+  monitor.Age();
+
+  monitor.Check();
+  if (monitor.Check() == 0) monitor.Add();
+  size_t creates = CountRequests(server, "create");
+  monitor.Destroy();
+  g_pin = "";
+  staticConfig.DB_HOST = db_host;
+  config.opt_use_auth = false;
+
+  REQUIRE(creates == 1);
 }
 
 #endif  // HAVE_LIBCURL

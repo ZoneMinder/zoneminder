@@ -62,6 +62,7 @@ our $VERSION = $ZoneMinder::Base::VERSION;
  
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
+use URI::Escape qw( uri_escape_utf8 );
  
 use Time::HiRes qw( usleep );
  
@@ -73,7 +74,8 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
+	# Bounded by the shared control timeout instead of LWP's 180 s default
+	$self->{ua} = MyAgent->new(timeout => ZoneMinder::Control::HTTP_TIMEOUT());
 	$self->{ua}->agent( "ZoneMinder Control Agent/" );
  
 	$self->{state} = 'open';
@@ -94,6 +96,13 @@ sub printMsg
 	Debug( $msg."[".$msg_len."]" );
 }
  
+sub encodeCredentialValue
+{
+	my $value = shift;
+	$value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+	return $value;
+}
+ 
 sub sendCmd
 {
 	my $self = shift;
@@ -104,7 +113,9 @@ sub sendCmd
 	# PP Old cameras also support onstep=1 but it is too granular. Instead using moveCon and stop after interval
 	# PP - cleaned up URL to take it properly from Control device
 	# Control device needs to be of format user=xxx&pwd=yyy
-	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->{Monitor}->{ControlDevice});
+	my $device = $self->{Monitor}->{ControlDevice} // '';
+	$device =~ s{(^|&)(user|pwd)=([^&]*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$device);
 	print ("Sending $req\n");
 	my $res = $self->{ua}->request($req);
  

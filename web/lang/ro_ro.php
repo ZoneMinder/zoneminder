@@ -38,7 +38,6 @@
 //
 
 //
-setlocale( LC_ALL, 'ro_RO' ); 
 //
 // Simple String Replacements
 $SLANG = array(

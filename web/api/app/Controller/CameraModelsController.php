@@ -22,7 +22,7 @@ class CameraModelsController extends AppController {
      * So it has been decided for now to just let everyone read it.
      
     global $user;
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if ( !$canView ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -92,7 +92,7 @@ class CameraModelsController extends AppController {
     }
 
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -127,7 +127,7 @@ class CameraModelsController extends AppController {
     $this->CameraModel->id = $id;
 
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -160,7 +160,7 @@ class CameraModelsController extends AppController {
  */
   public function delete($id = null) {
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;

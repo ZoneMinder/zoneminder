@@ -122,6 +122,9 @@ if ( $eid !== '' and $isId($eid) ) {
     return 'eids%5B%5D='.urlencode($id);
   }, $eidList));
 } else if ( isset($_REQUEST['filter']) ) {
+  // As in the events list and the download dialog: what a filter finds leaves out
+  // events of deleted monitors, while events picked by id are kept.
+  $eventsWhere[] = 'M.Deleted = false';
   $filter = ZM\Filter::parse($_REQUEST['filter']);
   $filterQuery = $filter->querystring();
   // The header links carry their own sort, which the filter's sort would override
@@ -132,6 +135,9 @@ if ( $eid !== '' and $isId($eid) ) {
   }
   if ( isset($_REQUEST['filter']['Query']['limit']) and validInt($_REQUEST['filter']['Query']['limit']))
     $eventsLimit = ' LIMIT '.validInt($_REQUEST['filter']['Query']['limit']);
+} else {
+  // No selection and no filter lists every event, also without deleted monitors
+  $eventsWhere[] = 'M.Deleted = false';
 } # end if filter
 
 $eventsSql .= ' '.(count($eventsWhere) ? implode(' AND ', $eventsWhere) : '1');
@@ -190,11 +196,11 @@ while ( $event_row = dbFetchNext($results) ) {
               <td class="colTime"><?php echo $dateTimeFormatter->format(strtotime($event->StartDateTime())) .
 ( $event->EndDateTime() ? ' until ' . $dateTimeFormatter->format(strtotime($event->EndDateTime())) : '' ) ?></td>
               <td class="colDuration"><?php $length = intval($event->Length()); echo sprintf('%02d:%02d:%02d', intdiv($length, 3600), intdiv($length, 60) % 60, $length % 60) ?></td>
-              <td class="colFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->Frames()) ?></td>
-              <td class="colAlarmFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->AlarmFrames()) ?></td>
+              <td class="colFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->Frames() ?? 0) ?></td>
+              <td class="colAlarmFrames"><?php echo makeLink('?view=frames&amp;eid='.$event->Id(), $event->AlarmFrames() ?? 0) ?></td>
               <td class="colTotScore"><?php echo $event->TotScore() ?></td>
               <td class="colAvgScore"><?php echo $event->AvgScore() ?></td>
-              <td class="colMaxScore"><?php echo $event->MaxScore() ?></td>
+              <td class="colMaxScore"><?php echo $event->MaxScore() ?? 0 ?></td>
 <?php
   if ( ZM_WEB_EVENT_DISK_SPACE ) {
     $disk_space_total += $event->DiskSpace();

@@ -130,7 +130,21 @@ echo '</script>' . "\n";
 ?>
 <div class="zm-toolbar">
   <div class="zm-token-strip mb-0" id="tokenStrip"></div>
-  <?php echo ModernLayout::searchInputWithRefresh(null, '', 'ms-auto'); ?>
+  <?php echo ModernLayout::searchInputWithRefresh(null, '<select id="eventsSortSelect" class="form-select form-select-sm w-auto" title="' . validHtmlStr(translate('SortBy')) . '">'
+  . '<option value="" disabled hidden>' . validHtmlStr(translate('SortBy')) . '</option>'
+  . '<option value="StartDateTime:desc">' . validHtmlStr(translate('DateTime')) . ' ↓</option>'
+  . '<option value="StartDateTime:asc">' . validHtmlStr(translate('DateTime')) . ' ↑</option>'
+  . '<option value="Length:desc">' . validHtmlStr(translate('Duration')) . ' ↓</option>'
+  . '<option value="Length:asc">' . validHtmlStr(translate('Duration')) . ' ↑</option>'
+  . '<option value="Frames:desc">' . validHtmlStr(translate('Frames')) . ' ↓</option>'
+  . '<option value="Frames:asc">' . validHtmlStr(translate('Frames')) . ' ↑</option>'
+  . '<option value="AlarmFrames:desc">' . validHtmlStr(translate('AlarmFrames')) . ' ↓</option>'
+  . '<option value="AlarmFrames:asc">' . validHtmlStr(translate('AlarmFrames')) . ' ↑</option>'
+  . '<option value="MaxScore:desc">' . validHtmlStr(translate('Score')) . ' ↓</option>'
+  . '<option value="MaxScore:asc">' . validHtmlStr(translate('Score')) . ' ↑</option>'
+  . '<option value="DiskSpace:desc">' . validHtmlStr(translate('DiskSpace')) . ' ↓</option>'
+  . '<option value="DiskSpace:asc">' . validHtmlStr(translate('DiskSpace')) . ' ↑</option>'
+  . '</select>', 'ms-auto'); ?>
 </div>
 
 <div class="zm-table-card">

@@ -652,7 +652,7 @@ function zmApplyDatePreset(presetKey, fromId = 'fEventFrom', toId = 'fEventTo') 
   const fromEl = document.getElementById(fromId);
   const toEl = document.getElementById(toId);
   if (fromEl) fromEl.value = toIso(startDate);
-  if (toEl) toEl.value = toIso(nowDate);
+  if (toEl) toEl.value = '';
 }
 
 function zmBindDateRangeControls(onUpdate, fromId = 'fEventFrom', toId = 'fEventTo') {
@@ -671,3 +671,56 @@ function zmBindDateRangeControls(onUpdate, fromId = 'fEventFrom', toId = 'fEvent
     });
   });
 }
+
+function zmFormatDuration(rawSeconds) {
+  const totalSec = Number(rawSeconds);
+  if (!Number.isFinite(totalSec) || totalSec < 0) return String(rawSeconds || '');
+  const locale = (document.documentElement && document.documentElement.lang) || navigator.language || 'en';
+  const formatUnit = (val, unit, maxFrac) => {
+    try {
+      return new Intl.NumberFormat(locale, {
+        style: 'unit',
+        unit: unit,
+        unitDisplay: 'narrow',
+        maximumFractionDigits: maxFrac
+      }).format(val);
+    } catch {
+      const fallbackMap = {
+        century: locale.startsWith('ru') ? `${val} в.` : `${val}c`,
+        year: locale.startsWith('ru') ? `${val} г.` : `${val}y`,
+        month: locale.startsWith('ru') ? `${val} мес.` : `${val}mo`,
+        day: locale.startsWith('ru') ? `${val} д.` : `${val}d`,
+        hour: locale.startsWith('ru') ? `${val} ч.` : `${val}h`,
+        minute: locale.startsWith('ru') ? `${val} мин` : `${val}m`,
+        second: locale.startsWith('ru') ? `${val} с` : `${val}s`
+      };
+      return fallbackMap[unit] || `${val} ${unit}`;
+    }
+  };
+
+  if (totalSec < 60) {
+    return formatUnit(Number(totalSec.toFixed(1)), 'second', 1);
+  }
+
+  let rem = Math.round(totalSec);
+  const units = [
+    ['century', 3153600000],
+    ['year', 31536000],
+    ['month', 2592000],
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60],
+    ['second', 1]
+  ];
+  const parts = [];
+  for (const [unitName, unitSec] of units) {
+    if (rem >= unitSec) {
+      const count = Math.floor(rem / unitSec);
+      rem %= unitSec;
+      parts.push(formatUnit(count, unitName, 0));
+      if (parts.length >= 3) break;
+    }
+  }
+  return parts.length ? parts.join(' ') : formatUnit(0, 'second', 0);
+}
+window.zmFormatDuration = zmFormatDuration;

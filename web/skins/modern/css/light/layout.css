@@ -1,4 +1,6 @@
 [data-bs-theme="light"] {
+  /* Table vertical column dividers: set to '1px solid var(--zm-border)' to enable */
+  --zm-table-col-border: none;
   --zm-base: #dfe6ef;
   --zm-surface: #f8fafc;
   --zm-elevated: #eef2f7;

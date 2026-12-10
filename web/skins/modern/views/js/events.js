@@ -212,24 +212,51 @@ function formatEventRow(rowData, filterQueryStr) {
       : '',
     EventInfo: `<div class="zm-ev-stack"><a href="${hrefEvent}" class="zm-ev-title">${escapeHTML(rowData.Name || '')}</a><span class="zm-ev-sub">#${eventId}</span><span class="zm-ev-sub">${Number(rowData.MonitorId) > 0 ? `<a href="?view=watch&mid=${Number(rowData.MonitorId)}" class="zm-ev-monitor-link" title="${escapeHTML(i18n.watch || i18n.view || 'Watch')}"><i class="material-icons">videocam</i><span>${escapeHTML(rowData.Monitor || '')}</span></a>` : escapeHTML(rowData.Monitor || '')}</span></div>`,
     CauseInfo: zmFormatEventCauseHtml(rowData.Cause, rowData.Notes, eventId, {cause: i18n.colCause, notes: i18n.colNotes}),
-    TimeInfo: `<div class="zm-ev-stack"><span class="zm-ev-main">${escapeHTML(startFormatted)}</span><span class="zm-ev-sub zm-ev-icon-line"><i class="material-icons">schedule</i> ${escapeHTML(rowData.Length || '')}</span></div>`,
+    TimeInfo: `<div class="zm-ev-stack"><span class="zm-ev-main">${escapeHTML(startFormatted)}</span><span class="zm-ev-sub zm-ev-icon-line" title="${escapeHTML(String(rowData.Length || ''))}s"><i class="material-icons">schedule</i> ${escapeHTML(typeof window.zmFormatDuration === 'function' ? window.zmFormatDuration(rowData.Length) : String(rowData.Length || ''))}</span></div>`,
     StatsInfo: zmFormatEventStatsHtml(rowData, {frames: i18n.colFrames, alarm: i18n.colAlarm, score: i18n.colScore}),
   });
 }
 
+let activeSortField = CFG.sortField || 'StartDateTime';
+let activeSortDir = CFG.defaultSortOrder || 'desc';
+
+function syncEventsSortUi(field, dir) {
+  const sortSelectEl = document.getElementById('eventsSortSelect');
+  if (sortSelectEl) {
+    const key = `${field}:${dir}`;
+    const hasOpt = Array.from(sortSelectEl.options).some((opt) => opt.value === key);
+    sortSelectEl.value = hasOpt ? key : '';
+  }
+
+  const colMap = {
+    Length: 'StartDateTime',
+    AlarmFrames: 'Frames',
+    MaxScore: 'Frames'
+  };
+  const targetColField = colMap[field] || field;
+  const applyClasses = () => {
+    document.querySelectorAll('#eventsTable .tabulator-col[tabulator-field]').forEach((colEl) => {
+      const colField = colEl.getAttribute('tabulator-field');
+      const isMatch = colField === targetColField;
+      colEl.classList.toggle('zm-col-sorted', isMatch);
+      colEl.setAttribute('aria-sort', isMatch ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    });
+  };
+  applyClasses();
+  requestAnimationFrame(applyClasses);
+}
+
 function fetchEventsPage(url, config, params) {
   const filterQueryStr = buildFilterQueryString();
-  const sortItem = (params.sort && params.sort[0]) || {
-    field: CFG.sortField || 'StartDateTime',
-    dir: CFG.defaultSortOrder || 'desc'
-  };
+  syncEventsSortUi(activeSortField, activeSortDir);
+
   const pageNum = params.page || 1;
   const pageSize = params.size || PAGE_SIZE;
   const offset = (pageNum - 1) * pageSize;
 
   const requestUrl = `${thisUrl}?view=request&request=events&task=query`
-    + `&sort=${encodeURIComponent(sortItem.field)}`
-    + `&order=${encodeURIComponent(sortItem.dir)}`
+    + `&sort=${encodeURIComponent(activeSortField)}`
+    + `&order=${encodeURIComponent(activeSortDir)}`
     + `&limit=${pageSize}&offset=${offset}`
     + filterQueryStr;
 
@@ -287,7 +314,7 @@ function buildColumns() {
       {
         title: `${i18n.colTime} / ${i18n.colDuration}`,
         field: 'StartDateTime',
-        minWidth: 155,
+        minWidth: 165,
         widthGrow: 1,
         formatter: (cell) => cell.getRow().getData().TimeInfo
       },
@@ -334,18 +361,43 @@ function buildColumns() {
       },
       {
         title: CFG.showEventDiskSpace ? `${i18n.colDiskSpace} / ${i18n.colStorage}` : i18n.colStorage,
-        field: 'Storage',
-        headerSort: false,
+        field: CFG.showEventDiskSpace ? 'DiskSpace' : 'Storage',
+        headerSort: Boolean(CFG.showEventDiskSpace),
         headerWordWrap: true,
         width: 135,
         widthShrink: 0,
         widthGrow: 0,
         formatter: (cell) => {
           const rowData = cell.getRow().getData();
+          const storageName = String(rowData.Storage || '').trim();
+          const storageId = String(rowData.StorageId || '').trim();
           const diskHtml = CFG.showEventDiskSpace
-          ? `${CFG.showEventDiskSpace ? `<span class="small font-monospace">${escapeHTML(rowData.DiskSpace || '')}</span>` : ''}`
-          : '';
-          return `<div class="zm-ev-stack">${diskHtml}<span class="zm-ev-sub">${escapeHTML(rowData.Storage || '')}</span></div>`;
+            ? `<span class="small font-monospace">${escapeHTML(rowData.DiskSpace || '')}</span>`
+            : '';
+          const storageHtml = storageName
+            ? `<button type="button" class="badge text-bg-secondary border-0 zm-storage-filter-btn" data-storage-id="${escapeHTML(storageId)}" data-storage-name="${escapeHTML(storageName)}">${escapeHTML(storageName)}</button>`
+            : '';
+          return `<div class="zm-ev-stack">${diskHtml}${storageHtml}</div>`;
+        },
+        cellClick: (event) => {
+          const btnEl = event.target.closest('.zm-storage-filter-btn');
+          if (!btnEl) return;
+          event.stopPropagation();
+
+          const targetId = btnEl.dataset.storageId || '';
+          const targetName = btnEl.dataset.storageName || '';
+          const storageSelectEl = document.getElementById('fStorage');
+          if (!storageSelectEl) return;
+
+          const matchedOption = Array.from(storageSelectEl.options).find(
+              (optEl) => (targetId && optEl.value === targetId) || (targetName && optEl.textContent.trim() === targetName)
+          );
+          if (!matchedOption) return;
+
+          Array.from(storageSelectEl.options).forEach((optEl) => {
+            optEl.selected = (optEl === matchedOption);
+          });
+          storageSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
         }
       },
       {
@@ -358,7 +410,7 @@ function buildColumns() {
         formatter: (cell) => {
           const isArch = cell.getRow().getData().isArchived;
           return isArch
-          ? `<button type="button" class="badge text-bg-warning border-0 zm-archived-filter-btn">${escapeHTML(i18n.yes || 'Yes')}</button>`
+          ? `<button type="button" class="badge text-bg-warning border-0 zm-archived-filter-btn" data-archived-label="${escapeHTML(i18n.archived || 'Archived')}">${escapeHTML(i18n.yes || 'Yes')}</button>`
           : `<span class="text-secondary small">${escapeHTML(i18n.no || 'No')}</span>`;
         },
         cellClick: (event) => {
@@ -415,6 +467,130 @@ function fitTableToContainer() {
   });
 }
 
+function getSelectedEventIds() {
+  if (!eventsTable) return [];
+  return eventsTable.getSelectedData()
+      .map((row) => Number(row.Id))
+      .filter((id) => Number.isFinite(id) && id > 0);
+}
+
+function runBulkTask(taskName, eidsList) {
+  const queue = Array.isArray(eidsList) ? eidsList.slice() : [];
+  if (!queue.length) return;
+
+  const sendChunk = () => {
+    const chunk = queue.splice(0, 10);
+    if (!chunk.length) {
+      if (eventsTable) {
+        eventsTable.deselectRow();
+        eventsTable.replaceData();
+      }
+      return;
+    }
+    const query = new URLSearchParams();
+    query.set('request', 'events');
+    query.set('task', taskName);
+    chunk.forEach((id) => query.append('eids[]', String(id)));
+    if (typeof csrfMagicToken !== 'undefined' && csrfMagicToken) {
+      query.set('__csrf_magic', csrfMagicToken);
+    }
+
+    fetch('?' + query.toString(), {credentials: 'include', cache: 'no-store'})
+        .then((res) => res.json())
+        .then((data) => {
+          if (data && data.message) {
+            alert(Array.isArray(data.message) ? data.message.join('\n') : data.message);
+          }
+          sendChunk();
+        })
+        .catch((err) => {
+          console.error('Bulk task error:', err);
+          if (eventsTable) eventsTable.replaceData();
+        });
+  };
+
+  sendChunk();
+}
+function openEventsModal(modalName, eidsList) {
+  const ids = Array.isArray(eidsList) ? eidsList : [];
+  const formData = new URLSearchParams();
+  ids.forEach((id) => formData.append('eids[]', String(id)));
+  if (typeof csrfMagicToken !== 'undefined' && csrfMagicToken) {
+    formData.set('__csrf_magic', csrfMagicToken);
+  }
+
+  fetch('?request=modal&modal=' + encodeURIComponent(modalName), {
+    method: 'POST',
+    credentials: 'include',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'},
+    body: formData.toString()
+  })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data || !data.html) return;
+        const modalIdMap = {
+          eventdetail: 'eventDetailModal',
+          export: 'exportModal',
+          download: 'downloadModal',
+          managetags: 'manageTagsModal'
+        };
+        const targetId = modalIdMap[modalName] || (modalName + 'Modal');
+        if (typeof insertModalHtml === 'function') {
+          insertModalHtml(targetId, data.html);
+        }
+        const modalEl = document.getElementById(targetId) || document.querySelector('.modal:last-of-type');
+        if (!modalEl) return;
+
+        if (modalName === 'eventdetail') {
+          const saveBtn = modalEl.querySelector('#eventDetailSaveBtn');
+          const formEl = modalEl.querySelector('#eventDetailForm');
+          if (saveBtn && formEl) {
+            saveBtn.addEventListener('click', (evt) => {
+              evt.preventDefault();
+              formEl.submit();
+            });
+          }
+        } else if (modalName === 'export' || modalName === 'download') {
+          const expBtn = modalEl.querySelector('#exportButton');
+          if (expBtn && typeof exportEvent === 'function') {
+            expBtn.addEventListener('click', exportEvent);
+          }
+        }
+
+        if (window.bootstrap && window.bootstrap.Modal) {
+          window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else if (typeof $j === 'function') {
+          $j(modalEl).modal('show');
+        }
+      })
+      .catch((err) => {
+        console.error('Modal load error:', err);
+      });
+}
+
+function openObjDetectModal(eid) {
+  fetch('?request=modal&modal=objdetect&eid=' + encodeURIComponent(String(eid)), {
+    credentials: 'include',
+    cache: 'no-store'
+  })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data || !data.html) return;
+        if (typeof insertModalHtml === 'function') {
+          insertModalHtml('objdetectModal', data.html);
+        }
+        const modalEl = document.getElementById('objdetectModal');
+        if (!modalEl) return;
+        if (window.bootstrap && window.bootstrap.Modal) {
+          window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else if (typeof $j === 'function') {
+          $j(modalEl).modal('show');
+        }
+      })
+      .catch((err) => {
+        console.error('Objdetect modal error:', err);
+      });
+}
 function updateBulkActions(selectedRows) {
   const rows = Array.isArray(selectedRows) ? selectedRows : [];
   const c = rows.length;
@@ -514,20 +690,9 @@ function renderFilterTokens() {
 }
 
 function applyDatePreset(presetKey) {
-  const nowDate = new Date();
-  const startDate = new Date(nowDate.getTime());
-  if (presetKey === '1_h') startDate.setHours(startDate.getHours() - 1);
-  else if (presetKey === 'today') startDate.setHours(0, 0, 0, 0);
-  else if (presetKey === '24_h') startDate.setDate(startDate.getDate() - 1);
-  else if (presetKey === '7_d') startDate.setDate(startDate.getDate() - 7);
-
-  const padNum = (numVal) => String(numVal).padStart(2, '0');
-  const toLocalIso = (dateObj) => `${dateObj.getFullYear()}-${padNum(dateObj.getMonth() + 1)}-${padNum(dateObj.getDate())}T${padNum(dateObj.getHours())}:${padNum(dateObj.getMinutes())}`;
-
-  const fromInput = document.getElementById('fEventFrom');
-  const toInput = document.getElementById('fEventTo');
-  if (fromInput) fromInput.value = toLocalIso(startDate);
-  if (toInput) toInput.value = toLocalIso(nowDate);
+  if (typeof window.zmApplyDatePreset === 'function') {
+    window.zmApplyDatePreset(presetKey, 'fEventFrom', 'fEventTo');
+  }
 }
 
 function applyQuickPreset(presetKey) {
@@ -571,7 +736,6 @@ function initEventsTable() {
       return `${currentRow}–${endRow} / ${totalLabel}: ${totalRows}`;
     },
     sortMode: 'remote',
-    initialSort: [{column: CFG.sortField || 'StartDateTime', dir: CFG.defaultSortOrder || 'desc'}],
     ajaxURL: thisUrl,
     ajaxRequestFunc: fetchEventsPage,
     placeholder: i18n.noData || 'No events found',
@@ -613,6 +777,7 @@ function initEventsTable() {
   });
 
   eventsTable.on('renderComplete', () => {
+    syncEventsSortUi(activeSortField, activeSortDir);
     tableEl.querySelectorAll('.objDetectLink').forEach((linkEl) => {
       linkEl.addEventListener('click', (evt) => {
         evt.preventDefault();
@@ -676,11 +841,35 @@ function bindEventsHandlers() {
   });
 
   document.getElementById('btnManageTags')?.addEventListener('click', () => {
-    openEventsModal('managetags', getSelectedEventIds());
+    window.location.assign('?view=tags');
   });
 
   document.getElementById('btnOpenAdvancedFilter')?.addEventListener('click', () => {
     window.location.assign('?view=filter' + buildFilterQueryString());
+  });
+
+  document.getElementById('eventsTable')?.addEventListener('click', (evt) => {
+    const colEl = evt.target.closest('.tabulator-col[tabulator-field]');
+    if (!colEl || evt.target.closest('input[type="checkbox"]') || evt.target.closest('.tabulator-col-resize-handle')) return;
+    const field = colEl.getAttribute('tabulator-field');
+    if (!field || field === 'ThumbnailHtml' || field === 'Tags') return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    const nextDir = (activeSortField === field && activeSortDir === 'desc') ? 'asc' : 'desc';
+    activeSortField = field;
+    activeSortDir = nextDir;
+    syncEventsSortUi(activeSortField, activeSortDir);
+    if (eventsTable) eventsTable.replaceData();
+  }, true);
+
+  document.getElementById('eventsSortSelect')?.addEventListener('change', (evt) => {
+    if (!eventsTable) return;
+    const [field, dir] = String(evt.target.value || 'StartDateTime:desc').split(':');
+    if (!field || !dir) return;
+    activeSortField = field;
+    activeSortDir = dir;
+    syncEventsSortUi(activeSortField, activeSortDir);
+    eventsTable.replaceData();
   });
 
   document.getElementById('btnApplyFilters')?.addEventListener('click', () => {

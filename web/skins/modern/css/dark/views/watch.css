@@ -330,7 +330,7 @@ span.alert { color: var(--zm-alert); font-weight: bold; }
 }
 #events #eventList .tabulator-col {
   background-color: transparent;
-  border-right: none;
+  border-right: var(--zm-table-col-border) !important;
 }
 #events #eventList .tabulator-col-title {
   color: var(--zm-muted);
@@ -346,7 +346,8 @@ span.alert { color: var(--zm-alert); font-weight: bold; }
 #events #eventList .tabulator-tableholder {
   height: auto !important;
   max-height: none !important;
-  overflow: visible !important;
+  overflow-x: auto !important;
+  overflow-y: visible !important;
 }
 #events #eventList .tabulator-row {
   border-bottom: 1px solid var(--zm-border);
@@ -355,7 +356,7 @@ span.alert { color: var(--zm-alert); font-weight: bold; }
   background-color: var(--zm-elevated);
 }
 #events #eventList .tabulator-cell {
-  border-right: none;
+  border-right: var(--zm-table-col-border) !important;
   padding: 8px 12px;
   display: inline-flex;
   align-items: center;
@@ -398,4 +399,53 @@ span.alert { color: var(--zm-alert); font-weight: bold; }
 
 
 
+@media (max-width: 767.98px) {
+  #events #eventList .tabulator-header,
+  #events #eventList .tabulator-col-resize-handle { display: none !important; }
+  #events #eventList .tabulator-tableholder,
+  #events #eventList .tabulator-table { width: 100% !important; min-width: 0 !important; overflow: visible !important; }
+  #events #eventList .tabulator-row {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    margin: 0 0 10px 0;
+    border: 1px solid var(--zm-border) !important;
+    border-radius: 10px;
+    background-color: var(--zm-surface) !important;
+  }
+  #events #eventList .tabulator-row .tabulator-cell {
+    display: flex;
+    align-items: center;
+    width: auto !important;
+    max-width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: visible;
+  }
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="Thumbnail"] { order: -3; flex: 0 0 116px; }
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="Thumbnail"] img { width: 116px; height: auto; border-radius: 6px; }
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="EventInfo"] { order: -2; flex: 1 1 0; min-width: 0; }
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="Delete"] { order: -1; flex: 0 0 28px; align-self: flex-start; justify-content: flex-end; }
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="TimeInfo"],
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="CauseInfo"],
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="StatsInfo"] {
+    flex: 1 1 100%;
+    padding-top: 6px !important;
+    border-top: 1px solid var(--zm-border) !important;
+    font-size: 0.8rem;
+  }
+  #events #eventList .tabulator-row .tabulator-cell[tabulator-field="TimeInfo"] .zm-ev-stack {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+}
 /* --- Events table */

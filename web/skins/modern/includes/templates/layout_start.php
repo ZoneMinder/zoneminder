@@ -15,7 +15,7 @@
   <div class="zm-header-top">
   <div class="zm-header-left">
     <?php echo $toggleHtml; ?>
-    <h1 class="zm-page-title"><?php echo validHtmlStr($title); ?></h1>
+    <h1 class="zm-page-title" title="<?php echo validHtmlStr($title); ?>"><?php echo validHtmlStr($title); ?></h1>
     <span class="badge rounded-pill text-bg-secondary" id="apiStatus"><?php echo translate('TrainingLoading'); ?></span>
   </div>
 

@@ -50,14 +50,8 @@
 }
 
 :root {
-/*  --scrollbarBG: #F1F1F1;
-  --sliderBG: #C1C1C1;
-  --alarmBG: #FFC0C0;
-  --alarmText: inherit;
-  --backgroundMediumDark: #485460;
-  --colorLink: #3498db;*/
-/*  --colorBackgroundButtons: var(--zm-muted);*/
-/*  --colorBorder: #3498db;*/
+  /* Table vertical column dividers: set to '1px solid var(--zm-border)' to enable */
+  --zm-table-col-border: none;
 }
 
 /* Override Bootstrap 5 .btn-primary with theme variables */
@@ -1859,6 +1853,24 @@ input.masked-input.unmasked {
     padding-top: 60px;
   }
 
+  body.sticky .zm-header-left,
+  .zm-header-left {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .zm-header-left .zm-page-title {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .zm-header-left #apiStatus,
+  .zm-header-left .zm-menu-toggle {
+    flex-shrink: 0;
+  }
+
   body.sticky .zm-header-left {
     position: fixed;
     top: 0;
@@ -2035,7 +2047,7 @@ input.masked-input.unmasked {
 
 .tabulator .tabulator-header .tabulator-col {
   background-color: transparent !important;
-  border-right: 1px solid var(--zm-border) !important;
+  border-right: var(--zm-table-col-border) !important;
 }
 
 .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover {
@@ -2060,11 +2072,13 @@ input.masked-input.unmasked {
 }
 
 .tabulator .tabulator-header .tabulator-col[aria-sort="ascending"] .tabulator-arrow {
-  border-bottom-color: var(--zm-accent) !important;
+  border-top: none !important;
+  border-bottom: 6px solid var(--zm-accent) !important;
 }
 
 .tabulator .tabulator-header .tabulator-col[aria-sort="descending"] .tabulator-arrow {
-  border-top-color: var(--zm-accent) !important;
+  border-bottom: none !important;
+  border-top: 6px solid var(--zm-accent) !important;
 }
 
 /* Table body and row holder */
@@ -2078,24 +2092,40 @@ input.masked-input.unmasked {
 }
 
 /* Table rows (even / odd) */
-.tabulator-row {
+html[data-bs-theme] .tabulator .tabulator-row,
+.tabulator .tabulator-row {
+  display: flex;
+  align-items: stretch;
   background-color: transparent !important;
   border-bottom: 1px solid var(--zm-border) !important;
   color: var(--zm-text) !important;
   transition: background-color 0.15s ease;
 }
 
-.tabulator-row.tabulator-row-even {
+html[data-bs-theme] .tabulator.table-striped .tabulator-row:nth-child(2n),
+html[data-bs-theme] .tabulator .tabulator-row.tabulator-row-even,
+.tabulator .tabulator-row.tabulator-row-even {
   background-color: rgba(var(--zm-accent-rgb), 0.03) !important;
 }
 
-.tabulator-row.tabulator-selectable:hover {
+html[data-bs-theme] .tabulator .tabulator-row.tabulator-selected,
+.tabulator .tabulator-row.tabulator-selected {
+  background-color: rgba(var(--zm-accent-rgb), 0.12) !important;
+}
+
+html[data-bs-theme] .tabulator .tabulator-row.tabulator-selectable:hover,
+html[data-bs-theme] .tabulator.table-striped .tabulator-row:nth-child(2n):hover,
+.tabulator .tabulator-row.tabulator-selectable:hover {
   background-color: var(--zm-hover) !important;
 }
 
 /* Table cells */
-.tabulator-row .tabulator-cell {
-  border-right: 1px solid var(--zm-border);
+html[data-bs-theme] .tabulator .tabulator-row .tabulator-cell,
+.tabulator .tabulator-row .tabulator-cell {
+  flex: 0 0 auto;
+  height: auto !important;
+  background-color: transparent !important;
+  border-right: var(--zm-table-col-border) !important;
   padding: 8px 12px;
   color: var(--zm-text);
 }
@@ -2624,4 +2654,165 @@ body.sticky .zm-table-card {
 .tabulator .zm-ev-monitor-link .material-icons {
   font-size: 13px;
   line-height: 1;
+}
+
+@media (max-width: 767.98px) {
+  .tabulator .tabulator-row .tabulator-cell .zm-stat-stack,
+  .tabulator .zm-stat-stack,
+  .zm-stat-stack {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  .tabulator .tabulator-row .tabulator-cell .zm-stat-stack .zm-stat-row,
+  .zm-stat-stack .zm-stat-row {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    gap: 6px !important;
+  }
+
+  .tabulator .zm-ev-note-list,
+  .tabulator .zm-ev-note-link,
+  .zm-cause-notes {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}
+
+/* Clean modern styling for Download / Export modal */
+#downloadModal .modal-body {
+  font-size: 0.875rem;
+  color: var(--zm-text);
+}
+
+#downloadModal #downloadForm > div:first-of-type {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background-color: var(--zm-base);
+  border: 1px solid var(--zm-border);
+  border-radius: 8px;
+  line-height: 1.5;
+  color: var(--zm-muted);
+}
+
+#downloadModal .exportFileName,
+#downloadModal .exportFormat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+#downloadModal .exportFileName > label,
+#downloadModal .exportFormat > label:first-child {
+  min-width: 140px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--zm-text);
+}
+
+#downloadModal .exportFileName input[type="text"] {
+  flex: 1 1 220px;
+  min-height: 32px;
+  padding: 4px 10px;
+  background-color: var(--zm-base);
+  border: 1px solid var(--zm-border);
+  border-radius: 6px;
+  color: var(--zm-text);
+  font-size: 0.875rem;
+}
+
+#downloadModal .exportFileName input[type="text"]:focus {
+  outline: none;
+  border-color: var(--zm-accent);
+}
+
+#downloadModal .exportFormat input[type="radio"] {
+  accent-color: var(--zm-accent);
+  cursor: pointer;
+}
+
+#downloadModal .exportFormat label[for] {
+  margin: 0 8px 0 0;
+  cursor: pointer;
+  color: var(--zm-text);
+}
+
+#downloadModal #exportButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background-color: var(--zm-accent);
+  border: 1px solid var(--zm-accent);
+  border-radius: 6px;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+#downloadModal #exportButton:hover {
+  opacity: 0.9;
+}
+
+#downloadModal #exportProgress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+#downloadModal #exportProgress .spinner-grow {
+  width: 1rem;
+  height: 1rem;
+}
+
+#downloadModal .downloadLinks {
+  margin-bottom: 12px;
+}
+
+#downloadModal .downloadLinks h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+#downloadModal #downloadLink:not([href="#"]) {
+  display: inline-block;
+  padding: 8px 12px;
+  background-color: var(--zm-elevated);
+  border: 1px solid var(--zm-border);
+  border-radius: 8px;
+  color: var(--zm-accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+#downloadModal #downloadLink:not([href="#"]):hover {
+  border-color: var(--zm-accent);
+  text-decoration: underline;
+}
+
+#downloadModal .modal-footer {
+  padding: 10px 0 0;
+  margin-top: 8px;
+}
+
+/* Highlight active sorted column header title in Tabulator */
+.tabulator .tabulator-header .tabulator-col.zm-col-sorted .tabulator-col-title,
+.tabulator .tabulator-header .tabulator-col[aria-sort="ascending"] .tabulator-col-title,
+.tabulator .tabulator-header .tabulator-col[aria-sort="descending"] .tabulator-col-title {
+  color: var(--zm-text) !important;
 }

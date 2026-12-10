@@ -394,12 +394,15 @@ final class ModernLayout {
     // 3. Skin stylesheets in strict cascade order (base -> theme -> view overrides)
     echo output_link_if_exists(['css/base/material-icons.css'], false);
 
-    $skinStylesheets = [
+    $skinBeforeBootstrap = [
       'css/font-awesome.min.css',
       'assets/pro-sidebar-template/dist/main.css',
       'css/base/sidebar.css',
-      'assets/bootstrap/bootstrap.min.css',
-      'assets/tabulator/tabulator_bootstrap5.min.css',
+    ];
+    echo output_link_if_exists($skinBeforeBootstrap, true);
+    echo output_link_if_exists(['assets/bootstrap-5.3.9/bootstrap.min.css', 'assets/tabulator-6.7.1/tabulator_bootstrap5.min.css'], true, ['global', 'stylesheet', 'type="text/css"']);
+
+    $skinStylesheets = [
       'css/dark/layout.css',
     ];
     if ($bsTheme !== 'dark') { $skinStylesheets[] = 'css/' . $bsTheme . '/layout.css'; }
@@ -459,17 +462,18 @@ final class ModernLayout {
       'js/luxon-3.4.4.min.js',
       'js/moment.min.js',
       'js/jquery-ui-1.13.2/jquery-ui.min.js',
-      'assets/bootstrap/bootstrap.bundle.min.js',
+      'assets/bootstrap-5.3.9/bootstrap.bundle.min.js',
       'js/ajaxQueue.js',
       'js/hls-1.6.13/hls.min.js',
       ($basename === 'watch' || $basename === 'event') ? 'assets/jquery.panzoom/dist/jquery.panzoom.js' : null,
       ($basename === 'watch' || $basename === 'event') ? 'js/panzoom.js' : null,
       $janusUsed ? 'js/adapter.min.js' : null,
       ($basename === 'watch') ? 'js/MonitorStream.js' : null,
+      ($basename === 'events') ? 'js/export.js' : null,
       'js/chosen/chosen.jquery.js',
       'js/noUiSlider-15.8.1/dist/nouislider.min.js',
       'js/dateTimePicker/jquery-ui-timepicker-addon.js',
-      'assets/tabulator/tabulator.min.js',
+      'assets/tabulator-6.7.1/tabulator.min.js',
       'js/auth-helpers.js',
       'js/table-helpers.js',
       'js/LevelGraph.js',

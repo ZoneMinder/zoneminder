@@ -26,6 +26,7 @@
 #include "zm_signal.h"
 
 #include <algorithm>
+#include <cinttypes>
 #include <climits>
 #include <vector>
 
@@ -301,6 +302,7 @@ bool PacketQueue::clearPackets(const std::shared_ptr<ZMPacket> &add_packet) {
       ++tail_count;
   }
   Debug(1, "Tail count is %d, queue size is %zu, video_packets %d", tail_count, pktQueue.size(), packet_counts[video_stream_id]);
+  const int64_t packets_to_keep = static_cast<int64_t>(pre_event_video_packet_count) + tail_count;
 
   // Find the earliest queue_index that any iterator points to.  Since every
   // packet now carries a monotonic queue_index assigned at enqueue time, this
@@ -320,7 +322,7 @@ bool PacketQueue::clearPackets(const std::shared_ptr<ZMPacket> &add_packet) {
     int packets_removed = 0;
     Debug(3, "Not keeping keyframes");
     // If not doing passthrough, we don't care about starting with a keyframe so logic is simpler
-    while (!pktQueue.empty() and (*pktQueue.begin() != add_packet) and (packet_counts[video_stream_id] > pre_event_video_packet_count + tail_count)) {
+    while (!pktQueue.empty() and (*pktQueue.begin() != add_packet) and (packet_counts[video_stream_id] > packets_to_keep)) {
       std::shared_ptr<ZMPacket> zm_packet = *pktQueue.begin();
 
       if (zm_packet->queue_index >= min_iterator_queue_index) {
@@ -342,8 +344,8 @@ bool PacketQueue::clearPackets(const std::shared_ptr<ZMPacket> &add_packet) {
             pktQueue.size());
       packets_to_destroy.push_back(std::move(zm_packet));
     } // end while
-    Debug(3, "Done removing %d packets from queue. packet_counts %d >? pre_event %d + tail %d = %d",
-        packets_removed, packet_counts[video_stream_id], pre_event_video_packet_count, tail_count, pre_event_video_packet_count + tail_count);
+    Debug(3, "Done removing %d packets from queue. packet_counts %d >? pre_event %d + tail %d = %" PRId64,
+        packets_removed, packet_counts[video_stream_id], pre_event_video_packet_count, tail_count, packets_to_keep);
     clear_packets_pending_ = (packets_removed == 0);
     // mutex released here at end of scope, packets destroyed after
     return (packets_removed > 0);
@@ -395,7 +397,7 @@ bool PacketQueue::clearPackets(const std::shared_ptr<ZMPacket> &add_packet) {
         next_front = it;
       }
       ++video_packets_to_delete;
-      if (packet_counts[video_stream_id] - video_packets_to_delete <= pre_event_video_packet_count + tail_count) {
+      if (packet_counts[video_stream_id] - video_packets_to_delete <= packets_to_keep) {
         Debug(3, "Counted %d video packets. Which would leave %d in packetqueue tail count is %d",
               video_packets_to_delete, packet_counts[video_stream_id]-video_packets_to_delete, tail_count);
         break;

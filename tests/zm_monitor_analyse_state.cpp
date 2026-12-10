@@ -258,6 +258,38 @@ TEST_CASE("Motion analysis follows the kept MaxFPS frames at every packet offset
   }
 }
 
+TEST_CASE("MaxFPS preserves the pre-event duration for a faster camera", "[Monitor][maxfps]") {
+  MaxFpsMonitor monitor("rtsp://camera/stream", 0, 25);
+  monitor.DisableMotionDetection();
+  for (int index = 0; index < 250; ++index) {
+    monitor.QueueFrame(index);
+    REQUIRE(monitor.Analyse());
+  }
+  monitor.QueueFrame(250);
+  CHECK(FPSeconds(monitor.PreEventStart() - monitor.start).count() == 5.0);
+}
+
+TEST_CASE("MaxFPS preserves the post-event duration for a faster camera", "[Monitor][maxfps]") {
+  MaxFpsMonitor monitor("rtsp://camera/stream", 0, 25);
+  monitor.DisableMotionDetection();
+  monitor.ForceAlarmOn(1, "test", "");
+  monitor.QueueFrame(0);
+  REQUIRE(monitor.Analyse());
+  REQUIRE(monitor.GetState() == Monitor::ALARM);
+  monitor.CancelForced();
+
+  int first_idle = 0;
+  for (int index = 1; index <= 130; ++index) {
+    monitor.QueueFrame(index);
+    REQUIRE(monitor.Analyse());
+    if (monitor.GetState() == Monitor::IDLE) {
+      first_idle = index;
+      break;
+    }
+  }
+  CHECK(first_idle == 126);
+}
+
 TEST_CASE("MaxFPS keeps capture pacing for local Ffmpeg files", "[Monitor][maxfps]") {
   for (const auto *path : {"/var/videos/loop.mp4", "clips/loop.mp4", "file:///var/videos/loop.mp4"}) {
     CAPTURE(path);

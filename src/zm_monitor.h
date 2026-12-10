@@ -1064,10 +1064,13 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     return false;
   }
   inline const char *EventPrefix() const { return event_prefix.c_str(); }
-  // Video packets openEvent walks back: skipped frames stretch the alarm frame count
-  inline int PreEventWalkBack() const {
+  // Skipped frames stretch the alarm history needed in addition to PreEventCount.
+  int PreEventFrameCount() const {
     return std::max(pre_event_count, alarm_frame_count * (motion_frame_skip + 1));
   }
+  int PreEventWalkBack() const { return pre_event_walk_back_; }
+  double EventBufferPacketScale() const;
+  void UpdatePreEventWalkBack(double packet_scale);
   inline bool Ready() const {
     if (!packetqueue.get_max_keyframe_interval()) {
       Debug(4, "Not ready because no keyframe interval.");
@@ -1445,10 +1448,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // on this flag to track the decoder state.
   bool decoder_requires_next_packet = false;
   SystemTimePoint next_frame_due_;  // decoder thread: when MaxFPS wants the next frame
+  uint64_t motion_image_index_ = 0;
+  double source_frame_rate_ = 0;
+  int pre_event_walk_back_ = 0;
   // Packets in a row the decoder has rejected; only the first is a Warning.
   unsigned int decode_send_failures = 0;
 };
-  uint64_t motion_image_index_ = 0;
 
 #define MOD_ADD( var, delta, limit ) (((var)+(limit)+(delta))%(limit))
 

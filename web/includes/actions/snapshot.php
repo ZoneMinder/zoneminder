@@ -65,9 +65,13 @@ if ( isset($_REQUEST['id']) ) {
     }
   } else if ( $action == 'delete' ) {
     if ( canEdit('Snapshots') ) {
-      $snapshot->delete();
-      ZM\AuditAction('delete', 'snapshot', $_REQUEST['id'], '');
-      $redirect = '?view=snapshots';
+      if ( $snapshot->delete() ) {
+        ZM\AuditAction('delete', 'snapshot', $_REQUEST['id'], '');
+        $redirect = '?view=snapshots';
+      } else {
+        global $error_message;
+        $error_message .= 'Unable to delete snapshot.<br/>';
+      }
     }
   }
 }  // end if isset($_REQUEST['id'])

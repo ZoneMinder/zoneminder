@@ -446,7 +446,10 @@ function fitTableToContainer() {
   visibleCols.forEach((col) => {
     const field = col.getField() || col.getDefinition().title || '';
     if (!baseColWidths.has(field)) {
-      baseColWidths.set(field, col.getWidth());
+      const maxW = Number(col.getDefinition().maxWidth) || Infinity;
+      const initW = Math.min(col.getWidth(), maxW);
+      baseColWidths.set(field, initW);
+      if (col.getWidth() > maxW) col.setWidth(initW);
     }
     totalWidth += baseColWidths.get(field);
   });
@@ -459,12 +462,28 @@ function fitTableToContainer() {
   });
   if (!flexCols.length) return;
 
-  const extraPerCol = Math.floor((availWidth - totalWidth) / flexCols.length);
-  flexCols.forEach((col) => {
-    const field = col.getField() || col.getDefinition().title || '';
-    const baseW = baseColWidths.get(field) || col.getWidth();
-    col.setWidth(baseW + extraPerCol);
-  });
+  let remaining = availWidth - totalWidth;
+  let adjustable = flexCols.slice();
+  while (remaining > 0 && adjustable.length > 0) {
+    const share = Math.floor(remaining / adjustable.length);
+    if (share <= 0) break;
+    const nextAdjustable = [];
+    adjustable.forEach((col) => {
+      const def = col.getDefinition();
+      const maxW = Number(def.maxWidth) || Infinity;
+      const curW = col.getWidth();
+      const allowed = Math.max(0, maxW - curW);
+      const add = Math.min(share, allowed);
+      if (add > 0) {
+        col.setWidth(curW + add);
+        remaining -= add;
+      }
+      if (curW + add < maxW) {
+        nextAdjustable.push(col);
+      }
+    });
+    adjustable = nextAdjustable;
+  }
 }
 
 function getSelectedEventIds() {

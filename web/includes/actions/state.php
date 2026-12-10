@@ -18,6 +18,8 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
+global $error_message;
+
 // System edit actions
 if (!canEdit('System')) {
   ZM\Warning('Need System Permission to edit states');
@@ -58,7 +60,12 @@ if ($action == 'state') {
     $definition = join(',', $definitions);
     if (!empty($_REQUEST['newState']))
       $_REQUEST['runState'] = $stateName;
-    dbQuery('INSERT INTO `States` (`Name`, `Definition`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `Definition`=VALUES(`Definition`)', array($stateName, $definition));
+    if (!dbQuery('INSERT INTO `States` (`Name`, `Definition`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `Definition`=VALUES(`Definition`)', array($stateName, $definition))) {
+      global $error_message;
+      $error_message .= 'Error saving state '.validHtmlStr($stateName).': '.validHtmlStr(dbLastError()).'<br/>';
+      ZM\Error('Error saving state '.$stateName.': '.dbLastError());
+      return;
+    }
     ZM\AuditAction('save', 'state', 0, 'Name: '.$stateName);
   }
 } else if ($action == 'delete') {

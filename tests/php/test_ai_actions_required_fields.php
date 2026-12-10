@@ -134,5 +134,19 @@ check_refusal($s, 'new class with a blank ClassName', 'Name is required', 'ai_cl
 $s = run_action('ai_class.php', array('id' => '5', 'newClass' => array('ClassName' => 'person', 'DatasetId' => '1', 'ClassIndex' => '')), true);
 check_refusal($s, 'edit with a blank ClassIndex', 'Index is required', 'ai_classes');
 
+echo "ai_model.php Name\n";
+$s = run_action('ai_model.php', array('newModel' => array('Name' => '', 'Framework' => 'ONNX')), false);
+check_refusal($s, 'new model with a blank Name', 'Name is required', 'ai_models');
+$s = run_action('ai_model.php', array('newModel' => array('Framework' => 'ONNX')), false);
+check_refusal($s, 'new model without a Name', 'Name is required', 'ai_models');
+$s = run_action('ai_model.php', array('id' => '5', 'newModel' => array('Name' => '  ')), true);
+check_refusal($s, 'edit with a blank Name', 'Name is required', 'ai_models');
+
+$s = run_action('ai_model.php', array('newModel' => array('Name' => 'yolo', 'Framework' => 'ONNX')), false);
+check('new model with a Name saves', $s['error_message'] === '' && writes($s) == 1);
+check('and redirects', $s['redirect'] === '?view=options&tab=ai_models' && $s['refreshParent'] === true);
+$s = run_action('ai_model.php', array('id' => '5', 'newModel' => array('Framework' => 'ONNX')), true);
+check('editing an existing model without sending Name still saves', $s['error_message'] === '' && writes($s) == 1);
+
 echo "\n$tests tests, $failures failures\n";
 exit($failures ? 1 : 0);

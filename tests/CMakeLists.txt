@@ -136,6 +136,7 @@ set(TEST_SOURCES
   zm_logger_reload.cpp
   zm_ffmpeg_camera.cpp
   zm_ffmpeg_codec_tag.cpp
+  zm_ffmpeg_decoder.cpp
   zm_ffmpeg_fallback.cpp
   zm_ffmpeg_options.cpp
   zm_ffmpeg_option_number.cpp

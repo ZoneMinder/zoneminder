@@ -564,6 +564,119 @@ std::string UrlWithCredentials(const std::string &url, const std::string &user, 
   return url.substr(0, scheme_end) + credentials + url.substr(scheme_end);
 }
 
+namespace {
+const char kNeolinkScheme[] = "neolink://";
+const std::size_t kNeolinkSchemeLength = sizeof(kNeolinkScheme) - 1;
+
+// Digits only, no sign or space, at most max. -1 otherwise.
+long NeolinkNumber(const std::string &text, long max) {
+  if (text.empty() or text.size() > 5 or text.find_first_not_of("0123456789") != std::string::npos)
+    return -1;
+  const long value = std::stol(text);
+  return value <= max ? value : -1;
+}
+}  // namespace
+
+bool IsNeolinkUrl(const std::string &url) {
+  if (url.size() < kNeolinkSchemeLength) return false;
+  for (std::size_t i = 0; i < kNeolinkSchemeLength; i++) {
+    if (std::tolower(static_cast<unsigned char>(url[i])) != kNeolinkScheme[i]) return false;
+  }
+  return true;
+}
+
+bool IsExecutableFile(const std::string &path) {
+  struct stat st;
+  if (path.empty() or stat(path.c_str(), &st) != 0 or !S_ISREG(st.st_mode)) return false;
+  return access(path.c_str(), X_OK) == 0;
+}
+
+std::string NeolinkHelperUrl(const std::string &url, int helper_port) {
+  if (!IsNeolinkUrl(url) or helper_port < 1 or helper_port > 65535) return "";
+
+  // The authority ends at the first '/', '?' or '#', as in zmneolink.pl
+  // (ZoneMinder::Neolink::parse_neolink_url): a password holding one of them
+  // must be percent-encoded. userinfo_end() would guess past it, and zmc would
+  // then read a port that zmneolink.pl, refusing the path, never serves.
+  std::size_t start = kNeolinkSchemeLength;
+  std::size_t authority_end = url.find_first_of("/?#", start);
+  if (authority_end == std::string::npos) authority_end = url.size();
+  const std::size_t at_at = url.rfind('@', authority_end - 1);
+  if (at_at != std::string::npos and at_at >= start) start = at_at + 1;
+  const std::string authority = url.substr(start, authority_end - start);
+
+  std::string host;
+  std::string port_text;
+  if (!authority.empty() and authority[0] == '[') {
+    const std::size_t close = authority.find(']');
+    if (close == std::string::npos) return "";
+    host = authority.substr(1, close - 1);
+    if (close + 1 < authority.size()) {
+      if (authority[close + 1] != ':') return "";
+      port_text = authority.substr(close + 2);
+      if (port_text.empty()) return "";
+    }
+  } else {
+    const std::size_t colon = authority.find(':');
+    host = authority.substr(0, colon);
+    if (colon != std::string::npos) {
+      port_text = authority.substr(colon + 1);
+      if (port_text.empty()) return "";
+    }
+  }
+  if (host.empty()) return "";
+  long port = 9000;
+  if (!port_text.empty()) {
+    port = NeolinkNumber(port_text, 65535);
+    if (port < 1) return "";
+  }
+
+  // The host becomes part of the camera's name in neolink's config and of the
+  // RTSP path: letters, digits, '.' and '-' as they are, ':' (IPv6) as '_',
+  // anything else is refused.
+  std::string name;
+  for (const char c : host) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (std::isalnum(u) or c == '.' or c == '-') {
+      name += static_cast<char>(std::tolower(u));
+    } else if (c == ':') {
+      name += '_';
+    } else {
+      return "";
+    }
+  }
+
+  std::size_t path_end = url.find_first_of("?#", authority_end);
+  if (path_end == std::string::npos) path_end = url.size();
+  const std::string path = url.substr(authority_end, path_end - authority_end);
+  std::string stream;
+  if (path.empty() or path == "/" or path == "/main") {
+    stream = "main";
+  } else if (path == "/sub") {
+    stream = "sub";
+  } else if (path == "/extern") {
+    stream = "extern";
+  } else {
+    return "";
+  }
+
+  long channel = 0;
+  if (path_end < url.size() and url[path_end] == '?') {
+    std::size_t query_end = url.find('#', path_end);
+    if (query_end == std::string::npos) query_end = url.size();
+    const std::string query = url.substr(path_end + 1, query_end - path_end - 1);
+    const std::string key = "channel=";
+    if (!query.empty()) {
+      if (query.compare(0, key.size(), key) != 0) return "";
+      channel = NeolinkNumber(query.substr(key.size()), 255);
+      if (channel < 0) return "";
+    }
+  }
+
+  return "rtsp://127.0.0.1:" + std::to_string(helper_port) + "/" + name + "_" + std::to_string(port)
+         + "_" + std::to_string(channel) + "/" + stream + "Stream";
+}
+
 QueryString::QueryString(std::istream &input) {
   while (!input.eof() && input.peek() > 0) {
     //Should eat "param1="

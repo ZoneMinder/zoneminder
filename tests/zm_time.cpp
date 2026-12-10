@@ -163,3 +163,12 @@ TEST_CASE("StringToSystemTimePoint: reads a URL decoded zms datetime parameter")
   REQUIRE(std::chrono::system_clock::to_time_t(StringToSystemTimePoint(UriDecode("2026-07-15+10:00:00"))) == 1784124000);
   REQUIRE(StringToSystemTimePoint(UriDecode("2026-07-15")).time_since_epoch().count() == 0);
 }
+
+TEST_CASE("StringToSystemTimePoint: an impossible date is not rolled into the next month") {
+  REQUIRE(StringToSystemTimePoint("2024-02-31 10:00:00") == SystemTimePoint());
+  REQUIRE(StringToSystemTimePoint("2025-02-29 10:00:00") == SystemTimePoint());
+  REQUIRE(StringToSystemTimePoint("2026-04-31 00:00:00") == SystemTimePoint());
+  REQUIRE(StringToSystemTimePoint("2024-02-29 10:00:00") != SystemTimePoint());
+  REQUIRE(StringToSystemTimePoint("2026-01-31 23:59:59") != SystemTimePoint());
+}
+

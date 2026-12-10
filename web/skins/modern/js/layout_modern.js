@@ -676,25 +676,18 @@ function zmFormatDuration(rawSeconds) {
   const totalSec = Number(rawSeconds);
   if (!Number.isFinite(totalSec) || totalSec < 0) return String(rawSeconds || '');
   const locale = (document.documentElement && document.documentElement.lang) || navigator.language || 'en';
+  const i18nMap = window.i18n || {};
   const formatUnit = (val, unit, maxFrac) => {
     try {
       return new Intl.NumberFormat(locale, {
         style: 'unit',
         unit: unit,
         unitDisplay: 'narrow',
-        maximumFractionDigits: maxFrac
+        maximumFractionDigits: maxFrac,
       }).format(val);
     } catch {
-      const fallbackMap = {
-        century: locale.startsWith('ru') ? `${val} в.` : `${val}c`,
-        year: locale.startsWith('ru') ? `${val} г.` : `${val}y`,
-        month: locale.startsWith('ru') ? `${val} мес.` : `${val}mo`,
-        day: locale.startsWith('ru') ? `${val} д.` : `${val}d`,
-        hour: locale.startsWith('ru') ? `${val} ч.` : `${val}h`,
-        minute: locale.startsWith('ru') ? `${val} мин` : `${val}m`,
-        second: locale.startsWith('ru') ? `${val} с` : `${val}s`
-      };
-      return fallbackMap[unit] || `${val} ${unit}`;
+      const label = i18nMap[unit] || unit;
+      return `${val} ${label}`;
     }
   };
 
@@ -704,13 +697,12 @@ function zmFormatDuration(rawSeconds) {
 
   let rem = Math.round(totalSec);
   const units = [
-    ['century', 3153600000],
     ['year', 31536000],
     ['month', 2592000],
     ['day', 86400],
     ['hour', 3600],
     ['minute', 60],
-    ['second', 1]
+    ['second', 1],
   ];
   const parts = [];
   for (const [unitName, unitSec] of units) {

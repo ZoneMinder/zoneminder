@@ -325,7 +325,6 @@ $SLANG = array(
     'ChooseLogSelection'    => 'Choose a log selection',
     'ChoosePreset'          => 'Choose Preset',
     'ClassIndexInUse'       => 'Index %1$s is already used by %2$s in this dataset',
-    'ClassNameInUse'        => '%1$s is already in that dataset',
     'ClassLabel'            => 'Label',
     'ClearLogs'             => 'Clear Logs',
     'CloneMonitor'          => 'Clone',
@@ -374,7 +373,6 @@ $SLANG = array(
     'Controllable'          => 'Controllable',
     'ControlType'           => 'Control Type',
     'CycleWatch'            => 'Cycle Watch',
-    'DatasetNameInUse'      => 'A dataset named %1$s already exists',
     'DefaultRate'           => 'Default Rate',
     'DefaultScale'          => 'Default Scale',
     'DefaultCodec'          => 'Default Method For Event View',
@@ -690,7 +688,6 @@ $SLANG = array(
     'PanRight'              => 'Pan Right',
     'PanTilt'               => 'Pan/Tilt',
     'ParentGroup'           => 'Parent Group',
-    'PasswordHasNull'       => 'The new password must not contain a null character.',
     'PasswordTooShort'      => 'The new password must have at least %d characters.',
     'PasswordsDifferent'    => 'The new and confirm passwords are different',
     'Password'              => 'Password',
@@ -1374,8 +1371,8 @@ Always: A zmc process will run and immediately connect and stay connected.~~~~
   'OPTIONS_RTSPSTREAMNAME' => array(
      'Help' => '
      If RTSPServer is enabled, this will be the endpoint it will be available at.
-     For example, if MIN_RTSP_PORT=20000 and RTSPStreamName
-     is set to "my_camera", access the stream at rtsp://ZM_HOST:20000/my_camera
+     For example, if this is monitor ID 6, MIN_RTSP_PORT=20000 and RTSPServerName
+     is set to "my_camera", access the stream at rtsp://ZM_HOST:20006/my_camera
      ',
     ),
   'OPTIONS_WHATTODISPLAY' => array(
@@ -1390,7 +1387,7 @@ Always: A zmc process will run and immediately connect and stay connected.~~~~
      ',
     ),
   'OPTIONS_WALL_CLOCK_TIMESTAMPS' => array(
-    'Help' => 'Applies to Passthrough recording only (Encode always uses server time). Controls where ZoneMinder gets the timing for each frame: from the camera\'s video stream itself or from the server\'s system clock.~~~~'
+    'Help' => 'Controls where ZoneMinder gets the timing for each frame when writing a video file: from the camera\'s video stream itself or from the server\'s system clock.~~~~'
             . '- Off (Default - recommended for most cameras): ZoneMinder uses the original timestamps (PTS/DTS) embedded in the stream by the camera. This ensures smooth playback with consistent frame intervals, avoids distortion from network delays, and properly supports B-frames.~~'
             . '- On: ZoneMinder ignores the camera\'s stream timestamps and assigns each frame the server\'s system clock time at the exact moment the packet arrives.~~~~'
             . 'When to enable this option:~~'
@@ -1398,7 +1395,7 @@ Always: A zmc process will run and immediately connect and stay connected.~~~~
             . '- The camera\'s internal clock drifts significantly (e.g., a 10-minute real-time recording plays back as 7 or 13 minutes).~~~~'
             . 'Important caveats when enabled:~~'
             . '- Over unstable networks (such as Wi-Fi or congested links), playback may appear slightly jittery because network packet delays are baked directly into frame timings.~~'
-            . '- Not recommended for streams containing B-frames, as presentation timestamps (PTS) are forced equal to decoding timestamps (DTS).'
+            . '- Not recommended for streams containing B-frames in Passthrough mode, as presentation timestamps (PTS) are forced equal to decoding timestamps (DTS).'
   ),
   'FUNCTION_ANALYSIS_ENABLED' => array(
     'Help' => '

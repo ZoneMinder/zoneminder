@@ -754,7 +754,7 @@ sub check_firmware {
   my %result = %{$latest_firmware{$model}};
   $result{current_version} = $self->getVersion();
   $result{update_available} = (defined($result{current_version})
-      and $result{current_version} lt $result{latest_version}) ? 1 : 0;
+      and $self->firmware_older($result{current_version}, $result{latest_version})) ? 1 : 0;
   return %result;
 }
 

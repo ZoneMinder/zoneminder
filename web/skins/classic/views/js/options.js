@@ -48,6 +48,15 @@ function getStorageModal(sid) {
       .done(function(data) {
         insertModalHtml('storageModal', data.html);
         $j('#storageModal').modal('show');
+        // The modal saves with a native submit, so a second click on Save while the
+        // first request loads posted it again and inserted a second row.
+        $j('#storageModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+        });
       })
       .fail(logAjaxFail);
 }
@@ -374,6 +383,88 @@ function initPage() {
       $form.find('input[name="action"]').val('deletemenuitems');
       $j('<input>', {type: 'hidden', name: 'deleteIds[]', value: id}).appendTo($form);
       $form.submit();
+    });
+  }
+
+  bindSkinCssSelector('#skin', '#css');
+  bindSkinCssSelector('#ZM_SKIN_DEFAULT', '#ZM_CSS_DEFAULT');
+}
+
+function bindSkinCssSelector(skinSelector, cssSelector) {
+  const $skinSelect = $j('select' + skinSelector);
+  const $skinGroup = $j(skinSelector + '_group');
+  const $cssSelect = $j('select' + cssSelector);
+  const $cssGroup = $j(cssSelector + '_group');
+
+  const hasSkin = $skinSelect.length > 0 || $skinGroup.length > 0;
+  const hasCss = $cssSelect.length > 0 || $cssGroup.length > 0;
+  if (!hasSkin || !hasCss) {
+    return;
+  }
+
+  const cssMap = $skinSelect.length ? $skinSelect.data('css-map') : $skinGroup.data('css-map');
+  if (!cssMap) {
+    return;
+  }
+
+  function pickNextCss(availableStyles, previousCss) {
+    if (availableStyles.includes(previousCss)) {
+      return previousCss;
+    }
+    if (availableStyles.includes('base')) {
+      return 'base';
+    }
+    return availableStyles.length > 0 ? availableStyles[0] : '';
+  }
+
+  function updateCssOptions(selectedSkin) {
+    const availableStyles = cssMap[selectedSkin] || [];
+
+    if ($cssSelect.length) {
+      const previousCss = $cssSelect.val();
+      const nextCss = pickNextCss(availableStyles, previousCss);
+      $cssSelect.empty();
+      availableStyles.forEach(function(style) {
+        $cssSelect.append($j('<option></option>').val(style).text(style));
+      });
+      if (nextCss) {
+        $cssSelect.val(nextCss);
+      }
+      applyChosen($cssSelect);
+      return;
+    }
+
+    if ($cssGroup.length) {
+      const previousCss = $cssGroup.find('input[type="radio"]:checked').val() || '';
+      const nextCss = pickNextCss(availableStyles, previousCss);
+      const isDisabled = String($cssGroup.data('disabled') || '') === '1';
+      const fieldName = cssSelector.replace(/^#/, '');
+
+      $cssGroup.empty();
+      availableStyles.forEach(function(style) {
+        const safeId = fieldName + '_' + style.replace(/[^a-zA-Z0-9]/g, '');
+        const $label = $j('<label>', {class: 'font-weight-bold form-control-sm'});
+        const $radio = $j('<input>', {
+          type: 'radio',
+          id: safeId,
+          name: 'newConfig[' + fieldName + ']',
+          value: style,
+          checked: style === nextCss,
+          disabled: isDisabled
+        });
+        $label.append($radio).append(document.createTextNode(' ' + style + '\n'));
+        $cssGroup.append($label);
+      });
+    }
+  }
+
+  if ($skinSelect.length) {
+    $skinSelect.on('change', function() {
+      updateCssOptions($skinSelect.val());
+    });
+  } else {
+    $skinGroup.on('change', 'input[type="radio"]', function() {
+      updateCssOptions($j(this).val());
     });
   }
 }

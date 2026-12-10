@@ -63,6 +63,11 @@ class Zone extends AppModel {
         'rule'       => 'maxCoords',
         'message'    => 'Zone Coords can have at most 255 points',
       ),
+      // The web editor refuses these too (includes/actions/zone.php).
+      'simple' => array(
+        'rule'       => 'simplePolygon',
+        'message'    => 'Zone Coords must not have edges that cross',
+      ),
     ),
     'Name' => array(
        'required' => array(
@@ -97,6 +102,45 @@ class Zone extends AppModel {
     }
     $number = '-?\d+(?:\.\d+)?';
     return (bool)preg_match('/^\s*'.$number.','.$number.'(?:\s+'.$number.','.$number.'){2,}\s*$/', $value);
+  }
+
+  // True unless two edges of the polygon intersect, tested as the web editor does.
+  public function simplePolygon($check) {
+    $value = reset($check);
+    if (!is_string($value) or !$this->validCoords(array($value))
+        or preg_match_all('/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/', $value, $m, PREG_SET_ORDER) < 3) {
+      return true;
+    }
+    $n = count($m);
+    $orientation = function($p, $q, $r) {
+      return ($q[1] - $p[1]) * ($r[2] - $p[2]) - ($q[2] - $p[2]) * ($r[1] - $p[1]);
+    };
+    $within = function($p, $q, $r) {
+      return min($p[1], $q[1]) <= $r[1] && $r[1] <= max($p[1], $q[1])
+        && min($p[2], $q[2]) <= $r[2] && $r[2] <= max($p[2], $q[2]);
+    };
+    $edges = array();
+    for ($j = 0, $i = $n - 1; $j < $n; $i = $j++) {
+      $edges[] = array($m[$i], $m[$j]);
+    }
+    for ($i = 0; $i <= $n - 2; $i++) {
+      for ($j = $i + 2; $j < $n + min(0, $i - 1); $j++) {
+        list($a, $b) = $edges[$i];
+        list($c, $d) = $edges[$j];
+        $d1 = $orientation($c, $d, $a);
+        $d2 = $orientation($c, $d, $b);
+        $d3 = $orientation($a, $b, $c);
+        $d4 = $orientation($a, $b, $d);
+        if ((($d1 > 0 && $d2 < 0) || ($d1 < 0 && $d2 > 0)) && (($d3 > 0 && $d4 < 0) || ($d3 < 0 && $d4 > 0))) {
+          return false;
+        }
+        if (($d1 == 0 && $within($c, $d, $a)) || ($d2 == 0 && $within($c, $d, $b))
+            || ($d3 == 0 && $within($a, $b, $c)) || ($d4 == 0 && $within($a, $b, $d))) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   public function maxCoords($check) {

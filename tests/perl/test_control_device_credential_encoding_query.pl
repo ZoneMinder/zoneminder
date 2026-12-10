@@ -75,7 +75,6 @@ sub url_for {
 sub creds {
   my ($url) = @_;
   my %p = URI->new($url)->query_form;
-  return "$p{user}$p{usr}|$p{pwd}" if 0;
   return join('|', map { defined $p{$_} ? $p{$_} : '' } qw(user usr pwd));
 }
 

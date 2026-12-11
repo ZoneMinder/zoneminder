@@ -429,8 +429,6 @@ function buildColumns() {
   return cols;
 }
 
-
-
 function getSelectedEventIds() {
   if (!eventsTable) return [];
   return eventsTable.getSelectedData()

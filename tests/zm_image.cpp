@@ -908,7 +908,7 @@ TEST_CASE("Image::MaskPrivacy matches a per-pixel reference", "[image][privacy]"
     if (f.format == AV_PIX_FMT_RGBA) {
       std::memcpy(f.fill.data(), &colour, sizeof(colour));
     }
-    unsigned int bpp, order;
+    unsigned int bpp = 0, order = 0;
     REQUIRE(zm_colours_from_pixformat(f.format, bpp, order));
     REQUIRE(bpp == f.bytes_per_pixel);
     for (const auto &[w, h] : {std::pair{1, 1}, std::pair{1, 5}, std::pair{7, 4},

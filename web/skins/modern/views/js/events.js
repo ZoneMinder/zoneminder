@@ -14,7 +14,6 @@ window.i18n = Object.assign(window.i18n || {}, CFG.i18n || {});
 
 let eventsTable = null;
 let quickSearchVal = '';
-const baseColWidths = new Map();
 
 const SERVER_UTC_OFFSET = Number(CFG.serverUtcOffset) || 0;
 let isProgrammaticFilterReset = false;
@@ -431,60 +430,6 @@ function buildColumns() {
 }
 
 
-function fitTableToContainer() {
-  if (!eventsTable || !eventsTable.element) return;
-  const holderEl = eventsTable.element.querySelector('.tabulator-tableholder');
-  if (!holderEl) return;
-
-  const availWidth = holderEl.clientWidth;
-  if (!availWidth) return;
-
-  const visibleCols = eventsTable.getColumns().filter((col) => col.isVisible());
-  if (!visibleCols.length) return;
-
-  let totalWidth = 0;
-  visibleCols.forEach((col) => {
-    const field = col.getField() || col.getDefinition().title || '';
-    if (!baseColWidths.has(field)) {
-      const maxW = Number(col.getDefinition().maxWidth) || Infinity;
-      const initW = Math.min(col.getWidth(), maxW);
-      baseColWidths.set(field, initW);
-      if (col.getWidth() > maxW) col.setWidth(initW);
-    }
-    totalWidth += baseColWidths.get(field);
-  });
-
-  if (totalWidth >= availWidth) return;
-
-  const flexCols = visibleCols.filter((col) => {
-    const def = col.getDefinition();
-    return ['Name', 'Cause', 'Tags'].includes(def.field);
-  });
-  if (!flexCols.length) return;
-
-  let remaining = availWidth - totalWidth;
-  let adjustable = flexCols.slice();
-  while (remaining > 0 && adjustable.length > 0) {
-    const share = Math.floor(remaining / adjustable.length);
-    if (share <= 0) break;
-    const nextAdjustable = [];
-    adjustable.forEach((col) => {
-      const def = col.getDefinition();
-      const maxW = Number(def.maxWidth) || Infinity;
-      const curW = col.getWidth();
-      const allowed = Math.max(0, maxW - curW);
-      const add = Math.min(share, allowed);
-      if (add > 0) {
-        col.setWidth(curW + add);
-        remaining -= add;
-      }
-      if (curW + add < maxW) {
-        nextAdjustable.push(col);
-      }
-    });
-    adjustable = nextAdjustable;
-  }
-}
 
 function getSelectedEventIds() {
   if (!eventsTable) return [];
@@ -791,7 +736,6 @@ function initEventsTable() {
   });
 
   eventsTable.on('dataProcessed', () => {
-    baseColWidths.clear();
     updateBulkActions(eventsTable.getSelectedData());
   });
 
@@ -953,27 +897,8 @@ function bindEventsHandlers() {
     }
   });
 
-  const tableEl = document.getElementById('eventsTable');
-  if (tableEl && window.ResizeObserver) {
-    let lastWidth = 0;
-    let rafId = null;
-    new ResizeObserver(([entry]) => {
-      const width = Math.round(entry.contentRect.width);
-      if (!width || width === lastWidth) return;
-      lastWidth = width;
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(fitTableToContainer);
-    }).observe(tableEl);
-  }
-
-  const mainSidebar = document.getElementById('sidebarMain');
-  if (mainSidebar) {
-    mainSidebar.addEventListener('transitionend', (evt) => {
-      if (evt.propertyName === 'width' && eventsTable) {
-        eventsTable.redraw();
-        fitTableToContainer();
-      }
-    });
+  if (typeof window.zmBindTabulatorResize === 'function') {
+    window.zmBindTabulatorResize(eventsTable);
   }
 }
 

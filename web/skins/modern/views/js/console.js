@@ -166,8 +166,8 @@ function initTable() {
       {field: "sequence", visible: false, sorter: "number"},
       {rowHandle: true, formatter: () => `<span class="material-icons zm-row-handle text-secondary">drag_indicator</span>`, headerSort: false, width: 34, hozAlign: "center"},
       {formatter: "rowSelection", titleFormatter: "rowSelection", hozAlign: "center", headerSort: false, width: 36},
-      {title: "ID", field: "id", minWidth: 50, maxWidth: 150, visible: CFG.showId !== false, hozAlign: "center", formatter: (cell) => `<span class="text-secondary font-monospace">#${cell.getValue()}</span>`},
-      {title: i18n.colMonitor, field: "name", minWidth: SHOW_THUMBS ? THUMB_WIDTH + 180 : 220, maxWidth: SHOW_THUMBS ? THUMB_WIDTH + 340 : 400, formatter: (cell) => {
+      {title: "ID", field: "id", visible: CFG.showId !== false, hozAlign: "center", formatter: (cell) => `<span class="text-secondary font-monospace">#${cell.getValue()}</span>`},
+      {title: i18n.colMonitor, field: "name", cssClass: "zm-col-wrap", widthGrow: 2, minWidth: SHOW_THUMBS ? THUMB_WIDTH + 180 : 220, formatter: (cell) => {
         const row = cell.getRow().getData();
         const media = MEDIA_MAP[row.id];
         let thumb = "";
@@ -199,13 +199,13 @@ function initTable() {
           : "";
         return `<div class="d-flex align-items-center gap-2 zm-monitor-cell">${thumb}<div class="min-w-0 zm-monitor-meta"><a href="?view=watch&mid=${row.id}" class="fw-semibold text-decoration-none text-reset d-block zm-monitor-title">${idTag}${escapeHTML(row.name)}</a><div class="text-secondary small font-monospace">${escapeHTML(row.group)} · ${escapeHTML(row.server)}</div>${hostRow}</div></div>`;
       }},
-      {title: i18n.colProcesses, field: "zmc", formatter: (cell) => {
+      {title: i18n.colProcesses, field: "zmc", cssClass: "zm-col-nowrap", formatter: (cell) => {
         const row = cell.getRow().getData();
         const clsZmc = row.zmc === "ok" ? "text-bg-success" : (row.zmc === "err" ? "text-bg-danger" : "text-bg-secondary");
         const clsZma = row.zma === "ok" ? "text-bg-success" : "text-bg-secondary";
         return `<div class="d-flex gap-1" title="${escapeHTML(row.statusReason)}"><span class="badge ${clsZmc} font-monospace">zmc:${row.zmc.toUpperCase()}</span><span class="badge ${clsZma} font-monospace">zma:${row.zma.toUpperCase()}</span></div>`;
       }},
-      {title: i18n.colFunction, field: "mode", minWidth: 150, headerSort: false, formatter: (cell) => {
+      {title: i18n.colFunction, field: "mode", cssClass: "zm-col-wrap", widthGrow: 1, minWidth: 175, headerSort: false, formatter: (cell) => {
         const row = cell.getRow().getData();
         const opts = Object.entries(MODE_PRESETS).map(([key, cfg]) => `<option value="${key}" ${row.mode === key ? "selected" : ""}>${cfg.label}</option>`).join("");
         const firstLine = row.onvifListener
@@ -216,13 +216,13 @@ function initTable() {
         return `<select class="form-select form-select-sm zm-row-mode" data-id="${row.id}" title="${escapeHTML(currentLabel)}" ${disabledAttr}>${opts}</select>`
           + `<div class="text-secondary small font-monospace mt-1" style="line-height:1.25;">${firstLine}<br>${secondLine}</div>`;
       }},
-      {title: i18n.colStream, field: "fps", formatter: (cell) => {
+      {title: i18n.colStream, field: "fps", cssClass: "zm-col-nowrap", formatter: (cell) => {
         const row = cell.getRow().getData();
         return `<div class="font-monospace small">${row.fps.toFixed(1)} fps · <span class="text-secondary">${row.bitrate}</span></div><div class="text-secondary small font-monospace">${row.res} · ${row.proto}</div>`;
       }},
       {
         title: i18n.colStorage,
-        field: "storage",
+        field: "storage", cssClass: "zm-col-nowrap",
         formatter: (cell) => {
           const row = cell.getRow().getData();
           const storageName = String(cell.getValue() || "").trim();
@@ -247,7 +247,7 @@ function initTable() {
           storageSelectEl.dispatchEvent(new Event("change", {bubbles: true}));
         }
       },
-      {title: i18n.colEvents, field: "ev1h", minWidth: 230, formatter: (cell) => {
+      {title: i18n.colEvents, field: "ev1h", cssClass: "zm-col-nowrap", formatter: (cell) => {
         const row = cell.getRow().getData();
         const p1 = formatEventLink(row.id, row.ev1h, row.disk1h, i18n.period1h, {attr: "StartDateTime", op: ">=", val: "-1 hour"}, row.ev1h >= 10);
         const p24 = formatEventLink(row.id, row.ev24h, row.disk24h, i18n.period24h, {attr: "StartDateTime", op: ">=", val: "-1 day"});
@@ -258,7 +258,7 @@ function initTable() {
         const total = formatEventLink(row.id, 0, row.diskTotal, i18n.total, null, false, "zm-ev-total", `${i18n.total}: <b>${row.diskTotal}</b>`);
         return `<div class="d-flex gap-1 mb-1">${p1}${p24}</div><div class="d-flex gap-1 mb-1">${p7}${arch}</div><div>${total}</div>`;
       }},
-      {title: i18n.colActions, field: "zm-col-actions", hozAlign: "center", headerSort: false, formatter: (cell) => {
+      {title: i18n.colActions, field: "zm-col-actions", cssClass: "zm-col-nowrap", hozAlign: "center", headerSort: false, formatter: (cell) => {
         const id = cell.getRow().getData().id;
         return `
           <div class="d-flex gap-1 zm-row-actions">
@@ -1074,62 +1074,57 @@ function initPage() {
   setupHoverPreview();
   renderTokens();
 
-  const baseColWidths = new Map();
-  let lastWidth = 0;
-  let rafId = null;
-
-  function fitTableToContainer() {
-    const holder = table?.element?.querySelector(".tabulator-tableholder");
-    if (!holder) return;
+  function distributeRemainingWidth() {
+    if (!table || !table.element) return;
+    const holder = table.element.querySelector(".tabulator-tableholder");
+    if (!holder || !holder.clientWidth) return;
 
     const visibleCols = table.getColumns().filter((c) => c.isVisible());
-    if (!visibleCols.length) return;
+    const flexCols = [];
+    let fixedSum = 0;
 
-    const header = table?.element?.querySelector(".tabulator-header");
-    if (!header || getComputedStyle(header).display === "none") return;
-
-    let totalBase = 0;
-    const freeCols = [];
-
-    for (const c of visibleCols) {
-      let base = baseColWidths.get(c);
-      if (base === undefined) {
-        base = c.getWidth();
-        baseColWidths.set(c, base);
+    visibleCols.forEach((c) => {
+      const def = c.getDefinition();
+      const classes = String(def.cssClass || "").split(/\s+/);
+      if (classes.includes("zm-col-wrap")) {
+        flexCols.push(c);
+      } else {
+        fixedSum += c.getWidth();
       }
-      totalBase += base;
+    });
 
-      const {width, maxWidth} = c.getDefinition();
-      if (!width && !maxWidth) freeCols.push(c);
+    if (!flexCols.length) return;
+
+    const avail = holder.clientWidth - fixedSum;
+    const minSum = flexCols.reduce((sum, c) => sum + (Number(c.getDefinition().minWidth) || 120), 0);
+
+    if (avail <= minSum) {
+      flexCols.forEach((c) => {
+        const minW = Number(c.getDefinition().minWidth) || 120;
+        if (c.getWidth() !== minW) c.setWidth(minW);
+      });
+      return;
     }
 
-    const extra = Math.max(0, holder.clientWidth - totalBase);
-    const share = freeCols.length ? Math.floor(extra / freeCols.length) : 0;
-    let remainder = extra - share * freeCols.length;
+    const extra = avail - minSum;
+    const totalGrow = flexCols.reduce((sum, c) => sum + (Number(c.getDefinition().widthGrow) || 1), 0);
+    let distributed = 0;
 
-    table.blockRedraw();
-    try {
-      for (const c of visibleCols) {
-        let targetWidth = baseColWidths.get(c);
-        if (extra > 0 && freeCols.includes(c)) {
-          targetWidth += share + (remainder-- > 0 ? 1 : 0);
-        }
-        if (c.getWidth() !== targetWidth) c.setWidth(targetWidth);
-      }
-    } finally {
-      table.restoreRedraw();
-    }
+    flexCols.forEach((c, idx) => {
+      const def = c.getDefinition();
+      const minW = Number(def.minWidth) || 120;
+      const grow = Number(def.widthGrow) || 1;
+      const add = idx === flexCols.length - 1
+        ? extra - distributed
+        : Math.round((extra * grow) / totalGrow);
+      distributed += add;
+      const targetW = minW + add;
+      if (c.getWidth() !== targetW) c.setWidth(targetW);
+    });
   }
 
-  const tableEl = document.getElementById("monitorsTable");
-  if (tableEl && window.ResizeObserver) {
-    new ResizeObserver(([entry]) => {
-      const width = Math.round(entry.contentRect.width);
-      if (!width || width === lastWidth) return;
-      lastWidth = width;
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(fitTableToContainer);
-    }).observe(tableEl);
+  if (typeof window.zmBindTabulatorResize === "function") {
+    window.zmBindTabulatorResize(table, distributeRemainingWidth);
   }
 
   table.on("tableBuilt", () => {
@@ -1145,8 +1140,7 @@ function initPage() {
   });
 
   table.on("dataProcessed", () => {
-    baseColWidths.clear();
-    requestAnimationFrame(fitTableToContainer);
+    requestAnimationFrame(distributeRemainingWidth);
   });
 }
 

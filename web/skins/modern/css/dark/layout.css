@@ -2816,3 +2816,28 @@ body.sticky .zm-table-card {
 .tabulator .tabulator-header .tabulator-col[aria-sort="descending"] .tabulator-col-title {
   color: var(--zm-text) !important;
 }
+
+/* Reusable Tabulator column sizing classes (used via column cssClass) */
+.tabulator .tabulator-cell.zm-col-wrap {
+  white-space: normal;
+}
+
+.tabulator .tabulator-cell.zm-col-nowrap,
+.tabulator .tabulator-cell.zm-col-nowrap .d-flex,
+.tabulator .tabulator-cell.zm-col-nowrap .badge,
+.tabulator .tabulator-cell.zm-col-nowrap .btn,
+.tabulator .zm-storage-filter-btn {
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+
+/* Hide transient horizontal scrollbar during table column width recalculation */
+.tabulator .tabulator-tableholder.zm-resizing-hide-scroll {
+  overflow-x: hidden !important;
+}
+
+/* Match scrollbar corner with dark/light theme background */
+.tabulator .tabulator-tableholder::-webkit-scrollbar-corner,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

@@ -723,3 +723,80 @@ function initPageGlobalModern() {
 }
 
 document.addEventListener('DOMContentLoaded', initPageGlobalModern);
+
+const zmScrollRestoreTimers = new WeakMap();
+
+function zmSuppressScrollbarDuringResize(tabulatorInstance, delayMs = 180) {
+  const holder = tabulatorInstance?.element?.querySelector('.tabulator-tableholder');
+  if (!holder) return;
+  if (!holder.classList.contains('zm-resizing-hide-scroll') && holder.dataset.hadScrollbar === '1') {
+    return;
+  }
+  holder.classList.add('zm-resizing-hide-scroll');
+  const prevTimer = zmScrollRestoreTimers.get(holder);
+  if (prevTimer) clearTimeout(prevTimer);
+  const nextTimer = setTimeout(() => {
+    requestAnimationFrame(() => {
+      holder.classList.remove('zm-resizing-hide-scroll');
+      holder.dataset.hadScrollbar = holder.scrollWidth > holder.clientWidth + 1 ? '1' : '0';
+      zmScrollRestoreTimers.delete(holder);
+    });
+  }, delayMs);
+  zmScrollRestoreTimers.set(holder, nextTimer);
+}
+
+function zmBindTabulatorResize(tabulatorInstance, onResize = null) {
+  const tableEl = tabulatorInstance?.element;
+  if (!tableEl) return;
+
+  const syncScrollbarState = () => {
+    const holder = tableEl.querySelector('.tabulator-tableholder');
+    if (holder && !holder.classList.contains('zm-resizing-hide-scroll')) {
+      holder.dataset.hadScrollbar = holder.scrollWidth > holder.clientWidth + 1 ? '1' : '0';
+    }
+  };
+
+  const applyResize = typeof onResize === 'function'
+    ? () => onResize(tabulatorInstance)
+    : () => tabulatorInstance.redraw();
+
+  tabulatorInstance.on('renderComplete', syncScrollbarState);
+
+  if (window.ResizeObserver) {
+    let lastWidth = 0;
+    let rafId = null;
+    new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (!width || width === lastWidth) return;
+      const isShrinking = lastWidth > 0 && width < lastWidth;
+      lastWidth = width;
+      if (isShrinking) zmSuppressScrollbarDuringResize(tabulatorInstance);
+      if (typeof onResize === 'function') applyResize();
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        if (isShrinking) zmSuppressScrollbarDuringResize(tabulatorInstance);
+        applyResize();
+        syncScrollbarState();
+      });
+    }).observe(tableEl);
+  }
+
+  const mainSidebar = document.getElementById('sidebarMain');
+  if (mainSidebar) {
+    mainSidebar.addEventListener('transitionstart', (evt) => {
+      if (evt.propertyName === 'width') {
+        zmSuppressScrollbarDuringResize(tabulatorInstance);
+      }
+    });
+    mainSidebar.addEventListener('transitionend', (evt) => {
+      if (evt.propertyName === 'width') {
+        zmSuppressScrollbarDuringResize(tabulatorInstance);
+        applyResize();
+        syncScrollbarState();
+      }
+    });
+  }
+}
+
+window.zmSuppressScrollbarDuringResize = zmSuppressScrollbarDuringResize;
+window.zmBindTabulatorResize = zmBindTabulatorResize;

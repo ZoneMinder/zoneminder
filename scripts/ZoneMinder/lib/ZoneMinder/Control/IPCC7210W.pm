@@ -48,6 +48,23 @@ use constant HTTP_TIMEOUT => 10;
 
 use Time::HiRes qw( usleep );
 
+use URI::Escape qw( uri_escape_utf8 );
+
+# Encode the credential values of a "user=xxx&pwd=yyy" ControlDevice for the query
+# string, leaving %XX sequences alone because existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
+sub controlDeviceQuery {
+  my $self = shift;
+  my $device = $self->{Monitor}->{ControlDevice} // '';
+  $device =~ s{(^|&)(user|usr|pwd)=((?:(?!&[A-Za-z0-9_.-]+=).)*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+  return $device;
+}
+
 sub open
 {
     my $self = shift;
@@ -86,8 +103,9 @@ sub sendCmd
     printMsg( $cmd, "Tx" );
 
     #print( "http://$address/$cmd\n" );
-    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->{Monitor}->{ControlDevice} );
-	  Info( urlForLog("http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->{Monitor}->{ControlDevice}) );
+    my $url = "http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->controlDeviceQuery();
+    my $req = HTTP::Request->new( GET=>$url );
+    Info( urlForLog($url) );
     my $res = $self->{ua}->request($req);
 
     if ( $res->is_success )

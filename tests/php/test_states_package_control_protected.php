@@ -77,12 +77,13 @@ check(preg_match('/function\s+change\s*\(/', $src) === 1, 'change() is defined')
 check(strpos($src, '$this->packageControl(') !== false,
   'change() still calls $this->packageControl()');
 
-// And change() gates on System=Edit before that call (object or array $user form).
+// And change() gates on System=Edit before that call ($user->canEdit('System'),
+// or the older object or array $user form).
 $changeStart = strpos($src, 'function change');
 $changeBody = substr($src, $changeStart);
 $callPos = strpos($changeBody, '$this->packageControl(');
 $beforeCall = substr($changeBody, 0, $callPos);
-check(preg_match("/(System\(\)|\['System'\]|\[\"System\"\])\s*==\s*'Edit'/", $beforeCall) === 1,
+check(preg_match("/(System\(\)|\['System'\]|\[\"System\"\])\s*==\s*'Edit'|canEdit\(\s*'System'\s*\)/", $beforeCall) === 1,
   'change() checks System == Edit before calling packageControl()');
 
 echo "1..$checks\n";

@@ -2841,3 +2841,43 @@ body.sticky .zm-table-card {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* Events table: Cause edit button, end time, recording badge, and quick tag button */
+.tabulator .zm-ev-cause-wrap {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tabulator .zm-ev-note-edit-btn {
+  opacity: 0.55;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.tabulator .tabulator-row:hover .zm-ev-note-edit-btn,
+.tabulator .zm-ev-note-edit-btn:focus {
+  opacity: 1;
+  color: var(--zm-accent) !important;
+}
+
+.tabulator .zm-ev-note-edit-btn .material-icons {
+  font-size: 14px;
+}
+
+.tabulator .zm-ev-recording-badge {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.tabulator .zm-tag-quick-btn {
+  cursor: pointer;
+  line-height: 1.1;
+}
+
+.tabulator .zm-tag-quick-btn:hover {
+  border-color: var(--zm-accent) !important;
+  color: var(--zm-accent) !important;
+}

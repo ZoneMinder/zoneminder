@@ -198,20 +198,52 @@ function formatEventRow(rowData, filterQueryStr) {
   const eventId = Number(rowData.Id);
   const hrefEvent = `?view=event&eid=${eventId}${filterQueryStr}`;
 
-  let startFormatted = String(rowData.StartDateTime || '');
-  if (CFG.dateTimeFormat && window.DateTime && startFormatted) {
-    startFormatted = DateTime.fromSQL(startFormatted).toFormat(CFG.dateTimeFormat);
+  const rawStart = String(rowData.StartDateTime || '');
+  const rawEnd = String(rowData.EndDateTime || '');
+  let startFormatted = rawStart;
+  let endHtml = '';
+
+  if (rawStart && window.DateTime) {
+    const startDt = DateTime.fromSQL(rawStart);
+    if (startDt.isValid && CFG.dateTimeFormat) {
+      startFormatted = startDt.toFormat(CFG.dateTimeFormat);
+    }
+    if (rawEnd) {
+      const endDt = DateTime.fromSQL(rawEnd);
+      if (endDt.isValid) {
+        const sameDay = startDt.isValid && startDt.hasSame(endDt, 'day');
+        const endStr = sameDay
+          ? endDt.toFormat('HH:mm:ss')
+          : (CFG.dateTimeFormat ? endDt.toFormat(CFG.dateTimeFormat) : rawEnd);
+        endHtml = `<span class="zm-ev-sub zm-ev-end-time" title="${escapeHTML(rawEnd)}">&rarr; ${escapeHTML(endStr)}</span>`;
+      } else {
+        endHtml = `<span class="zm-ev-sub zm-ev-end-time">&rarr; ${escapeHTML(rawEnd)}</span>`;
+      }
+    } else {
+      endHtml = `<span class="badge text-bg-danger zm-ev-recording-badge">${escapeHTML(i18n.recording || 'Recording')}</span>`;
+    }
+  } else if (rawEnd) {
+    endHtml = `<span class="zm-ev-sub zm-ev-end-time">&rarr; ${escapeHTML(rawEnd)}</span>`;
+  } else if (rawStart) {
+    endHtml = `<span class="badge text-bg-danger zm-ev-recording-badge">${escapeHTML(i18n.recording || 'Recording')}</span>`;
   }
+
+  const baseCauseHtml = zmFormatEventCauseHtml(rowData.Cause, rowData.Notes, eventId, {cause: i18n.colCause, notes: i18n.colNotes});
+  const editNotesBtn = CAN_EDIT
+    ? `<button type="button" class="btn btn-link btn-sm p-0 text-secondary zm-ev-note-edit-btn" data-eid="${eventId}" title="${escapeHTML(i18n.edit || i18n.colNotes || 'Edit')}"><i class="material-icons">edit</i></button>`
+    : '';
+  const causeWrappedHtml = `<div class="zm-ev-cause-wrap"><div class="flex-grow-1 min-w-0">${baseCauseHtml}</div>${editNotesBtn}</div>`;
 
   return Object.assign({}, rowData, {
     rawId: eventId,
     isArchived: Boolean(rowData.Archived) && String(rowData.Archived) !== '0' && rowData.Archived !== 'No' && (!i18n.no || rowData.Archived !== i18n.no),
+    isEmailed: Boolean(rowData.Emailed) && String(rowData.Emailed) !== '0' && rowData.Emailed !== 'No' && (!i18n.no || rowData.Emailed !== i18n.no),
     ThumbnailHtml: (SHOW_THUMBS && CAN_VIEW_STREAM && rowData.imgHtml)
       ? `<a href="${hrefEvent}&page=1" class="zm-ev-thumb">${rowData.imgHtml}</a>`
       : '',
     EventInfo: `<div class="zm-ev-stack"><a href="${hrefEvent}" class="zm-ev-title">${escapeHTML(rowData.Name || '')}</a><span class="zm-ev-sub">#${eventId}</span><span class="zm-ev-sub">${Number(rowData.MonitorId) > 0 ? `<a href="?view=watch&mid=${Number(rowData.MonitorId)}" class="zm-ev-monitor-link" title="${escapeHTML(i18n.watch || i18n.view || 'Watch')}"><i class="material-icons">videocam</i><span>${escapeHTML(rowData.Monitor || '')}</span></a>` : escapeHTML(rowData.Monitor || '')}</span></div>`,
-    CauseInfo: zmFormatEventCauseHtml(rowData.Cause, rowData.Notes, eventId, {cause: i18n.colCause, notes: i18n.colNotes}),
-    TimeInfo: `<div class="zm-ev-stack"><span class="zm-ev-main">${escapeHTML(startFormatted)}</span><span class="zm-ev-sub zm-ev-icon-line" title="${escapeHTML(String(rowData.Length || ''))}s"><i class="material-icons">schedule</i> ${escapeHTML(typeof window.zmFormatDuration === 'function' ? window.zmFormatDuration(rowData.Length) : String(rowData.Length || ''))}</span></div>`,
+    CauseInfo: causeWrappedHtml,
+    TimeInfo: `<div class="zm-ev-stack"><span class="zm-ev-main">${escapeHTML(startFormatted)}</span>${endHtml}<span class="zm-ev-sub zm-ev-icon-line" title="${escapeHTML(String(rowData.Length || ''))}s"><i class="material-icons">schedule</i> ${escapeHTML(typeof window.zmFormatDuration === 'function' ? window.zmFormatDuration(rowData.Length) : String(rowData.Length || ''))}</span></div>`,
     StatsInfo: zmFormatEventStatsHtml(rowData, {frames: i18n.colFrames, alarm: i18n.colAlarm, score: i18n.colScore}),
   });
 }
@@ -300,27 +332,27 @@ function buildColumns() {
         title: i18n.colEvent,
         field: 'Name',
         minWidth: 165,
-        widthGrow: 2,
+        widthGrow: 1.6,
         formatter: (cell) => cell.getRow().getData().EventInfo
       },
       {
         title: `${i18n.colCause} / ${i18n.colNotes}`,
         field: 'Cause',
         minWidth: 185,
-        widthGrow: 3,
+        widthGrow: 2,
         formatter: (cell) => cell.getRow().getData().CauseInfo
       },
       {
         title: `${i18n.colTime} / ${i18n.colDuration}`,
         field: 'StartDateTime',
-        minWidth: 165,
-        widthGrow: 1,
+        minWidth: 170,
+        widthGrow: 1.1,
         formatter: (cell) => cell.getRow().getData().TimeInfo
       },
       {
         title: i18n.colFrames,
         field: 'Frames',
-        width: 125,
+        width: 120,
         widthShrink: 0,
         widthGrow: 0,
         formatter: (cell) => cell.getRow().getData().StatsInfo
@@ -328,17 +360,30 @@ function buildColumns() {
       {
         title: i18n.colTags,
         field: 'Tags',
-        minWidth: 110,
-        widthGrow: 1,
+        cssClass: 'zm-col-nowrap',
+        minWidth: 105,
+        widthGrow: 0.7,
         formatter: (cell) => {
+          const rowData = cell.getRow().getData();
           const rawTags = String(cell.getValue() || '').trim();
-          if (!rawTags) return '';
-          const tagBadges = rawTags.split(',').map((rawTag) => rawTag.trim()).filter(Boolean).map((tagName) => {
-            return `<button type="button" class="badge text-bg-secondary border-0 zm-tag-filter-btn" data-tag-name="${escapeHTML(tagName)}">${escapeHTML(tagName)}</button>`;
-          });
-          return `<div class="d-flex flex-wrap gap-1">${tagBadges.join('')}</div>`;
+          const tagBadges = rawTags
+            ? rawTags.split(',').map((rawTag) => rawTag.trim()).filter(Boolean).map((tagName) => {
+              return `<button type="button" class="badge text-bg-secondary border-0 zm-tag-filter-btn" data-tag-name="${escapeHTML(tagName)}">${escapeHTML(tagName)}</button>`;
+            })
+            : [];
+          const addBtn = CAN_EDIT
+            ? `<button type="button" class="badge border border-secondary text-secondary bg-transparent zm-tag-quick-btn" data-eid="${Number(rowData.Id)}" title="${escapeHTML(i18n.addTag || 'Add tag')}">+</button>`
+            : '';
+          return `<div class="d-flex flex-wrap align-items-center gap-1">${tagBadges.join('')}${addBtn}</div>`;
         },
         cellClick: (event) => {
+          const addBtn = event.target.closest('.zm-tag-quick-btn');
+          if (addBtn) {
+            event.stopPropagation();
+            openEventTagModal(Number(addBtn.dataset.eid));
+            return;
+          }
+
           const btnEl = event.target.closest('.zm-tag-filter-btn');
           if (!btnEl) return;
           event.stopPropagation();
@@ -422,6 +467,31 @@ function buildColumns() {
 
           archSelectEl.value = '1';
           archSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      },
+      {
+        title: i18n.emailed || 'Emailed',
+        field: 'Emailed',
+        hozAlign: 'center',
+        width: 100,
+        widthShrink: 0,
+        widthGrow: 0,
+        formatter: (cell) => {
+          const isEmailed = cell.getRow().getData().isEmailed;
+          return isEmailed
+            ? `<button type="button" class="badge text-bg-info border-0 zm-emailed-filter-btn">${escapeHTML(i18n.yes || 'Yes')}</button>`
+            : `<span class="text-secondary small">${escapeHTML(i18n.no || 'No')}</span>`;
+        },
+        cellClick: (event) => {
+          const btnEl = event.target.closest('.zm-emailed-filter-btn');
+          if (!btnEl) return;
+          event.stopPropagation();
+
+          const emailSelectEl = document.getElementById('fEmailed');
+          if (!emailSelectEl) return;
+
+          emailSelectEl.value = '1';
+          emailSelectEl.dispatchEvent(new Event('change', {bubbles: true}));
         }
       }
   );
@@ -745,6 +815,13 @@ function initEventsTable() {
         openObjDetectModal(linkEl.dataset.eid);
       });
     });
+    tableEl.querySelectorAll('.zm-ev-note-edit-btn').forEach((btnEl) => {
+      btnEl.addEventListener('click', (evt) => {
+        evt.preventDefault();
+        evt.stopPropagation();
+        openEventDetailModal(Number(btnEl.dataset.eid));
+      });
+    });
     if (typeof initThumbAnimation === 'function') {
       initThumbAnimation();
     }
@@ -922,6 +999,165 @@ function initPage() {
   renderFilterTokens();
   initEventsTable();
   bindEventsHandlers();
+}
+
+function openEventDetailModal(eid) {
+  if (!eid) return;
+  $j.getJSON(`${thisUrl}?request=modal&modal=eventdetail&eid=${encodeURIComponent(eid)}`)
+      .done((data) => {
+        if (!data || !data.html) return;
+        insertModalHtml('eventDetailModal', data.html);
+        const modalEl = document.getElementById('eventDetailModal');
+        if (!modalEl) return;
+
+        modalEl.querySelectorAll('[data-dismiss="modal"]').forEach((btn) => {
+          btn.setAttribute('data-bs-dismiss', 'modal');
+          if (btn.classList.contains('close')) {
+            btn.className = 'btn-close';
+            btn.innerHTML = '';
+          }
+        });
+        modalEl.querySelectorAll('input[type="text"], textarea').forEach((el) => {
+          el.classList.add('form-control', 'form-control-sm');
+        });
+        const tbl = modalEl.querySelector('table');
+        if (tbl) tbl.classList.add('table', 'table-borderless', 'mb-0');
+
+        const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        bsModal.show();
+        const saveBtn = document.getElementById('eventDetailSaveBtn');
+        if (saveBtn) {
+          saveBtn.addEventListener('click', (evt) => {
+            evt.preventDefault();
+            const formEl = modalEl.querySelector('form');
+            if (!formEl) return;
+            $j.post(thisUrl, $j(formEl).serialize())
+                .done(() => {
+                  bsModal.hide();
+                  if (eventsTable) eventsTable.replaceData();
+                })
+                .fail((jqxhr) => {
+                  if (typeof logAjaxFail === 'function') logAjaxFail(jqxhr);
+                });
+          });
+        }
+      })
+      .fail((jqxhr) => {
+        if (typeof logAjaxFail === 'function') logAjaxFail(jqxhr);
+      });
+}
+
+function openEventTagModal(eid) {
+  if (!eid) return;
+  const modalId = 'zmQuickTagModal';
+  document.getElementById(modalId)?.remove();
+
+  const modalHtml = `
+    <div class="modal fade" id="${modalId}" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header py-2">
+            <h6 class="modal-title">${escapeHTML(i18n.colTags || 'Tags')} #${Number(eid)}</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-2">
+              <div class="small text-secondary mb-1">${escapeHTML(i18n.colTags || 'Tags')}:</div>
+              <div id="zmQuickAssignedTags" class="d-flex flex-wrap gap-1"></div>
+            </div>
+            <div class="input-group input-group-sm mb-2">
+              <input type="text" id="zmQuickTagInput" class="form-control" maxlength="64" placeholder="${escapeHTML(i18n.addTag || 'Add tag')}...">
+              <button type="button" id="zmQuickTagCreateBtn" class="btn btn-primary">+</button>
+            </div>
+            <div id="zmQuickAvailableTags" class="d-flex flex-wrap gap-1"></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+  const modalEl = document.getElementById(modalId);
+  const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+  let changed = false;
+
+  const refreshLists = () => {
+    Promise.all([
+      $j.getJSON(`${thisUrl}?request=event&action=getselectedtags&id=${encodeURIComponent(eid)}`),
+      $j.getJSON(`${thisUrl}?request=tags&action=getavailabletags`)
+    ]).then(([selRes, availRes]) => {
+      const assigned = Array.isArray(selRes?.response) ? selRes.response : [];
+      const available = Array.isArray(availRes?.response) ? availRes.response : [];
+      const assignedIds = new Set(assigned.map((t) => String(t.Id)));
+
+      const assignedBox = document.getElementById('zmQuickAssignedTags');
+      if (assignedBox) {
+        assignedBox.innerHTML = assigned.length
+          ? assigned.map((t) => `<span class="badge text-bg-primary d-inline-flex align-items-center gap-1">${escapeHTML(t.Name)}<button type="button" class="btn-close btn-close-white ms-1" style="font-size:0.55rem;" data-remove-tid="${escapeHTML(String(t.Id))}" aria-label="Remove"></button></span>`).join('')
+          : `<span class="text-secondary small">—</span>`;
+      }
+
+      const availBox = document.getElementById('zmQuickAvailableTags');
+      if (availBox) {
+        const unused = available.filter((t) => !assignedIds.has(String(t.Id)));
+        availBox.innerHTML = unused.map((t) => `<button type="button" class="badge text-bg-secondary border-0" data-add-tid="${escapeHTML(String(t.Id))}">+ ${escapeHTML(t.Name)}</button>`).join('');
+      }
+    });
+  };
+
+  modalEl.addEventListener('click', (evt) => {
+    const remBtn = evt.target.closest('[data-remove-tid]');
+    if (remBtn) {
+      $j.getJSON(`${thisUrl}?request=event&action=removetag&id=${encodeURIComponent(eid)}&tid=${encodeURIComponent(remBtn.dataset.removeTid)}`)
+          .done(() => {
+            changed = true;
+            refreshLists();
+          });
+      return;
+    }
+    const addBtn = evt.target.closest('[data-add-tid]');
+    if (addBtn) {
+      $j.getJSON(`${thisUrl}?request=event&action=addtag&id=${encodeURIComponent(eid)}&tid=${encodeURIComponent(addBtn.dataset.addTid)}`)
+          .done(() => {
+            changed = true;
+            refreshLists();
+          });
+    }
+  });
+
+  const submitNewTag = () => {
+    const inputEl = document.getElementById('zmQuickTagInput');
+    const tagName = String(inputEl?.value || '').trim();
+    if (!tagName) return;
+    $j.getJSON(`${thisUrl}?request=tags&action=createtag&tname=${encodeURIComponent(tagName)}`)
+        .done((res) => {
+          const created = Array.isArray(res?.response) ? res.response[0] : null;
+          if (!created?.Id) return;
+          $j.getJSON(`${thisUrl}?request=event&action=addtag&id=${encodeURIComponent(eid)}&tid=${encodeURIComponent(created.Id)}`)
+              .done(() => {
+                if (inputEl) inputEl.value = '';
+                changed = true;
+                refreshLists();
+              });
+        });
+  };
+
+  document.getElementById('zmQuickTagCreateBtn')?.addEventListener('click', submitNewTag);
+  document.getElementById('zmQuickTagInput')?.addEventListener('keydown', (evt) => {
+    if (evt.key === 'Enter') {
+      evt.preventDefault();
+      submitNewTag();
+    }
+  });
+
+  modalEl.addEventListener('hidden.bs.modal', () => {
+    modalEl.remove();
+    if (changed && eventsTable) {
+      eventsTable.replaceData();
+    }
+  });
+
+  bsModal.show();
+  refreshLists();
 }
 
 $j(document).ready(initPage);

@@ -295,14 +295,7 @@ foreach ($activeCssList as $dir) {
             // Options set in zm.conf or conf.d belong to the system owner and win over the database
             // everywhere, so they are shown with the value in effect and can't be changed here.
             // Their Config row is left as is.
-            $fileConfig = loadConfigFiles();
-            foreach (['ZM_SKIN_DEFAULT' => 'ZM_FORCE_SKIN_DEFAULT', 'ZM_CSS_DEFAULT' => 'ZM_FORCE_CSS_DEFAULT'] as $optKey => $forceKey) {
-              if (!isset($fileConfig[$optKey]) && (isset($fileConfig[$forceKey]) || defined($forceKey))) {
-                $fileConfig[$optKey] = isset($fileConfig[$forceKey])
-                  ? $fileConfig[$forceKey]
-                  : ['Value' => constant($forceKey), 'File' => 'PHP define(' . $forceKey . ')'];
-              }
-            }
+            $fileConfig = applyForceSkinConfig(loadConfigFiles());
             foreach ($configCats[$tab] as $name=>$value) {
               $shortName = preg_replace( '/^ZM_/', '', $name );
               $optionPromptText = !empty($OLANG[$shortName])?$OLANG[$shortName]['Prompt']:$value['Prompt'];

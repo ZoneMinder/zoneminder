@@ -443,14 +443,7 @@ button.btn.btn-view-watch, button.btn.btn-fullscreen, .ratioControl {
 #tags{
   display:flex;
   flex-wrap:wrap;
-}
-
-.tag-controls {
-  display: flex;
-  flex-wrap: nowrap;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
+  order: 2;
 }
 
 .tag-dropdown {
@@ -461,13 +454,14 @@ button.btn.btn-view-watch, button.btn.btn-fullscreen, .ratioControl {
   flex-wrap: wrap;
   align-content: flex-start;
   overflow-wrap: anywhere;
+  order: 3;
 }
 
 #wrapperTagBtn {
   display:flex;
   flex-wrap: nowrap;
   flex-shrink: 0;
-  margin-left: auto;
+  order: 1;
 }
 
 .tag-text {

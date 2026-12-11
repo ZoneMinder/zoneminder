@@ -296,7 +296,6 @@ $showEventStats = !(isset($_COOKIE['zmEventStats']) and $_COOKIE['zmEventStats']
             <div id = "eventStats" class="col <?php echo $showEventStats ? 'col-sm-3' : 'col-sm-12' ?> eventStats">
               <div class="tags-container">
                 <div id="tags"></div>
-                <div class="tag-controls">
                   <div class="tag-dropdown">
                     <!-- input type has to be "search" (not "text") so that the Enter button (not Next) works on mobile Chrome browser. -->
                     <input type="search" id="tagInput" class="tag-input" placeholder="Add tag" data-role="tagsinput"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?>>
@@ -316,7 +315,6 @@ $showEventStats = !(isset($_COOKIE['zmEventStats']) and $_COOKIE['zmEventStats']
                     <button type="button" id="tagNextBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the next event') ?>" class="inactive" data-on-click-true="tagAndNext">
                       <i class="material-icons md-18">label</i>
                     </button>
-                  </div>
                 </div>
               </div><!--tags-container-->
               <div id="eventStatsDetails"<?php echo $showEventStats ? '' : ' style="display:none;"' ?>>

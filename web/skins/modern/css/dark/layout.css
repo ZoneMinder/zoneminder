@@ -2881,3 +2881,21 @@ body.sticky .zm-table-card {
   border-color: var(--zm-accent) !important;
   color: var(--zm-accent) !important;
 }
+
+/* Show default cursor on table rows and pointer only on actual interactive controls */
+.tabulator .tabulator-row.tabulator-selectable {
+  cursor: default;
+}
+
+.tabulator .tabulator-row a,
+.tabulator .tabulator-row button,
+.tabulator .tabulator-row .btn,
+.tabulator .tabulator-row select,
+.tabulator .tabulator-row input[type="checkbox"],
+.tabulator .tabulator-row [role="button"] {
+  cursor: pointer;
+}
+
+.tabulator .tabulator-row .zm-row-handle {
+  cursor: grab;
+}

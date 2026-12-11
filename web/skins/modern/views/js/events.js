@@ -44,13 +44,30 @@ function formatServerDateTimeParam(localIsoStr) {
 
 function formatLocalDateTimeInput(serverDateStr) {
   if (!serverDateStr) return '';
-  const normalized = String(serverDateStr).trim().replace(' ', 'T');
+  const rawStr = String(serverDateStr).trim();
+  const padNum = (numVal) => String(numVal).padStart(2, '0');
+  const toInputIso = (dateObj) => `${dateObj.getFullYear()}-${padNum(dateObj.getMonth() + 1)}-${padNum(dateObj.getDate())}T${padNum(dateObj.getHours())}:${padNum(dateObj.getMinutes())}`;
+
+  const relMatch = rawStr.match(/^([+-]?\d+)\s*(second|minute|hour|day|week|month|year)s?$/i);
+  if (relMatch) {
+    const amount = Number(relMatch[1]);
+    const unit = relMatch[2].toLowerCase();
+    const targetDate = new Date();
+    if (unit === 'second') targetDate.setSeconds(targetDate.getSeconds() + amount);
+    else if (unit === 'minute') targetDate.setMinutes(targetDate.getMinutes() + amount);
+    else if (unit === 'hour') targetDate.setHours(targetDate.getHours() + amount);
+    else if (unit === 'day') targetDate.setDate(targetDate.getDate() + amount);
+    else if (unit === 'week') targetDate.setDate(targetDate.getDate() + amount * 7);
+    else if (unit === 'month') targetDate.setMonth(targetDate.getMonth() + amount);
+    else if (unit === 'year') targetDate.setFullYear(targetDate.getFullYear() + amount);
+    return toInputIso(targetDate);
+  }
+
+  const normalized = rawStr.replace(' ', 'T');
   const parsedMs = Date.parse(normalized);
   if (!Number.isFinite(parsedMs)) return '';
   const tzDiffMs = ((-1 * new Date().getTimezoneOffset() * 60) - SERVER_UTC_OFFSET) * 1000;
-  const localDate = new Date(parsedMs + tzDiffMs);
-  const padNum = (numVal) => String(numVal).padStart(2, '0');
-  return `${localDate.getFullYear()}-${padNum(localDate.getMonth() + 1)}-${padNum(localDate.getDate())}T${padNum(localDate.getHours())}:${padNum(localDate.getMinutes())}`;
+  return toInputIso(new Date(parsedMs + tzDiffMs));
 }
 
 function getFilterTermsFromForm() {

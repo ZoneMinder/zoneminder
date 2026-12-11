@@ -175,11 +175,21 @@ body.sticky #monitorsTable {
 .zm-ev-pill {
   background: var(--zm-elevated);
   border: 1px solid var(--zm-border);
+  color: var(--zm-text);
   padding: 2px 6px;
   border-radius: 5px;
   font-family: monospace;
   font-size: 11px;
   white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+a.zm-ev-pill:hover,
+a.zm-ev-pill:focus-visible {
+  background: var(--zm-hover);
+  border-color: var(--zm-accent);
+  color: var(--zm-accent);
 }
 
 .zm-ev-pill.zm-ev-total {

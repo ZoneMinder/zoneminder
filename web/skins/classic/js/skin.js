@@ -328,9 +328,11 @@ if ( currentView != 'none' && currentView != 'login' ) {
     $j("#flipNarrow").click(navbarTwoFlip);
 
     function navbarTwoFlip() {
-      $j("#navbar-two").slideToggle("slow");
+      const navbarTwo = $j("#navbar-two");
+      const isVisible = navbarTwo.is(":visible");
+      navbarTwo.slideToggle("slow");
       const flip = $j("#flip");
-      if ( flip.html() == 'keyboard_arrow_down' ) {
+      if ( isVisible ) {
         flip.html('keyboard_arrow_right');
         setCookie('zmHeaderFlip', 'hidden');
       } else {

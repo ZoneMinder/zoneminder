@@ -4,6 +4,17 @@ function getServerModal(sid) {
       .done(function(data) {
         insertModalHtml('ServerModal', data.html);
         $j('#ServerModal').modal('show');
+        // The modal saves with a native submit, so two clicks inserted two
+        // servers. Hold the button and refuse a second submit; action also
+        // travels in a hidden field so disabling Save cannot drop it.
+        $j('#serverModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+          $j('#serverSubmitBtn').prop('disabled', true);
+        });
       })
       .fail(logAjaxFail);
 }
@@ -20,12 +31,32 @@ function enableServerModal() {
   });
 }
 
+// A DHCP lease IP cell holds an input, so the table's markup text sorter sees
+// only empty text. Sort by the input's value, with the numbers in the address
+// compared as numbers so 192.168.1.9 comes before 192.168.1.10.
+function dnsmasqIpSorter(a, b) {
+  function address(cell) {
+    const match = String(cell ?? '').match(/<input[^>]*\bvalue="([^"]*)"/i);
+    return match ? match[1] : String(cell ?? '');
+  }
+  return address(a).localeCompare(address(b), undefined, {numeric: true});
+}
+
 // Load the Storage Modal HTML via Ajax call
 function getStorageModal(sid) {
   $j.getJSON(thisUrl + '?request=modal&modal=storage&id=' + sid)
       .done(function(data) {
         insertModalHtml('storageModal', data.html);
         $j('#storageModal').modal('show');
+        // The modal saves with a native submit, so a second click on Save while the
+        // first request loads posted it again and inserted a second row.
+        $j('#storageModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+        });
       })
       .fail(logAjaxFail);
 }
@@ -103,9 +134,51 @@ function getClassModal(cid) {
   $j.getJSON(thisUrl + '?request=modal&modal=ai_class&id=' + cid)
       .done(function(data) {
         insertModalHtml('ClassModal', data.html);
+        initAliasTags();
         $j('#ClassModal').modal('show');
       })
       .fail(logAjaxFail);
+}
+
+// A class's aliases are edited as tags, like an event's, and saved in the
+// hidden input as the comma list zmc reads.
+function initAliasTags() {
+  const hidden = $j('#classAliases');
+  const input = $j('#classAliasInput');
+  const aliases = () => hidden.val().split(',').map((a) => a.trim()).filter((a) => a.length);
+
+  function render() {
+    $j('#classAliasTags .tag').remove();
+    aliases().forEach(function(alias) {
+      const tag = $j('<div>', {class: 'tag'});
+      tag.append($j('<span>', {class: 'tag-text', text: alias}));
+      tag.append($j('<span>', {class: 'tag-remove', text: '\u00D7'}).click(function() {
+        hidden.val(aliases().filter((a) => a !== alias).join(','));
+        render();
+      }));
+      $j('#classAliasTags .tag-dropdown').before(tag);
+    });
+  }
+
+  function addTyped() {
+    const list = aliases();
+    input.val().split(/[\s,]+/).forEach(function(alias) {
+      if (alias.length && !list.some((a) => a.toLowerCase() == alias.toLowerCase())) list.push(alias);
+    });
+    hidden.val(list.join(','));
+    input.val('');
+    render();
+  }
+
+  input.on('keydown', function(evt) {
+    // Enter would submit the form; it adds the alias instead, as on the event page.
+    if (['Enter', ' ', ','].includes(evt.key)) {
+      evt.preventDefault();
+      addTyped();
+    }
+  });
+  input.on('blur', addTyped); // so an alias typed but not entered is still saved
+  render();
 }
 
 function enableClassModal() {
@@ -133,13 +206,13 @@ function addMenuItem() {
         '<input type="checkbox" name="newItems[' + idx + '][Enabled]" value="1" checked/>' +
       '</td>' +
       '<td class="text-left">' +
-        '<input type="text" name="newItems[' + idx + '][MenuKey]" class="menuKeyInput" placeholder="' + escapeHTML(menuItemStrings.menuKey) + '" required/>' +
+        '<input type="text" name="newItems[' + idx + '][MenuKey]" class="menuKeyInput" maxlength="32" placeholder="' + escapeHTML(menuItemStrings.menuKey) + '" required/>' +
       '</td>' +
       '<td>' +
-        '<input type="text" name="newItems[' + idx + '][Label]" placeholder="' + escapeHTML(menuItemStrings.label) + '"/>' +
+        '<input type="text" name="newItems[' + idx + '][Label]" maxlength="64" placeholder="' + escapeHTML(menuItemStrings.label) + '"/>' +
       '</td>' +
       '<td class="text-left">' +
-        '<input type="text" name="newItems[' + idx + '][Link]" class="linkInput" placeholder="?view=... or https://..." style="width:220px;"/>' +
+        '<input type="text" name="newItems[' + idx + '][Link]" class="linkInput" maxlength="255" placeholder="?view=... or https://..." style="width:220px;"/>' +
       '</td>' +
       '<td class="text-left">' +
         '<div class="d-flex align-items-center" style="gap:6px;">' +
@@ -150,7 +223,7 @@ function addMenuItem() {
             '<option value="image">Image</option>' +
             '<option value="none">None</option>' +
           '</select>' +
-          '<input type="text" name="newItems[' + idx + '][Icon]" class="form-control form-control-sm iconNameInput" id="iconName-' + rowId + '" placeholder="" style="width:140px;"/>' +
+          '<input type="text" name="newItems[' + idx + '][Icon]" class="form-control form-control-sm iconNameInput" id="iconName-' + rowId + '" maxlength="128" placeholder="" style="width:140px;"/>' +
         '</div>' +
       '</td>' +
       '<td class="text-right">' +
@@ -166,15 +239,17 @@ function updateMenuIconPreview($row) {
   if (!$preview.length) return;
   const type = $row.find('.iconTypeSelect').val();
   const $input = $row.find('.iconNameInput');
-  let val = $input.val().trim();
-  if (type === 'fontawesome') {
+  const val = $input.val().trim();
+  if (val === '' && type !== 'none') {
+    // Saved without a name, the navbar shows the entry's default material icon
+    $preview.html('<i class="material-icons">' + escapeHTML($input.data('default-icon') || 'menu') + '</i>');
+  } else if (type === 'fontawesome') {
     $preview.html('<i class="fa ' + escapeHTML(val) + '"></i>');
   } else if (type === 'image') {
     $preview.html(val ? '<img src="' + escapeHTML(val) + '" style="width:24px;height:24px;object-fit:contain;" alt=""/>' : '');
   } else if (type === 'none') {
     $preview.html('');
   } else { // material
-    if (val === '') val = $input.attr('placeholder') || 'menu';
     $preview.html('<i class="material-icons">' + escapeHTML(val) + '</i>');
   }
 }
@@ -207,6 +282,22 @@ function DeleteRole() {
   getDelConfirmModal('ConfirmDeleteRole', 'ConfirmDeleteRoleTitle', 'roleForm');
 }
 
+// The Dataset filter only hides the rows of the other datasets. A class marked
+// before the filter stays checked but invisible, so Delete would submit it too.
+// Clear the marks on the rows being hidden and re-evaluate Delete against what
+// is still shown.
+function filterAiClassesByDataset(datasetId) {
+  $j('#contentTable tbody tr').each(function() {
+    const $row = $j(this);
+    const visible = (datasetId === '') || ($row.data('dataset-id') == datasetId);
+    $row.toggle(visible);
+    if (!visible) {
+      $row.find('input[name="markIds[]"]').prop('checked', false);
+    }
+  });
+  updateDeleteButton(document.forms.classesForm, 'markIds[]');
+}
+
 function initPage() {
   const NewStorageBtn = $j('#NewStorageBtn');
   const NewServerBtn = $j('#NewServerBtn');
@@ -228,21 +319,7 @@ function initPage() {
 
   // Dataset filter functionality for AI Classes tab
   $j('#datasetFilter').change(function() {
-    var datasetId = $j(this).val();
-    var $rows = $j('#contentTable tbody tr');
-    if (datasetId === '') {
-      $rows.show();
-    } else {
-      $rows.each(function() {
-        var $row = $j(this);
-        var rowDatasetId = $row.data('dataset-id');
-        if (rowDatasetId == datasetId) {
-          $row.show();
-        } else {
-          $row.hide();
-        }
-      });
-    }
+    filterAiClassesByDataset($j(this).val());
   });
 
   $j('.bootstraptable').bootstrapTable({icons: icons}).show();
@@ -306,6 +383,88 @@ function initPage() {
       $form.find('input[name="action"]').val('deletemenuitems');
       $j('<input>', {type: 'hidden', name: 'deleteIds[]', value: id}).appendTo($form);
       $form.submit();
+    });
+  }
+
+  bindSkinCssSelector('#skin', '#css');
+  bindSkinCssSelector('#ZM_SKIN_DEFAULT', '#ZM_CSS_DEFAULT');
+}
+
+function bindSkinCssSelector(skinSelector, cssSelector) {
+  const $skinSelect = $j('select' + skinSelector);
+  const $skinGroup = $j(skinSelector + '_group');
+  const $cssSelect = $j('select' + cssSelector);
+  const $cssGroup = $j(cssSelector + '_group');
+
+  const hasSkin = $skinSelect.length > 0 || $skinGroup.length > 0;
+  const hasCss = $cssSelect.length > 0 || $cssGroup.length > 0;
+  if (!hasSkin || !hasCss) {
+    return;
+  }
+
+  const cssMap = $skinSelect.length ? $skinSelect.data('css-map') : $skinGroup.data('css-map');
+  if (!cssMap) {
+    return;
+  }
+
+  function pickNextCss(availableStyles, previousCss) {
+    if (availableStyles.includes(previousCss)) {
+      return previousCss;
+    }
+    if (availableStyles.includes('base')) {
+      return 'base';
+    }
+    return availableStyles.length > 0 ? availableStyles[0] : '';
+  }
+
+  function updateCssOptions(selectedSkin) {
+    const availableStyles = cssMap[selectedSkin] || [];
+
+    if ($cssSelect.length) {
+      const previousCss = $cssSelect.val();
+      const nextCss = pickNextCss(availableStyles, previousCss);
+      $cssSelect.empty();
+      availableStyles.forEach(function(style) {
+        $cssSelect.append($j('<option></option>').val(style).text(style));
+      });
+      if (nextCss) {
+        $cssSelect.val(nextCss);
+      }
+      applyChosen($cssSelect);
+      return;
+    }
+
+    if ($cssGroup.length) {
+      const previousCss = $cssGroup.find('input[type="radio"]:checked').val() || '';
+      const nextCss = pickNextCss(availableStyles, previousCss);
+      const isDisabled = String($cssGroup.data('disabled') || '') === '1';
+      const fieldName = cssSelector.replace(/^#/, '');
+
+      $cssGroup.empty();
+      availableStyles.forEach(function(style) {
+        const safeId = fieldName + '_' + style.replace(/[^a-zA-Z0-9]/g, '');
+        const $label = $j('<label>', {class: 'font-weight-bold form-control-sm'});
+        const $radio = $j('<input>', {
+          type: 'radio',
+          id: safeId,
+          name: 'newConfig[' + fieldName + ']',
+          value: style,
+          checked: style === nextCss,
+          disabled: isDisabled
+        });
+        $label.append($radio).append(document.createTextNode(' ' + style + '\n'));
+        $cssGroup.append($label);
+      });
+    }
+  }
+
+  if ($skinSelect.length) {
+    $skinSelect.on('change', function() {
+      updateCssOptions($skinSelect.val());
+    });
+  } else {
+    $skinGroup.on('change', 'input[type="radio"]', function() {
+      updateCssOptions($j(this).val());
     });
   }
 }

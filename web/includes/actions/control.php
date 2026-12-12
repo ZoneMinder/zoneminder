@@ -18,6 +18,12 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
+// Control can be switched off in Options, as for the ajax and API entry points
+if ( !defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL ) {
+  ZM\Warning('Control is disabled');
+  return;
+}
+
 // Monitor control actions, require a monitor id and control view permissions for that monitor
 if ( empty($_REQUEST['mid']) ) {
   ZM\Warning('Settings requires a monitor id');

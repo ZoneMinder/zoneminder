@@ -575,12 +575,12 @@ bool VideoStore::open() {
           if (!audio_out_ctx) {
             Error("could not allocate codec ctx for AAC");
           } else {
-            audio_out_stream = avformat_new_stream(oc, audio_out_codec);
-            if (!audio_out_stream) {
-              Error("Could not allocate new audio stream");
-            } else {
-              audio_out_stream->time_base = audio_in_stream->time_base;
-              setup_resampler();
+            // setup_resampler() adds the output stream once the encoder is open
+            if (!setup_resampler()) {
+              Error("Failed to set up the audio resampler; recording without audio");
+              audio_out_stream = nullptr;
+              avcodec_free_context(&audio_out_ctx);
+              audio_out_codec = nullptr;
             }
           } // end fail to alloc audio_out_ctx
         } // codec opened
@@ -682,15 +682,16 @@ bool VideoStore::open() {
     }
   }
   if ((ret = avformat_write_header(oc, &opts)) < 0) {
-    // we crash if we try again
-    if (ENOSPC != ret) {
+    // we crash if we try again. ret is an AVERROR, so compare with AVERROR(ENOSPC).
+    if (ret != AVERROR(ENOSPC)) {
       Warning("Unable to set movflags trying with defaults.%d %s",
               ret, av_make_error_string(ret).c_str());
 
       ret = avformat_write_header(oc, nullptr);
       Debug(1, "Done %d", ret);
     } else {
-      Error("ENOSPC. fail");
+      Error("Monitor %u: disk full writing %s, the event will not be recorded. Free space on the storage area",
+          monitor->Id(), filename.c_str());
     }
   } else if (av_dict_count(opts) != 0) {
     Info("some options not used, turn on debugging for a list.");
@@ -905,7 +906,8 @@ VideoStore::~VideoStore() {
     }
   }
 
-  if (audio_out_stream) {
+  if (audio_out_stream || audio_in_ctx || audio_out_ctx
+      || resample_ctx || fifo || converted_in_samples) {
     audio_in_codec = nullptr;
     if (audio_in_ctx) {
       //avcodec_close(audio_in_ctx);
@@ -918,18 +920,18 @@ VideoStore::~VideoStore() {
       avcodec_free_context(&audio_out_ctx);
     }
 
+    if (fifo) {
+      av_audio_fifo_free(fifo);
+      fifo = nullptr;
+    }
     if (resample_ctx) {
-      if (fifo) {
-        av_audio_fifo_free(fifo);
-        fifo = nullptr;
-      }
       swr_free(&resample_ctx);
     }
     if (converted_in_samples) {
       av_free(converted_in_samples);
       converted_in_samples = nullptr;
     }
-  } // end if audio_out_stream
+  } // end if audio was configured
 
   Debug(4, "free context");
   /* free the streams */
@@ -988,7 +990,7 @@ bool VideoStore::setup_resampler() {
       0, (const void **) &sample_fmts,
       &num_sample_fmts);
   if (ret < 0)
-    return ret;
+    return false;
   if (sample_fmts) {
     int i;
     for (i = 0; i < num_sample_fmts; i++) {
@@ -1018,7 +1020,7 @@ bool VideoStore::setup_resampler() {
       0, (const void **) &supported_samplerates,
       &num_samplerates);
   if (ret < 0)
-    return ret;
+    return false;
   if (supported_samplerates) {
     int i;
     for (i = 0; i < num_samplerates; i++)
@@ -1075,26 +1077,10 @@ bool VideoStore::setup_resampler() {
     Error("could not open codec (%d) (%s)",
           ret, av_make_error_string(ret).c_str());
     audio_out_codec = nullptr;
-    audio_out_ctx = nullptr;
-    audio_out_stream = nullptr;
+    avcodec_free_context(&audio_out_ctx);
     return false;
   }
   zm_dump_codec(audio_out_ctx);
-
-  audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
-  if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
-    Error("Could not initialize stream parameters");
-    return false;
-  }
-  zm_dump_codecpar(audio_out_stream->codecpar);
-
-  Debug(3,
-        "Time bases: AUDIO in stream (%d/%d) in codec: (%d/%d) out "
-        "stream: (%d/%d) out codec (%d/%d)",
-        audio_in_stream->time_base.num, audio_in_stream->time_base.den,
-        audio_in_ctx->time_base.num, audio_in_ctx->time_base.den,
-        audio_out_stream->time_base.num, audio_out_stream->time_base.den,
-        audio_out_ctx->time_base.num, audio_out_ctx->time_base.den);
 
 #if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
   Debug(1,
@@ -1121,17 +1107,6 @@ bool VideoStore::setup_resampler() {
 #endif
         audio_out_ctx->sample_fmt,
         audio_out_ctx->frame_size);
-
-  Debug(1,
-        "Audio out stream bit_rate (%" PRIi64 ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
-        audio_out_stream->codecpar->bit_rate, audio_out_stream->codecpar->sample_rate,
-#if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
-        audio_out_stream->codecpar->ch_layout.nb_channels,
-#else
-        audio_out_stream->codecpar->channels,
-#endif
-        audio_out_stream->codecpar->format,
-        audio_out_stream->codecpar->frame_size);
 
   /** Create a new frame to store the audio samples. */
   if (!in_frame) {
@@ -1204,15 +1179,19 @@ bool VideoStore::setup_resampler() {
 
   // The codec gives us the frame size, in samples, we calculate the size of the
   // samples buffer in bytes
-  unsigned int audioSampleBuffer_size = av_samples_get_buffer_size(
-                                          nullptr,
+  int audioSampleBuffer_size = av_samples_get_buffer_size(
+                                 nullptr,
 #if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
-                                          audio_out_ctx->ch_layout.nb_channels,
+                                 audio_out_ctx->ch_layout.nb_channels,
 #else
-                                          audio_out_ctx->channels,
+                                 audio_out_ctx->channels,
 #endif
-                                          audio_out_ctx->frame_size,
-                                          audio_out_ctx->sample_fmt, 0);
+                                 audio_out_ctx->frame_size,
+                                 audio_out_ctx->sample_fmt, 0);
+  if (audioSampleBuffer_size < 0) {
+    Error("Could not get the audio sample buffer size (%s)", av_make_error_string(audioSampleBuffer_size).c_str());
+    return false;
+  }
   converted_in_samples = reinterpret_cast<uint8_t *>(av_malloc(audioSampleBuffer_size));
 
   if (!converted_in_samples) {
@@ -1236,6 +1215,39 @@ bool VideoStore::setup_resampler() {
     Error("Could not allocate converted in sample pointers");
     return false;
   }
+
+  // Added last, so a failure above leaves no stream in the output: one without codec
+  // parameters makes the muxer refuse the header, and one with them is an empty track
+  audio_out_stream = avformat_new_stream(oc, audio_out_codec);
+  if (!audio_out_stream) {
+    Error("Could not allocate new audio stream");
+    return false;
+  }
+  audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
+  if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
+    Error("Could not initialize stream parameters");
+    return false;
+  }
+  zm_dump_codecpar(audio_out_stream->codecpar);
+
+  Debug(3,
+        "Time bases: AUDIO in stream (%d/%d) in codec: (%d/%d) out "
+        "stream: (%d/%d) out codec (%d/%d)",
+        audio_in_stream->time_base.num, audio_in_stream->time_base.den,
+        audio_in_ctx->time_base.num, audio_in_ctx->time_base.den,
+        audio_out_stream->time_base.num, audio_out_stream->time_base.den,
+        audio_out_ctx->time_base.num, audio_out_ctx->time_base.den);
+
+  Debug(1,
+        "Audio out stream bit_rate (%" PRIi64 ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
+        audio_out_stream->codecpar->bit_rate, audio_out_stream->codecpar->sample_rate,
+#if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
+        audio_out_stream->codecpar->ch_layout.nb_channels,
+#else
+        audio_out_stream->codecpar->channels,
+#endif
+        audio_out_stream->codecpar->format,
+        audio_out_stream->codecpar->frame_size);
 
   return true;
 }  // end bool VideoStore::setup_resampler()
@@ -1316,7 +1328,10 @@ int VideoStore::writeVideoFramePacket(const std::shared_ptr<ZMPacket> zm_packet)
     av_frame_ptr frame(av_frame_alloc());
 
     if (zm_packet->out_frame) {
-      av_frame_ref(frame.get(), zm_packet->out_frame.get());
+      if (av_frame_ref(frame.get(), zm_packet->out_frame.get()) < 0) {
+        Error("Could not reference frame");
+        return 0;
+      }
     } else {
       Debug(3, "Have no out frame. codec is %s sw_pf %d %s hw_pf %d %s %dx%d",
             chosen_codec_data->codec_name,
@@ -1340,7 +1355,10 @@ int VideoStore::writeVideoFramePacket(const std::shared_ptr<ZMPacket> zm_packet)
         } else {
           Debug(2, "converting");
           zm_packet->get_out_frame(video_out_ctx->width, video_out_ctx->height, chosen_codec_data->sw_pix_fmt);
-          av_frame_ref(frame.get(), zm_packet->out_frame.get());
+          if (av_frame_ref(frame.get(), zm_packet->out_frame.get()) < 0) {
+            Error("Could not reference frame");
+            return 0;
+          }
 
           // The destination is out_frame's buffer, which get_out_frame laid
           // out at alignment (width % 32 ? 1 : 32) — mirror that choice here
@@ -1365,10 +1383,16 @@ int VideoStore::writeVideoFramePacket(const std::shared_ptr<ZMPacket> zm_packet)
             and
             static_cast<AVPixelFormat>(zm_packet->in_frame->format) == chosen_codec_data->sw_pix_fmt
            ) {
-          av_frame_ref(frame.get(), zm_packet->in_frame.get());
+          if (av_frame_ref(frame.get(), zm_packet->in_frame.get()) < 0) {
+            Error("Could not reference frame");
+            return 0;
+          }
         } else {
           zm_packet->get_out_frame(video_out_ctx->width, video_out_ctx->height, chosen_codec_data->sw_pix_fmt);
-          av_frame_ref(frame.get(), zm_packet->out_frame.get());
+          if (av_frame_ref(frame.get(), zm_packet->out_frame.get()) < 0) {
+            Error("Could not reference frame");
+            return 0;
+          }
           // Have in_frame.... may need to convert it to out_frame
           swscale.Convert(zm_packet->in_frame.get(), frame.get());
           av_frame_copy_props(frame.get(), zm_packet->in_frame.get());
@@ -1523,7 +1547,10 @@ int VideoStore::writeVideoFramePacket(const std::shared_ptr<ZMPacket> zm_packet)
     AVPacket *ipkt = zm_packet->packet.get();
     ZM_DUMP_STREAM_PACKET(video_in_stream, ipkt, "Doing passthrough, just copy packet");
     // Just copy it because the codec is the same
-    av_packet_ref(opkt.get(), ipkt);
+    if (av_packet_ref(opkt.get(), ipkt) < 0) {
+      Error("Could not reference packet");
+      return 0;
+    }
     pkt_guard.acquire(opkt);
 
     if (monitor->WallClockTimestamps()) {
@@ -1679,8 +1706,14 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
         WarningEvery(Seconds(1), stream->index, "non increasing dts, fixing. our dts %" PRId64 " stream %d last_dts %" PRId64 " last_duration %" PRId64 " (%.3f seconds back). reorder_queue_size=%zu",
             pkt->dts, stream->index, last_dts[stream->index], last_duration[stream->index],
             (last_dts[stream->index] - pkt->dts) * av_q2d(stream->time_base), reorder_queue_size);
-        // A packet with no duration must still move dts forward, the muxer refuses equal values.
-        pkt->dts = last_dts[stream->index]+std::max<int64_t>(last_duration[stream->index], 1);
+        // Move dts to the minimal strictly-greater value. Bumping by a whole
+        // last_duration overshoots the true stream: the encode path derives
+        // duration from pts gaps, so it varies (4500, 6300, 8100 ...), and a
+        // bump past the next genuine, correctly-ordered packet drags that one
+        // into this branch too, turning a single sub-frame timestamp blip into
+        // a permanent one-frame-behind cascade. +1 keeps the output monotonic
+        // without running ahead of the stream.
+        pkt->dts = last_dts[stream->index] + 1;
         if (pkt->dts > pkt->pts) pkt->pts = pkt->dts; // Do it here to avoid warning below
       } else if (pkt->dts == last_dts[stream->index]) {
         // Commonly seen
@@ -1856,9 +1889,59 @@ void VideoStore::finalize() {
     }
   }
 
+  // Rebuild HLS fragment table directly from on-disk MP4 moof/trun boxes so
+  // merged multi-GOP fragments and fluctuating input DTS do not cause drift
+  // in the final VOD manifest.
+  if (!filename.empty() && !fragments_.empty()) {
+    std::vector<Fragment> exact_fragments;
+    if (fragmentsFromFile(filename, fragments_.front().offset, &exact_fragments)) {
+      fragments_ = std::move(exact_fragments);
+    }
+  }
+
   if (packet_write_failures > 1) {
     Warning("%d packets could not be written to %s", packet_write_failures, filename.c_str());
   }
+}
+
+bool VideoStore::fragmentsFromFile(const std::string &path, int64_t first_moof,
+                                   std::vector<Fragment> *out) {
+  if (!out || path.empty() || first_moof < 0) return false;
+
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size <= first_moof) {
+    close(fd);
+    return false;
+  }
+  const int64_t file_size = st.st_size;
+
+  zm_mp4::VideoTrack track;
+  if (!zm_mp4::read_video_track(fd, file_size, &track) || track.timescale == 0) {
+    close(fd);
+    return false;
+  }
+
+  const int64_t end = zm_mp4::media_end(fd, file_size);
+  std::vector<zm_mp4::Fragment> scanned;
+  if (!zm_mp4::scan_fragments(fd, first_moof, end, track, &scanned) || scanned.empty()) {
+    close(fd);
+    return false;
+  }
+  close(fd);
+
+  std::vector<Fragment> result;
+  result.reserve(scanned.size());
+  for (const auto &frag : scanned) {
+    if (frag.trun_duration <= 0) return false;
+    const double duration = static_cast<double>(frag.trun_duration) / track.timescale;
+    result.push_back({frag.offset, frag.size, duration});
+  }
+
+  *out = std::move(result);
+  return true;
 }
 
 int VideoStore::m3u8TargetDuration(const std::vector<Fragment> &frags) {

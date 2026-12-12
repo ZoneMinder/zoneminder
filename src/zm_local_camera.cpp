@@ -493,6 +493,10 @@ LocalCamera::~LocalCamera() {
     imgConversionContext = nullptr;
   }
 
+  // A later camera reads last_camera in its constructor, so it must not point at us.
+  if (last_camera == this)
+    last_camera = nullptr;
+
   // Decrement counters so recreated cameras get proper device_prime/channel_prime
   if (device_prime)
     camera_count--;
@@ -1024,6 +1028,8 @@ bool LocalCamera::GetCurrentSettings(
           output_ptr += sprintf(output_ptr, "error%d\n", errno);
         }
         if (!device.empty()) {
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
       }
@@ -1086,6 +1092,8 @@ bool LocalCamera::GetCurrentSettings(
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
             // Why return? Why not continue trying other things?
+            close(vid_fd);
+            vid_fd = -1;
             return false;
           }
         }
@@ -1113,6 +1121,8 @@ bool LocalCamera::GetCurrentSettings(
               output_ptr += sprintf(output_ptr, "Error, failed to enumerate format %d: %s\n", format.index, strerror(errno));
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
+            close(vid_fd);
+            vid_fd = -1;
             return false;
           }
         }
@@ -1205,6 +1215,8 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to enumerate input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
       } while ( inputIndex++ >= 0 );
@@ -1226,6 +1238,8 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to enumerate input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
 
@@ -1235,6 +1249,8 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to switch to input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
+          close(vid_fd);
+          vid_fd = -1;
           return false;
         }
 
@@ -1276,6 +1292,7 @@ bool LocalCamera::GetCurrentSettings(
     }
 
     close(vid_fd);
+    vid_fd = -1;
     if (!device.empty()) {
       break;
     }
@@ -1415,9 +1432,10 @@ int LocalCamera::PreCapture() {
 
 int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
   // We assume that the avpacket is allocated, and just needs to be filled
+  // Static: a camera sharing the channel reuses the last capture below.
   static uint8_t* buffer = nullptr;
-  int buffer_bytesused = 0;
-  int capture_frame = -1;
+  static int buffer_bytesused = 0;
+  static int capture_frame = -1;
 
   int captures_per_frame = 1;
   if (channel_count > 1)
@@ -1522,7 +1540,7 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
                            tmpPicture->linesize, directbuffer,
                            imagePixFormat, width, height, 1);
 
-      sws_scale(
+      if (sws_scale(
         imgConversionContext,
         capturePictures[capture_frame]->data,
         capturePictures[capture_frame]->linesize,
@@ -1530,7 +1548,10 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
         height,
         tmpPicture->data,
         tmpPicture->linesize
-      );
+      ) < 0) {
+        Error("Unable to convert the captured image with sws_scale");
+        return -1;
+      }
     } else if (conversion_type == 2) {
       Debug(9, "Calling the conversion function");
       /* Call the image conversion function and convert directly into the shared memory */
@@ -1539,7 +1560,10 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
       // Need to store the jpeg data too
       Debug(9, "Decoding the JPEG image");
       /* JPEG decoding */
-      zm_packet->image->DecodeJpeg(buffer, buffer_bytesused, colours, subpixelorder);
+      if (!zm_packet->image->DecodeJpeg(buffer, buffer_bytesused, colours, subpixelorder)) {
+        Warning("Unable to decode the captured JPEG image, dropping the frame");
+        return 0;
+      }
     }
   } else {
     Debug(3, "No format conversion performed. Assigning the image");

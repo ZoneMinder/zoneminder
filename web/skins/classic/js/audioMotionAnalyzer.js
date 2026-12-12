@@ -12,8 +12,8 @@ function checkAudioMotionEnabled() {
   return (typeof AUDIO_MOTION_ENABLED !== 'undefined' && AUDIO_MOTION_ENABLED === 'true');
 }
 
-if (checkAudioMotionEnabled()) {
-  import('../assets/audioMotion-analyzer/src/audioMotion-analyzer.js').then((module) => {
+if (checkAudioMotionEnabled() && typeof AUDIO_MOTION_MODULE_URL === 'string' && AUDIO_MOTION_MODULE_URL) {
+  import(new URL(AUDIO_MOTION_MODULE_URL, document.baseURI).href).then((module) => {
     // The ES module in the upstream src/ directory exports the class both by
     // name and as its default. The UMD bundle from dist/ has no ES exports at
     // all and assigns window.AudioMotionAnalyzer instead, so accept all three.
@@ -287,7 +287,6 @@ export class _AudioMotionAnalyzer extends HTMLElement {
   controlMediaStream = function() {
     const monitorStream = getMonitorStream(this.mid);
     if (!monitorStream.mediaStream) return;
-    const volumeControls = document.querySelector('[id ^= "volumeControls'+this.mid+'"]');
 
     if (monitorStream.videoTrack) {
       this.changeIconIsVideo('on');
@@ -297,11 +296,9 @@ export class _AudioMotionAnalyzer extends HTMLElement {
     if (monitorStream.audioTrack) {
       this.changeIconIsAudio('on');
       this.show();
-      if (volumeControls) volumeControls.classList.remove('disabled');
     } else {
       this.changeIconIsAudio('off');
       this.hide();
-      if (volumeControls) volumeControls.classList.add('disabled');
     }
   };
 

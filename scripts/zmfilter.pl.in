@@ -170,14 +170,70 @@ if ( $daemon and !startedInteractively() ) {
 }
 
 my @filters;
+
+# A Concurrent filter runs in a child of its own, started on every pass. Nothing
+# waited for the last one, so a filter that takes longer than its interval had
+# several running at once. Remembered by filter id, since @filters is reloaded.
+my %concurrent_child;
+
+# True while the child started for this filter id is still running. A child
+# that has exited is reaped here.
+sub concurrent_child_running {
+  my $id = shift;
+  my $pid = $concurrent_child{$id} or return 0;
+  return 1 if waitpid($pid, WNOHANG) == 0;
+  delete $concurrent_child{$id};
+  return 0;
+}
+
+# Starts zmfilter for one filter in the background, unless the last one started
+# for it is still running. Returns the child's pid, or 0 when none was started.
+sub start_concurrent_filter {
+  my ($proc, $id) = @_;
+  if (concurrent_child_running($id)) {
+    Debug("Concurrent filter $id is still running from the last pass, not starting another");
+    return 0;
+  }
+  my $pid = fork();
+  if (!defined($pid)) {
+    Error("Can't fork for concurrent filter $id: $!");
+    return 0;
+  }
+  if (!$pid) {
+    $ENV{ZM_FILTER_BACKGROUND} = 1;
+    exec($proc, '--filter_id', $id) or POSIX::_exit(1);
+  }
+  return $concurrent_child{$id} = $pid;
+}
+
+# A stored 0 would run the filter again without pausing. One second is the least
+# sleep() can wait.
+sub execute_interval {
+  my $value = shift;
+  return $value if defined($value) and $value =~ /^\d+$/ and $value >= 1;
+  return 1;
+}
+# The Options page accepts 0, which would reload filters and spin every pass.
+sub filter_reload_delay {
+  my $value = shift;
+  return $value if defined($value) and $value =~ /^\d+$/ and $value >= 1;
+  Warning('ZM_FILTER_RELOAD_DELAY is '.(defined($value) ? "'$value'" : 'unset').', which is below the minimum of 1, using 300 seconds.');
+  return 300;
+}
+my $filter_reload_delay = filter_reload_delay($Config{ZM_FILTER_RELOAD_DELAY});
 my $last_reload = 0;
+# A single pass is someone asking for the result now; the daemon runs the same
+# filters every ExecuteInterval. A concurrent filter's child process has
+# --filter_id but no --daemon, so mark it as background through the environment.
+my $on_demand = (!$daemon and !$ENV{ZM_FILTER_BACKGROUND}
+  and (defined($filter_id) or $filter_name)) ? 1 : 0;
 
 while (!$zm_terminate) {
   my $delay;
   my $now = time;
   # Objects are cached by id for the life of the process, so drop the events of the last pass
   ZoneMinder::Object::init_cache();
-  if (($now - $last_reload) > $Config{ZM_FILTER_RELOAD_DELAY}) {
+  if (($now - $last_reload) > $filter_reload_delay) {
     $last_reload = $now;
     @filters = getFilters({ Name=>$filter_name, Id=>$filter_id });
   }
@@ -186,6 +242,9 @@ while (!$zm_terminate) {
   # could release them, so those events don't stay skipped past their expiry.
   ZoneMinder::Event::reap_expired_locks() if grep { $$_{LockRows} } @filters;
 
+  # Reap finished concurrent children, also those of filters no longer listed
+  concurrent_child_running($_) foreach keys %concurrent_child;
+
   foreach my $filter (@filters) {
     last if $zm_terminate;
 
@@ -193,26 +252,26 @@ while (!$zm_terminate) {
       my ( $proc ) = $0 =~ /(\S+)/;
       my ( $id ) = $$filter{Id} =~ /(\d+)/;
       Debug("Running concurrent filter process $proc --filter_id $$filter{Id} => $id for $$filter{Name}");
-
-      system(qq`$proc --filter_id $id &`);
+      start_concurrent_filter($proc, $id);
     } else {
-      checkFilter($filter);
+      checkFilter($filter, $on_demand);
       $$filter{last_ran} = $now;
     }
 
     $now = time;
     my $elapsed = ($now - ($$filter{last_ran} ? $$filter{last_ran} : $now));
-    my $filter_delay = $$filter{ExecuteInterval} - $elapsed;
-    Warning("Filter $$filter{Name} is taking ".(-$filter_delay)." seconds longer than execute interval $$filter{ExecuteInterval}.") if $filter_delay < 0;
+    my $interval = execute_interval($$filter{ExecuteInterval});
+    my $filter_delay = $interval - $elapsed;
+    Warning("Filter $$filter{Name} is taking ".(-$filter_delay)." seconds longer than execute interval $interval.") if $filter_delay < 0;
     if (!defined($delay) or $filter_delay < $delay) {
       $delay = $filter_delay > 0 ? $filter_delay : 0;
-      Debug("Setting delay to $delay because ExecuteInterval=$$filter{ExecuteInterval} and $elapsed have elapsed for $$filter{Name}");
+      Debug("Setting delay to $delay because ExecuteInterval=$interval and $elapsed have elapsed for $$filter{Name}");
     }
   } # end foreach filter
 
   last if (!$daemon and ($filter_name or $filter_id)) or $zm_terminate;
 
-  $delay = $Config{ZM_FILTER_RELOAD_DELAY} if !defined($delay);
+  $delay = $filter_reload_delay if !defined($delay);
   Debug("Sleeping for $delay seconds");
   $sleeping = 1;
   sleep($delay);
@@ -245,6 +304,7 @@ sub getFilters {
     or `UpdateDiskSpace` = 1
     or `AutoMove` = 1
     or `AutoCopy` = 1
+    or `AutoTag` = 1
     ) ORDER BY `Name`';
   my ($sth, $res) = zmDbExecute($sql, @sql_values) or Fatal("Unable to execute '$sql'");
 FILTER: while( my $db_filter = $sth->fetchrow_hashref() ) {
@@ -256,6 +316,10 @@ FILTER: while( my $db_filter = $sth->fetchrow_hashref() ) {
     if ( !$filter_sql ) {
       Error("Error parsing Sql. skipping filter '$db_filter->{Name}'");
       next FILTER;
+    }
+    my $interval = $$filter{ExecuteInterval};
+    if ( defined($interval) and execute_interval($interval) ne $interval ) {
+      Warning("Filter '$db_filter->{Name}' has ExecuteInterval '$interval', which is below the minimum of 1, using 1 second.");
     }
     push @filters, $filter;
   }
@@ -269,11 +333,10 @@ FILTER: while( my $db_filter = $sth->fetchrow_hashref() ) {
 } # end sub getFilters
 
 sub checkFilter {
-  my $filter = shift;
+  my ($filter, $on_demand) = @_;
 
   my @Events = $filter->Execute();
-  Debug(
-      join(' ',
+  my $summary = join(' ',
         'Checking filter', $filter->{Name},
         join(', ', 
           ($filter->{AutoDelete}?'delete':()),
@@ -286,11 +349,20 @@ sub checkFilter {
           ($filter->{AutoExecute}?'execute':()),
           ($filter->{AutoMove}?'move':()),
           ($filter->{AutoCopy}?'copy':()),
+          ($filter->{AutoTag}?'tag':()),
           ($filter->{UpdateDiskSpace}?'update disk space':()),
           ),
         'returned' , scalar @Events , 'events',
         "\n",
-        ) );
+        );
+  # A single pass is someone asking for the result now, so make it visible at
+  # Info. A daemon repeats this every ExecuteInterval; keeping that at Debug
+  # avoids filling the log.
+  if ($on_demand) {
+    Info($summary);
+  } else {
+    Debug($summary);
+  }
 
   my $send_summary = ($Config{ZM_OPT_EMAIL} && $filter->{AutoEmail} && ($filter->{EmailFormat} eq 'Summary') && @Events) ? 1 : 0;
   # The summary links to and attaches the events, so send it before they are deleted
@@ -337,16 +409,35 @@ sub checkFilterEvent {
   if ( $filter->{AutoArchive} ) {
     Info("Archiving event $Event->{Id}");
     # Do it individually to avoid locking up the table for new events
-    $Event->save({Archived=>1});
+    zmDbExecute('UPDATE `Events` SET `Archived`=1 WHERE `Id`=?', $Event->{Id});
+    $Event->{Archived} = 1;
   }
   if ( $filter->{AutoUnarchive} ) {
     Info("Unarchiving event $Event->{Id}");
     # Do it individually to avoid locking up the table for new events
-    $Event->save({Archived=>0});
+    zmDbExecute('UPDATE `Events` SET `Archived`=0 WHERE `Id`=?', $Event->{Id});
+    $Event->{Archived} = 0;
+  }
+  if ( $filter->{AutoTag} and $filter->{AutoTagId} ) {
+    Info("Tagging event $Event->{Id} with tag $filter->{AutoTagId}");
+    # IGNORE: the event may have been given the tag since the filter matched it
+    zmDbExecute('INSERT IGNORE INTO `Events_Tags` (`TagId`, `EventId`, `AssignedBy`) VALUES (?, ?, ?)',
+      $filter->{AutoTagId}, $Event->{Id}, $filter->{UserId});
+    zmDbExecute('UPDATE `Tags` SET `LastAssignedDate`=NOW() WHERE `Id`=?', $filter->{AutoTagId});
   }
   if ( $Config{ZM_OPT_FFMPEG} && $filter->{AutoVideo} ) {
     if ( !$Event->{Videoed} ) {
-      $delete_ok = undef if !generateVideo($filter, $Event);
+      # zmc writes a recording to incomplete.<container> and renames it when the
+      # event ends, so while there is no EndDateTime the file is unfinished: leave Videoed
+      # at 0 and try again on the next run. A finished event can still keep that name as
+      # its video.
+      if ( !$Event->{EndDateTime} and basename($Event->{DefaultVideo}//'') =~ /^incomplete\./ ) {
+        Debug("Not making a video for event $Event->{Id}, its video is still being recorded");
+        # Not done yet, so AutoDelete must leave it for that run
+        $delete_ok = undef;
+      } else {
+        $delete_ok = undef if !generateVideo($filter, $Event);
+      }
     }
   }
   if ( $Config{ZM_OPT_EMAIL} && $filter->{AutoEmail} and $filter->{EmailFormat} eq 'Individual') {
@@ -371,6 +462,8 @@ sub checkFilterEvent {
       return if !$Event->{Id};
     }
   }
+  # The summary sent before this loop left it out because it is still recording
+  $delete_ok = undef if $$Event{AwaitingSummary};
   if ( $filter->{AutoDelete} ) {
     if ( $delete_ok ) {
       $Event->delete();
@@ -404,7 +497,8 @@ sub checkFilterEvent {
       } else {
         # No commit: each statement autocommits now that LockRows no longer
         # wraps the whole filter run in one transaction.
-        $Event->save({SecondaryStorageId=>$$NewStorage{Id}});
+        zmDbExecute('UPDATE `Events` SET `SecondaryStorageId`=? WHERE `Id`=?', $$NewStorage{Id}, $Event->{Id});
+        $Event->{SecondaryStorageId} = $$NewStorage{Id};
       }
     } else {
       Error("No storage area found for copy to operation.  AutoCopyTo was $$filter{AutoCopyTo}");
@@ -420,7 +514,8 @@ sub checkFilterEvent {
       or
       ( (defined $old_diskspace) and (defined $new_diskspace) and ($old_diskspace != $new_diskspace) )
       ) {
-      $Event->save();
+      # Not save(): zmc or the web ui may have changed the event since it was loaded
+      zmDbExecute('UPDATE `Events` SET `DiskSpace`=? WHERE `Id`=?', $new_diskspace, $Event->{Id});
     }
   } # end if UpdateDiskSpace
 } # end sub checkFilterEvent
@@ -561,16 +656,35 @@ sub uploadArchFile {
     return(0);
   }
 
-  my $archFile = $Event->Monitor()->Name().'-'.$Event->{Id};
-  my $archImagePath = $Event->Path()
+  my $archFile = basename($Event->Monitor()->Name()).'-'.$Event->{Id};
+  # The storage path is a literal prefix, so its glob characters are escaped
+  # and only the file pattern after it is a pattern.
+  (my $eventPath = $Event->Path()) =~ s/([\\\[\]{}*?~])/\\$1/g;
+  my $archImagePath = $eventPath
     .'/'
     .(
         ( $Config{ZM_UPLOAD_ARCH_ANALYSE} )
-        ? '{*analyse.jpg,*capture.jpg,snapshot.jpg,*.mp4}'
-        : '{*capture.jpg,snapshot.jpg,*.mp4}'
+        ? '{*analyse.jpg,*capture.jpg,snapshot.jpg,*.mp4,incomplete.mkv,incomplete.*.mkv,incomplete.webm,incomplete.*.webm,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
+        : '{*capture.jpg,snapshot.jpg,*.mp4,incomplete.mkv,incomplete.*.mkv,incomplete.webm,incomplete.*.webm,[0-9]*-video*.mkv,[0-9]*-video*.webm}'
      )
     ;
-  my @archImageFiles = glob($archImagePath);
+  # Not glob(): it splits its pattern on whitespace, so a storage path with a
+  # space in it matches none of the event's files.
+  require File::Glob;
+  # A pattern with no wildcard comes back as itself when nothing matches, so
+  # keep only the files that exist.
+  my @archImageFiles = grep { -e $_ } File::Glob::bsd_glob($archImagePath);
+  if ( !@archImageFiles ) {
+    Error("No files to upload for event $Event->{Id} in ".$Event->Path());
+    return 0;
+  }
+  # zmc writes a recording to incomplete.<codec>.mp4/mkv/webm and renames it when the event ends, so
+  # while there is no EndDateTime the file is unfinished: leave Uploaded at 0 and try again on
+  # the next run. A finished event can still keep that name as its video.
+  if ( !$Event->{EndDateTime} and grep { basename($_) =~ /^incomplete\.(?:\w+\.)?(?:mp4|mkv|webm)\z/ } @archImageFiles ) {
+    Debug("Not uploading event $Event->{Id}, its video is still being recorded");
+    return 0;
+  }
   my $archLocPath;
 
   my $archError = 0;
@@ -717,6 +831,28 @@ sub is_in_attachments {
     return 1 if $$attachment{path} eq $needle;
   }
   return 0;
+}
+
+# The media type of a recording follows its container. A filter's video
+# format is a short name such as "mkv", "webm" or "3gp", which is not the
+# media type: "video/3gp" is invalid, the real one is "video/3gpp".
+sub videoMimeType {
+  my $video = shift;
+  my $format = $video =~ /\.([^.]+)$/ ? lc($1) : lc($video);
+  my %types = (
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mp4'  => 'video/mp4',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'webm' => 'video/webm',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  return $types{$format} || "video/$format";
 }
 
 sub substituteTags {
@@ -947,22 +1083,37 @@ sub substituteTags {
 
     if ( $attachments_ref ) {
       if ( $text =~ s/%EV%//g ) {
+        # As uploadArchFile: an event whose video is still incomplete.<container>
+        # and has no EndDateTime is still recording. Do not attach it; return undef so
+        # sendEmail leaves Emailed at 0 and tries again on the next run.
+        if ( !$Event->{EndDateTime} and basename($Event->{DefaultVideo}//'') =~ /^incomplete\./ ) {
+          Debug("Not emailing event $Event->{Id}, its video is still being recorded");
+          return undef;
+        }
         if ( $$Event{DefaultVideo} ) {
-          push @$attachments_ref, { type=>'video/mp4', path=>join('/', $Event->Path(), basename($Event->DefaultVideo())) };
+          # The recording keeps the monitor's container, which need not be mp4
+          my $video = basename($Event->DefaultVideo());
+          my $type = videoMimeType($video);
+          push @$attachments_ref, { type=>$type, path=>join('/', $Event->Path(), $video) };
         } elsif ( $Config{ZM_OPT_FFMPEG} ) {
           my ( $format, $path ) = generateVideo($filter, $Event);
           if ( !$format ) {
             return undef;
           }
-          push @$attachments_ref, { type=>"video/$format", path=>$path };
+          push @$attachments_ref, { type=>videoMimeType($format), path=>$path };
         }
       }
       if ( $text =~ s/%EVM%//g ) {
+        # The phone video is made from the recording, so it waits for the event to end as %EV% does.
+        if ( !$Event->{EndDateTime} and basename($Event->{DefaultVideo}//'') =~ /^incomplete\./ ) {
+          Debug("Not emailing event $Event->{Id}, its video is still being recorded");
+          return undef;
+        }
         my ( $format, $path ) = generateVideo($filter, $Event, 1);
         if ( !$format ) {
           return undef;
         }
-        push @$attachments_ref, { type=>"video/$format", path=>$path };
+        push @$attachments_ref, { type=>videoMimeType($format), path=>$path };
       }
     }
   } # end if Event
@@ -970,8 +1121,8 @@ sub substituteTags {
 
   $text =~ s/%FID%/$filter->{Id}/g;
   $text =~ s/%FN%/$filter->{Name}/g;
-  ( my $filter_name = $filter->{Name} ) =~ s/ /+/g;
-  $text =~ s/%FP%/$url?view=filter&filter_name=$filter_name/g;
+  # The filter view opens a saved filter by Id; it has no filter_name parameter
+  $text =~ s/%FP%/$url?view=filter&Id=$filter->{Id}/g;
 
   return $text;
 } # end substituteTags
@@ -990,15 +1141,28 @@ sub sendSummaryEmail {
     Error('No email address defined, not sending email');
     return 0;
   }
-  my $subject = substituteTags($$filter{EmailSubject}, $filter);
-  return 0 if !$subject;
-
   my $html = $$filter{EmailBody} =~ /<html/ ? !undef : undef;
   my ($body_head, $summary_part, $body_tail) = split(/%SUMMARY%/m, $$filter{EmailBody});
   if (!$summary_part) {
     Error('Failed finding summary part of email body');
     return 0;
   }
+  # A summary that attaches %EV% or %EVM% waits for an event still recording its video, as
+  # substituteTags does for an individual email, so it is emailed on a later run.
+  if ( $summary_part =~ /%EVM?%/ ) {
+    my %waiting = map { $$_{Id} => 1 }
+      grep { !$$_{EndDateTime} and basename($$_{DefaultVideo}//'') =~ /^incomplete\./ } @events;
+    # Marked on the caller's rows so AutoDelete keeps them for a later summary
+    $$_{AwaitingSummary} = 1 foreach grep { $waiting{$$_{Id}} } @_;
+    @events = grep { !$waiting{$$_{Id}} } @events;
+    return 0 if !@events;
+  }
+  # The summary covers several events; use the first one it sends for the tags
+  # that need one, as sendEmail does for the per-event subject, so no tag is left
+  # in it. Taken after the wait above so it never names an event left out.
+  my $subject = substituteTags($$filter{EmailSubject}, $filter, $events[0]);
+  return 0 if !$subject;
+
   my @attachments;
   my $body = substituteTags($body_head, $filter, undef, \@attachments, {html=>$html});
   foreach my $event (@events) {

@@ -115,8 +115,26 @@ function isDefaultPasswordChangePost() {
 function passwordProblem($password) {
   if (!is_string($password) or ($password === '')) return 'NewPasswordRequired';
   if (isDefaultPassword($password)) return 'NewPasswordIsDefault';
+  // password_hash() throws on a NUL byte
+  if (strpos($password, "\0") !== false) return 'PasswordHasNull';
   if (mb_strlen($password, 'UTF-8') < passwordMinLength()) return 'PasswordTooShort';
   return null;
+}
+
+// ZM_AUTH_HASH_TTL in hours. The Options page accepts 0, which made every auth
+// hash fail here while zms and zmu (zm_user.cpp) treat 0 as 2; use 2 as they do.
+function authHashTtl($ttl = null) {
+  static $warned = false;
+  if ($ttl === null) $ttl = defined('ZM_AUTH_HASH_TTL') ? ZM_AUTH_HASH_TTL : 2;
+  $ttl = intval($ttl);
+  if ($ttl < 1) {
+    if (!$warned) {
+      ZM\Warning("ZM_AUTH_HASH_TTL is $ttl, using 2 hours");
+      $warned = true;
+    }
+    return 2;
+  }
+  return $ttl;
 }
 
 // ZM_PASSWORD_MIN_LENGTH, or 0 on a database that doesn't have the option yet.
@@ -130,6 +148,7 @@ function passwordProblemText($problem) {
   $english = array(
     'NewPasswordRequired' => 'Enter a new password.',
     'NewPasswordIsDefault' => 'The new password must not be admin.',
+    'PasswordHasNull' => 'The new password must not contain a null character.',
     'PasswordTooShort' => 'The new password must have at least %d characters.',
   );
   if (function_exists('translate')) {
@@ -444,12 +463,16 @@ function authHashSessionAddrs() {
     isset($_SESSION['prevRemoteAddr']) ? $_SESSION['prevRemoteAddr'] : '',
     isset($_SESSION['prevRemoteAddrAt']) ? $_SESSION['prevRemoteAddrAt'] : 0,
     time(),
-    ZM_AUTH_HASH_TTL
+    authHashTtl()
   );
 }
 
 function getAuthUser($auth) {
   if (ZM_OPT_USE_AUTH && (ZM_AUTH_RELAY == 'hashed') && !empty($auth)) {
+    if (!authHashSecretIsSet()) {
+      ZM\Error('Refusing auth hash authentication: ZM_AUTH_HASH_SECRET is empty, shorter than '.ZM_AUTH_HASH_SECRET_MIN_LENGTH.' characters or still the shipped default. '.authHashSecretFix(loadConfigFiles()));
+      return null;
+    }
     $liveAddr = getRemoteAddr();
     if (ZM_AUTH_HASH_IPS and ($liveAddr === '')) {
       ZM\Error("Can't determine remote address for authentication, using empty string");
@@ -488,7 +511,7 @@ function getAuthUser($auth) {
     $rowsTried = count($rows);
     foreach ($rows as $user) {
       $now = time();
-      for ($i = 0; $i < ZM_AUTH_HASH_TTL; $i++, $now -= 3600) { // Try for last TTL hours
+      for ($i = 0; $i < authHashTtl(); $i++, $now -= 3600) { // Try for last TTL hours
         $time = localtime($now);
         foreach ($candidateAddrs as $remoteAddr) {
           $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
@@ -511,7 +534,7 @@ function getAuthUser($auth) {
       $rowsTried += count($altRows);
       foreach ($altRows as $user) {
         $now = time();
-        for ($i = 0; $i < ZM_AUTH_HASH_TTL; $i++, $now -= 3600) { // Try for last TTL hours
+        for ($i = 0; $i < authHashTtl(); $i++, $now -= 3600) { // Try for last TTL hours
           $time = localtime($now);
           foreach ($candidateAddrs as $remoteAddr) {
             $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
@@ -524,7 +547,7 @@ function getAuthUser($auth) {
       } // end foreach user
     } // end if
 
-    ZM\Info('Unable to authenticate user from auth hash '.ZM\logFingerprint($auth)." (filterUser='".($filterUser ?? '')."' sessionUser='".($sessionUser ?? '')."' liveAddr='$liveAddr' candidateAddrs='".implode(',', $candidateAddrs)."' rowsTried=$rowsTried ttl=".ZM_AUTH_HASH_TTL.'h)');
+    ZM\Info('Unable to authenticate user from auth hash '.ZM\logFingerprint($auth)." (filterUser='".($filterUser ?? '')."' sessionUser='".($sessionUser ?? '')."' liveAddr='$liveAddr' candidateAddrs='".implode(',', $candidateAddrs)."' rowsTried=$rowsTried ttl=".authHashTtl().'h)');
     return null;
   } // end if using auth hash
 
@@ -549,18 +572,20 @@ function generateAuthHash($useRemoteAddr, $force=false) {
   if (ZM_OPT_USE_AUTH and (ZM_AUTH_RELAY == 'hashed') and $user and $user->Username()) {
     $time = time();
     # We use 1800 so that we regenerate the hash at half the TTL
-    $mintime = $time - (ZM_AUTH_HASH_TTL * 1800);
+    $mintime = $time - (authHashTtl() * 1800);
     # The address baked into the hash, and the cache slot key, must agree. A
     # caller that asks for an IP-less hash ($useRemoteAddr false, e.g.
     # getZmuCommand) must not overwrite the IP-bound slot used by the browser,
     # otherwise the next status poll serves an IP-less hash that the IP-bound
     # validator rejects, bouncing the user to login (issue #4921).
     $remoteAddr = ($useRemoteAddr and ZM_AUTH_HASH_IPS) ? $_SESSION['remoteAddr'] : '';
-    if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or ($_SESSION['AuthHashGeneratedAt'] < $mintime)) {
+    # The timestamp is per slot: regenerating one slot must not refresh another
+    # slot's age, or a slot older than the TTL keeps being served from cache.
+    if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
       $auth = calculateAuthHash($remoteAddr);
       # Don't both regenerating Auth Hash if an hour hasn't gone by yet
       $_SESSION['AuthHash'.$remoteAddr] = $auth;
-      $_SESSION['AuthHashGeneratedAt'] = $time;
+      $_SESSION['AuthHashGeneratedAt'.$remoteAddr] = $time;
       # Because we don't write out the session, it shouldn't actually get written out to disk.  However if it does, the GeneratedAt should protect us.
     } # end if AuthHash is not cached
     return $_SESSION['AuthHash'.$remoteAddr];
@@ -577,6 +602,11 @@ function visibleMonitor($mid) {
   global $user;
   if (!$user) return false;
   if (!is_scalar($mid)) return false;
+  # "01" is not the key 1 in the permission maps, so a deny on monitor 1 was skipped.
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
+  }
 
   global $monitor_permissions;
 
@@ -681,6 +711,10 @@ function editableMonitor($mid) {
   if (!$user) {
     ZM\Debug("Not logged in");
     return false;
+  }
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
   }
 
   # A monitor the user can't see can't be edited either. The checks below only
@@ -828,6 +862,14 @@ function userFromSession() {
         $sql = 'SELECT * FROM Users WHERE Enabled=1 AND Username=?';
       }
       $user = new ZM\User(dbFetchOne($sql, NULL, array($_SESSION['username'])));
+      # A session whose user row is gone (deleted or disabled) is over: an empty
+      # User object is valid, but validateUser() refuses that same row.
+      if (!$user->Id()) $user = null;
+      # A password reset ends the sessions that logged in with the old password.
+      if ($user and isset($_SESSION['passwordHash']) and !hash_equals((string)$_SESSION['passwordHash'], (string)$user->Password())) {
+        ZM\Info('The password of '.$_SESSION['username'].' changed since this session logged in, ending it');
+        $user = null;
+      }
     }
   }
   return $user;
@@ -923,10 +965,9 @@ function zm_authenticate_request() {
 
   if (ZM_OPT_USE_AUTH) {
     if (!empty($_REQUEST['token'])) {
-      // we only need to get the username here
-      // don't know the token type. That will
-      // be checked later 
-      $ret = validateToken($_REQUEST['token'], 'any');
+      // Only an access token logs in to the web UI; a refresh token is for
+      // minting access tokens at host/login.
+      $ret = validateToken($_REQUEST['token'], 'access');
       if (!$ret[0]) {
         // validateToken returns array(false, $errorMessage) on failure.
         // Assigning false to $user would leave isset($user) true, bypassing
@@ -961,7 +1002,7 @@ function zm_authenticate_request() {
         if ($user) {
           $remoteAddr = ZM_AUTH_HASH_IPS ? $_SESSION['remoteAddr'] : '';
           if (isset($_SESSION['AuthHash'.$remoteAddr]) and ($_SESSION['AuthHash'.$remoteAddr] != $requestAuth)) {
-            unset($_SESSION['AuthHashGeneratedAt']);
+            unset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]);
             unset($_SESSION['AuthHash'.$remoteAddr]);
           }
           if (!empty($_COOKIE[session_name()]) and (!isset($_SESSION['username']) or ($_SESSION['username'] !== $user->Username()))) {
@@ -972,8 +1013,11 @@ function zm_authenticate_request() {
             zm_session_regenerate_id_login();
           }
           $_SESSION['username'] = $user->Username();
+          // Remember the password hash so a password change ends this session
+          // even after hash logins are turned off (userFromSession()).
+          if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
         }
-      } else if (!(empty($requestUser) or empty($requestPass))) {
+      } else if (($requestUser !== null) and ($requestUser !== '') and ($requestPass !== null) and ($requestPass !== '')) {
         # The shortened versions are used in auth_relay = PLAIN
         $ret = validateUser($requestUser, $requestPass);
         if (!$ret[0]) {
@@ -983,7 +1027,7 @@ function zm_authenticate_request() {
         }
         $user = $ret[0];
         migrateHash($requestUser, $requestPass);
-      } else if (!(empty($requestUsername) or empty($requestPassword))) {
+      } else if (($requestUsername !== null) and ($requestUsername !== '') and ($requestPassword !== null) and ($requestPassword !== '')) {
         # Longer versions are used on login page
         $ret = validateUser($requestUsername, $requestPassword);
         # The right password, but the default one: on the login page the account
@@ -1069,6 +1113,9 @@ function zm_authenticate_request() {
         }
         // local user, shouldn't affect the global user
         $user = new ZM\User(dbFetchOne($sql, NULL, array($_SERVER['REMOTE_USER'])));
+        # A REMOTE_USER that is not an enabled Users row is not a login, as
+        # validateUser() would refuse it.
+        if (!$user->Id()) $user = null;
       } else {
         $user = userFromSession();
       }

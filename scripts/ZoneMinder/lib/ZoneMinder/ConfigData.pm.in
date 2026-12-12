@@ -46,6 +46,7 @@ our %EXPORT_TAGS = (
       @options
       %options_hash
       dbValue
+      booleanValue
       extendAuthHashSecret
       ) ]
     );
@@ -66,10 +67,6 @@ our $VERSION = $ZoneMinder::Base::VERSION;
 use Carp;
 
 our $configInitialised = 0;
-
-sub INIT {
-  initialiseConfig();
-}
 
 # Types
 our %types = (
@@ -494,7 +491,10 @@ our @options = (
     help        => q`This value points to the location of the Go2RTC API
     install, including username and password, for example
     http://localhost:1984. Go2RTC serves its API under /api; that suffix
-    may be included or left off.
+    may be included or left off. zmc uses the username and password;
+    browsers get the URL without them. To check ZoneMinder's per-monitor
+    permissions on live streams, serve go2rtc through the web server as
+    described in the installation guide's go2rtc page.
     `,
     type        => $types{string},
     category    => 'system',
@@ -1092,6 +1092,21 @@ our @options = (
     category  => 'network',
   },
   {
+    name        =>  'ZM_NEOLINK_PORT',
+    default     =>  '8654',
+    description =>  'First port neolink serves Baichuan cameras on, on this server only',
+    help        =>  q`
+      Some Reolink cameras have no RTSP or ONVIF and speak only the
+      vendor's Baichuan protocol on TCP port 9000. A monitor with a
+      Source Path of neolink://host is read through neolink, which
+      ZoneMinder runs itself, one for each such monitor, when
+      neolink is installed at ZM_PATH_NEOLINK. Each serves its camera as RTSP on
+      127.0.0.1, at this port plus the monitor's Id. Change it only
+      if something else on the server uses ports in that range.`,
+    type  =>  $types{integer},
+    category  => 'network',
+  },
+  {
     name        => 'ZM_MIN_RTP_PORT',
     default     => '40200',
     description => 'Minimum port that ZoneMinder will listen for RTP traffic on',
@@ -1154,6 +1169,27 @@ our @options = (
       It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~
     ',
     requires    => [ { name=>'ZM_OPT_FFMPEG', value=>'1' } ],
+    type        => $types{abs_path},
+    category    => 'images',
+    system      => 1,
+  },
+  {
+    name        => 'ZM_PATH_NEOLINK',
+    default     => '@ZM_PATH_NEOLINK@',
+    description => 'Path to (optional) neolink, for Reolink cameras that only speak Baichuan',
+    help        => 'Some Reolink cameras have no RTSP or ONVIF and speak only the
+      vendor\'s Baichuan protocol on TCP port 9000. When neolink
+      (https://github.com/QuantumEntangledAndy/neolink) is installed
+      at this path, ZoneMinder runs one for every monitor whose Source
+      Path is neolink://host[:port][/main|/sub|/extern][?channel=N],
+      writes its configuration from the monitor and restarts it when
+      it stops serving the camera. The file is looked for each time
+      ZoneMinder starts; without it nothing is run. An empty value
+      turns this off.~~
+~~
+      Please note this cannot be edited through the Web UI or API.~~
+      It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~
+    ',
     type        => $types{abs_path},
     category    => 'images',
     system      => 1,
@@ -1244,7 +1280,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1270,7 +1306,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1300,7 +1336,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1327,7 +1363,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1358,7 +1394,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1726,7 +1762,7 @@ our @options = (
     type        => {
       db_type     => 'string',
       hint        => 'normal|collapsed|left',
-      pattern     => qr|^([nc])|i,
+      pattern     => qr|^([ncl])|i,
       format      => q( ($1 =~ /^n/) ? 'normal' : 'collapsed' )
     },
     category    => 'web',
@@ -2140,7 +2176,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'ftp|sftp',
-      pattern     =>qr|^([tz])|i,
+      pattern     =>qr|^([fs])|i,
       format      =>q( $1 =~ /^f/ ? 'ftp' : 'sftp' )
     },
     category    => 'upload',
@@ -3055,10 +3091,10 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'None|Hostname|NoCredentials',
-      pattern     =>qr|^([NH])|i,
-      format      =>q( ($1 =~ /^Non/)
+      pattern     =>qr/^(None|Hostname|NoCredentials)$/i,
+      format      =>q( ($1 =~ /^None$/i)
           ? 'None'
-          : ($1 =~ /^H/ ? 'Hostname' : 'NoCredentials' )
+          : ($1 =~ /^Hostname$/i ? 'Hostname' : 'NoCredentials' )
           )
     },
     category    => 'web',
@@ -3070,7 +3106,7 @@ our @options = (
     help        => q`
       Controls how the monitor filter settings panel is displayed on
       views that support it (Console, Watch, Montage, Montage Review).
-      When set to 'Embedded in Left Sidebar' (default), the filter
+      When set to 'sidebar' (default), the filter
       panel is moved into the left sidebar extruder. This option only
       takes effect when ZM_WEB_NAVBAR_TYPE is set to 'left'. When
       the navbar is not on the left, filters use the standard
@@ -3080,8 +3116,8 @@ our @options = (
       `,
     type        => {
       db_type     => 'string',
-      hint        => 'Embedded in Left Sidebar|inline',
-      pattern     => qr|^([EiI])|i,
+      hint        => 'sidebar|inline',
+      pattern     => qr|^([sEiI])|i,
       format      => q( ($1 =~ /^i/i) ? 'inline' : 'sidebar' )
     },
     requires    => [ { name=>'ZM_WEB_NAVBAR_TYPE', value=>'left' } ],
@@ -3406,7 +3442,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'events|timeline',
-      pattern     =>qr|^([lt])|i,
+      pattern     =>qr|^([et])|i,
       format      =>q( $1 =~ /^e/ ? 'events' : 'timeline' )
     },
     category    => 'highband',
@@ -3700,7 +3736,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'events|timeline',
-      pattern     =>qr|^([lt])|i,
+      pattern     =>qr|^([et])|i,
       format      =>q( $1 =~ /^e/ ? 'events' : 'timeline' )
     },
     category    => 'medband',
@@ -3993,7 +4029,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'events|timeline',
-      pattern     =>qr|^([lt])|i,
+      pattern     =>qr|^([et])|i,
       format      =>q( $1 =~ /^e/ ? 'events' : 'timeline' )
     },
     category    => 'lowband',
@@ -4306,8 +4342,8 @@ our @options = (
 
 our %options_hash = map { ( $_->{name}, $_ ) } @options;
 
-# This function should never need to be called explicitly, except if
-# this module is 'require'd rather than 'use'd. See zmconfgen.pl.
+# Runs once, when the module is loaded (see the end of the module). Calling it
+# again does nothing.
 sub initialiseConfig {
   return if $configInitialised;
 
@@ -4337,8 +4373,21 @@ sub initialiseConfig {
 # row look changed.
 sub dbValue {
   my ($db_type, $value) = @_;
-  return $value ? '1' : '0' if $db_type eq 'boolean';
+  return booleanValue($value) if $db_type eq 'boolean';
   return defined($value) ? $value : '';
+}
+
+# A boolean may be written yes/no, true/false or on/off, the same words
+# ConfigFileValue() accepts in src/zm_config.cpp. Older Config rows and
+# zmeditconfigdata.sh can hold them, so read a false word as false instead of
+# letting Perl treat any non-empty string as true.
+sub booleanValue {
+  my $value = shift;
+  my $word = defined($value) ? lc($value) : '';
+  $word =~ s/^\s+|\s+$//g;
+  return '0' if $word eq 'no' or $word eq 'false' or $word eq 'off';
+  return '1' if $word eq 'yes' or $word eq 'true' or $word eq 'on';
+  return $value ? '1' : '0';
 }
 
 # ZM_AUTH_HASH_SECRET is the HS256 token key, and php-jwt refuses one shorter than
@@ -4351,6 +4400,11 @@ sub extendAuthHashSecret {
   return $value if !length($value) or length($value) >= $min;
   return $value x int(($min + length($value) - 1) / length($value));
 }
+
+# At load time rather than in an INIT block: ZoneMinder::Config requires this
+# module at run time, after Perl has run its INIT blocks, and Perl then warns
+# "Too late to run INIT block" and skips it.
+initialiseConfig();
 
 1;
 __END__

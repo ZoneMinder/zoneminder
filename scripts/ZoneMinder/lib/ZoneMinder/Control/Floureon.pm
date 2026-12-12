@@ -54,6 +54,27 @@ use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
  
 use Time::HiRes qw( usleep );
+
+use URI::Escape qw( uri_escape_utf8 );
+
+# Encode the credential values of a "user=xxx&pwd=yyy" ControlDevice for the query
+# string, leaving %XX sequences alone because existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
+sub controlDeviceQuery {
+  my $self = shift;
+  my $device = $self->{Monitor}->{ControlDevice} // '';
+  $device =~ s{(^|&)(user|usr|pwd)=((?:(?!&[A-Za-z0-9_.-]+=).)*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+  return $device;
+}
+
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
  
 our $stop_command;
  
@@ -63,7 +84,7 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
+	$self->{ua} = MyAgent->new(timeout => HTTP_TIMEOUT);
 	$self->{ua}->agent( "ZoneMinder Control Agent/" );
  
 	$self->{state} = 'open';
@@ -85,7 +106,7 @@ sub sendCmd
 	my $result = undef;
 	printMsg( $cmd, "Tx" );
  
-	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->{Monitor}->{ControlDevice});
+	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->controlDeviceQuery());
 	print ("Sending $req\n");
 	my $res = $self->{ua}->request($req);
 	if ( $res->is_success )
@@ -330,8 +351,10 @@ sub autoStop
 
 	if ($timeout)
 	{
+		# Pan and tilt pass a speed, in tenths of a second; the rest pass
+		# AutoStopTimeout, which loadMonitor has made microseconds.
 		if ($timeout > 1) {
-			usleep(100000*$timeout);
+			usleep($timeout < 1000 ? 100000*$timeout : $timeout);
 		}
 		Debug( "Auto Stop" );
 		my $cmd = "cgi/ptz_set?Channel=1&Group=PTZCtrlInfo&Stop=0";

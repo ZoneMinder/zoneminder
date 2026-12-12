@@ -54,6 +54,7 @@ package ZoneMinder::Logger;
 use constant { FATAL=>-3, ERROR=>-1, WARNING=>0, INFO=>1, DEBUG=>2 };
 package ZoneMinder;
 use strict;
+use Fcntl qw(O_WRONLY O_CREAT :flock);
 use Exporter 'import';
 our %Config;
 BEGIN {
@@ -61,14 +62,14 @@ BEGIN {
     ZM_PATH_SOCKS => $ENV{ZMX10_DIR},
     ZM_X10_DEVICE => 'stub',
     ZM_X10_HOUSE_CODE => 'A',
-    ZM_X10_DB_RELOAD_INTERVAL => 3600,
+    ZM_X10_DB_RELOAD_INTERVAL => ($ENV{ZMX10_RELOAD} // 3600),
     ZM_FORCED_ALARM_SCORE => 255,
   );
 }
 use constant { STATE_UNKNOWN=>0, STATE_IDLE=>1, STATE_PREALARM=>2, STATE_ALARM=>3, STATE_ALERT=>4, STATE_TAPE=>5 };
 our @EXPORT = (qw(%Config Info Debug Warning Error Fatal logInit logReinit logSetSignal
   zmDbConnect zmMemVerify zmMemInvalidate zmGetMonitorState zmMonitorEnable zmMonitorDisable
-  zmTriggerEventOn zmTriggerEventCancel),
+  zmTriggerEventOn zmTriggerEventCancel acquireExclusiveLock),
   qw(STATE_UNKNOWN STATE_IDLE STATE_PREALARM STATE_ALARM STATE_ALERT STATE_TAPE));
 sub rec { open(my $f, '>>', "$ENV{ZMX10_DIR}/calls.log") or return; print $f join(' ', @_), "\n"; close($f); }
 sub Info { rec('LOG', @_) }
@@ -88,16 +89,40 @@ sub zmMonitorEnable { rec('ENABLE', $_[0]->{Id}) }
 sub zmMonitorDisable { rec('DISABLE', $_[0]->{Id}) }
 sub zmTriggerEventOn { rec('TRIGGER_ON', $_[0]->{Id}) }
 sub zmTriggerEventCancel { rec('TRIGGER_OFF', $_[0]->{Id}) }
+# Mirrors ZoneMinder::General::acquireExclusiveLock() for the script under test.
+sub acquireExclusiveLock {
+  my ($path) = @_;
+  my $fh;
+  if (!sysopen($fh, $path, O_WRONLY|O_CREAT, 0666)) {
+    return (undef, 'error', undef);
+  }
+  chmod(0666, $path);
+  if (!flock($fh, LOCK_EX|LOCK_NB)) {
+    close($fh);
+    return (undef, 'held', undef);
+  }
+  return ($fh, 'ok', $$);
+}
 package StubDbh;
 sub prepare_cached {
+  my ($self, $sql) = @_;
   my $rows = do "$ENV{ZMX10_DIR}/rows.pl";
-  return bless({rows=>[ map { {%$_} } @$rows ]}, 'StubSth');
+  return bless({rows=>[ map { {%$_} } @$rows ], sql=>$sql}, 'StubSth');
 }
 sub errstr { '' }
 package StubSth;
 sub execute { 1 }
 sub errstr { '' }
-sub fetchrow_hashref { shift(@{$_[0]->{rows}}) }
+sub fetchrow_hashref {
+  my $self = shift;
+  my $ignore_deleted = defined($self->{sql})
+    && $self->{sql} =~ /\bDeleted\s*=\s*0\b/;
+  while ( my $row = shift(@{$self->{rows}}) ) {
+    next if $ignore_deleted && $row->{Deleted};
+    return $row;
+  }
+  return undef;
+}
 1;
 STUB
 
@@ -125,6 +150,7 @@ sub handle_input {
 }
 sub Appliance {
   my ($self, %args) = @_;
+  X10::Appliance::rec('APPLIANCE_NEW', $args{unit_code});
   return bless({unit_code=>$args{unit_code}}, 'X10::Appliance');
 }
 package X10::Event;
@@ -144,13 +170,14 @@ STUB
 # zmx10_start(rows => [ {Id=>1, Name=>'m', Activation=>..., AlarmInput=>..., AlarmOutput=>...} ])
 sub zmx10_start {
   my %opt = @_;
+  $ENV{ZMX10_RELOAD} = $opt{reload} if defined($opt{reload});
   my $root = "$FindBin::Bin/../..";
   my $base = dirname(Cwd::abs_path($root));
   $Dir = tempdir('zmx10-test-XXXXXX', DIR => $base, CLEANUP => 0);
   write_file("$Dir/lib/ZoneMinder.pm", $STUB_ZM);
   write_file("$Dir/lib/DBI.pm", $STUB_DBI);
   write_file("$Dir/lib/X10/ActiveHome.pm", $STUB_X10);
-  my $src = read_file("$root/scripts/zmx10.pl.in");
+  my $src = read_file($ENV{ZMX10_IN} || "$root/scripts/zmx10.pl.in");
   $src =~ s/\@PERL_EXECUTABLE\@/$^X/g;
   $src =~ s/\@EXTRA_PERL_LIB\@//g;
   $src =~ s/\@ZM_SCRIPT_PATH\@/\/usr\/bin:\/bin/g;

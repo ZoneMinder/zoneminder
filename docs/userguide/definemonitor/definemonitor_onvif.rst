@@ -26,7 +26,7 @@ ONVIF Tab
 
   - ``timestamp_validity=<seconds>`` — Lifetime of the WS-Security timestamp included in each ONVIF request, in seconds. Default is ``60``. Accepted range is ``10``–``600``. Increase this value if ZoneMinder logs authentication errors caused by clock drift between the ZoneMinder server and the camera.
 
-  - ``soap_log=<path>`` — Write all raw SOAP request and response messages to the specified file path. Useful for diagnosing camera compatibility problems. Example: ``soap_log=/tmp/zm_onvif_soap.log``. Leave this option unset in normal operation to avoid large log files.
+  - ``soap_log`` (or ``soap_log=1``) — Write all raw SOAP request and response messages to ``zmc_m<MonitorId>_soap.log`` in the ZoneMinder log directory. Useful for diagnosing camera compatibility problems. ``soap_log=0`` (or ``false`` or ``no``) turns it off. The file contains the WS-Security headers sent to the camera, so only enable it while diagnosing a camera and leave it unset in normal operation. A file path given here by older configurations still turns logging on, but the path is ignored and a warning says where the log is written.
 
   - ``renewal_enabled=<true|false>`` — Whether ZoneMinder should automatically renew the ONVIF event subscription before it expires. Default is ``true``. Set to ``false`` (or ``0`` or ``no``) to disable automatic renewal; ZoneMinder will re-subscribe from scratch each time the subscription expires instead. Try this if a camera rejects renewal requests.
 
@@ -34,7 +34,10 @@ ONVIF Tab
 
   - ``max_alarm_duration=<seconds>`` — Clear an alarm that has been active for longer than this many seconds. Use it with cameras that send the alarm-on notification but never the alarm-off (some Hikvision intrusion detection rules), which otherwise leave the monitor alarmed and recording indefinitely. Default is ``0``, which means no limit. If the camera is still reporting the alarm it will raise it again, starting a new alarm period.
 
-  - ``closes_event`` — Force ZoneMinder to immediately treat the camera as one that sends explicit alarm-off notifications (``PropertyOperation="Changed"`` or ``PropertyOperation="Deleted"``). By default this is auto-detected from the first event message received. Setting this option skips the auto-detection step and is normally not required.
+  - ``closes_event`` (or ``closes_event=true``) — Force ZoneMinder to immediately treat the camera as one that sends explicit alarm-off notifications (``PropertyOperation="Changed"`` or ``PropertyOperation="Deleted"``). By default this is auto-detected from the first event message received. Setting this option skips the auto-detection step and is normally not required. ``closes_event=false`` (or ``0`` or ``no``) leaves the auto-detection on.
 
+- **ONVIF_Events_Path**: Path added to the ONVIF URL to reach the camera's event service. Leave it empty to use ``/Events``.
 - **ONVIF_Alarm_Text**: Text associated with event when alarm is activated.
+- **SOAP WSA COMPLIANCE**: WS-Addressing headers in the SOAP requests. Turn it off if enabling ONVIF fails with ``Couldnt do Renew Error 12 ActionNotSupported`` or ``The device do NOT support this feature``, as seen on cameras that do not implement ONVIF fully.
 - **ONVIF_Event_Listener**: Options are Enabled or Disabled.
+- **Tag Events From ONVIF**: Tag the events the ONVIF listener raises with what the camera detected. Object detections become the same tags object detection uses (person, vehicle, animal, package, face, and doorbell for a doorbell press). An alarm that names no object, such as plain motion or tampering, is tagged with the name of its topic, for example ``MotionAlarm``. What a camera calls each object is set in Options, AI Classes, as the class aliases. With this on, the event note just says ONVIF.

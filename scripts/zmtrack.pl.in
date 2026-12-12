@@ -150,7 +150,9 @@ sub Track {
     return if !$command;
     $ctrlCommand .= ' --command='.$command;
   }
+  Suspend($monitor);
   executeShellCommand($ctrlCommand);
+  Resume($monitor);
 }
 
 # The alarm location is in the rotated or flipped image; moveMap takes a point
@@ -235,16 +237,30 @@ sub axisOptions {
   return $options;
 }
 
+my $return_flags_warned = 0;
+
 sub Return {
   my $monitor = shift;
+
+  # The command is sent whatever the control's flags say: several shipped controls
+  # leave HasHomePreset or NumPresets at 0 although the module implements the
+  # command, and the monitor form has always offered these locations. The flags
+  # are only worth a hint when the camera does not return.
+  my $location = $monitor->{ReturnLocation};
+  if ( !$return_flags_warned
+       and ( ($location > 0 and (!$monitor->{NumPresets} or $location > $monitor->{NumPresets}))
+             or ($location == 0 and !$monitor->{HasHomePreset}) ) ) {
+    Warning("ReturnLocation $location is not listed by the control of monitor $monitor->{Id} (HasHomePreset/NumPresets); sending it anyway");
+    $return_flags_warned = 1;
+  }
 
   my $ctrlCommand = $Config{ZM_PATH_BIN}
   .'/zmcontrol.pl -i '
   .$monitor->{Id}
   ;
-  if ( $monitor->{ReturnLocation} > 0 ) {
+  if ( $location > 0 ) {
     $ctrlCommand .= ' --command=presetGoto --preset='
-    .$monitor->{ReturnLocation}
+    .$location
     ;
   } else {
     $ctrlCommand .= ' --command=presetHome';
@@ -261,13 +277,20 @@ if ( ($monitor->{ReturnLocation} >= 0) ) {
 
 my $alarmed = undef;
 while( 1 ) {
+  # zmc may have restarted since the last pass; verify (and re-attach) the
+  # shared memory before every read.
+  if ( !zmMemVerify($monitor) ) {
+    usleep(SLEEP_TIME);
+    next;
+  }
+
   if ( zmIsAlarmed($monitor) ) {
     my ( $alarm_x, $alarm_y ) = zmGetAlarmLocation($monitor);
     if ( defined($alarm_x) && defined($alarm_y) && $alarm_x >= 0 && $alarm_y >= 0 ) {
       Debug("Got alarm at $alarm_x, $alarm_y");
-      Suspend($monitor);
+      # Track() suspends only when it actually moves, so a point in the blind
+      # spot no longer costs a full TrackDelay with motion detection suspended.
       Track($monitor, $alarm_x, $alarm_y);
-      Resume($monitor);
       $last_alarm = time();
       $alarmed = !undef;
     }

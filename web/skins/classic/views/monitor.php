@@ -27,6 +27,12 @@ if (!canEdit('Monitors', empty($_REQUEST['mid'])?0:$_REQUEST['mid'])) {
   $view = 'error';
   return;
 }
+// A clone copies the source monitor's settings, credentials included, so the
+// user needs the same permission on the source as for editing it.
+if (isset($_REQUEST['dupId']) and !canEdit('Monitors', validCardinal($_REQUEST['dupId']))) {
+  $view = 'error';
+  return;
+}
 
 $Server = null;
 if (defined('ZM_SERVER_ID')) {
@@ -84,6 +90,10 @@ if (isset($_REQUEST['dupId'])) {
   $monitor->Id($mid);
   // Like a new monitor, the copy gets its own colour so the two can be told apart in graphs
   $monitor->WebColour(random_colour());
+  // The RTSP stream name is how a client reaches this monitor. A copy must not
+  // claim the source's name or the server and its authenticator cannot tell the
+  // two apart, so start from the same empty name a new monitor has.
+  $monitor->RTSPStreamName('');
 }
 
 if (ZM_OPT_X10 && empty($x10Monitor)) {
@@ -105,7 +115,8 @@ if (isset($_REQUEST['newMonitor'])) {
     monitorFillUncheckedFields($_REQUEST['newMonitor']) : $_REQUEST['newMonitor']);
 
   if (ZM_OPT_X10)
-    $newX10Monitor = $_REQUEST['newX10Monitor'];
+    $newX10Monitor = (isset($_REQUEST['newX10Monitor']) and is_array($_REQUEST['newX10Monitor'])) ?
+      $_REQUEST['newX10Monitor'] + $x10Monitor : $x10Monitor;
 } else {
   if (ZM_OPT_X10)
     $newX10Monitor = $x10Monitor;
@@ -120,7 +131,7 @@ if ($monitor->AlarmMaxFPS() == '0.00')
   $monitor->AlarmMaxFPS('');
 
 if (!empty($_REQUEST['preset'])) {
-  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
+  $preset = dbFetchOne('SELECT Type, Device, Channel, Format, Protocol, Method, Host, Port, Path, Width, Height, Palette, MaxFPS, Controllable, ControlId, ControlDevice, ControlAddress, DefaultRate, DefaultScale, ModelId FROM MonitorPresets WHERE Id = ?', NULL, array($_REQUEST['preset']));
   foreach ($preset ?: array() as $name=>$value) {
     # Does isset handle NULL's?  I don't think this code is correct.
     # Icon: It does, but this means we can't set a null value.
@@ -128,13 +139,34 @@ if (!empty($_REQUEST['preset'])) {
       $monitor->$name($value);
     }
   }
+  # A model belongs to one manufacturer, so a preset that carries a model must
+  # carry that model's manufacturer too.
+  if (!empty($preset['ModelId'])) {
+    $presetModel = ZM\Model::find_one(array('Id'=>$preset['ModelId']));
+    if ($presetModel and $presetModel->ManufacturerId())
+      $monitor->ManufacturerId($presetModel->ManufacturerId());
+  }
 } # end if preset
 
 if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
   $probe = json_decode(base64_decode($_REQUEST['probe']));
   foreach ($probe as $name=>$value) {
     if (isset($value)) {
-      $monitor->$name = urldecode($value);
+      // The probe payload is already decoded. Only the credentials in Path are
+      // deliberately encoded twice (see onvifprobe.php) so that one pass here
+      // leaves them encoded once; the rest of Path and the other fields are
+      // raw. Do not decode the whole payload again.
+      if ($name === 'Path' and is_string($value) and ($authStart = strpos($value, '://')) !== false) {
+        $authStart += 3;
+        $authEnd = null;
+        $auth = extract_auth_values_from_url($value, $authEnd);
+        if (count($auth) === 2 and is_int($authEnd) and $authEnd > $authStart) {
+          $value = substr($value, 0, $authStart)
+            . rawurldecode(substr($value, $authStart, $authEnd - $authStart))
+            . substr($value, $authEnd);
+        }
+      }
+      $monitor->$name = $value;
     }
   }
   if (ZM_HAS_V4L2 && ($monitor->Type() == 'Local')) {
@@ -204,6 +236,15 @@ function methodsWithSaved($methods, $saved) {
   if ($saved !== null && $saved !== '' && !isset($methods[$saved]))
     $methods[$saved] = $saved;
   return $methods;
+}
+
+// A saved blend percentage that the fast-blend list does not offer (10 from the
+// old schema, or any value written through the API) would show the first option
+// and be replaced on the next save, so keep it listed and selected.
+function percentOptionsWithSaved($options, $saved) {
+  if (is_scalar($saved) && $saved !== '' && !array_key_exists((string)$saved, $options))
+    $options[(string)$saved] = $saved.'%';
+  return $options;
 }
 
 if (ZM_HAS_V4L2) {
@@ -451,6 +492,10 @@ foreach ($tabs as $name=>$value) {
   ?>
     </ul>
   </nav> <!-- END PILL LIST -->
+<?php
+$events_url = '?view=events&amp;page=1&amp;filter%5BQuery%5D%5Bterms%5D%5B0%5D%5Battr%5D=Monitor&amp;filter%5BQuery%5D%5Bterms%5D%5B0%5D%5Bop%5D=%3D&amp;filter%5BQuery%5D%5Bterms%5D%5B0%5D%5Bval%5D='.$monitor->Id().'&amp;filter%5BQuery%5D%5Bsort_asc%5D=1&amp;filter%5BQuery%5D%5Bsort_field%5D=StartDateTime&amp;filter%5BQuery%5D%5Bskip_locked%5D=&amp;filter%5BQuery%5D%5Blimit%5D=0';
+$events_link = ($monitor->Id() && canView('Events')) ? '<a id="eventsBtn" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="'.translate('Events').'" href="'.$events_url.'"><i class="fa fa-calendar"></i></a>' : '';
+?>
   <div class="d-flex flex-column col-sm-offset-2 container-fluid">
     <!-- BEGIN MINI HEADER -->
     <div class="d-flex flex-row justify-content-between px-3 py-1">
@@ -460,12 +505,16 @@ foreach ($tabs as $name=>$value) {
       </div>
       
       <h2><?php echo translate('Monitor').' - '.($monitor->Id() ? $monitor->Id().' - ' : '').validHtmlStr($monitor->Name()) ?></h2>
+<?php if ($events_link) { ?>
+      <div><?php echo $events_link ?></div>
+<?php } ?>
 <?php
 if (canEdit('Monitors')) {
   if (isset($_REQUEST['dupId'])) {
 ?>
       <div class="alert alert-info">
         Configuration cloned from Monitor: <?php echo validHtmlStr($clonedName) ?>
+        <label><input type="checkbox" name="cloneZones" value="1" form="contentForm" checked="checked"/> <?php echo translate('CloneZones') ?></label>
       </div>
 <?php
   }
@@ -484,6 +533,9 @@ if (canEdit('Monitors')) {
     <div class="container-fluid" id="monitor">
       <form name="contentForm" id="contentForm" method="post" action="?view=monitor" autocomplete="off">
         <input type="hidden" name="tab" value="<?php echo $tab?>"/>
+<?php if (isset($_REQUEST['dupId']) and canView('Monitors', validCardinal($_REQUEST['dupId']))) { ?>
+        <input type="hidden" name="dupId" value="<?php echo validCardinal($_REQUEST['dupId']) ?>"/>
+<?php } ?>
         <input type="hidden" name="mid" value="<?php echo $monitor->Id() ? $monitor->Id() : $mid ?>"/>
         <input type="hidden" name="origMethod" value="<?php echo (null !== $monitor->Method())?validHtmlStr($monitor->Method()):'' ?>"/>
         <div class="tab-content" id="pills-tabContent">
@@ -522,7 +574,7 @@ switch ($name) {
 ?>
               <li class="Name">
                 <label><?php echo translate('Name') ?></label>
-                <input type="text" name="newMonitor[Name]" value="<?php echo validHtmlStr($monitor->Name()) ?>" autocomplete="monitor_name"/>
+                <input type="text" name="newMonitor[Name]" maxlength="64" value="<?php echo validHtmlStr($monitor->Name()) ?>" autocomplete="monitor_name"/>
               </li>
               <li class="Notes">
                 <label><?php echo translate('Notes') ?></label>
@@ -574,6 +626,10 @@ switch ($name) {
     if (!$model->ManufacturerId() or !ZM\Manufacturer::find_one(['Id'=>$model->ManufacturerId()])) {
       $model->save(['ManufacturerId'=>$monitor->ManufacturerId()]);
     }
+    # A model that belongs to another manufacturer is not in the list above.
+    # Keep it as an option rather than letting the save drop it.
+    if ($model->Id())
+      $models[$model->Id()] = $model->Name();
   }
   echo htmlSelect('newMonitor[ModelId]', $models, $monitor->ModelId(),
       array('class'=>'chosen', 'data-on-change-this'=>'ModelId_onchange'));
@@ -648,28 +704,28 @@ switch ($name) {
 ?>
             <li class="ONVIF_URL">
               <label><?php echo translate('ONVIF_URL') ?></label>
-              <input type="text" name="newMonitor[ONVIF_URL]" value="<?php echo validHtmlStr($monitor->ONVIF_URL()) ?>"/>
+              <input type="text" name="newMonitor[ONVIF_URL]" maxlength="255" value="<?php echo validHtmlStr($monitor->ONVIF_URL()) ?>"/>
             </li>
             <li class="ONVIF_Events_Path">
               <label><?php echo translate('ONVIF_EVENTS_PATH') ?></label>
-              <input type="text" name="newMonitor[ONVIF_Events_Path]" value="<?php echo validHtmlStr($monitor->ONVIF_Events_Path()) ?>"/>
+              <input type="text" name="newMonitor[ONVIF_Events_Path]" maxlength="20" value="<?php echo validHtmlStr($monitor->ONVIF_Events_Path()) ?>"/>
             </li>
             <li class="ONVIF_Username">
               <label><?php echo translate('Username') ?></label>
-              <input type="text" name="newMonitor[ONVIF_Username]" value="<?php echo validHtmlStr($monitor->ONVIF_Username()) ?>" autocomplete="onvif_username"/>
+              <input type="text" name="newMonitor[ONVIF_Username]" maxlength="64" value="<?php echo validHtmlStr($monitor->ONVIF_Username()) ?>" autocomplete="onvif_username"/>
             </li>
             <li class="ONVIF_Password">
               <label><?php echo translate('Password') ?></label>
-              <input type="text" class="masked-input" id="newMonitor[ONVIF_Password]" name="newMonitor[ONVIF_Password]" value="<?php echo validHtmlStr($monitor->ONVIF_Password()) ?>" autocomplete="onvif_password"/>
+              <input type="text" class="masked-input" id="newMonitor[ONVIF_Password]" name="newMonitor[ONVIF_Password]" maxlength="64" value="<?php echo validHtmlStr($monitor->ONVIF_Password()) ?>" autocomplete="onvif_password"/>
               <span class="material-icons md-18" data-on-click-this="toggle_password_visibility" data-password-input="newMonitor[ONVIF_Password]">visibility</span>
             </li>
             <li class="ONVIF_Options">
               <label><?php echo translate('ONVIF_Options') ?></label>
-              <input type="text" name="newMonitor[ONVIF_Options]" value="<?php echo validHtmlStr($monitor->ONVIF_Options()) ?>"/>
+              <input type="text" name="newMonitor[ONVIF_Options]" maxlength="255" value="<?php echo validHtmlStr($monitor->ONVIF_Options()) ?>"/>
             </li>
             <li class="ONVIF_Alarm_Text">
               <label><?php echo translate('ONVIF_Alarm_Text'); echo makeHelpLink('OPTIONS_ONVIF_Alarm_Text') ?></label>
-              <input type="text" name="newMonitor[ONVIF_Alarm_Text]" value="<?php echo validHtmlStr($monitor->ONVIF_Alarm_Text()) ?>"/>
+              <input type="text" name="newMonitor[ONVIF_Alarm_Text]" maxlength="30" value="<?php echo validHtmlStr($monitor->ONVIF_Alarm_Text()) ?>"/>
             </li>
             <li class="SOAP_wsa_compl">
               <label><?php echo translate('SOAP WSA COMPLIANCE'); echo makeHelpLink('OPTIONS_SOAP_wsa') ?></label>
@@ -678,6 +734,10 @@ switch ($name) {
             <li class="ONVIF_Event_Listener">
               <label><?php echo translate('ONVIF_Event_Listener') ?></label>
               <?php echo html_radio('newMonitor[ONVIF_Event_Listener]', array('1'=>translate('Enabled'), '0'=>translate('Disabled')), $monitor->ONVIF_Event_Listener()); ?>
+            </li>
+            <li class="ONVIF_Event_Tags">
+              <label><?php echo translate('ONVIF_Event_Tags'); echo makeHelpLink('OPTIONS_ONVIF_Event_Tags') ?></label>
+              <input type="checkbox" name="newMonitor[ONVIF_Event_Tags]" value="1"<?php echo $monitor->ONVIF_Event_Tags() ? ' checked="checked"' : '' ?>/>
             </li>
 <?php if ($monitor->Id()) { ?>
             <li class="ONVIF_Status">
@@ -767,7 +827,7 @@ if (count($localMethods)>1) {
           </li>
           <li class="V4LCapturesPerFrame">
             <label><?php echo translate('V4LCapturesPerFrame') ?></label>
-            <input type="number" name="newMonitor[V4LCapturesPerFrame]" value="<?php echo validHtmlStr($monitor->V4LCapturesPerFrame()); ?>" min="1"/>
+            <input type="number" name="newMonitor[V4LCapturesPerFrame]" max="255" value="<?php echo validHtmlStr($monitor->V4LCapturesPerFrame()); ?>" min="1"/>
           </li>
 <?php
 
@@ -775,7 +835,7 @@ if (count($localMethods)>1) {
 ?>
         <li class="Host">
           <label><?php echo translate('RemoteHostName') ?></label>
-          <input type="text" name="newMonitor[Host]" value="<?php echo validHtmlStr($monitor->Host()) ?>"/>
+          <input type="text" name="newMonitor[Host]" maxlength="64" value="<?php echo validHtmlStr($monitor->Host()) ?>"/>
         </li>
         <li class="Port">
           <label><?php echo translate('RemoteHostPort') ?></label>
@@ -783,22 +843,22 @@ if (count($localMethods)>1) {
         </li>
         <li class="User">
           <label><?php echo translate('Username') ?></label>
-          <input type="text" name="newMonitor[User]" value="<?php echo validHtmlStr($monitor->User()) ?>" autocomplete="source_username"/>
+          <input type="text" name="newMonitor[User]" maxlength="64" value="<?php echo validHtmlStr($monitor->User()) ?>" autocomplete="source_username"/>
         </li>
         <li class="Pass">
           <label><?php echo translate('Password') ?></label>
-          <input type="text" class="masked-input" id="newMonitor[Pass]" name="newMonitor[Pass]" value="<?php echo validHtmlStr($monitor->Pass()) ?>" autocomplete="source_password"/>
+          <input type="text" class="masked-input" id="newMonitor[Pass]" name="newMonitor[Pass]" maxlength="64" value="<?php echo validHtmlStr($monitor->Pass()) ?>" autocomplete="source_password"/>
           <span class="material-icons md-18" data-on-click-this="toggle_password_visibility" data-password-input="newMonitor[Pass]">visibility</span>
         </li>
 <?php
       } else if ( $monitor->Type() == 'Remote' ) {
 ?>
           <li class="User"><label><?php echo translate('Username') ?></label>
-            <input type="text" name="newMonitor[User]" value="<?php echo validHtmlStr($monitor->User()) ?>"/>
+            <input type="text" name="newMonitor[User]" maxlength="64" value="<?php echo validHtmlStr($monitor->User()) ?>"/>
           </li>
           <li class="Pass">
             <label><?php echo translate('Password') ?></label>
-              <input type="text" class="masked-input" id="newMonitor[Pass]" name="newMonitor[Pass]" value="<?php echo validHtmlStr($monitor->Pass()) ?>" autocomplete="source_password"/>
+              <input type="text" class="masked-input" id="newMonitor[Pass]" name="newMonitor[Pass]" maxlength="64" value="<?php echo validHtmlStr($monitor->Pass()) ?>" autocomplete="source_password"/>
               <span class="material-icons md-18" data-on-click-this="toggle_password_visibility" data-password-input="newMonitor[Pass]">visibility</span>
           </li>
           <li class="Protocol">
@@ -824,35 +884,35 @@ if (count($localMethods)>1) {
           </li>
           <li class="Host">
             <label><?php echo translate('RemoteHostName') ?></label>
-            <input type="text" name="newMonitor[Host]" value="<?php echo validHtmlStr($monitor->Host()) ?>"/>
+            <input type="text" name="newMonitor[Host]" maxlength="64" value="<?php echo validHtmlStr($monitor->Host()) ?>"/>
           </li>
           <li class="Port"><label><?php echo translate('RemoteHostPort') ?></label>
             <input type="number" name="newMonitor[Port]" value="<?php echo validHtmlStr($monitor->Port()) ?>" min="0" max="65535"/>
           </li>
           <li class="Path"><label><?php echo translate('RemoteHostPath') ?></label>
-            <input type="text" name="newMonitor[Path]" value="<?php echo validHtmlStr($monitor->Path()) ?>"/>
+            <input type="text" name="newMonitor[Path]" maxlength="255" value="<?php echo validHtmlStr($monitor->Path()) ?>"/>
           </li>
 <?php
       } else if ( $monitor->Type() == 'File' ) {
 ?>
           <li class="Path">
             <label><?php echo translate('SourcePath') ?></label>
-            <input type="text" name="newMonitor[Path]" value="<?php echo validHtmlStr($monitor->Path()) ?>"/>
+            <input type="text" name="newMonitor[Path]" maxlength="255" value="<?php echo validHtmlStr($monitor->Path()) ?>"/>
           </li>
 <?php
       } elseif ( $monitor->Type() == 'WebSite' ) {
 ?>
           <li class="Path">
             <label><?php echo translate('WebSiteUrl') ?></label>
-            <input type="text" name="newMonitor[Path]" value="<?php echo validHtmlStr($monitor->Path()) ?>"/>
+            <input type="text" name="newMonitor[Path]" maxlength="255" value="<?php echo validHtmlStr($monitor->Path()) ?>"/>
           </li>
           <li class="Width">
             <label><?php echo translate('Width') ?> (<?php echo translate('Pixels') ?>)</label>
-            <input type="number" name="newMonitor[Width]" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
           </li>
           <li class="Height">
             <label><?php echo translate('Height') ?> (<?php echo translate('Pixels') ?>)</label>
-            <input type="number" name="newMonitor[Height]" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
           </li>
 	        <li class="Refresh">
             <label><?php echo 'Web Site Refresh (Optional)' ?></label>
@@ -863,14 +923,14 @@ if (count($localMethods)>1) {
 ?>
           <li class="SourcePath">
             <label><?php echo translate('SourcePath') ?></label>
-            <input type="text" name="newMonitor[Path]" value="<?php echo validHtmlStr($monitor->Path()) ?>" />
+            <input type="text" name="newMonitor[Path]" maxlength="255" value="<?php echo validHtmlStr($monitor->Path()) ?>" />
           </li>
           <li class="User"><label><?php echo translate('Username') ?></label>
-            <input type="text" name="newMonitor[User]" value="<?php echo validHtmlStr($monitor->User()) ?>" autocomplete="source_username"/>
+            <input type="text" name="newMonitor[User]" maxlength="64" value="<?php echo validHtmlStr($monitor->User()) ?>" autocomplete="source_username"/>
           </li>
           <li class="Pass">
             <label><?php echo translate('Password') ?></label>
-            <input type="text" class="masked-input" id="newMonitor[Pass]" name="newMonitor[Pass]" value="<?php echo validHtmlStr($monitor->Pass()) ?>" autocomplete="source_password"/>
+            <input type="text" class="masked-input" id="newMonitor[Pass]" name="newMonitor[Pass]" maxlength="64" value="<?php echo validHtmlStr($monitor->Pass()) ?>" autocomplete="source_password"/>
             <span class="material-icons md-18" data-on-click-this="toggle_password_visibility" data-password-input="newMonitor[Pass]">visibility</span>
           </li>
           <li class="Method">
@@ -906,7 +966,7 @@ if (count($localMethods)>1) {
 ?>
           <li class="SourceSecondPath">
             <label><?php echo translate('SourceSecondPath') ?></label>
-            <input type="text" name="newMonitor[SecondPath]" value="<?php echo validHtmlStr($monitor->SecondPath()) ?>" data-on-input-this="SecondPath_onChange"/>
+            <input type="text" name="newMonitor[SecondPath]" maxlength="255" value="<?php echo validHtmlStr($monitor->SecondPath()) ?>" data-on-input-this="SecondPath_onChange"/>
           <li>
           <li class="Decoder">
             <label><?php echo translate('Decoder') ?></label>
@@ -941,20 +1001,24 @@ $decoders = array(
   'av1_qsv' => 'av1_qsv',
   'av1_cuvid' => 'av1_cuvid',
 );
-echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
+// Keep a stored decoder the list does not offer selectable, so a save does not replace it with Auto.
+$decoder = $monitor->Decoder();
+if (is_scalar($decoder) and (string)$decoder !== '' and !isset($decoders[(string)$decoder]))
+  $decoders[(string)$decoder] = (string)$decoder;
+echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
 ?>
             </li>
           <li class="DecoderHWAccelName">
             <label>
               <?php echo translate('DecoderHWAccelName'); echo makeHelpLink('OPTIONS_DECODERHWACCELNAME') ?>
             </label>
-            <input type="text" name="newMonitor[DecoderHWAccelName]" value="<?php echo validHtmlStr($monitor->DecoderHWAccelName()) ?>"/>
+            <input type="text" name="newMonitor[DecoderHWAccelName]" maxlength="64" value="<?php echo validHtmlStr($monitor->DecoderHWAccelName()) ?>"/>
           <li>
           <li class="DecoderHWAccelDevice">
             <label><?php echo translate('DecoderHWAccelDevice') ?>
                 <?php echo makeHelpLink('OPTIONS_DECODERHWACCELDEVICE') ?>
             </label>
-            <input type="text" name="newMonitor[DecoderHWAccelDevice]" value="<?php echo validHtmlStr($monitor->DecoderHWAccelDevice()) ?>"/>
+            <input type="text" name="newMonitor[DecoderHWAccelDevice]" maxlength="255" value="<?php echo validHtmlStr($monitor->DecoderHWAccelDevice()) ?>"/>
           <li>
 <?php
       }
@@ -968,8 +1032,8 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-            <input type="number" name="newMonitor[Width]" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
-            <input type="number" name="newMonitor[Height]" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
 <?php 
         $resolutions =  
           array(
@@ -1118,22 +1182,22 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
 ?>
               <li class="RefBlendPerc">
                 <label><?php echo translate('RefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[RefBlendPerc]', $fastblendopts, $monitor->RefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[RefBlendPerc]', percentOptionsWithSaved($fastblendopts, $monitor->RefBlendPerc()), $monitor->RefBlendPerc()); ?>
               </li>
               <li class="AlarmRefBlendPerc">
                 <label><?php echo translate('AlarmRefImageBlendPct') ?></label>
-                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', $fastblendopts_alarm, $monitor->AlarmRefBlendPerc()); ?>
+                <?php echo htmlSelect('newMonitor[AlarmRefBlendPerc]', percentOptionsWithSaved($fastblendopts_alarm, $monitor->AlarmRefBlendPerc()), $monitor->AlarmRefBlendPerc()); ?>
               </li>
           <?php
         } else {
 ?>
             <li class="RefBlendPerc">
               <label><?php echo translate('RefImageBlendPct') ?></label>
-              <input type="number" name="newMonitor[RefBlendPerc]" value="<?php echo validHtmlStr($monitor->RefBlendPerc()) ?>" step="any" min="0"/>
+              <input type="number" name="newMonitor[RefBlendPerc]" max="255" value="<?php echo validHtmlStr($monitor->RefBlendPerc()) ?>" step="any" min="0"/>
             </li>
             <li class="AlarmRefImageBlendPct">
               <label><?php echo translate('AlarmRefImageBlendPct') ?></label>
-              <input type="number" name="newMonitor[AlarmRefBlendPerc]" value="<?php echo validHtmlStr($monitor->AlarmRefBlendPerc()) ?>" step="any" min="0"/>
+              <input type="number" name="newMonitor[AlarmRefBlendPerc]" max="255" value="<?php echo validHtmlStr($monitor->AlarmRefBlendPerc()) ?>" step="any" min="0"/>
             </li>
 <?php
         } // end if ZM_FAST_IMAGE_BLENDS
@@ -1182,7 +1246,7 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $monitor->Decoder());
             <li class="settingsGroup"><?php echo translate('OtherAnalysisSettings') ?></li>
             <li class="LinkedMonitors">
               <label><?php echo translate('LinkedMonitors'); echo makeHelpLink('OPTIONS_LINKED_MONITORS') ?></label>
-              <input type="text" name="newMonitor[LinkedMonitors]" value="<?php echo $monitor->LinkedMonitors() ?>" data-on-input="updateLinkedMonitorsUI"/><br/>
+              <input type="text" name="newMonitor[LinkedMonitors]" maxlength="255" value="<?php echo validHtmlStr($monitor->LinkedMonitors()) ?>" data-on-input="updateLinkedMonitorsUI"/><br/>
               <div id="LinkedMonitorsUI"></div>
             </li>
             <li id="function_use_Amcrest_API" class="use_Amcreat_API">
@@ -1274,7 +1338,11 @@ $videowriter_codecs = array(
   'vp9' => 'vp9',
   'av1' => 'av1',
 );
-echo htmlSelect('newMonitor[OutputCodecName]', $videowriter_codecs, $monitor->OutputCodecName());
+// Keep a stored codec the list does not offer selectable, so a save does not replace it with Auto.
+$outputCodecName = $monitor->OutputCodecName();
+if (is_scalar($outputCodecName) and (string)$outputCodecName !== '' and !isset($videowriter_codecs[(string)$outputCodecName]))
+  $videowriter_codecs[(string)$outputCodecName] = (string)$outputCodecName;
+echo htmlSelect('newMonitor[OutputCodecName]', $videowriter_codecs, $outputCodecName);
 ?>
             </li>
             <li class="Encoder">
@@ -1302,7 +1370,11 @@ $videowriter_encoders = array(
   'av1_vaapi' => 'av1_vaapi',
   'av1_nvenc' => 'av1_nvenc'
 );
-echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $monitor->Encoder(), ['id'=>'ZmEncoder']);
+// Keep a stored encoder the list does not offer selectable, so a save does not replace it with Auto.
+$encoder = $monitor->Encoder();
+if (is_scalar($encoder) and (string)$encoder !== '' and !isset($videowriter_encoders[(string)$encoder]))
+  $videowriter_encoders[(string)$encoder] = (string)$encoder;
+echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $encoder, ['id'=>'ZmEncoder']);
 ?>
             </li>
             <li class="EncoderTemplate" id="EncoderTemplateRow">
@@ -1319,13 +1391,13 @@ echo htmlSelect('newMonitor[Encoder]', $videowriter_encoders, $monitor->Encoder(
               <label>
                 <?php echo translate('EncoderHWAccelName'); echo makeHelpLink('OPTIONS_ENCODERHWACCELNAME') ?>
               </label>
-              <input type="text" name="newMonitor[EncoderHWAccelName]" value="<?php echo validHtmlStr($monitor->EncoderHWAccelName()) ?>"/>
+              <input type="text" name="newMonitor[EncoderHWAccelName]" maxlength="64" value="<?php echo validHtmlStr($monitor->EncoderHWAccelName()) ?>"/>
             <li>
             <li class="EncoderHWAccelDevice">
               <label><?php echo translate('EncoderHWAccelDevice') ?>
                   <?php echo makeHelpLink('OPTIONS_ENCODERHWACCELDEVICE') ?>
               </label>
-              <input type="text" name="newMonitor[EncoderHWAccelDevice]" value="<?php echo validHtmlStr($monitor->EncoderHWAccelDevice()) ?>"/>
+              <input type="text" name="newMonitor[EncoderHWAccelDevice]" maxlength="255" value="<?php echo validHtmlStr($monitor->EncoderHWAccelDevice()) ?>"/>
             <li>
             <li class="OutputContainer">
               <label><?php echo translate('OutputContainer') ?></label>
@@ -1340,7 +1412,7 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
 ?>
             </li>
             <li class="WallClockTimeStamps">
-              <label><?php echo translate('Use Wallclock Timestamps') ?></label>
+              <label><?php echo translate('Use Wallclock Timestamps'); echo makeHelpLink('OPTIONS_WALL_CLOCK_TIMESTAMPS') ?></label>
               <input type="checkbox" name="newMonitor[WallClockTimestamps]" value="1"<?php if ( $monitor->WallClockTimestamps() ) { ?> checked="checked"<?php } ?>/>
             </li>
             <li class="RecordAudio">
@@ -1358,11 +1430,11 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
 ?>
             <li class="EventStartCommand">
               <label><?php echo translate('Event Start Command') ?></label>
-              <input type="text" name="newMonitor[EventStartCommand]" value="<?php echo validHtmlStr($monitor->EventStartCommand()) ?>"<?php echo $commandReadonly ?>/>
+              <input type="text" name="newMonitor[EventStartCommand]" maxlength="255" value="<?php echo validHtmlStr($monitor->EventStartCommand()) ?>"<?php echo $commandReadonly ?>/>
             </li>
             <li class="EventEndCommand">
               <label><?php echo translate('Event End Command') ?></label>
-              <input type="text" name="newMonitor[EventEndCommand]" value="<?php echo validHtmlStr($monitor->EventEndCommand()) ?>"<?php echo $commandReadonly ?>/>
+              <input type="text" name="newMonitor[EventEndCommand]" maxlength="255" value="<?php echo validHtmlStr($monitor->EventEndCommand()) ?>"<?php echo $commandReadonly ?>/>
             </li>
 <?php
       break;
@@ -1384,7 +1456,7 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
             </li>
             <li class="RTSPStreamName">
               <label><?php echo translate('RTSPStreamName'); echo makeHelpLink('OPTIONS_RTSPSTREAMNAME') ?></label>
-              <input type="text" name="newMonitor[RTSPStreamName]" value="<?php echo validHtmlStr($monitor->RTSPStreamName()) ?>"/>
+              <input type="text" name="newMonitor[RTSPStreamName]" maxlength="255" value="<?php echo validHtmlStr($monitor->RTSPStreamName()) ?>"/>
             </li>
             <li id="FunctionGo2RTCEnabled">
               <label><?php echo translate('Go2RTC Live Stream') ?></label>
@@ -1437,7 +1509,7 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
             </li>
             <li id="FunctionJanusProfileOverride">
               <label><?php echo translate('Janus Profile-ID Override') ?></label>
-              <input type="text" name="newMonitor[Janus_Profile_Override]" value="<?php echo $monitor->Janus_Profile_Override()?>"/>
+              <input type="text" name="newMonitor[Janus_Profile_Override]" value="<?php echo validHtmlStr($monitor->Janus_Profile_Override()) ?>" maxlength="30"/>
 <?php
   if ( isset($OLANG['FUNCTION_JANUS_PROFILE_OVERRIDE']) ) {
     echo '<div class="form-text">'.$OLANG['FUNCTION_JANUS_PROFILE_OVERRIDE']['Help'].'</div>';
@@ -1446,7 +1518,7 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
             </li>
             <li id="FunctionJanusRTSPSessionTimeout">
               <label><?php echo translate('Janus RTSP Session Timeout Override') ?></label>
-              <input type="text" name="newMonitor[Janus_RTSP_Session_Timeout]" value="<?php echo $monitor->Janus_RTSP_Session_Timeout()?>"/>
+              <input type="text" name="newMonitor[Janus_RTSP_Session_Timeout]" value="<?php echo validHtmlStr($monitor->Janus_RTSP_Session_Timeout()) ?>"/>
 <?php
   if ( isset($OLANG['FUNCTION_JANUS_RTSP_SESSION_TIMEOUT']) ) {
     echo '<div class="form-text">'.$OLANG['FUNCTION_JANUS_RTSP_SESSION_TIMEOUT']['Help'].'</div>';
@@ -1496,11 +1568,22 @@ echo htmlSelect('newMonitor[DefaultPlayer]', $players, $monitor->DefaultPlayer()
             </li>
             <li>
               <label><?php echo translate('DefaultRate') ?></label>
-              <?php echo htmlSelect('newMonitor[DefaultRate]', $rates, $monitor->DefaultRate()); ?>
+<?php
+  // A saved value the list does not offer, or none, is shown as the default, so a save stores that and not the first entry.
+  $defaultRate = $monitor->DefaultRate();
+  if (!is_scalar($defaultRate) or !isset($rates[(string)$defaultRate]) or $defaultRate < 0)
+    $defaultRate = $monitor->getDefaults()['DefaultRate'];
+  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
+?>
             </li>
             <li>
               <label><?php echo translate('DefaultScale') ?></label>
-              <?php echo htmlSelect('newMonitor[DefaultScale]', $scales, $monitor->DefaultScale()); ?>
+<?php
+  $defaultScale = $monitor->DefaultScale();
+  if (!is_scalar($defaultScale) or !isset($scales[(string)$defaultScale]))
+    $defaultScale = $monitor->getDefaults()['DefaultScale'];
+  echo htmlSelect('newMonitor[DefaultScale]', $scales, $defaultScale);
+?>
             </li>
             <li>
               <label><?php echo translate('DefaultCodec') ?></label>
@@ -1514,13 +1597,13 @@ $codecs = array(
             </li>
             <li>
 <?php
-  $stream_available = canView('Stream') and $monitor->Type()=='WebSite' or ($monitor->CaptureFPS() && $monitor->Capturing() != 'None');
+  $stream_available = canView('Stream') && ($monitor->Type()=='WebSite' || ($monitor->CaptureFPS() && $monitor->Capturing() != 'None'));
   $options = array();
 
   $ratio_factor = $monitor->ViewWidth() ? $monitor->ViewHeight() / $monitor->ViewWidth() : 1;
   $options['width'] = ZM_WEB_LIST_THUMB_WIDTH;
   $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
-  $options['scale'] = $monitor->ViewWidth() ? intval(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth()) : 100;
+  $options['scale'] = $monitor->ViewWidth() ? max(1, (int)round(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth())) : 100;
   $options['mode'] = 'jpeg';
   $options['frames'] = 1;
 
@@ -1534,7 +1617,7 @@ $codecs = array(
   $imgHTML .= $stream_available ? ' href="?view=watch&amp;mid='.$monitor->Id().'">' : '>';
   $imgHTML .= '<img id="thumbnail' .$monitor->Id(). '" src="' .$stillSrc. '" style="'
     .$thmbWidth.$thmbHeight. '" stream_src="' .$streamSrc. '" still_src="' .$stillSrc. '"'.
-    ' data-monitor-width="'.$monitor->ViewWidth().'" data-monitor-height="'.$monitor->ViewHeight().'"'.
+    ' data-monitor-width="'.validHtmlStr($monitor->ViewWidth()).'" data-monitor-height="'.validHtmlStr($monitor->ViewHeight()).'"'.
     ($options['width'] ? ' width="'.$options['width'].'"' : '' ).
     ($options['height'] ? ' height="'.$options['height'].'"' : '' ).
     ' loading="lazy" /></a></div>';
@@ -1548,15 +1631,15 @@ $codecs = array(
 ?>
             <li>
               <label><?php echo translate('TimestampLabelFormat') ?></label>
-              <input type="text" name="newMonitor[LabelFormat]" value="<?php echo validHtmlStr($monitor->LabelFormat()) ?>" placeholder="<?php echo translate('Python strftime format. %f for hundredths, %N for Monitor Name, %Q for show text.') ?>"/>
+              <input type="text" name="newMonitor[LabelFormat]" maxlength="64" value="<?php echo validHtmlStr($monitor->LabelFormat()) ?>" placeholder="<?php echo translate('Python strftime format. %f for hundredths, %N for Monitor Name, %Q for show text.') ?>"/>
             </li>
             <li>
               <label><?php echo translate('TimestampLabelX') ?></label>
-              <input type="number" name="newMonitor[LabelX]" value="<?php echo validHtmlStr($monitor->LabelX()) ?>" min="0"/>
+              <input type="number" name="newMonitor[LabelX]" max="65535" value="<?php echo validHtmlStr($monitor->LabelX()) ?>" min="0"/>
             </li>
             <li>
               <label><?php echo translate('TimestampLabelY') ?></label>
-              <input type="number" name="newMonitor[LabelY]" value="<?php echo validHtmlStr($monitor->LabelY()) ?>" min="0"/>
+              <input type="number" name="newMonitor[LabelY]" max="65535" value="<?php echo validHtmlStr($monitor->LabelY()) ?>" min="0"/>
             </li>
             <li>
               <label><?php echo translate('TimestampLabelSize') ?></label>
@@ -1570,23 +1653,23 @@ $codecs = array(
 ?>
             <li class="ImageBufferCount">
               <label><?php echo translate('ImageBufferSize'); echo makeHelpLink('ImageBufferCount'); ?></label>
-              <input type="number" name="newMonitor[ImageBufferCount]" value="<?php echo validHtmlStr($monitor->ImageBufferCount()) ?>" min="1"/>
+              <input type="number" name="newMonitor[ImageBufferCount]" max="65535" value="<?php echo validHtmlStr($monitor->ImageBufferCount()) ?>" min="1"/>
             </li>
             <li class="MaxImageBufferCount">
               <label><?php echo translate('MaxImageBufferCount'); echo makeHelpLink('MaxImageBufferCount'); ?></label>
-              <input type="number" id="newMonitor[MaxImageBufferCount]" name="newMonitor[MaxImageBufferCount]" value="<?php echo validHtmlStr($monitor->MaxImageBufferCount()) ?>" min="0"/>
+              <input type="number" id="newMonitor[MaxImageBufferCount]" name="newMonitor[MaxImageBufferCount]" max="65535" value="<?php echo validHtmlStr($monitor->MaxImageBufferCount()) ?>" min="0"/>
             </li>
             <li class="WarmupCount">
               <label><?php echo translate('WarmupFrames') ?></label>
-              <input type="number" name="newMonitor[WarmupCount]" value="<?php echo validHtmlStr($monitor->WarmupCount()) ?>" min="0"/>
+              <input type="number" name="newMonitor[WarmupCount]" max="65535" value="<?php echo validHtmlStr($monitor->WarmupCount()) ?>" min="0"/>
             </li>
             <li class="PreEventCount">
               <label><?php echo translate('PreEventImageBuffer') ?></label>
-              <input type="number" id="newMonitor[PreEventCount]" name="newMonitor[PreEventCount]" value="<?php echo validHtmlStr($monitor->PreEventCount()) ?>" min="0"/>
+              <input type="number" id="newMonitor[PreEventCount]" name="newMonitor[PreEventCount]" max="65535" value="<?php echo validHtmlStr($monitor->PreEventCount()) ?>" min="0"/>
             </li>
             <li class="PostEventCount">
               <label><?php echo translate('PostEventImageBuffer') ?></label>
-              <input type="number" name="newMonitor[PostEventCount]" value="<?php echo validHtmlStr($monitor->PostEventCount()) ?>" min="0"/>
+              <input type="number" name="newMonitor[PostEventCount]" max="65535" value="<?php echo validHtmlStr($monitor->PostEventCount()) ?>" min="0"/>
             </li>
             <li class="StreamReplayBuffer">
               <label><?php echo translate('StreamReplayBuffer') ?></label>
@@ -1594,7 +1677,7 @@ $codecs = array(
             </li>
             <li class="AlarmFrameCount">
               <label><?php echo translate('AlarmFrameCount') ?></label>
-              <input type="number" name="newMonitor[AlarmFrameCount]" value="<?php echo validHtmlStr($monitor->AlarmFrameCount()) ?>" min="1"/>
+              <input type="number" name="newMonitor[AlarmFrameCount]" max="65535" value="<?php echo validHtmlStr($monitor->AlarmFrameCount()) ?>" min="1"/>
             </li>
             <li class="EstimatedRamUse">
               <label><?php echo translate('Estimated Ram Use') ?></label>
@@ -1628,11 +1711,11 @@ $codecs = array(
             </li>
             <li>
               <label><?php echo translate('ControlDevice') ?></label>
-              <input type="text" name="newMonitor[ControlDevice]" value="<?php echo validHtmlStr($monitor->ControlDevice()) ?>"/>
+              <input type="text" name="newMonitor[ControlDevice]" maxlength="255" value="<?php echo validHtmlStr($monitor->ControlDevice()) ?>"/>
             </li>
             <li>
               <label><?php echo translate('ControlAddress') ?></label>
-              <input type="text" name="newMonitor[ControlAddress]" value="<?php echo validHtmlStr($monitor->ControlAddress()) ?>" placeholder="user:pass@ip"/>
+              <input type="text" name="newMonitor[ControlAddress]" maxlength="255" value="<?php echo validHtmlStr($monitor->ControlAddress()) ?>" placeholder="user:pass@ip"/>
             </li>
             <li>
               <label><?php echo translate('ModectDuringPTZ') ?></label>
@@ -1648,21 +1731,27 @@ $codecs = array(
             </li>
             <li>
               <label><?php echo translate('TrackDelay') ?></label>
-              <input type="number" name="newMonitor[TrackDelay]" value="<?php echo validHtmlStr($monitor->TrackDelay()) ?>" min="0" step="any"/>
+              <input type="number" name="newMonitor[TrackDelay]" max="65535" value="<?php echo validHtmlStr($monitor->TrackDelay()) ?>" min="0" step="any"/>
             </li>
             <li>
               <label><?php echo translate('ReturnLocation') ?></label>
 <?php
-      $return_options = array(
-          '-1' => translate('None'),
-          '0' => translate('Home'),
-          '1' => translate('Preset').' 1',
-      );
+      $return_options = array('-1' => translate('None'));
+      foreach ($controls as $control) {
+        if ($control->Id() != $monitor->ControlId()) continue;
+        if ($control->HasHomePreset()) $return_options['0'] = translate('Home');
+        for ($i = 1; $i <= $control->NumPresets(); $i++)
+          $return_options[(string)$i] = translate('Preset').' '.$i;
+      }
+      // Keep the saved location listed, or saving the form would reset it to None.
+      $saved_location = $monitor->ReturnLocation();
+      if (is_numeric($saved_location) and $saved_location >= 0 and !isset($return_options[(string)(int)$saved_location]))
+        $return_options[(string)(int)$saved_location] = $saved_location > 0 ? translate('Preset').' '.(int)$saved_location : translate('Home');
 echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnLocation()); ?>
             </li>
             <li>
               <label><?php echo translate('ReturnDelay') ?></label>
-              <input type="number" name="newMonitor[ReturnDelay]" value="<?php echo validHtmlStr($monitor->ReturnDelay()) ?>" min="0" step="any"/>
+              <input type="number" name="newMonitor[ReturnDelay]" max="65535" value="<?php echo validHtmlStr($monitor->ReturnDelay()) ?>" min="0" step="any"/>
             </li>
 <?php
       break;
@@ -1847,7 +1936,7 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
 ?>
         <li>
           <label><?php echo translate('EventPrefix') ?></label>
-          <input type="text" name="newMonitor[EventPrefix]" value="<?php echo validHtmlStr($monitor->EventPrefix()) ?>"/>
+          <input type="text" name="newMonitor[EventPrefix]" maxlength="32" value="<?php echo validHtmlStr($monitor->EventPrefix()) ?>"/>
         </li>
         <li>
           <label><?php echo translate('Sectionlength') ?></label>
@@ -1868,17 +1957,17 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
         </li>
         <li>
           <label><?php echo translate('MotionFrameSkip') ?></label>
-            <input type="number" name="newMonitor[MotionFrameSkip]" value="<?php echo validHtmlStr($monitor->MotionFrameSkip()) ?>" min="0"/>
+            <input type="number" name="newMonitor[MotionFrameSkip]" max="65535" value="<?php echo validHtmlStr($monitor->MotionFrameSkip()) ?>" min="0"/>
             <?php echo translate('frames')?>
         </li>
         <li>
           <label><?php echo translate('AnalysisUpdateDelay') ?></label>
-            <input type="number" name="newMonitor[AnalysisUpdateDelay]" value="<?php echo validHtmlStr($monitor->AnalysisUpdateDelay()) ?>" min="0"/>
+            <input type="number" name="newMonitor[AnalysisUpdateDelay]" max="65535" value="<?php echo validHtmlStr($monitor->AnalysisUpdateDelay()) ?>" min="0"/>
             <?php echo translate('seconds')?>
         </li>
         <li>
           <label><?php echo translate('FPSReportInterval') ?></label>
-            <input type="number" name="newMonitor[FPSReportInterval]" value="<?php echo validHtmlStr($monitor->FPSReportInterval()) ?>" min="0"/>
+            <input type="number" name="newMonitor[FPSReportInterval]" max="65535" value="<?php echo validHtmlStr($monitor->FPSReportInterval()) ?>" min="0"/>
             <?php echo translate('frames')?>
         </li>
         <li>
@@ -1923,12 +2012,12 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
 ?>
         <li class="Latitude">
           <label class="Latitude"><?php echo translate('Latitude') ?></label>
-          <input type="number" id="newMonitor[Latitude]" name="newMonitor[Latitude]" step="any" value="<?php echo $monitor->Latitude() ?>" min="-90" max="90" data-on-input-this="ll2dms" placeholder="degrees"/>
+          <input type="number" id="newMonitor[Latitude]" name="newMonitor[Latitude]" step="any" value="<?php echo validHtmlStr($monitor->Latitude()) ?>" min="-90" max="90" data-on-input-this="ll2dms" placeholder="degrees"/>
           <input type="text" id="LatitudeDMS" data-on-input-this="dms2ll" placeholder="Degrees Minutes Seconds" />
         </li>
         <li class="Longitude">
           <label class="Longitude"><?php echo translate('Longitude') ?></label>
-          <input type="number" id="newMonitor[Longitude]" name="newMonitor[Longitude]" step="any" value="<?php echo $monitor->Longitude() ?>" min="-180" max="180" data-on-input-this="ll2dms" placeholder="degrees"/>
+          <input type="number" id="newMonitor[Longitude]" name="newMonitor[Longitude]" step="any" value="<?php echo validHtmlStr($monitor->Longitude()) ?>" min="-180" max="180" data-on-input-this="ll2dms" placeholder="degrees"/>
           <input type="text" id="LongitudeDMS" data-on-input-this="dms2ll" placeholder="Degrees Minutes Seconds"/>
         </li>
         <li class="DMS">
@@ -1949,7 +2038,7 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
         </li>
         <li>
           <label class="MQTT_Subscriptions"><?php echo translate('MQTT Subscriptions') ?></label>
-          <input type="text" name="newMonitor[MQTT_Subscriptions]" value="<?php echo $monitor->MQTT_Subscriptions() ?>" />
+          <input type="text" name="newMonitor[MQTT_Subscriptions]" maxlength="255" value="<?php echo validHtmlStr($monitor->MQTT_Subscriptions()) ?>" />
         </li>
 <?php
     break;

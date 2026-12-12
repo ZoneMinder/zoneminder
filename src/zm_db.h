@@ -47,6 +47,14 @@ constexpr int kMaxDbContentionRetries = 5;
 // 3 seconds across the whole budget.
 useconds_t zmDbContentionBackoff(int attempt);
 
+// Split a ZM_DB_HOST value into the host and an optional port or unix socket
+// path. A bracketed IPv6 literal ("[::1]:3306") keeps its colons and loses the
+// brackets, because the client library takes the bare address; a bare IPv6
+// literal (two or more colons) is the host with no port. Returns true when a
+// port or socket was present.
+bool zmDbHostAndPort(const std::string &value, std::string &host,
+                     std::string &portOrSocket);
+
 class zmDbQueue {
  private:
   // The flag marks rows the logger queued (inserts into Logs).
@@ -60,6 +68,11 @@ class zmDbQueue {
   bool                    mTerminate;
   std::condition_variable mDoneCondition;
   bool                    mDone;
+  // Rows queued and rows written (or failed), so drain() can wait for the rows
+  // queued before it was called.
+  uint64_t                mPushed = 0;
+  uint64_t                mFinished = 0;
+  std::condition_variable mIdleCondition;
  public:
   // Log rows past this many waiting are dropped; other writes never are.
   static constexpr size_t kMaxQueuedLogRows = 5000;
@@ -71,6 +84,7 @@ class zmDbQueue {
   size_t logRowsQueued();
   size_t logRowsDropped();
   void process();
+  bool drain(std::chrono::milliseconds wait);
   void stop();
   // Returns false, leaving the thread detached, if it is still inside a query
   // after `wait`.

@@ -3,6 +3,7 @@ var viewBtn = $j('#viewBtn');
 var editBtn = $j('#editBtn');
 var deleteBtn = $j('#deleteBtn');
 var table = $j('#reportsTable');
+var ajax = null;
 
 /*
 This is the format of the json object sent by bootstrap-table
@@ -32,12 +33,15 @@ var params =
 // Called by bootstrap-table to retrieve zm event data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
+  // A late reply to an older request must not replace the newest rows.
+  if (ajax) ajax.abort();
   if (params.data && params.data.filter) {
     params.data.advsearch = params.data.filter;
     delete params.data.filter;
   }
-  $j.getJSON(thisUrl + '?view=request&request=reports&task=query', params.data)
+  ajax = $j.getJSON(thisUrl + '?view=request&request=reports&task=query', params.data)
       .done(function(data) {
+        ajax = null;
         if (data.result == 'Error') {
           // Returning without params.success() would leave the table loading.
           table.bootstrapTable('hideLoading');
@@ -49,6 +53,14 @@ function ajaxRequest(params) {
         params.success({total: data.total, totalNotFiltered: data.totalNotFiltered, rows: rows});
       })
       .fail(function(jqXHR, textStatus, errorThrown) {
+        // A superseded request is aborted; a newer request owns the loading overlay.
+        if (jqXHR.statusText == 'abort') return;
+        // A dead session returns 401 here; go to login rather than leave a dead table.
+        if (typeof authFailureAction === 'function' && authFailureAction(jqXHR.status) == 'login') {
+          goToLogin();
+          return;
+        }
+        ajax = null;
         // Refreshing here would re-run the failing request without end.
         table.bootstrapTable('hideLoading');
         logAjaxFail(jqXHR, textStatus, errorThrown);
@@ -170,7 +182,10 @@ function initPage() {
     getDelConfirmModal('ConfirmDeleteReport');
   });
 
-  table.bootstrapTable('resetSearch');
+  // Drop a search text restored from the cookie. resetSearch also sets the page
+  // to 1 and stores that, so it is skipped when there is nothing to clear and the
+  // page the cookie remembers is kept when coming back from the report view.
+  if (table.bootstrapTable('getOptions').searchText) table.bootstrapTable('resetSearch');
   // The table is initially given a hidden style, so now that we are done rendering, show it
   table.show();
 }

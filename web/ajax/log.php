@@ -28,10 +28,15 @@ if (!isset($_REQUEST['task'])) {
     $message = 'Insufficient permissions to delete log entries for user '.validHtmlStr($user->Username());
   } else {
     if (!empty($_REQUEST['ids'])) {
-      $ids = array_map('intval', (array)$_REQUEST['ids']);
-      $placeholders = implode(',', array_fill(0, count($ids), '?'));
-      if (dbQuery('DELETE FROM Logs WHERE Id IN (' . $placeholders . ')', $ids) === null) {
-        $message = 'Failed to delete the selected log entries';
+      // intval() of a nested list is 1, which would delete log row 1.
+      $ids = array_map('intval', array_filter((array)$_REQUEST['ids'], 'is_scalar'));
+      if (!count($ids)) {
+        $message = 'No valid log entry ids were given';
+      } else {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        if (dbQuery('DELETE FROM Logs WHERE Id IN (' . $placeholders . ')', array_values($ids)) === null) {
+          $message = 'Failed to delete the selected log entries';
+        }
       }
     } else if (!empty($_REQUEST['all'])) {
       // Deleting by id needs one request per 100 rows, which is unusable at the
@@ -40,7 +45,11 @@ if (!isset($_REQUEST['task'])) {
       // statement. It is a separate parameter rather than "no ids given" so a
       // malformed request that lost its ids cannot empty the table by accident.
       $filter = logFilter();
-      if ($filter['where'] !== '') {
+      if ($filter['invalid']) {
+        // Part of the filter could not be read, so the view is showing nothing
+        // and there is no telling which rows were meant.
+        $message = 'Cannot clear logs: the filter could not be interpreted. Check the date fields.';
+      } else if ($filter['where'] !== '') {
         // A filter is applied, so clear what the view is showing rather than the
         // whole table. Same builder as the query, so the rows deleted are the
         // rows that were on screen.
@@ -115,8 +124,9 @@ function createRequest() {
   }
 
   $levels = array_flip(ZM\Logger::$codes);
-  // OFF has no priority to log under.
-  unset($levels['OFF']);
+  // OFF has no priority to log under, and AUD is for the server's own audit
+  // records, so a request can't forge one.
+  unset($levels['OFF'], $levels['AUD']);
   if (!isset($levels[$level])) {
     ZM\Error('Unexpected logger level '.$level); // already sanitized above
     $level = 'ERR';
@@ -134,14 +144,29 @@ function logAltColumns() {
   return array('DateTime', 'Server');
 }
 
+// A request value as it can safely appear in a log message: the type for an array, and a short
+// printable string otherwise, so a request cannot add lines to the log.
+function logRequestValue($value) {
+  if (!is_string($value)) return gettype($value);
+  return substr(preg_replace('/[^\x20-\x7e]/', '?', $value), 0, 64);
+}
+
+function logDateTimeTimestamp($value) {
+  if (!is_string($value) || ($timestamp = strtotime($value)) === false) return false;
+  $parsed = date_parse($value);
+  if (!$parsed || $parsed['error_count'] || $parsed['warning_count']) return false;
+  return $timestamp;
+}
+
 // Build the WHERE clause for whatever the Log view is currently filtered to.
 // queryRequest() and the delete task both go through this so a "clear all" with
 // a filter applied removes exactly the rows the user is looking at. Rebuilding
 // the conditions separately would risk the two drifting apart, and the failure
 // mode there is deleting rows the user never saw.
-// Returns where (no leading WHERE), values, and the parsed component/level
+// Returns where (no leading WHERE), values, and the parsed component/level/monitor
 // selections queryRequest stashes in the session.
 function logFilter() {
+  global $user;
   $columns = logColumns();
   $col_alt = logAltColumns();
   $query = array('values' => array());
@@ -153,6 +178,9 @@ function logFilter() {
   // delete task must not read the resulting empty clause as "nothing was
   // filtered" and empty the whole table. See #4727.
   $requested = false;
+  // Whether part of the filter was asked for but cannot be read. Dropping it
+  // would list every row, so it matches none instead, as a malformed MonitorId does.
+  $invalid = false;
    // There are two search bars in the log view, normal and advanced
   // Making an exuctive decision to ignore the normal search, when advanced search is in use
   // Alternatively we could try to do both
@@ -181,7 +209,7 @@ function logFilter() {
         continue;
       }
       if (!in_array($col, $columns, true)) {
-        ZM\Error("'$col' is not a searchable column name");
+        ZM\Error("'".logRequestValue((string)$col)."' is not a searchable column name");
         continue;
       }
       // Don't use wildcards on advanced search. The text is literal, so a "_" or
@@ -214,11 +242,15 @@ function logFilter() {
   // Component is a multi-select: accept a scalar (legacy) or an array of
   // component names and match any of them.
   $requestComponents = array();
+  $unreadableComponent = false;
   if (isset($_REQUEST['Component'])) {
     foreach ((array)$_REQUEST['Component'] as $component) {
       if (is_scalar($component) && (string)$component !== '') $requestComponents[] = (string)$component;
+      else if (!is_scalar($component)) $unreadableComponent = true;
     }
   }
+  // Only a selection that was all unreadable lists everything; the rest narrows it.
+  if (!count($requestComponents) && $unreadableComponent) $invalid = true;
   if (count($requestComponents)) {
     $requested = true;
     if ($where) $where .= ' AND ';
@@ -227,11 +259,43 @@ function logFilter() {
     foreach ($requestComponents as $component) $query['values'][] = $component;
   }
 
+  // Monitor is a single select. A camera's daemons log as zmc_mN, zma_mN,
+  // zms_mN and zmtrack_mN, so match those four Components instead of making
+  // the user learn the naming. The id is cast to int, and a monitor the user
+  // may not view matches no rows, as does a malformed id.
+  $requestMonitorId = null;
+  if (isset($_REQUEST['MonitorId'])) {
+    $rawMonitorId = $_REQUEST['MonitorId'];
+    // The empty option is "All", not monitor 0.
+    if (!is_scalar($rawMonitorId) or (string)$rawMonitorId !== '') {
+      $requested = true;
+      $monitorId = is_scalar($rawMonitorId) ? (int)$rawMonitorId : 0;
+      $requestMonitorId = $monitorId;
+      $viewable = false;
+      if (is_object($user) and method_exists($user, 'viewableMonitorIds')) {
+        $viewable = in_array($monitorId, array_map('intval', $user->viewableMonitorIds()), true);
+      }
+      if ($where) $where .= ' AND ';
+      if ($viewable) {
+        $where .= 'Component IN (?, ?, ?, ?)';
+        foreach (array('zmc_m', 'zma_m', 'zms_m', 'zmtrack_m') as $prefix) {
+          $query['values'][] = $prefix.$monitorId;
+        }
+      } else {
+        $where .= '1=0';
+      }
+    }
+  }
+
   if (!empty($_REQUEST['ServerId'])) {
-    $requested = true;
-    if ($where) $where .= ' AND ';
-    $where .= 'ServerId = ?';
-    $query['values'][] = $_REQUEST['ServerId'];
+    if (is_scalar($_REQUEST['ServerId'])) {
+      $requested = true;
+      if ($where) $where .= ' AND ';
+      $where .= 'ServerId = ?';
+      $query['values'][] = $_REQUEST['ServerId'];
+    } else {
+      $invalid = true;
+    }
   }
 /* We have an indexed 'Level', not 'Code'.
   if (!empty($_REQUEST['level'])) {
@@ -244,9 +308,12 @@ function logFilter() {
   // ('DBG', 'INF', ...). Keep only recognized codes and match any of them.
   $level_codes = array_flip(ZM\Logger::$codes);
   $requestLevels = array();
+  $requestedLevel = false;
   if (isset($_REQUEST['level'])) {
     foreach ((array)$_REQUEST['level'] as $level) {
-      if (!is_scalar($level) or (string)$level === '') continue;
+      if (is_scalar($level) and (string)$level === '') continue;
+      $requestedLevel = true;
+      if (!is_scalar($level)) continue;
       // Asked for, whether or not we recognise it.
       $requested = true;
       if (isset($level_codes[(string)$level])) {
@@ -254,6 +321,7 @@ function logFilter() {
       }
     }
   }
+  if ($requestedLevel and !count($requestLevels)) $invalid = true;
   if (count($requestLevels)) {
     if ($where) $where .= ' AND ';
     // Daemons log debug levels 1 to 9 as DB1 to DB9.
@@ -281,36 +349,41 @@ function logFilter() {
 
   if (!empty($_REQUEST['StartDateTime'])) {
     $requested = true;
-    $start_time = is_string($_REQUEST['StartDateTime']) ? strtotime($_REQUEST['StartDateTime']) : false;
-    if ($start_time) {
+    $start_time = logDateTimeTimestamp($_REQUEST['StartDateTime']);
+    if ($start_time !== false) {
       if ($where) $where .= ' AND ';
       $where .= 'TimeKey >= ?';
       $query['values'][] = $start_time;
     } else {
-      ZM\Warning("Unable to parse StartDateTime ".print_r($_REQUEST['StartDateTime'], true). " into a timestamp");
+      $invalid = true;
+      ZM\Warning("Unable to parse StartDateTime ".logRequestValue($_REQUEST['StartDateTime']). " into a timestamp");
     }
   }
   if (!empty($_REQUEST['EndDateTime'])) {
     $requested = true;
-    $end_time = is_string($_REQUEST['EndDateTime']) ? strtotime($_REQUEST['EndDateTime']) : false;
-    if ($end_time) {
+    $end_time = logDateTimeTimestamp($_REQUEST['EndDateTime']);
+    if ($end_time !== false) {
       if ($where) $where .= ' AND ';
       // TimeKey carries fractions of a second but the view shows whole seconds,
       // so the End time covers its whole second.
       $where .= 'TimeKey < ?';
       $query['values'][] = $end_time + 1;
     } else {
-      ZM\Warning("Unable to parse EndDateTime ".print_r($_REQUEST['EndDateTime'], true). " into a timestamp");
+      $invalid = true;
+      ZM\Warning("Unable to parse EndDateTime ".logRequestValue($_REQUEST['EndDateTime']). " into a timestamp");
     }
   }
 
+  if ($invalid) $where .= ($where ? ' AND ' : '').'1=0';
 
   return array(
     'where' => $where,
     'values' => $query['values'],
     'requested' => $requested,
+    'invalid' => $invalid,
     'components' => $requestComponents,
     'levels' => $requestLevels,
+    'monitorId' => $requestMonitorId,
   );
 }
 
@@ -318,8 +391,8 @@ function queryRequest() {
   // Offset specifies the starting row to return, used for pagination
   $offset = 0;
   if (isset($_REQUEST['offset'])) {
-    if ((!is_int($_REQUEST['offset']) and !ctype_digit($_REQUEST['offset']))) {
-      ZM\Error('Invalid value for offset: ' . $_REQUEST['offset']);
+    if (!is_scalar($_REQUEST['offset']) or (!is_int($_REQUEST['offset']) and !ctype_digit((string)$_REQUEST['offset']))) {
+      ZM\Error('Invalid value for offset: ' . logRequestValue($_REQUEST['offset']));
     } else {
       $offset = (int)$_REQUEST['offset'];
     }
@@ -328,8 +401,8 @@ function queryRequest() {
   // Limit specifies the number of rows to return
   $limit = 100;
   if (isset($_REQUEST['limit'])) {
-    if ((!is_int($_REQUEST['limit']) and !ctype_digit($_REQUEST['limit']))) {
-      ZM\Error('Invalid value for limit: ' . $_REQUEST['limit']);
+    if (!is_scalar($_REQUEST['limit']) or (!is_int($_REQUEST['limit']) and !ctype_digit((string)$_REQUEST['limit']))) {
+      ZM\Error('Invalid value for limit: ' . logRequestValue($_REQUEST['limit']));
     } else {
       $limit = (int)$_REQUEST['limit'];
     }
@@ -354,7 +427,7 @@ function queryRequest() {
     if ($sort == 'Code') $sort = 'Level';
   }
   if (!in_array($sort, array_merge($columns, $col_alt, array('Level')))) {
-    ZM\Error('Invalid sort field: ' . $sort);
+    ZM\Error('Invalid sort field: ' . logRequestValue($sort));
     return;
   }
 
@@ -377,6 +450,7 @@ function queryRequest() {
   $query['values'] = $filter['values'];
   $requestComponents = $filter['components'];
   $requestLevels = $filter['levels'];
+  $requestMonitorId = $filter['monitorId'];
 
   # An embedded panel queries a component of its own choosing, so remembering
   # what it asked for would overwrite the Log view's selection.
@@ -384,6 +458,7 @@ function queryRequest() {
     zm_session_start();
     $_SESSION['zmLogComponent'] = $requestComponents;
     $_SESSION['zmLogFilterLevel'] = array_keys($requestLevels);
+    $_SESSION['zmLogMonitorId'] = $requestMonitorId;
     session_write_close();
   }
 
@@ -422,7 +497,20 @@ function queryRequest() {
     $row['DateTime'] = empty($row['TimeKey']) ? '' : $dateTimeFormatter->format(intval($row['TimeKey']));
     $Server = $row['ServerId'] ? ZM\Server::find_one(array('Id'=>$row['ServerId'])) : null;
 
-    $row['Server'] = $Server ? $Server->Name() : '';
+    $row['Server'] = $Server ? htmlspecialchars($Server->Name(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : '';
+    $component = (string)($row['Component'] ?? '');
+    $componentHtml = htmlspecialchars($component, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    if (preg_match('/^(zmc|zma|zms|zmtrack)_m(\d+)$/', $component, $matches)) {
+      $mid = (int)$matches[2];
+      if (canView('Monitors', $mid)) {
+        if (canView('Stream')) {
+          $componentHtml = '<a href="?view=watch&mid='.$mid.'">'.$componentHtml.'</a>';
+        } else if (canEdit('Monitors', $mid)) {
+          $componentHtml = '<a href="?view=monitor&mid='.$mid.'">'.$componentHtml.'</a>';
+        }
+      }
+    }
+    $row['Component'] = $componentHtml;
     $row['Message'] = htmlspecialchars($row['Message'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     // Strip out all characters that are not ASCII 32-126 (yes, 126)
     $row['File'] = preg_replace('/[^\x20-\x7E]/', '', strip_tags($row['File']));

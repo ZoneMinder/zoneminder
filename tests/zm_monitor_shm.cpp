@@ -21,6 +21,11 @@
 #include "zm_monitor.h"
 
 #include <chrono>
+#include <cstdlib>
+#include <string>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 // Monitor::connect() returns false with shared_data still null on every one of
 // its failure paths: the mmap file cannot be opened (wrong ownership after a
@@ -75,3 +80,72 @@ TEST_CASE("Monitor shm time accessors are safe before connect()", "[Monitor]") {
     REQUIRE_NOTHROW(monitor.GetStartupTime());
   }
 }
+
+// zmc used to call umask(0) before creating its map file and never put it
+// back, so every file it made afterwards (logs, event videos) was world
+// writable.
+TEST_CASE("Creating the monitor map file leaves the umask as it was", "[Monitor]") {
+  char dir[] = "/tmp/zm_mapfile_XXXXXX";
+  REQUIRE(mkdtemp(dir) != nullptr);
+  std::string path = std::string(dir) + "/zm.mmap.1";
+
+  mode_t old_umask = umask(022);
+  int fd = OpenMonitorMapFile(path.c_str(), true);
+  mode_t after = umask(old_umask);
+  REQUIRE(fd >= 0);
+  close(fd);
+
+  REQUIRE(after == 022);
+
+  struct stat st;
+  REQUIRE(stat(path.c_str(), &st) == 0);
+  REQUIRE((st.st_mode & 0777) == 0660);
+
+  unlink(path.c_str());
+  rmdir(dir);
+}
+
+TEST_CASE("Monitor image buffer count of zero or less is raised to 2", "[Monitor]") {
+  REQUIRE(Monitor::SanitiseImageBufferCount(0) == 2);
+  REQUIRE(Monitor::SanitiseImageBufferCount(-5) == 2);
+  REQUIRE(Monitor::SanitiseImageBufferCount(1) == 1);
+  REQUIRE(Monitor::SanitiseImageBufferCount(2) == 2);
+  REQUIRE(Monitor::SanitiseImageBufferCount(3) == 3);
+  REQUIRE(Monitor::SanitiseImageBufferCount(300) == 300);
+}
+#if ZM_MEM_MAPPED
+namespace {
+
+// A Monitor whose shared memory is an anonymous mapping, so disconnect() can unmap it.
+class MappedMonitor : public Monitor {
+ public:
+  MappedMonitor() : Monitor() {}
+  bool MapAnonymous() {
+    mem_size = 4096;
+    void *p = mmap(nullptr, mem_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return false;
+    mem_ptr = static_cast<unsigned char *>(p);
+    shared_data = reinterpret_cast<SharedData *>(mem_ptr);
+    trigger_data = reinterpret_cast<TriggerData *>(mem_ptr + 1024);
+    trigger_data->trigger_state = TRIGGER_ON;
+    return true;
+  }
+  bool HasTriggerData() const { return trigger_data != nullptr; }
+  bool TriggerIsOn() const { return GetTriggerState() == TRIGGER_ON; }
+  bool TriggerIsCancel() const { return GetTriggerState() == TRIGGER_CANCEL; }
+};
+
+}  // namespace
+
+// disconnect() unmapped the segment but left trigger_data (and the other pointers into it)
+// set, so GetTriggerState() read unmapped memory afterwards.
+TEST_CASE("Monitor::disconnect clears the pointers into the unmapped shared memory", "[Monitor]") {
+  EnsureConfig();
+  MappedMonitor monitor;
+  REQUIRE(monitor.MapAnonymous());
+  REQUIRE(monitor.TriggerIsOn());
+  REQUIRE(monitor.disconnect());
+  REQUIRE_FALSE(monitor.HasTriggerData());
+  REQUIRE(monitor.TriggerIsCancel());
+}
+#endif

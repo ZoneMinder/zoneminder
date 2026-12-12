@@ -31,7 +31,12 @@ if ( !canView('Events') ) {
 }
 
 # in index.php we do ob_end_start but there can be no output before view_video and we often don't have enough ram to buffer the content.
-ob_end_clean();
+# Clear every level: a buffered handler or zlib.output_compression can leave more than one open.
+while (ob_get_level()) {
+  ob_end_clean();
+}
+# A large recording can take longer than the default max_execution_time.
+set_time_limit(0);
 require_once('includes/Event.php');
 require_once('includes/HttpRange.php');
 
@@ -86,11 +91,16 @@ if ($Event && !$errorText) {
   }
   if ($shouldUseMp4Fallback) {
     $dir = $Event->Path();
-    // Look for the final renamed mp4 first, then incomplete
-    $candidates = glob($dir.'/'.$Event->Id().'-video.*.mp4');
-    if (!$candidates) $candidates = glob($dir.'/incomplete.*.mp4');
-    if ($candidates) {
-      $path = $candidates[0];
+    // Look for the final renamed recording first, then incomplete, in any
+    // container a monitor can record
+    foreach (array($Event->Id().'-video', 'incomplete') as $name) {
+      foreach (array('mp4', 'mkv', 'webm') as $extension) {
+        $candidates = glob($dir.'/'.$name.'.*.'.$extension);
+        if ($candidates) {
+          $path = $candidates[0];
+          break 2;
+        }
+      }
     }
   }
 }
@@ -151,7 +161,7 @@ $length = $end - $begin + 1;
 if ($length < 0) $length = 0;
 
 $path_info = pathinfo($path ? $path : (($Event) ? $Event->DefaultVideo() : ''));
-header('Content-type: video/'.$path_info['extension']);
+header('Content-type: '.videoMimeType($path_info['extension'] ?? ''));
 header('Accept-Ranges: bytes');
 header('Content-Length: '.$length);
 # This is so that Save Image As give a useful filename

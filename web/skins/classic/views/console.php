@@ -19,7 +19,10 @@
 //
 
 $canEditMonitors = canEdit('Monitors');
-$canCreateMonitors = canCreate('Monitors');
+// A user limited to certain monitors cannot add one (actions/monitor.php refuses
+// it), so do not offer the button only for the save to be turned away.
+global $user;
+$canCreateMonitors = canCreate('Monitors') && !($user && $user->unviewableMonitorIds());
 
 $eventCounts = array(
   'Total'=>  array(
@@ -197,6 +200,10 @@ echo $navbar ?>
           <i class="material-icons">delete</i>
           <span class="text">&nbsp;<?php echo translate('Delete') ?></span>
         </button>
+        <button type="button" name="restartBtn" data-on-click-this="restartMonitor" disabled="disabled" title="<?php echo translate('Restart')?>">
+          <i class="material-icons">autorenew</i>
+          <span class="text">&nbsp;<?php echo translate('Restart') ?></span>
+        </button>
         <button type="button" name="selectBtn" data-on-click-this="selectMonitor" disabled="disabled" title="<?php echo translate('Select')?>">
           <i class="material-icons">view_list</i>
           <span class="text">&nbsp;<?php echo translate('Select') ?></span>
@@ -277,7 +284,7 @@ echo $navbar ?>
             'cnj'=>'and',
             'attr'=>'Monitor',
             'op'=>'IN',
-            'val'=>implode(',', $displayMonitorIds)
+            'val'=>count($displayMonitorIds) ? implode(',', $displayMonitorIds) : '0'
             )
           : array('cnj'=>'and', 'attr'=>'Monitor')
       );

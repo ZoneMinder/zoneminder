@@ -17,6 +17,7 @@ namespace ZM {
 }
 
 namespace {
+  define('ZM_OPT_CONTROL', 1);
   function canView($a, $id = null) { return true; }
   function validInt($v) { return (int)$v; }
   function buildControlCommand($m) { return '--command=moveConUp'; }

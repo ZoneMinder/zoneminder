@@ -29,7 +29,7 @@ $eid = validInt($_REQUEST['eid']);
 
 $event = new ZM\Event($eid);
 
-if (!canView('Monitors', $event->MonitorId())) {
+if (!$event->canView()) {
   $view = 'error';
   return;
 }
@@ -79,11 +79,15 @@ foreach ( $ffmpegFormats as $ffmpegFormat ) {
 }
 
 $videoFiles = array();
+// The event's own recording is listed too: its container comes from the monitor,
+// and ZM_FFMPEG_FORMATS, which is for generated videos, need not name it.
+$recordingPattern = '/^(?:incomplete|'.preg_quote($event->Id(), '/').'-video)\..*\.(?:mkv|webm)$/';
 if ($dir = opendir($event_path)) {
   while (($file = readdir($dir)) !== false) {
     $file = $event_path.'/'.$file;
     if (is_file($file)) {
-      if (preg_match('/\.(?:'.join('|', $videoFormats).')$/', $file)) {
+      if (preg_match('/\.(?:'.join('|', $videoFormats).')$/', $file)
+        || preg_match($recordingPattern, basename($file))) {
         $videoFiles[] = $file;
       }
     }
@@ -107,20 +111,34 @@ $canDeleteVideo = function($file) use ($event) {
   return !$isRecording;
 };
 
-if (isset($_REQUEST['deleteIndex'])) {
-  $deleteIndex = validCardinal($_REQUEST['deleteIndex']);
+// A link names a file by its position in the list and by its name. The list changes when a
+// video is made or removed, so a position alone can reach a different file than the one
+// the link was drawn for.
+$namesFile = function($file, $key, $source) {
+  return !isset($source[$key]) || (is_scalar($source[$key]) && basename($file) === (string)$source[$key]);
+};
+
+// A delete changes the event's files, so it only goes through a POST, which is the
+// request index.php checks the CSRF token on.
+if (isset($_POST['deleteIndex'])) {
+  $deleteIndex = validCardinal($_POST['deleteIndex']);
   if (!isset($videoFiles[$deleteIndex])) {
     ZM\Warning('No video file at index '.$deleteIndex);
+  } else if (!$namesFile($videoFiles[$deleteIndex], 'deleteName', $_POST)) {
+    ZM\Warning('Video file at index '.$deleteIndex.' is not the one asked to delete');
   } else if (!$canDeleteVideo($videoFiles[$deleteIndex])) {
     ZM\Warning('Must have Events edit permission to delete an event\'s recording');
+  } else if (!@unlink($videoFiles[$deleteIndex])) {
+    ZM\Warning('Failed to delete '.$videoFiles[$deleteIndex]);
   } else {
-    unlink($videoFiles[$deleteIndex]);
     unset($videoFiles[$deleteIndex]);
   }
 } else if (isset($_REQUEST['downloadIndex'])) {
   $downloadIndex = validInt($_REQUEST['downloadIndex']);
   if (!isset($videoFiles[$downloadIndex])) {
     ZM\Warning("No video file at index $downloadIndex for $eid. Downloading not possible.");
+  } else if (!$namesFile($videoFiles[$downloadIndex], 'downloadName', $_REQUEST)) {
+    ZM\Warning('Video file at index '.$downloadIndex.' is not the one asked to download');
   } else {
     ZM\Debug("Download $downloadIndex, file: " . $videoFiles[$downloadIndex]);
     header('Pragma: public');
@@ -161,7 +179,8 @@ echo getNavBarHTML();
     </div>
     <div id="content">
 <?php
-if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['showIndex'])])) {
+if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['showIndex'])])
+    and $namesFile($videoFiles[validInt($_REQUEST['showIndex'])], 'showName', $_REQUEST)) {
   $showIndex = validInt($_REQUEST['showIndex']);
   $path_parts = pathinfo($videoFiles[$showIndex]);
 
@@ -272,15 +291,19 @@ if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['show
 ?>
         <tr>
           <td>
-            <a href="?view=video&eid=<?php echo $event->Id() ?>&showIndex=<?php echo $index ?>"><?php echo $path_parts['basename'] ?></a></td>
+            <a href="?view=video&eid=<?php echo $event->Id() ?>&showName=<?php echo urlencode($path_parts['basename']) ?>&showIndex=<?php echo $index ?>"><?php echo $path_parts['basename'] ?></a></td>
           <td><?php echo human_filesize(filesize($file)) ?></td>
           <td><?php echo $rateText ?></td>
           <td><?php echo $scaleText ?></td>
           <td>
-            <a href="?view=video&eid=<?php echo $event->Id() ?>&downloadIndex=<?php echo $index ?>"><?php echo translate('Download') ?></a>
+            <a href="?view=video&eid=<?php echo $event->Id() ?>&downloadIndex=<?php echo $index ?>&downloadName=<?php echo urlencode($path_parts['basename']) ?>"><?php echo translate('Download') ?></a>
 <?php if ($canDeleteVideo($file)) { ?>
                &nbsp;/&nbsp;
-            <a href="?view=video&eid=<?php echo $event->Id() ?>&deleteIndex=<?php echo $index ?>"><?php echo translate('Delete') ?></a>
+            <form method="post" action="?view=video&eid=<?php echo $event->Id() ?>" class="d-inline">
+              <input type="hidden" name="deleteIndex" value="<?php echo $index ?>"/>
+              <input type="hidden" name="deleteName" value="<?php echo htmlspecialchars($path_parts['basename']) ?>"/>
+              <button type="submit" class="btn btn-link p-0 align-baseline"><?php echo translate('Delete') ?></button>
+            </form>
 <?php } ?>
           </td>
         </tr>

@@ -91,6 +91,9 @@ bool Monitor::MonitorLink::connect() {
     disconnect();
 
     mem_size = sizeof(SharedData) + sizeof(TriggerData);
+    // A zone link reads zone_scores[zone_index], which follows TriggerData
+    if (zone_index >= 0)
+      mem_size += (static_cast<off_t>(zone_index) + 1) * sizeof(int);
 
     Debug(1, "link.mem.size=%jd", static_cast<intmax_t>(mem_size));
 #if ZM_MEM_MAPPED
@@ -131,7 +134,7 @@ bool Monitor::MonitorLink::connect() {
       return false;
     }
 #else // ZM_MEM_MAPPED
-    shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, 0700);
+    shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, 0660);
     if (shm_id < 0) {
       Debug(3, "Can't shmget link memory: %s", strerror(errno));
       connected = false;

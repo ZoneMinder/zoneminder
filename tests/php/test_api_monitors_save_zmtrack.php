@@ -75,7 +75,9 @@ class FakeController {
   public $Monitor; public $request; public $out;
   function set($a) { $this->out = $a; }
   function requestCommandFields() { return array(); }
+  function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) { return null; }
   function pinRequestId($m, $id) {}
+  protected function resizeZones($id, $old, $new) {}
 }
 eval('class FakeCtl extends FakeController { '.$fix(extractMethod($source, 'edit')).' '.$fix(extractMethod($source, 'add')).' }');
 

@@ -137,6 +137,40 @@ sub assert_sql_matches {
     $sql, qr/E\.StartDateTime\s*>=\s*'2026-05-08 00:00:00'/, 1);
 }
 
+# === Date attr, = list is IN ===
+{
+  my $f = make_filter(q([{"attr":"Date","op":"=","val":"2024-01-01,2024-01-02"}]));
+  my $sql = $f->Sql();
+  assert_sql_matches('Date = list covers first day',
+    $sql, qr/E\.StartDateTime\s*>=\s*'2024-01-01 00:00:00'\s*AND\s*E\.StartDateTime\s*<\s*'2024-01-02 00:00:00'/, 1);
+  assert_sql_matches('Date = list covers second day',
+    $sql, qr/E\.StartDateTime\s*>=\s*'2024-01-02 00:00:00'\s*AND\s*E\.StartDateTime\s*<\s*'2024-01-03 00:00:00'/, 1);
+  assert_sql_matches('Date = list joins days with OR', $sql, qr/\)\s*OR\s*\(/, 1);
+}
+
+# === Date attr, != list is NOT IN ===
+{
+  my $f = make_filter(q([{"attr":"Date","op":"!=","val":"2024-01-01,2024-01-02"}]));
+  my $sql = $f->Sql();
+  assert_sql_matches('Date != list excludes first day',
+    $sql, qr/E\.StartDateTime\s*<\s*'2024-01-01 00:00:00'\s*OR\s*E\.StartDateTime\s*>=\s*'2024-01-02 00:00:00'/, 1);
+  assert_sql_matches('Date != list excludes second day',
+    $sql, qr/E\.StartDateTime\s*<\s*'2024-01-02 00:00:00'\s*OR\s*E\.StartDateTime\s*>=\s*'2024-01-03 00:00:00'/, 1);
+  assert_sql_matches('Date != list joins days with AND', $sql, qr/\)\s*AND\s*\(/, 1);
+}
+
+# === StartDate and EndDate lists take the same path and column ===
+{
+  my $f = make_filter(q([{"attr":"StartDate","op":"=","val":"2024-01-01,2024-01-02"}]));
+  my $sql = $f->Sql();
+  assert_sql_matches('StartDate = list second day',
+    $sql, qr/E\.StartDateTime\s*>=\s*'2024-01-02 00:00:00'/, 1);
+  $f = make_filter(q([{"attr":"EndDate","op":"=","val":"2024-01-01,2024-01-02"}]));
+  $sql = $f->Sql();
+  assert_sql_matches('EndDate = list second day',
+    $sql, qr/E\.EndDateTime\s*>=\s*'2024-01-02 00:00:00'/, 1);
+}
+
 # === Date attr, CURDATE() ===
 {
   my $f = make_filter(q([{"attr":"Date","op":"=","val":"CURDATE()"}]));
@@ -145,6 +179,20 @@ sub assert_sql_matches {
     $sql, qr/E\.StartDateTime\s*>=\s*CURDATE\(\)/, 1);
   assert_sql_matches('Date = CURDATE() uses interval upper bound',
     $sql, qr/E\.StartDateTime\s*<\s*CURDATE\(\)\s*\+\s*INTERVAL\s+1\s+DAY/i, 1);
+}
+
+# === Date attr, NOW() means today, as to_days(NOW()) did ===
+{
+  my $f = make_filter(q([{"attr":"Date","op":"=","val":"NOW()"}]));
+  my $sql = $f->Sql();
+  assert_sql_matches('Date = NOW() lower bound is CURDATE()',
+    $sql, qr/E\.StartDateTime\s*>=\s*CURDATE\(\)/, 1);
+  assert_sql_matches('Date = NOW() upper bound is CURDATE() + 1 day',
+    $sql, qr/E\.StartDateTime\s*<\s*CURDATE\(\)\s*\+\s*INTERVAL\s+1\s+DAY/i, 1);
+  $f = make_filter(q([{"attr":"Date","op":"<","val":"now()"}]));
+  $sql = $f->Sql();
+  assert_sql_matches('Date < now() is before today',
+    $sql, qr/E\.StartDateTime\s*<\s*CURDATE\(\)/, 1);
 }
 
 # === Sanity: DateTime (non-date attr) is unchanged ===

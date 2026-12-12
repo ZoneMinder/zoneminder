@@ -34,7 +34,7 @@ $fid = !empty($_REQUEST['fid']) ? validInt($_REQUEST['fid']) : 1;
 $Event = new ZM\Event($eid);
 $monitor = $Event->Monitor();
 
-if (!$monitor->canView()) {
+if (!$Event->canView()) {
   $view = 'error';
   return;
 }
@@ -184,9 +184,9 @@ if ($has_hls) {
     if (ZM_AUTH_RELAY == 'hashed') {
       $hlsSrc .= '&amp;auth=' . generateAuthHash(ZM_AUTH_HASH_IPS);
     } else if (ZM_AUTH_RELAY == 'plain') {
-      $hlsSrc .= '&amp;user=' . ($_SESSION['username'] ?? '') . '&amp;pass=' . ($_SESSION['password'] ?? '');
+      $hlsSrc .= '&amp;user=' . urlencode($_SESSION['username'] ?? '') . '&amp;pass=' . urlencode($_SESSION['password'] ?? '');
     } else if (ZM_AUTH_RELAY == 'none') {
-      $hlsSrc .= '&amp;user=' . ($_SESSION['username'] ?? '');
+      $hlsSrc .= '&amp;user=' . urlencode($_SESSION['username'] ?? '');
     }
   }
 }
@@ -234,7 +234,7 @@ if ( !$Event->Id() ) {
 }
 
 if ( $Event->Id() and !file_exists($Event->Path()) )
-  echo '<div class="error">Event was not found at '.$Event->Path().'.  It is unlikely that playback will be possible.</div>';
+  echo '<div class="error">Event was not found at '.validHtmlStr($Event->Path()).'.  It is unlikely that playback will be possible.</div>';
 ?>
 
 <!-- BEGIN HEADER -->
@@ -323,24 +323,29 @@ $showEventStats = !(isset($_COOKIE['zmEventStats']) and $_COOKIE['zmEventStats']
 ?>
             <div id = "eventStats" class="col <?php echo $showEventStats ? 'col-sm-3' : 'col-sm-12' ?> eventStats">
               <div class="tags-container">
-                <div class="tag-dropdown">
-                  <!-- input type has to be "search" (not "text") so that the Enter button (not Next) works on mobile Chrome browser. -->
-                  <input type="search" id="tagInput" class="tag-input" placeholder="Add tag" data-role="tagsinput"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?>>
-                  <div class="tag-dropdown-content"></div>
+                <div id="tags"></div>
+                <div class="tag-controls">
+                  <div class="tag-dropdown">
+                    <!-- input type has to be "search" (not "text") so that the Enter button (not Next) works on mobile Chrome browser. -->
+                    <input type="search" id="tagInput" class="tag-input" placeholder="Add tag" data-role="tagsinput"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?>>
+                    <div class="tag-dropdown-content"></div>
+                  </div>
+                  <div id="wrapperTagBtn">
+                    <button type="button" id="tagPrevBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the previous event') ?>" class="inactive" data-on-click-true="tagAndPrev">
+                      <i class="material-icons md-18"
+                        style="-moz-transform: scaleX(-1);
+                          -o-transform: scaleX(-1);
+                          -webkit-transform: scaleX(-1);
+                          transform: scaleX(-1);
+                          filter: FlipH;
+                          -ms-filter: 'FlipH';">
+                          label</i>
+                    </button>
+                    <button type="button" id="tagNextBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the next event') ?>" class="inactive" data-on-click-true="tagAndNext">
+                      <i class="material-icons md-18">label</i>
+                    </button>
+                  </div>
                 </div>
-                <button type="button" id="tagPrevBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the previous event') ?>" class="inactive" data-on-click-true="tagAndPrev">
-                  <i class="material-icons md-18"
-                    style="-moz-transform: scaleX(-1);
-                      -o-transform: scaleX(-1);
-                      -webkit-transform: scaleX(-1);
-                      transform: scaleX(-1);
-                      filter: FlipH;
-                      -ms-filter: 'FlipH';">
-                      label</i>
-                </button>
-                <button type="button" id="tagNextBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the next event') ?>" class="inactive" data-on-click-true="tagAndNext">
-                  <i class="material-icons md-18">label</i>
-                </button>
               </div><!--tags-container-->
               <div id="eventStatsDetails"<?php echo $showEventStats ? '' : ' style="display:none;"' ?>>
               <!-- VIDEO STATISTICS TABLE -->
@@ -359,21 +364,21 @@ if (defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION) {
 <?php 
 if (file_exists($Event->Path().'/alarm.jpg')) {
   echo '
-<a href="?view=image&eid='. $Event->Id().'&amp;fid=alarm">
+<a href="?view=image&eid='. $Event->Id().'&amp;fid=alarm" class="glightbox">
   <img src="?view=image&eid='. $Event->Id().'&amp;fid=alarm&width='.ZM_WEB_LIST_THUMB_WIDTH.'" width="'.ZM_WEB_LIST_THUMB_WIDTH.'" alt="First alarmed frame" title="First alarmed frame"/>
 </a>    
 ';
 }
 if (file_exists($Event->Path().'/snapshot.jpg')) {
   echo '
-<a href="?view=image&eid='. $Event->Id().'&amp;fid=snapshot">
+<a href="?view=image&eid='. $Event->Id().'&amp;fid=snapshot" class="glightbox">
   <img src="?view=image&eid='. $Event->Id().'&amp;fid=snapshot&width='.ZM_WEB_LIST_THUMB_WIDTH.'" width="'.ZM_WEB_LIST_THUMB_WIDTH.'" alt="Frame with the most motion" title="Frame with the most motion"/>
 </a>
 ';
 }
 if (file_exists($Event->Path().'/objdetect.jpg')) {
   echo '
-<a href="?view=image&eid='. $Event->Id().'&amp;fid=objdetect">
+<a href="?view=image&eid='. $Event->Id().'&amp;fid=objdetect" class="glightbox">
   <img src="?view=image&eid='. $Event->Id().'&amp;fid=objdetect" width="'.ZM_WEB_LIST_THUMB_WIDTH.'" alt="Detected Objects" title="Detected Objects"/>
 </a>
 ';

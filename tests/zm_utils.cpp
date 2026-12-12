@@ -33,6 +33,17 @@ TEST_CASE("Trim") {
   REQUIRE(Trim("\"te\"st\"", "\"") == "te\"st");
 }
 
+TEST_CASE("Utf8Truncate") {
+  REQUIRE(Utf8Truncate("", 2) == "");
+  REQUIRE(Utf8Truncate("abc", 3) == "abc");
+  REQUIRE(Utf8Truncate("abcd", 3) == "abc");
+  REQUIRE(Utf8Truncate("abc", 0) == "");
+  // \xc3\xa9 is one character (e acute), \xe4\xba\xba another (person)
+  REQUIRE(Utf8Truncate("\xc3\xa9\xc3\xa9\xc3\xa9", 2) == "\xc3\xa9\xc3\xa9");
+  REQUIRE(Utf8Truncate("a\xe4\xba\xba", 2) == "a\xe4\xba\xba");
+  REQUIRE(Utf8Truncate("a\xe4\xba\xba" "b", 2) == "a\xe4\xba\xba");
+}
+
 TEST_CASE("TrimSpaces") {
   REQUIRE(TrimSpaces(" ") == "");
 
@@ -284,6 +295,7 @@ TEST_CASE("QueryString") {
     REQUIRE(p != nullptr);
     REQUIRE(p->name() == "name1");
     REQUIRE(p->size() == 0);
+    REQUIRE(p->firstValue().empty());
   }
 
   SECTION("no value and ampersand") {
@@ -404,6 +416,24 @@ TEST_CASE("remove_authentication") {
     std::string result = remove_authentication(url);
     REQUIRE(result == "http://192.168.1.1");
   }
+}
+
+TEST_CASE("authentication with a raw /, ? or # in the password") {
+  REQUIRE(remove_authentication("rtsp://admin:pa/ss@cam:554/live") == "rtsp://cam:554/live");
+  REQUIRE(remove_authentication("rtsp://admin:pa#ss@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("rtsp://admin:pa?ss@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("s3fs://AKIAID:ab/cd+ef@host/bucket") == "s3fs://host/bucket");
+  REQUIRE(remove_authentication("s3fs://AKIAID:ab/cd@https://s3.example.com/zm") == "s3fs://https://s3.example.com/zm");
+  REQUIRE(remove_authentication("admin:pa/ss@cam:80") == "cam:80");
+  REQUIRE(remove_authentication("rtsp://admin:/ss@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("rtsp://admin:p/a@s@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("rtsp://admin:pa/ss@cam/live?x=a@b") == "rtsp://cam/live?x=a@b");
+  REQUIRE(remove_authentication("http://cam:80/a@b") == "http://cam:80/a@b");
+  REQUIRE(remove_authentication("http://cam/a:b@c") == "http://cam/a:b@c");
+  REQUIRE(remove_authentication("http://[fe80::1]/x@y") == "http://[fe80::1]/x@y");
+  REQUIRE(remove_authentication("cam:80/path@x") == "cam:80/path@x");
+  REQUIRE(remove_authentication("file:/tmp/a@b") == "file:/tmp/a@b");
+  REQUIRE(url_for_log("rtsp://admin:pa?ss@cam/live?x=1") == "rtsp://cam/live?...");
 }
 
 TEST_CASE("zm_strncpy") {
@@ -556,6 +586,33 @@ TEST_CASE("request_for_log") {
   }
 }
 
+TEST_CASE("options_for_log") {
+  SECTION("a headers value is removed") {
+    REQUIRE(options_for_log("headers=Authorization: Basic dXNlcjpwYXNz") == "headers=<not logged>");
+  }
+  SECTION("the separators around a removed value are kept") {
+    REQUIRE(options_for_log("tls_verify=0,headers=Authorization: Bearer abc,timeout=5")
+            == "tls_verify=0,headers=<not logged>,timeout=5");
+  }
+  SECTION("a newline separated options string") {
+    REQUIRE(options_for_log("cookies=sid=abc\ntimeout=5000000")
+            == "cookies=<not logged>\ntimeout=5000000");
+  }
+  SECTION("a proxy url carrying credentials is removed") {
+    REQUIRE(options_for_log("http_proxy=http://u:p@host:3128") == "http_proxy=<not logged>");
+  }
+  SECTION("a command-line style authorization value without '=' is removed") {
+    REQUIRE(options_for_log("-headers Authorization: Basic xyz") == "<not logged>");
+  }
+  SECTION("options without credentials are unchanged") {
+    std::string opts = "tls_verify=0,rw_timeout=5000000";
+    REQUIRE(options_for_log(opts) == opts);
+  }
+  SECTION("the empty string") {
+    REQUIRE(options_for_log("") == "");
+  }
+}
+
 TEST_CASE("url_for_log") {
   SECTION("plain url is unchanged") {
     REQUIRE(url_for_log("rtsp://127.0.0.1:8554/cam") == "rtsp://127.0.0.1:8554/cam");
@@ -668,4 +725,133 @@ TEST_CASE("UrlHost") {
   REQUIRE(UrlHost("192.168.1.5") == "192.168.1.5");
   REQUIRE(UrlHost("zm.example.com") == "zm.example.com");
   REQUIRE(UrlHost("") == "");
+}
+
+TEST_CASE("IsNeolinkUrl") {
+  REQUIRE(IsNeolinkUrl("neolink://192.168.1.60"));
+  REQUIRE(IsNeolinkUrl("NEOLINK://cam"));
+  REQUIRE_FALSE(IsNeolinkUrl("rtsp://192.168.1.60/neolink://x"));
+  REQUIRE_FALSE(IsNeolinkUrl("neolink:/cam"));
+  REQUIRE_FALSE(IsNeolinkUrl(""));
+}
+
+TEST_CASE("IsExecutableFile: neolink is used only when it is installed") {
+  REQUIRE(IsExecutableFile("/bin/sh"));
+  REQUIRE_FALSE(IsExecutableFile(""));
+  REQUIRE_FALSE(IsExecutableFile("/nonexistent/neolink"));
+  // A directory has the x bit and is not a program.
+  REQUIRE_FALSE(IsExecutableFile("/bin"));
+  REQUIRE_FALSE(IsExecutableFile("/etc/passwd"));
+}
+
+TEST_CASE("NeolinkHelperUrl: the neolink RTSP url for a neolink:// path") {
+  // Defaults: port 9000, channel 0, the main stream.
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60/", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60/main", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60:9001/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9001_0/subStream");
+  REQUIRE(NeolinkHelperUrl("neolink://nvr.example.com/extern?channel=3", 9554) == "rtsp://127.0.0.1:9554/nvr.example.com_9000_3/externStream");
+  REQUIRE(NeolinkHelperUrl("Neolink://Cam-1.LAN?channel=0", 8654) == "rtsp://127.0.0.1:8654/cam-1.lan_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]:9000/sub", 8654) == "rtsp://127.0.0.1:8654/fd00__5_9000_0/subStream");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]", 8654) == "rtsp://127.0.0.1:8654/fd00__5_9000_0/mainStream");
+}
+
+TEST_CASE("NeolinkHelperUrl: credentials never reach the RTSP url") {
+  REQUIRE(NeolinkHelperUrl("neolink://admin:secret@192.168.1.60/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/subStream");
+  // A raw '@' in the password.
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p@ss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  // A '/', '?' or '#' in the password must be percent-encoded, as zmneolink.pl reads it.
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p%2Fss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p/ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p?ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p#ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin@cam", 8654) == "rtsp://127.0.0.1:8654/cam_9000_0/mainStream");
+}
+
+TEST_CASE("NeolinkHelperUrl: anything else is refused") {
+  REQUIRE(NeolinkHelperUrl("rtsp://192.168.1.60/main", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam", 0) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam", 65536) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:0", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:70000", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:90a0", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam/other", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam/main/extra", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=256", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=-1", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=1&x=2", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?stream=sub", 8654) == "");
+  // The host goes into a config file and an RTSP path: no quotes, slashes or spaces.
+  REQUIRE(NeolinkHelperUrl("neolink://ca\"m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://ca m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://ca_m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]9000", 8654) == "");
+}
+
+TEST_CASE("Utf8Sanitize") {
+  REQUIRE(Utf8Sanitize(std::string("")) == std::string(""));
+  REQUIRE(Utf8Sanitize(std::string("abc")) == std::string("abc"));
+  REQUIRE(Utf8Sanitize(std::string("caf" "\xC3\xA9")) == std::string("caf" "\xC3\xA9"));
+  REQUIRE(Utf8Sanitize(std::string("\xE2\x82\xAC")) == std::string("\xE2\x82\xAC"));
+  REQUIRE(Utf8Sanitize(std::string("\xF0\x9F\x98\x80")) == std::string("\xF0\x9F\x98\x80"));
+  REQUIRE(Utf8Sanitize(std::string("ab\xE2\x82")) == std::string("ab??"));
+  REQUIRE(Utf8Sanitize(std::string("ab\xE2")) == std::string("ab?"));
+  REQUIRE(Utf8Sanitize(std::string("a\x80" "z")) == std::string("a?z"));
+  REQUIRE(Utf8Sanitize(std::string("caf\xE9")) == std::string("caf?"));
+  REQUIRE(Utf8Sanitize(std::string("\xC0\x80")) == std::string("??"));
+  REQUIRE(Utf8Sanitize(std::string("\xED\xA0\x80")) == std::string("???"));
+  REQUIRE(Utf8Sanitize(std::string("\xFF")) == std::string("?"));
+}
+
+TEST_CASE("ParseUint: bounded unsigned number", "[utils]") {
+  constexpr unsigned int kMax = 1000000;
+  unsigned int parsed = 7;
+
+  SECTION("accepts a value in range") {
+    REQUIRE(ParseUint("42", kMax, parsed));
+    REQUIRE(parsed == 42);
+  }
+
+  SECTION("accepts zero") {
+    REQUIRE(ParseUint("0", kMax, parsed));
+    REQUIRE(parsed == 0);
+  }
+
+  SECTION("accepts the maximum") {
+    REQUIRE(ParseUint("1000000", kMax, parsed));
+    REQUIRE(parsed == kMax);
+  }
+
+  SECTION("rejects the maximum plus one and keeps the default") {
+    REQUIRE_FALSE(ParseUint("1000001", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects a negative value") {
+    REQUIRE_FALSE(ParseUint("-1", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects text") {
+    REQUIRE_FALSE(ParseUint("abc", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects trailing text") {
+    REQUIRE_FALSE(ParseUint("42x", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects an empty value") {
+    REQUIRE_FALSE(ParseUint("", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
+
+  SECTION("rejects an overflowing value") {
+    REQUIRE_FALSE(ParseUint("99999999999", kMax, parsed));
+    REQUIRE(parsed == 7);
+  }
 }

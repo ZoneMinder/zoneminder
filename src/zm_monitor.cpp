@@ -47,6 +47,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <limits>
+#include <strings.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -701,7 +703,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
 
   motion_frame_skip = atoi(dbrow[col]);
   col++;
-  packetqueue.setPreEventVideoPackets(PreEventWalkBack());
+  UpdatePreEventWalkBack(1.0);
 
   /* "FPSReportInterval, RefBlendPerc, AlarmRefBlendPerc, TrackMotion, Exif," */
   fps_report_interval = atoi(dbrow[col]);
@@ -806,8 +808,8 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
 
   // How many frames we need to have before we start analysing.
   // Must account for the alarm frames because openEvent walks back
-  // PreEventWalkBack() frames from the analysis point.
-  ready_count = std::max({warmup_count, pre_event_count, PreEventWalkBack()});
+  // PreEventFrameCount() frames from the analysis point.
+  ready_count = std::max(warmup_count, PreEventFrameCount());
 
   //shared_data->image_count = 0;
   last_alarm_count = 0;
@@ -2067,6 +2069,53 @@ int Monitor::AnalysisFrameSkip(double capture_fps, double analysis_fps_limit) {
   return every_nth > 1 ? every_nth - 1 : 0;
 }
 
+// A network camera sets its own rate, so MaxFPS is applied to the decoded
+// frames. The tolerance lets a frame that arrives a little early still count
+// without letting the one before it through; the schedule advances by the
+// delay, not from the frame, so jitter does not accumulate as drift.
+bool Monitor::FrameDue(SystemTimePoint ts, SystemTimePoint &next_due, Microseconds delay) {
+  if (delay <= Microseconds(0)) return true;
+  // A clock step back would otherwise hold frames until it catches up.
+  if (next_due > ts + delay) next_due = ts;
+  if (ts < next_due - delay / 10) return false;
+  next_due = (ts - next_due > delay) ? ts + delay : next_due + delay;
+  return true;
+}
+
+// Sleeping in zmc only delays reads from a network camera, which sends at its
+// own rate. Frames of a camera that goes through the decoder (Ffmpeg) can be
+// dropped after decoding instead, so the packets and the recording stay whole.
+// Cameras that fill packet->image directly (File, Remote HTTP, libcurl, VNC),
+// local cameras, and monitors that encode their recording keep the sleep.
+bool Monitor::MaxFPSByDropping(CameraType type, VideoWriter writer, const std::string &path) {
+  if (type != FFMPEG or writer == ENCODE) return false;
+
+  const auto scheme_end = path.find_first_of(":/");
+  if (scheme_end == std::string::npos or path.compare(scheme_end, 3, "://") != 0) return false;
+  return scheme_end != 4
+      or (strncasecmp(path.c_str(), "file", 4) != 0 and strncasecmp(path.c_str(), "v4l2", 4) != 0);
+}
+
+double Monitor::EventBufferPacketScale() const {
+  if (capture_delay <= Microseconds(0) or !MaxFPSByDropping()) return 1.0;
+  const double capture_fps = get_capture_fps();
+  const double source_fps = capture_fps > 0 ? capture_fps : source_frame_rate_;
+  return std::max(1.0, source_fps * FPSeconds(capture_delay).count());
+}
+
+static int EventBufferPackets(int frames, double packet_scale) {
+  const double packet_count = std::round(frames * packet_scale);
+  return static_cast<int>(std::min(packet_count, static_cast<double>(std::numeric_limits<int>::max())));
+}
+
+void Monitor::UpdatePreEventWalkBack(double packet_scale) {
+  const int packets = EventBufferPackets(PreEventFrameCount(), packet_scale);
+  if (packets != pre_event_walk_back_) {
+    packetqueue.setPreEventVideoPackets(packets);
+    pre_event_walk_back_ = packets;
+  }
+}
+
 bool Monitor::TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t section_length_sec) {
   if (prev_sec < 0 or section_length_sec < 1) return false;
   return (cur_sec / section_length_sec) != (prev_sec / section_length_sec);
@@ -2296,6 +2345,9 @@ bool Monitor::Analyse() {
     // scope for event lock
     // Need to guard around event creation/deletion from Reload()
     std::lock_guard<std::mutex> lck(event_mutex);
+    const double event_buffer_scale = EventBufferPacketScale();
+    if (packet->codec_type == AVMEDIA_TYPE_VIDEO) UpdatePreEventWalkBack(event_buffer_scale);
+    const int post_event_packets = EventBufferPackets(post_event_count, event_buffer_scale);
     int score = 0;
 #ifdef WITH_GSOAP
     // Whether the ONVIF alarm was sampled for this packet. The latch is only
@@ -2503,15 +2555,20 @@ bool Monitor::Analyse() {
           if ((shared_data->analysing > ANALYSING_NONE) && Ready()) {
             Debug(3, "signal and capturing and doing motion detection %d", shared_data->analysing.load());
 
+            const bool limit_by_dropping = (capture_delay.count() or alarm_capture_delay.count()) and MaxFPSByDropping();
             if (analysis_fps_limit) {
-              double capture_fps = get_capture_fps();
-              int new_skip = AnalysisFrameSkip(capture_fps, analysis_fps_limit);
+              double image_fps = get_capture_fps();
+              const Microseconds frame_delay = state == ALARM ? alarm_capture_delay : capture_delay;
+              if (limit_by_dropping and frame_delay > Microseconds(0)) {
+                image_fps = std::min(image_fps, 1.0 / FPSeconds(frame_delay).count());
+              }
+              int new_skip = AnalysisFrameSkip(image_fps, analysis_fps_limit);
               if (new_skip != motion_frame_skip) {
                 motion_frame_skip = new_skip;
-                packetqueue.setPreEventVideoPackets(PreEventWalkBack());
+                UpdatePreEventWalkBack(event_buffer_scale);
               }
-              Debug(1, "Recalculating motion_frame_skip (%d) = capture_fps(%f) / analysis_fps(%f)",
-                    motion_frame_skip, capture_fps, analysis_fps_limit);
+              Debug(1, "Recalculating motion_frame_skip (%d) from image fps %f, analysis fps limit %f",
+                    motion_frame_skip, image_fps, analysis_fps_limit);
             }
 
             Event::StringSet zoneSet;
@@ -2533,7 +2590,8 @@ bool Monitor::Analyse() {
                 WriteAlarmImage(*(packet->image));
               } else {
                 // didn't assign, do motion detection maybe and blending definitely
-                if (!(analysis_image_count % (motion_frame_skip+1))) {
+                const uint64_t motion_index = limit_by_dropping ? motion_image_index_++ : analysis_image_count;
+                if (!(motion_index % (motion_frame_skip+1))) {
                   motion_score = 0;
                   // Get new score.
                   if (analysis_image == ANALYSISIMAGE_YCHANNEL) {
@@ -2686,7 +2744,7 @@ bool Monitor::Analyse() {
               Info("%s: %03d - Gone into alert state", name.c_str(), analysis_image_count);
               SetState(ALERT);
             } else if (state == ALERT) {
-              if ((analysis_image_count - last_alarm_count) > post_event_count) {
+              if ((analysis_image_count - last_alarm_count) > post_event_packets) {
                 SetState(IDLE);
                 Info("%s: %03d - Left alert state", name.c_str(), analysis_image_count);
                 EndAlarmActions();
@@ -2696,13 +2754,13 @@ bool Monitor::Analyse() {
               SetState(IDLE);
             }
             Debug(1,
-                  "State %d %s because analysis_image_count(%d)-last_alarm_count(%d) = %d > post_event_count(%d) and timestamp.tv_sec(%" PRIi64 ") - recording.tv_src(%" PRIi64 ") >= min_section_length(%" PRIi64 ")",
+                  "State %d %s because analysis_image_count(%d)-last_alarm_count(%d) = %d > post_event_packets(%d) and timestamp.tv_sec(%" PRIi64 ") - recording.tv_src(%" PRIi64 ") >= min_section_length(%" PRIi64 ")",
                   state,
                   State_Strings[state].c_str(),
                   analysis_image_count,
                   last_alarm_count,
                   analysis_image_count - last_alarm_count,
-                  post_event_count,
+                  post_event_packets,
                   static_cast<int64>(std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch()).count()),
                   static_cast<int64>(std::chrono::duration_cast<Seconds>(GetVideoWriterStartTime().time_since_epoch()).count()),
                   static_cast<int64>(Seconds(min_section_length).count()));
@@ -2768,7 +2826,7 @@ bool Monitor::Analyse() {
                           event->Id(), event->AlarmFrames(), alarm_frame_count);
                   }
                 } else if (state == IDLE) {
-                  if (event->AlarmFrames() >= alarm_frame_count and (analysis_image_count - last_alarm_count > post_event_count)) {
+                  if (event->AlarmFrames() >= alarm_frame_count and (analysis_image_count - last_alarm_count > post_event_packets)) {
                     Info("%s: %03d - Closing event %" PRIu64 ", alarm end", name.c_str(), analysis_image_count, event->Id());
                     closeEvent();
                   } else if (event->Duration() > section_length) {
@@ -2836,7 +2894,7 @@ bool Monitor::Analyse() {
                 Warning("CLOSE_MODE Unknown %d", event_close_mode);
               }  // end if event_close_mode
             } else if (shared_data->recording == RECORDING_ONMOTION) {
-              if (event->Duration() > section_length or (IDLE==state and (analysis_image_count - last_alarm_count > post_event_count))) {
+              if (event->Duration() > section_length or (IDLE==state and (analysis_image_count - last_alarm_count > post_event_packets))) {
                 Info("%s: %03d - Closing event %" PRIu64 " %" PRIi64 " - %" PRIi64 " = %" PRIi64 " >= %" PRIi64,
                      name.c_str(),
                      packet->image_index,
@@ -4056,6 +4114,17 @@ bool Monitor::Decode() {
     }
   }
 
+  // MaxFPS: frames over the limit are decoded (the codec needs them) but not
+  // converted, published or analysed. A frame the decoder is waiting on to
+  // finish its keyframe start is always kept.
+  if (packet->in_frame and !packet->image and !decoder_requires_next_packet and MaxFPSByDropping()) {
+    const Microseconds delay = (GetState() == ALARM) ? alarm_capture_delay : capture_delay;
+    if (!FrameDue(packet->timestamp, next_frame_due_, delay)) {
+      Debug(3, "Dropping frame %d over MaxFPS", packet->image_index);
+      packet->in_frame.reset();
+    }
+  }
+
   // ===========================================================================
   // PHASE 3: Convert decoded frame to Image
   // ===========================================================================
@@ -4898,6 +4967,7 @@ int Monitor::OpenDecoder() {
   // they are the natural retry point.
   CloseDecoder();
 
+  source_frame_rate_ = 0;
   if (!camera) return 0;
 
   AVStream *stream = camera->getVideoStream();
@@ -4907,6 +4977,9 @@ int Monitor::OpenDecoder() {
     Debug(1, "No video stream to decode");
     return 0;
   }
+
+  const AVRational rate = stream->avg_frame_rate.num ? stream->avg_frame_rate : stream->r_frame_rate;
+  if (rate.num > 0 and rate.den > 0) source_frame_rate_ = av_q2d(rate);
 
   mVideoCodecContext = open_video_decoder(
       stream,

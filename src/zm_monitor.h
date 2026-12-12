@@ -1064,10 +1064,13 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     return false;
   }
   inline const char *EventPrefix() const { return event_prefix.c_str(); }
-  // Video packets openEvent walks back: skipped frames stretch the alarm frame count
-  inline int PreEventWalkBack() const {
+  // Skipped frames stretch the alarm history needed in addition to PreEventCount.
+  int PreEventFrameCount() const {
     return std::max(pre_event_count, alarm_frame_count * (motion_frame_skip + 1));
   }
+  int PreEventWalkBack() const { return pre_event_walk_back_; }
+  double EventBufferPacketScale() const;
+  void UpdatePreEventWalkBack(double packet_scale);
   inline bool Ready() const {
     if (!packetqueue.get_max_keyframe_interval()) {
       Debug(4, "Not ready because no keyframe interval.");
@@ -1316,6 +1319,14 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // Frames analysis skips between motion detections so that analysis runs at
   // about analysis_fps_limit when the camera captures at capture_fps. Pure.
   static int AnalysisFrameSkip(double capture_fps, double analysis_fps_limit);
+  // MaxFPS for a camera whose rate the camera sets: true when a decoded frame
+  // is due for publishing. ts is the frame's capture time, next_due the time
+  // the following frame is wanted, delay 1/MaxFPS (0 = no limit).
+  static bool FrameDue(SystemTimePoint ts, SystemTimePoint &next_due, Microseconds delay);
+  // True when MaxFPS is applied by dropping decoded frames in the decoder
+  // instead of sleeping in zmc. Only network Ffmpeg sources qualify.
+  static bool MaxFPSByDropping(CameraType type, VideoWriter writer, const std::string &path);
+  bool MaxFPSByDropping() const { return MaxFPSByDropping(type, videowriter, path); }
   // True when the section_length boundary lies between two packet timestamps
   // (whole seconds). prev_sec < 0 means there is no previous packet. Pure.
   static bool TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t section_length_sec);
@@ -1436,6 +1447,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // A future improvement could eliminate mode-specific checks by relying solely
   // on this flag to track the decoder state.
   bool decoder_requires_next_packet = false;
+  SystemTimePoint next_frame_due_;  // decoder thread: when MaxFPS wants the next frame
+  uint64_t motion_image_index_ = 0;
+  double source_frame_rate_ = 0;
+  int pre_event_walk_back_ = 0;
   // Packets in a row the decoder has rejected; only the first is a Warning.
   unsigned int decode_send_failures = 0;
 };

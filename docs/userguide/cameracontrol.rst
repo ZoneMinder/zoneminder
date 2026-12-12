@@ -37,6 +37,16 @@ Having a basic understanding of how camera control works in ZoneMinder will go a
 * If you ever look at any of the control protocol files, you will notice it has functions like ``moveRelUp`` or ``moveConLeft`` etc. -> these are the functions that eventually get invoked to move the camera around and it is expected that contributors who implement missing camera profiles fill in these functions with the appropriate camera specific commands. This way, the core ZoneMinder code does not need to worry about camera specific commands. All it needs to know is the features of a camera and accordinfly invoke abstract commands in the protocol perl file and it is the responsibility of the perl file for that camera to implement the specifics. So, if you are facing problems with PTZ not working, these protocol files are what you should be debugging.
 
 
+Zones for Track Motion
+^^^^^^^^^^^^^^^^^^^^^^
+
+Track Motion turns the camera towards one point per alarmed frame, which the zones decide:
+
+* The point comes from the alarmed Active zone with the highest score, or from an Inclusive zone that scores higher still. Exclusive and Preclusive zones never give it, and an alarmed Preclusive zone stops the frame from alarming at all, so the camera does not move.
+* Use the Blobs check method on the zone you track with. The point is then the centre of the largest blob, which follows the subject (or its weighted centre with ``ZM_WEIGHTED_ALARM_CENTRES``). With Alarmed Pixels or Filtered Pixels it is the centre of a box round every alarmed pixel in the zone, so changes spread over the picture put it near the middle, where the camera does not move.
+* Draw the tracking zone round where subjects go and leave out things that move by themselves, such as trees, a road or the sky, or the camera follows them. A Preclusive zone over them stops them too, but while they move it stops every alarm, so the camera does not track then either.
+* The point is the middle of the blob, not of the subject's head, so a camera mounted high is drawn downwards. A low Max Tilt Step, a Min Tilt Range or a Tilt Step of 0 holds it.
+
 ONVIF cameras
 ^^^^^^^^^^^^^
 

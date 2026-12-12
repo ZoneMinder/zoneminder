@@ -700,6 +700,18 @@ bool av_log_should_print(AvLogRepeat &state, const std::string &message,
   return true;
 }
 
+bool av_log_level_rate_limited(int log_level, int database_level, int file_level) {
+  // FATAL/PANIC must always print: logPrint turns them into process
+  // termination, so suppressing an identical-text repeat would skip that.
+  if (log_level <= Logger::FATAL) return false;
+  // Debug is read for its sequences, so never collapse repeats there.
+  if (log_level >= Logger::DEBUG1) return false;
+  // Otherwise limit only what actually reaches a persistent sink. ffmpeg's
+  // AV_LOG_WARNING maps to INFO and the database level defaults to INFO, so a
+  // fixed WARNING cutoff would miss the common case; use the live thresholds.
+  return (log_level <= database_level) || (log_level <= file_level);
+}
+
 void log_libav_callback(void *ptr, int level, const char *fmt, va_list vargs) {
   Logger *log = Logger::fetch();
   int log_level = 0;
@@ -739,10 +751,9 @@ void log_libav_callback(void *ptr, int level, const char *fmt, va_list vargs) {
       // ffmpeg logs have a carriage return, so replace it with terminator
       logString[length-1] = 0;
 
-      // Only the levels that reach the database are rate limited. Debug output
-      // goes to the file alone, and suppressing repeats there would hide the
-      // sequences debug is being read for.
-      if (log_level <= Logger::WARNING) {
+      // Rate limit only repeated diagnostics that land in a persistent sink,
+      // never the fatal levels that terminate the process or debug output.
+      if (av_log_level_rate_limited(log_level, log->databaseLevel(), log->fileLevel())) {
         static std::mutex repeat_mutex;
         static AvLogRepeat repeat;
         uint64_t suppressed = 0;

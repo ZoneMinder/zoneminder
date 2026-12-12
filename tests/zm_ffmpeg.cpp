@@ -18,6 +18,7 @@
 #include "zm_catch2.h"
 
 #include "zm_ffmpeg.h"
+#include "zm_logger.h"
 
 #include <string>
 
@@ -85,5 +86,33 @@ TEST_CASE("av_log_should_print", "[ffmpeg]") {
     REQUIRE(suppressed == 1);
     REQUIRE(av_log_should_print(state, "x", 2 * kMinute, kMinute, &suppressed));
     REQUIRE(suppressed == 0);
+  }
+}
+
+TEST_CASE("av_log_level_rate_limited", "[ffmpeg]") {
+  // The callback maps ffmpeg AV_LOG_ERROR to WARNING and AV_LOG_WARNING to INFO,
+  // and the database level defaults to INFO.
+  const int db = Logger::INFO;
+  const int file = Logger::INFO;
+
+  SECTION("fatal and panic are never limited, even when a sink would record them") {
+    REQUIRE_FALSE(av_log_level_rate_limited(Logger::FATAL, db, file));
+    REQUIRE_FALSE(av_log_level_rate_limited(Logger::PANIC, db, file));
+  }
+  SECTION("warning and info are limited at the default database level") {
+    REQUIRE(av_log_level_rate_limited(Logger::ERROR, db, file));
+    REQUIRE(av_log_level_rate_limited(Logger::WARNING, db, file));
+    REQUIRE(av_log_level_rate_limited(Logger::INFO, db, file));
+  }
+  SECTION("debug is never limited, so trace sequences stay intact") {
+    REQUIRE_FALSE(av_log_level_rate_limited(Logger::DEBUG1, Logger::DEBUG3, Logger::DEBUG3));
+    REQUIRE_FALSE(av_log_level_rate_limited(Logger::DEBUG9, Logger::DEBUG9, Logger::DEBUG9));
+  }
+  SECTION("a level no sink would record is left alone") {
+    REQUIRE_FALSE(av_log_level_rate_limited(Logger::INFO, Logger::WARNING, Logger::WARNING));
+  }
+  SECTION("file logging alone still limits with the database off") {
+    REQUIRE(av_log_level_rate_limited(Logger::INFO, Logger::NOLOG, Logger::INFO));
+    REQUIRE_FALSE(av_log_level_rate_limited(Logger::INFO, Logger::NOLOG, Logger::WARNING));
   }
 }

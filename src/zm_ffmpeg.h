@@ -128,6 +128,13 @@ bool av_log_should_print(AvLogRepeat &state, const std::string &message,
                          int64_t now_us, int64_t interval_us,
                          uint64_t *suppressed_out);
 
+// Whether a message at this ZM level is a candidate for repeat suppression,
+// given the logger's configured database and file thresholds. FATAL/PANIC are
+// never suppressed (logPrint turns them into process termination) and debug is
+// never suppressed (so trace sequences stay intact); anything else is limited
+// only when it reaches a persistent sink (database or file).
+bool av_log_level_rate_limited(int log_level, int database_level, int file_level);
+
 /* A single function to initialize ffmpeg, to avoid multiple initializations */
 void FFMPEGInit();
 bool zm_load_avdevice();

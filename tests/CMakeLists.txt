@@ -134,6 +134,7 @@ set(TEST_SOURCES
   zm_logger_throttle.cpp
   zm_logger_rotate.cpp
   zm_logger_reload.cpp
+  zm_logger_fetch.cpp
   zm_ffmpeg_camera.cpp
   zm_ffmpeg_codec_tag.cpp
   zm_ffmpeg_decoder.cpp

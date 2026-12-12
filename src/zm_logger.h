@@ -90,7 +90,9 @@ class Logger {
 
  private:
   static bool smInitialised;
-  static Logger *smInstance;
+  // Read by every log call on every thread; the first call creates the logger
+  // (fetchSlow), so it is published with release and read with acquire.
+  static std::atomic<Logger *> smInstance;
   static Logger *fetchSlow();
 
   std::recursive_mutex log_mutex;
@@ -194,9 +196,10 @@ class Logger {
 
   // Every log statement calls this, so keep the common case inline
   static Logger *fetch() {
-    if (!smInstance || smLevelChange.load(std::memory_order_relaxed))
+    Logger *instance = smInstance.load(std::memory_order_acquire);
+    if (!instance || smLevelChange.load(std::memory_order_relaxed))
       return fetchSlow();
-    return smInstance;
+    return instance;
   }
 
   void initialise(const std::string &id, const Options &options);

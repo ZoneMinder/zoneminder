@@ -37,7 +37,16 @@
 
 
 bool Logger::smInitialised = false;
-Logger *Logger::smInstance = nullptr;
+std::atomic<Logger *> Logger::smInstance(nullptr);
+
+// Serialises creating and replacing the instance. Without it two threads making
+// the first log call together each built a Logger: both filled smCodes at once
+// and the second constructor panicked on finding the first.
+static std::mutex instance_mutex;
+// The Logger this thread is creating or deleting while it holds instance_mutex.
+// initialise() logs, and so can the destructor (closeFile), while smInstance is
+// null; those calls use this one instead of waiting on the mutex they hold.
+static thread_local Logger *instance_held_here = nullptr;
 
 Logger::StringMap Logger::smCodes;
 Logger::IntMap Logger::smSyslogPriorities;
@@ -66,14 +75,25 @@ void Logger::usrHandler(int sig) {
 }
 
 Logger *Logger::fetchSlow() {
-  if (!smInstance) {
-    smInstance = new Logger();
-    Options options;
-    smInstance->initialise("undef", options);
+  Logger *instance = smInstance.load(std::memory_order_acquire);
+  if (!instance) {
+    if (instance_held_here) return instance_held_here;
+    std::lock_guard<std::mutex> lock(instance_mutex);
+    // Another thread may have created it while this one waited
+    instance = smInstance.load(std::memory_order_acquire);
+    if (!instance) {
+      instance = new Logger();
+      instance_held_here = instance;
+      Options options;
+      instance->initialise("undef", options);
+      instance_held_here = nullptr;
+      // Published only once initialised, so no thread logs through a half-built one
+      smInstance.store(instance, std::memory_order_release);
+    }
   }
   if (smLevelChange.load(std::memory_order_relaxed))
-    smInstance->applyLevelChange();
-  return smInstance;
+    instance->applyLevelChange();
+  return instance;
 }
 
 void Logger::applyLevelChange() {
@@ -652,30 +672,35 @@ void Logger::logPrint(bool hex, const char *filepath, int line, int level, const
   }
 }  // end logPrint
 
+// Other threads find no instance while the old one is deleted and wait in
+// fetchSlow() for the new one; anything this thread logs meanwhile goes to the
+// old one, as it did before.
 void logInit(const char *name, const Logger::Options &options) {
-  if (Logger::smInstance) {
-    delete Logger::smInstance;
-    Logger::smInstance = nullptr;
-  }
+  std::lock_guard<std::mutex> lock(instance_mutex);
+  instance_held_here = Logger::smInstance.exchange(nullptr);
+  delete instance_held_here;
+  instance_held_here = nullptr;
 
-  Logger::smInstance = new Logger();
-  Logger::smInstance->initialise(name, options);
+  Logger *instance = new Logger();
+  Logger::smInstance.store(instance, std::memory_order_release);
+  instance->initialise(name, options);
 }
 
 void logReload(const char *name, const Logger::Options &options) {
-  if (!Logger::smInstance) {
+  Logger *instance = Logger::smInstance.load(std::memory_order_acquire);
+  if (!instance) {
     logInit(name, options);
     return;
   }
   // Other threads keep logging through the instance Logger::fetch() gave them
   // (the dbQueue thread, the stream socket threads), so re-initialise it in
   // place instead of deleting it.
-  Logger::smInstance->reinitialise(name, options);
+  instance->reinitialise(name, options);
 }
 
 void logTerm() {
-  if (Logger::smInstance) {
-    delete Logger::smInstance;
-    Logger::smInstance = nullptr;
-  }
+  std::lock_guard<std::mutex> lock(instance_mutex);
+  instance_held_here = Logger::smInstance.exchange(nullptr);
+  delete instance_held_here;
+  instance_held_here = nullptr;
 }

@@ -1684,6 +1684,45 @@ function onStatsResize(vidWidth) {
   }
 }
 
+// Poll zms for the progress box and time display, and hook up clicks on the stream.
+function startZmsPlayback() {
+  // Other paths clear this interval without resetting it, so always restart it.
+  clearInterval(streamCmdInterval);
+  streamCmdInterval = setInterval(streamQuery, streamTimeout); //Timeout is refresh rate for progressBox and time display
+  if (canStreamNative) {
+    if (!$j('#videoFeed')) {
+      console.log('No element with id tag videoFeed found.');
+    } else {
+      let streamImg = $j('#videoFeed img');
+      if (!streamImg) {
+        streamImg = $j('#videoFeed object');
+      }
+      const observedObject = panZoomEnabled ? 'body' : streamImg;
+      $j(observedObject).click(function(event) {
+        handleClick(event);
+      });
+      $j(streamImg).mousemove(function(event) {
+        handleMove(event);
+      });
+    }
+  }
+}
+
+// codec=auto picked the native player, but it could not play this finished event
+// (canPlayType() said "maybe"). Play it through zms instead, as the page would
+// have if the probe had said no.
+function switchToZmsPlayer() {
+  vid = null;
+  EventStream.buildZmsImg(zmPlayerData, eventData);
+  $j('#streamQualityControl').show();
+  $j('#fps').show();
+  // The native player may have paused first (autoplay blocked), which labelled the
+  // mode Paused. zms starts in replay, and nothing on its path sets the label back.
+  $j('#modeValue').html('Replay');
+  startZmsPlayback();
+  changeScale();
+}
+
 function initPage() {
   zmsHints = ZM_EventZmsHints.create();
   const stream = document.getElementById('videoFeedStream' + domMonitorId());
@@ -1707,8 +1746,28 @@ function initPage() {
   } else {
     showEventStats(true);
   }
-  if (eventData.DefaultVideo) {
-    canPlayCodec(eventData.DefaultVideo);
+  // codec=auto rendered no player (event.php) — choose one now based on whether
+  // this browser can natively decode the recording's codec. Build it before the
+  // #videoobj lookup below so the existing native/zms setup runs unchanged. vid
+  // must be assigned synchronously here: it is the dispatch switch for every
+  // control (play/seek/rate/...). autoChosePlayer also tells the changeScale()
+  // guard below to size an auto-built native player, which the DOMContentLoaded
+  // sizer could not (it ran before this built the <video>).
+  let autoChosePlayer = false;
+  if (typeof eventCodec !== 'undefined' && eventCodec === 'auto'
+      && typeof EventStream !== 'undefined'
+      && typeof zmPlayerData !== 'undefined' && zmPlayerData
+      && !document.getElementById('videoobj') && !document.getElementById('evtStream')) {
+    autoChosePlayer = true;
+    // With Scale=Auto the placeholder set the cell's height until it went.
+    EventStream.onPlaceholderRemoved = changeScale;
+    const choice = EventStream.chooseEventPlayer(zmPlayerData, eventData, switchToZmsPlayer);
+    if (choice.mode === 'video') {
+      vid = choice.vid;
+      // The native player replaces the zms-form controls event.php rendered for auto.
+      $j('#streamQualityControl').hide();
+      $j('#fps').hide();
+    }
   }
 
   //FIXME prevent blocking...not sure what is happening or best way to unblock
@@ -1721,6 +1780,13 @@ function initPage() {
       videoElement.addEventListener('loadedmetadata', function() {
         realEventWidth = videoElement.videoWidth;
         realEventHeight = videoElement.videoHeight;
+        // For codec=auto the player is built after DOMContentLoaded, so the
+        // changeScale() in initPage ran while realEventWidth/Height were still 0
+        // and sized from the (often wrong) monitor eventData dimensions. Now that
+        // the real frame size is known, size once more so Scale=Auto is correct
+        // (regression #6612). Harmless for the server-rendered player: it just
+        // recomputes to the same dimensions.
+        changeScale();
       });
 
       // It is necessary to reset the hardcoded dimensions in `event.php` via `$videoSizeStyle`, because `video.js` modifies the DOM structure, and in `changeScale()` we specify dimensions specifically for `#videoobj`.
@@ -1775,24 +1841,7 @@ function initPage() {
 
     applyInitialRate();
   } else {
-    streamCmdInterval = setInterval(streamQuery, streamTimeout); //Timeout is refresh rate for progressBox and time display
-    if (canStreamNative) {
-      if (!$j('#videoFeed')) {
-        console.log('No element with id tag videoFeed found.');
-      } else {
-        let streamImg = $j('#videoFeed img');
-        if (!streamImg) {
-          streamImg = $j('#videoFeed object');
-        }
-        const observedObject = panZoomEnabled ? 'body' : streamImg;
-        $j(observedObject).click(function(event) {
-          handleClick(event);
-        });
-        $j(streamImg).mousemove(function(event) {
-          handleMove(event);
-        });
-      }
-    }
+    startZmsPlayback();
   } // end if videojs or mjpeg stream
   $j('#currentTimeValue').html(new Date(String(eventData.StartDateTime).replace(' ', 'T')).toLocaleTimeString());
   nearEventsQuery(eventData.Id);
@@ -1802,8 +1851,11 @@ function initPage() {
   });
   console.log('progress');
   progressBarNav();
-  // For video.js, we are already calling changeScale() from the 'DOMContentLoaded' event listener; we shouldn't duplicate these calls.
-  if (!vid) {
+  // For a server-rendered video.js player, changeScale() already ran from the
+  // 'DOMContentLoaded' listener, so skip it here. The zms path (no vid) still
+  // needs it, and so does an auto-built native player: its <video> did not exist
+  // when DOMContentLoaded fired, so the sizer there found no player.
+  if (!vid || autoChosePlayer) {
     console.log('changescale');
     changeScale();
   }

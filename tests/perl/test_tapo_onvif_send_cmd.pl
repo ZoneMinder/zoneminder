@@ -74,5 +74,9 @@ check('the address posted to is logged', $logged[0], 'http://192.0.2.10:2020/onv
 $c->presetHome({});
 check('no warnings on a second command', join('', @warnings), '');
 
+@warnings = ();
+$c->_position();
+check('no warnings on GetStatus', join('', @warnings), '');
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

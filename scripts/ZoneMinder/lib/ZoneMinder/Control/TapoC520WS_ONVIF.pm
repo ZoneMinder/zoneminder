@@ -102,9 +102,17 @@ my ( $controlUri, $scheme );
 # - Control Device: prof0 - this is dependant on camera. It maybe required to sniff the traffic using Wireshark to find this out. If left empty value of "000" will be used.
 # - Control Address: <scheme>://[<user>:<password>@]<ip_or_host_of_onvif_enabled_camera>[:port][control_uri]
 # - Auto Stop Timeout: 1.00 - how long shold the camera move for when move command is issued. Value of 1.00 means 1s.
-# - Track Motion: NOT IMPLEMENTED - this suppose to be a feature for automatic camera scrolling (moving).
-# - Track Delay: NOT IMPLEMENTED
-# - Return Location: Home|Preset 1 - NOT IMPLEMENTED
+# - Track Motion: moves the camera towards motion with relative moves. Tick Can Move Relative in the
+#   control type and leave Can Move Map off: moveMap sends an absolute position, not a step.
+#   Min/Max Pan Step and Tilt Step are in the same units as the ranges below, percent of the
+#   position range (-100 to 100), so a step of 10 is a twentieth of the travel (default 10);
+#   a step of 0 leaves that axis still, so Min/Max Tilt Step 0 tracks by pan only.
+#   Min/Max Pan Range and Tilt Range, if set, keep tracking inside that part of the travel
+#   (percent of the position range, -100 to 100; tilt -100 is fully down).  Min/Max Tilt
+#   Range also stop the Up/Down arrows there.  The control server reads them when it starts,
+#   so restart it (zmcontrol, or ZoneMinder) after changing them.
+# - Track Delay: seconds motion detection stays paused after each tracking move
+# - Return Location: Home|Preset 1 - where the camera goes after Return Delay without motion
 #
 # Absolute minimum required supported "Control Address" would be:
 #   - 192.168.1.199
@@ -245,6 +253,7 @@ sub sendCmd {
   }
   
   if ( $res->is_success ) {
+    $self->{last_response} = $res->content;
     Debug("Success sending PTZ command, :".$res->content);
     $result = !undef;
   } else {
@@ -422,6 +431,184 @@ sub moveRel {
   $self->sendCmd($cmd, $msg_body, $content_type);
 }
 
+# Relative moves by direction, sent by the Watch view on a control with
+# Can Move Relative and by zmtrack.pl (Track Motion) on one without Can Move Map.
+# The pan and tilt steps are in the same units as the ranges below: percent of
+# the position range, -100 to 100, so a step of 10 moves a twentieth of the way
+# across.  Without a step the camera moves by 10; a step of 0 leaves that axis where it is, so Min/Max Tilt Step 0 tracks by pan only.
+# The speed options are not sent; the camera moves at its own speed.
+#
+# Min/Max Pan Range and Min/Max Tilt Range, when set, keep relative moves
+# inside that part of the camera's travel, as a percentage of its position
+# range (-100 to 100; tilt -100 is fully down).  The position is read from the
+# camera (GetStatus) before each move; a move is cut short at the limit, and an
+# axis with a limit is not moved when the position cannot be read.
+use constant REL_DEFAULT_STEP => 10;
+
+sub _relStep {
+  my $self = shift;
+  my $params = shift;
+  my $name = shift;
+  my $step = $self->getParam($params, $name, REL_DEFAULT_STEP);
+  $step = REL_DEFAULT_STEP if !defined($step) or $step !~ /^\d+(?:\.\d+)?$/;
+  $step = 100 if $step > 100;
+  return $step / 100;
+}
+
+# Min/Max <axis> Range as (min, max) in -1..1, each undef when not set.  A
+# Min above the Max is a mistake, so neither is used (and a warning logged).
+sub _ranges {
+  my $self = shift;
+  my $axis = shift;  # Pan or Tilt
+  my ($min, $max) = map {
+    my $v = $self->{$_.$axis.'Range'};
+    (defined($v) and $v =~ /^\s*-?\d+(?:\.\d+)?\s*$/) ? $v/100 : undef;
+  } qw(Min Max);
+  if (defined($min) and defined($max) and $min > $max) {
+    Warning("Min $axis Range is above Max $axis Range, so neither is used") if !$self->{range_warned}{$axis}++;
+    return (undef, undef);
+  }
+  return ($min, $max);
+}
+
+# The limits of one axis as (min, max) in -1..1, or () when neither is set.
+sub _relLimits {
+  my $self = shift;
+  my $axis = shift;
+  my ($min, $max) = $self->_ranges($axis);
+  return () if !defined($min) and !defined($max);
+  return ($min // -1, $max // 1);
+}
+
+# The camera's pan/tilt position (x, y) from GetStatus, or () if not readable,
+# with tilt -1 fully down.  The C520WS has tilt upside down in GetStatus and
+# RelativeMove (y=1 is fully down, a relative y of -0.2 tilts up), though not
+# in ContinuousMove; this module turns it round both ways, so its own tilt
+# values have negative = down throughout.  Measured on hardware 2.0, firmware
+# 1.2.3 Build 251114, with EFlip and Reverse off: it is the firmware, not a
+# flipped image.
+sub _position {
+  my $self = shift;
+  my $msg_body = '
+<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <GetStatus xmlns="http://www.onvif.org/ver20/ptz/wsdl">
+    <ProfileToken>'.$profileToken.'</ProfileToken>
+  </GetStatus>
+</s:Body>';
+  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/GetStatus"';
+  $self->{last_response} = undef;
+  return () if !$self->sendCmd($controlUri, $msg_body, $content_type);
+  my ($attrs) = ($self->{last_response} // '') =~ m{<(?:\w+:)?Position>.*?<(?:\w+:)?PanTilt\b([^>]*)>}s;
+  return () if !defined $attrs;
+  my ($x) = $attrs =~ /\bx="(-?[\d.]+(?:[eE][-+]?\d+)?)"/;
+  my ($y) = $attrs =~ /\by="(-?[\d.]+(?:[eE][-+]?\d+)?)"/;
+  return () if !defined($x) or !defined($y);
+  return ($x, -$y);
+}
+
+# Cuts a move of $delta from $pos short at the limits; never moves further out.
+sub _relClamp {
+  my ($pos, $delta, $min, $max) = @_;
+  my $target = $pos + $delta;
+  $target = $max if $delta > 0 and $target > $max;
+  $target = $min if $delta < 0 and $target < $min;
+  my $clamped = $target - $pos;
+  return 0 if ($delta > 0 and $clamped <= 0) or ($delta < 0 and $clamped >= 0);
+  return $clamped;
+}
+
+sub _relMove {
+  my $self = shift;
+  my $params = shift;
+  my $pan = shift;   # -1 left, 1 right, 0 none
+  my $tilt = shift;  # -1 down, 1 up, 0 none
+  my $dx = $pan ? $pan * $self->_relStep($params, 'panstep') : 0;
+  my $dy = $tilt ? $tilt * $self->_relStep($params, 'tiltstep') : 0;
+
+  my @pan_limits = $dx ? $self->_relLimits('Pan') : ();
+  my @tilt_limits = $dy ? $self->_relLimits('Tilt') : ();
+  if (@pan_limits or @tilt_limits) {
+    my ($px, $py) = $self->_position();
+    if (!defined $py) {
+      Warning('Could not read the camera position, so the axes with a range limit are not moved');
+      $dx = 0 if @pan_limits;
+      $dy = 0 if @tilt_limits;
+    } else {
+      $dx = _relClamp($px, $dx, @pan_limits) if @pan_limits;
+      $dy = _relClamp($py, $dy, @tilt_limits) if @tilt_limits;
+    }
+  }
+
+  if (!$dx and !$dy) {
+    Debug('Relative move: nothing to move');
+    return;
+  }
+  $self->_sendRelative($dx, $dy);
+}
+
+# Sends a RelativeMove by ($dx, $dy), tilt negative = down (see _position).
+sub _sendRelative {
+  my ($self, $dx, $dy) = @_;
+  my $x = $dx ? sprintf('%.4f', $dx) : 0;
+  my $y = $dy ? sprintf('%.4f', -$dy) : 0;
+  Debug("Relative move by $x, ".($dy ? sprintf('%.4f', $dy) : 0).' (tilt sent upside down)');
+
+  # No space attribute: the default, the generic translation space, is -1..1.
+  my $msg_body = '
+<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <RelativeMove xmlns="http://www.onvif.org/ver20/ptz/wsdl">
+    <ProfileToken>'.$profileToken.'</ProfileToken>
+    <Translation>
+      <PanTilt x="'.$x.'" y="'.$y.'" xmlns="http://www.onvif.org/ver10/schema"/>
+    </Translation>
+  </RelativeMove>
+</s:Body>';
+  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/RelativeMove"';
+  $self->sendCmd($controlUri, $msg_body, $content_type);
+}
+
+# The arrow buttons, as a continuous move at velocity ($x, $y).  Toward a
+# Min/Max Tilt Range that is set, Up and Down become a relative move that ends
+# at the limit (a Stop, on release or after Auto Stop Timeout, still ends it
+# early) and the diagonals only pan: a continuous move cannot be told where to
+# stop.  Moves away from a limit, and pans, cost no GetStatus.
+sub _conMove {
+  my ($self, $x, $y) = @_;
+  if ($y) {
+    my ($min, $max) = $self->_ranges('Tilt');
+    my $edge = $y < 0 ? $min : $max;
+    if (defined $edge) {
+      my (undef, $py) = $self->_position();
+      if (!defined $py) {
+        Warning('Could not read the camera position, so it is not tilted toward the Tilt Range limit');
+        $y = 0;
+      } elsif ($x) {
+        $y = 0;
+      } else {
+        my $room = $edge - $py;
+        if ($y * $room > 0) {
+          $self->_sendRelative(0, $room);
+        } else {
+          Debug('Tilt at its range limit: nothing to move');
+        }
+        return;
+      }
+      return if !$x;
+    }
+  }
+  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
+  $self->sendCmd($controlUri, moveCamera('move', $x, $y), $content_type);
+}
+
+sub moveRelUp        { Debug('Move Rel Up');         $_[0]->_relMove($_[1],  0,  1) }
+sub moveRelDown      { Debug('Move Rel Down');       $_[0]->_relMove($_[1],  0, -1) }
+sub moveRelLeft      { Debug('Move Rel Left');       $_[0]->_relMove($_[1], -1,  0) }
+sub moveRelRight     { Debug('Move Rel Right');      $_[0]->_relMove($_[1],  1,  0) }
+sub moveRelUpLeft    { Debug('Move Rel Up-Left');    $_[0]->_relMove($_[1], -1,  1) }
+sub moveRelUpRight   { Debug('Move Rel Up-Right');   $_[0]->_relMove($_[1],  1,  1) }
+sub moveRelDownLeft  { Debug('Move Rel Down-Left');  $_[0]->_relMove($_[1], -1, -1) }
+sub moveRelDownRight { Debug('Move Rel Down-Right'); $_[0]->_relMove($_[1],  1, -1) }
+
 sub moveCamera {
   my $type = shift;
   my $x = shift;
@@ -457,10 +644,7 @@ sub moveCamera {
 sub moveConUp {
   Debug('Move Up');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move", "0", "0.5");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(0, 0.5);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout}, 0);
 }
 
@@ -468,10 +652,7 @@ sub moveConUp {
 sub moveConDown {
   Debug('Move Down');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move", "0", "-0.5");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(0, -0.5);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout}, 0);
 }
 
@@ -479,10 +660,7 @@ sub moveConDown {
 sub moveConLeft {
   Debug('Move Left');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move", "-0.49", "0");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(-0.49, 0);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout}, 0);
 }
 
@@ -490,10 +668,7 @@ sub moveConLeft {
 sub moveConRight {
   Debug('Move Right');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move","0.49","0");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(0.49, 0);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout},0);
 }
 
@@ -540,10 +715,7 @@ sub zoomStop {
 sub moveConUpRight {
   Debug('Move Diagonally Up Right');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move","0.5","0.5");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(0.5, 0.5);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout},0);
 }
 
@@ -552,10 +724,7 @@ sub moveConUpRight {
 sub moveConDownRight {
   Debug('Move Diagonally Down Right');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move","0.5","-0.5");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(0.5, -0.5);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout},0);
 }
 
@@ -564,10 +733,7 @@ sub moveConDownRight {
 sub moveConUpLeft {
   Debug('Move Diagonally Up Left');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move","-0.5","0.5");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(-0.5, 0.5);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout},0);
 }
 
@@ -576,10 +742,7 @@ sub moveConUpLeft {
 sub moveConDownLeft {
   Debug('Move Diagonally Down Left');
   my $self = shift;
-  my $cmd = $controlUri;
-  my $msg_body = moveCamera("move","-0.5","-0.5");
-  my $content_type = 'application/soap+xml; charset=utf-8; action="http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove"';
-  $self->sendCmd($cmd, $msg_body, $content_type);
+  $self->_conMove(-0.5, -0.5);
   $self->autoStop($self->{Monitor}->{AutoStopTimeout},0);
 }
 

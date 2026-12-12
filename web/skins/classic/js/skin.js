@@ -2587,7 +2587,15 @@ function canPlayCodec(filename) {
     }
     video.muted = true;
 
-    const can = video.canPlayType('video/mp4; codecs="'+matches[1]+'"');
+    // Probe the recording's own container: a browser can play a codec in MP4 but
+    // not in Matroska (Safari and HEVC .mkv).
+    const containers = {mp4: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm'};
+    const mime = containers[matches[2].toLowerCase()];
+    if (!mime) {
+      console.log('unknown container '+matches[2]);
+      return false;
+    }
+    const can = video.canPlayType(mime+'; codecs="'+matches[1]+'"');
     if (can == "probably") {
       console.log("can probably play "+matches[1]);
       return true;

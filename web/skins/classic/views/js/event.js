@@ -1684,6 +1684,45 @@ function onStatsResize(vidWidth) {
   }
 }
 
+// Poll zms for the progress box and time display, and hook up clicks on the stream.
+function startZmsPlayback() {
+  // Other paths clear this interval without resetting it, so always restart it.
+  clearInterval(streamCmdInterval);
+  streamCmdInterval = setInterval(streamQuery, streamTimeout); //Timeout is refresh rate for progressBox and time display
+  if (canStreamNative) {
+    if (!$j('#videoFeed')) {
+      console.log('No element with id tag videoFeed found.');
+    } else {
+      let streamImg = $j('#videoFeed img');
+      if (!streamImg) {
+        streamImg = $j('#videoFeed object');
+      }
+      const observedObject = panZoomEnabled ? 'body' : streamImg;
+      $j(observedObject).click(function(event) {
+        handleClick(event);
+      });
+      $j(streamImg).mousemove(function(event) {
+        handleMove(event);
+      });
+    }
+  }
+}
+
+// codec=auto picked the native player, but it could not play this finished event
+// (canPlayType() said "maybe"). Play it through zms instead, as the page would
+// have if the probe had said no.
+function switchToZmsPlayer() {
+  vid = null;
+  EventStream.buildZmsImg(zmPlayerData, eventData);
+  $j('#streamQualityControl').show();
+  $j('#fps').show();
+  // The native player may have paused first (autoplay blocked), which labelled the
+  // mode Paused. zms starts in replay, and nothing on its path sets the label back.
+  $j('#modeValue').html('Replay');
+  startZmsPlayback();
+  changeScale();
+}
+
 function initPage() {
   zmsHints = ZM_EventZmsHints.create();
   const stream = document.getElementById('videoFeedStream' + domMonitorId());
@@ -1720,7 +1759,9 @@ function initPage() {
       && typeof zmPlayerData !== 'undefined' && zmPlayerData
       && !document.getElementById('videoobj') && !document.getElementById('evtStream')) {
     autoChosePlayer = true;
-    const choice = EventStream.chooseEventPlayer(zmPlayerData, eventData);
+    // With Scale=Auto the placeholder set the cell's height until it went.
+    EventStream.onPlaceholderRemoved = changeScale;
+    const choice = EventStream.chooseEventPlayer(zmPlayerData, eventData, switchToZmsPlayer);
     if (choice.mode === 'video') {
       vid = choice.vid;
       // The native player replaces the zms-form controls event.php rendered for auto.
@@ -1800,24 +1841,7 @@ function initPage() {
 
     applyInitialRate();
   } else {
-    streamCmdInterval = setInterval(streamQuery, streamTimeout); //Timeout is refresh rate for progressBox and time display
-    if (canStreamNative) {
-      if (!$j('#videoFeed')) {
-        console.log('No element with id tag videoFeed found.');
-      } else {
-        let streamImg = $j('#videoFeed img');
-        if (!streamImg) {
-          streamImg = $j('#videoFeed object');
-        }
-        const observedObject = panZoomEnabled ? 'body' : streamImg;
-        $j(observedObject).click(function(event) {
-          handleClick(event);
-        });
-        $j(streamImg).mousemove(function(event) {
-          handleMove(event);
-        });
-      }
-    }
+    startZmsPlayback();
   } // end if videojs or mjpeg stream
   $j('#currentTimeValue').html(new Date(String(eventData.StartDateTime).replace(' ', 'T')).toLocaleTimeString());
   nearEventsQuery(eventData.Id);

@@ -583,16 +583,38 @@ EventStream.canPlayFile = function(filename) {
   return false;
 };
 
+// The MIME type of a recording, from its file extension. canPlayCodec() probes
+// the same container, so the <source> type matches what was probed: an HEVC .mkv
+// must not be offered as video/mp4 to a browser that plays HEVC only in MP4.
+EventStream.videoMimeType = function(filename) {
+  var m = /\.(\w+)$/.exec(filename || '');
+  if (!m) return '';
+  return {mp4: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm'}[m[1].toLowerCase()] || '';
+};
+
+// Called after the placeholder is removed. event.js points this at changeScale():
+// while the placeholder shared the grid cell it set the row height, so Scale=Auto
+// sized the player from it.
+EventStream.onPlaceholderRemoved = null;
+
 // Remove the placeholder frame once the chosen player has real pixels up.
 EventStream.removePlaceholder = function() {
   var ph = document.getElementById('eventPlaceholder');
-  if (ph && ph.parentNode) ph.parentNode.removeChild(ph);
+  if (!ph || !ph.parentNode) return;
+  ph.parentNode.removeChild(ph);
+  if (typeof EventStream.onPlaceholderRemoved === 'function') EventStream.onPlaceholderRemoved();
 };
+
+// How often, and for how long, the zms <img> is checked for a decoded frame.
+EventStream.PLACEHOLDER_POLL_MS = 200;
+EventStream.PLACEHOLDER_POLL_MAX_MS = 30000;
 
 // Build the native video.js player into #zoompan, mirroring the server-rendered
 // force-native markup in event.php. Returns the videojs player, or null on
-// failure (the caller then falls back to zms).
-EventStream.buildMp4Player = function(playerData, eventData) {
+// failure (the caller then falls back to zms). onUnplayable, if given, runs once
+// when a finished event fails to play: canPlayType() can answer "maybe" for a
+// codec the browser then cannot decode.
+EventStream.buildMp4Player = function(playerData, eventData, onUnplayable) {
   var zoompan = document.getElementById('zoompan');
   if (!zoompan) {
     console.error('EventStream.buildMp4Player: #zoompan not found');
@@ -625,7 +647,7 @@ EventStream.buildMp4Player = function(playerData, eventData) {
   }
   var mp4 = document.createElement('source');
   mp4.src = playerData.mp4Src;
-  mp4.type = 'video/mp4';
+  mp4.type = EventStream.videoMimeType(eventData && eventData.DefaultVideo) || 'video/mp4';
   video.appendChild(mp4);
 
   // Captions track carrying the monitor label (matches event.php).
@@ -678,6 +700,20 @@ EventStream.buildMp4Player = function(playerData, eventData) {
     player.on('playing', function() {
       liveRetryCount = 0;
     });
+  } else if (typeof onUnplayable === 'function') {
+    // A finished event: the file will not change, so a retry would fail again.
+    var gaveUp = false;
+    player.on('error', function() {
+      if (gaveUp) return;
+      gaveUp = true;
+      console.warn('EventStream: native playback failed, falling back to zms', player.error && player.error());
+      try {
+        player.dispose();
+      } catch (e) {
+        console.error('EventStream: disposing the failed player', e);
+      }
+      onUnplayable();
+    });
   }
 
   player.one('loadeddata', EventStream.removePlaceholder);
@@ -702,6 +738,20 @@ EventStream.buildZmsImg = function(playerData, eventData) {
   if (playerData.width) img.style.width = playerData.width + 'px';
   if (playerData.height) img.style.height = playerData.height + 'px';
   img.addEventListener('load', EventStream.removePlaceholder, {once: true});
+  // A multipart/x-mixed-replace stream can paint frames without firing load, so
+  // also watch for decoded pixels, for a bounded time. If no frame ever comes the
+  // placeholder stays, which is better than an empty box.
+  var pollStart = Date.now();
+  var poll = setInterval(function() {
+    if (!document.getElementById('eventPlaceholder')) {
+      clearInterval(poll);
+    } else if (img.naturalWidth > 0) {
+      clearInterval(poll);
+      EventStream.removePlaceholder();
+    } else if (Date.now() - pollStart > EventStream.PLACEHOLDER_POLL_MAX_MS) {
+      clearInterval(poll);
+    }
+  }, EventStream.PLACEHOLDER_POLL_MS);
   // Set src last so the load handler is attached before the stream connects.
   img.src = playerData.zmsImgSrc;
   zoompan.appendChild(img);
@@ -709,11 +759,13 @@ EventStream.buildZmsImg = function(playerData, eventData) {
 
 // Decide and build the player. Returns {mode:'video', vid:<player>} when the
 // native player was built, else {mode:'zms', vid:null} after building the zms img.
-EventStream.chooseEventPlayer = function(playerData, eventData) {
+// onUnplayable runs if the native player later fails on a finished event; the
+// caller switches to zms (see EventStream.buildZmsImg).
+EventStream.chooseEventPlayer = function(playerData, eventData, onUnplayable) {
   if (playerData && playerData.codec === 'auto'
       && eventData && eventData.DefaultVideo
       && EventStream.canPlayFile(eventData.DefaultVideo)) {
-    var vid = EventStream.buildMp4Player(playerData, eventData);
+    var vid = EventStream.buildMp4Player(playerData, eventData, onUnplayable);
     if (vid) return {mode: 'video', vid: vid};
     // videojs init failed; fall through to the zms img rather than a dead player.
   }

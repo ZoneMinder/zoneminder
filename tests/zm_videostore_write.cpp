@@ -279,6 +279,8 @@ TEST_CASE("write_error_is_fatal", "[videostore]") {
     CHECK(write_error_is_fatal(AVERROR(EIO)));
     CHECK(write_error_is_fatal(AVERROR(ENOSPC)));
     CHECK(write_error_is_fatal(AVERROR(ENOMEM)));
+    CHECK(write_error_is_fatal(AVERROR(EFBIG)));
+    CHECK(write_error_is_fatal(AVERROR(EDQUOT)));
   }
   SECTION("a rejected packet is not fatal, so the event continues") {
     CHECK_FALSE(write_error_is_fatal(AVERROR(EINVAL)));

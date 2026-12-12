@@ -1688,7 +1688,9 @@ bool write_error_is_fatal(int averror) {
   // the muxer, so the event keeps writing.
   return averror == AVERROR(EIO)
       || averror == AVERROR(ENOSPC)
-      || averror == AVERROR(ENOMEM);
+      || averror == AVERROR(ENOMEM)
+      || averror == AVERROR(EFBIG)     // output hit a file-size limit
+      || averror == AVERROR(EDQUOT);   // filesystem quota exhausted
 }
 
 int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
@@ -1762,7 +1764,11 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
   int ret = av_interleaved_write_frame(oc, pkt);
   if (ret != 0) {
     packet_write_failures++;
-    if (write_error_is_fatal(ret)) {
+    // A latched error on the output context means the output itself is gone,
+    // whatever errno the muxer surfaced, so treat that as fatal as well as the
+    // known-fatal error codes.
+    bool output_unusable = write_error_is_fatal(ret) || (oc && oc->pb && oc->pb->error < 0);
+    if (output_unusable) {
       // The output is unusable (a full or failing disk): feeding the muxer
       // another packet could trip ffmpeg's internal abort(), so stop writing
       // and let finalize() skip the trailer.
@@ -1862,9 +1868,18 @@ void VideoStore::finalize() {
       Warning("Skipping interleaved flush and trailer for %s: no packets ever reached the muxer",
               filename.c_str());
       break;
-    case VideoStoreFinalizeAction::kWriteTrailer:
+    case VideoStoreFinalizeAction::kWriteTrailer: {
       Debug(4, "Flushing interleaved queues");
-      av_interleaved_write_frame(oc, nullptr);
+      // This flush can be the first write to fail: packets accepted earlier may
+      // still be queued and only now reach a full or failing disk. Writing the
+      // trailer over that failure is the abort this guard exists to prevent, so
+      // check the result (and the output context) and skip the trailer on error.
+      int flush_rc = av_interleaved_write_frame(oc, nullptr);
+      if (flush_rc < 0 || (oc->pb && oc->pb->error < 0)) {
+        Error("Final interleaved flush failed for %s: %s. Skipping the trailer to "
+              "avoid a muxer abort.", filename.c_str(), av_make_error_string(flush_rc).c_str());
+        break;
+      }
 
       Debug(1, "Writing trailer");
       rc = av_write_trailer(oc);
@@ -1874,6 +1889,7 @@ void VideoStore::finalize() {
         Debug(3, "Success Writing trailer");
       }
       break;
+    }
   }
 
   // After av_write_trailer, the file contains init+fragments_1..N + mfra trailer.

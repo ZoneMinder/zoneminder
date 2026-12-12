@@ -153,7 +153,8 @@ set(TEST_SOURCES
   zm_libvnc_loader.cpp
   zm_restream_user_missing.cpp
   zm_stream_manager_json.cpp
-  zm_storage_fallback.cpp)
+  zm_storage_fallback.cpp
+  zm_zone_blobs.cpp)
 
 add_executable(tests ${TEST_SOURCES})
 

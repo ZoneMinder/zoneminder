@@ -219,9 +219,9 @@ sub sendCmd {
     $msg_body . '
     </s:Envelope>';
 
-  $self->printMsg($cmd, 'Tx');
-
+  # $cmd ($controlUri) is never set; the request goes to the Control Address.
   my $server_endpoint = $$self{BaseURL}.$$self{path};
+  $self->printMsg($server_endpoint, 'Tx');
   my $req = HTTP::Request->new(POST => $server_endpoint);
   $req->header('content-type' => $content_type);
   $req->header('Host' => $$self{address} . ':' . $$self{port});

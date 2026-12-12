@@ -1724,8 +1724,8 @@ function getAdditionalLinksHTML($view, $forLeftBar = false) {
 function getHeaderFlipHTML() {
   $result = '';
   
-  $header = ( isset($_COOKIE['zmHeaderFlip']) and $_COOKIE['zmHeaderFlip'] == 'hidden') ? 'right' : 'down';
-  $result .= '<li id="getHeaderFlipHTML" class="nav-item dropdown"><a class="nav-link" href="#"><i id="flip" class="material-icons md-18" style="display: inline-block;">keyboard_arrow_' .$header. '</i></a></li>'.PHP_EOL;
+  $header = ( isset($_COOKIE['zmHeaderFlip']) and ($_COOKIE['zmHeaderFlip'] == 'hidden' or $_COOKIE['zmHeaderFlip'] == 'down')) ? 'right' : 'down';
+  $result .= '<li id="getHeaderFlipHTML" class="nav-item dropdown"><a href="#"><i id="flip" class="material-icons md-18">keyboard_arrow_' .$header. '</i></a></li>'.PHP_EOL;
   
   return $result;
 }

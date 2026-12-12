@@ -329,10 +329,9 @@ if ( currentView != 'none' && currentView != 'login' ) {
 
     function navbarTwoFlip() {
       const navbarTwo = $j("#navbar-two");
-      const isVisible = navbarTwo.is(":visible");
       navbarTwo.slideToggle("slow");
       const flip = $j("#flip");
-      if ( isVisible ) {
+      if ( flip.html() == 'keyboard_arrow_down' ) {
         flip.html('keyboard_arrow_right');
         setCookie('zmHeaderFlip', 'hidden');
       } else {

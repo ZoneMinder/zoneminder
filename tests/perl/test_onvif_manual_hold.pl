@@ -69,6 +69,8 @@ sub set_paused { open(my $fh, '>', $paused_file) or die "$paused_file: $!"; prin
       return HTTP::Response->new(200, 'OK', undef,
         '<tt:Position><tt:PanTilt x="'.$p->[0].'" y="'.$p->[1].'"/></tt:Position>'.$ms);
     }
+    # A read, like GetStatus; this camera does not list its spaces.
+    return undef if $action eq 'GetNodes';
     push @events, $action;
     return HTTP::Response->new(200, 'OK', undef, '<ok/>');
   };

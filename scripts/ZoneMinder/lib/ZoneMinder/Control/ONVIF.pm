@@ -404,11 +404,25 @@ sub sendCmd {
   }
 
   if ($res->is_success) {
-    return $res;
+    # Some firmware sends a SOAP fault with HTTP 200.
+    my $fault = _soap_fault($res->decoded_content() // '');
+    return $res if !defined $fault;
+    Error("ONVIF command to $url failed: SOAP fault".($fault ne '' ? ": $fault" : ''));
+    return undef;
   }
 
   Error("ONVIF command to $url failed: " . $res->status_line());
   return undef;
+}
+
+# The reason of the SOAP fault in a reply body ('' when it gives none), or
+# undef when the reply is not a fault.  Pure function so it is testable
+# without a camera (see tests/perl/test_onvif_soap_fault.pl).
+sub _soap_fault {
+  my $content = shift;
+  return undef if $content !~ m{<(?:[\w.-]+:)?Body\b[^>]*>\s*<(?:[\w.-]+:)?Fault\b}s;
+  my ($reason) = $content =~ m{<(?:[\w.-]+:)?Text\b[^>]*>\s*([^<]*?)\s*</}s;
+  return $reason // '';
 }
 
 # =========================================================================
@@ -940,8 +954,39 @@ sub moveRel {
 #  Position and direction
 # =========================================================================
 
-# The camera's pan/tilt position (x, y) from GetStatus as the camera reports
-# it, or () if it cannot be read.
+# The pan/tilt ranges of the camera's position space and of its relative
+# translation space, from GetNodes, asked once: { pos => [[min, max], [min,
+# max]], rel => [[min, max], [min, max]] }, each absent when the camera does
+# not list it.  ONVIF's generic spaces are -1..1, but cameras also report
+# position in degrees or in 0..1, and a few take a shorter translation.
+sub _spaces {
+  my $self = shift;
+  return $$self{spaces} if $$self{spaces};
+  my $spaces = $$self{spaces} = {};
+  my $res = $self->sendCmd($$self{onvif_path},
+    '<s:Body><GetNodes xmlns="http://www.onvif.org/ver20/ptz/wsdl"/></s:Body>',
+    'http://www.onvif.org/ver20/ptz/wsdl/GetNodes');
+  return $spaces if !ref($res);
+  my $content = $res->decoded_content() // '';
+  my %tags = (pos => 'AbsolutePanTiltPositionSpace', rel => 'RelativePanTiltTranslationSpace');
+  for my $kind (keys %tags) {
+    while ($content =~ m{<(?:\w+:)?$tags{$kind}>(.*?)</(?:\w+:)?$tags{$kind}>}sg) {
+      my $space = $1;
+      my ($uri) = $space =~ m{<(?:\w+:)?URI>\s*([^<\s]+)};
+      my @range = map {
+        my ($min, $max) = $space =~ m{<(?:\w+:)?${_}Range>\s*<(?:\w+:)?Min>\s*(-?[\d.]+(?:[eE][-+]?\d+)?)\s*</(?:\w+:)?Min>\s*<(?:\w+:)?Max>\s*(-?[\d.]+(?:[eE][-+]?\d+)?)\s*<}s;
+        (defined($max) and $max > $min) ? [$min, $max] : ();
+      } qw(X Y);
+      next if @range != 2;
+      $$spaces{$kind} //= \@range;                    # the first is the default
+      $$spaces{$kind.'_uri'}{$uri} = \@range if defined $uri;
+    }
+  }
+  return $spaces;
+}
+
+# The camera's pan/tilt position (x, y) from GetStatus, scaled to -1..1 over
+# the range the camera counts in (see _spaces), or () if it cannot be read.
 sub _position {
   my $self = shift;
   my $body = '
@@ -960,6 +1005,15 @@ sub _position {
   my ($y) = $attrs =~ /\by="(-?[\d.]+(?:[eE][-+]?\d+)?)"/;
   return () if !defined($x) or !defined($y);
   my ($status) = $content =~ m{<(?:\w+:)?MoveStatus>.*?<(?:\w+:)?PanTilt>\s*(\w+)}s;
+  my $spaces = $self->_spaces();
+  my ($uri) = $attrs =~ /\bspace="([^"]*)"/;
+  my $range = (defined($uri) && $$spaces{pos_uri}{$uri}) || $$spaces{pos};
+  if ($range) {
+    ($x, $y) = map {
+      my ($min, $max) = @{$range->[$_]};
+      ($min == -1 and $max == 1) ? ($x, $y)[$_] : (($x, $y)[$_] - $min) / ($max - $min) * 2 - 1;
+    } 0 .. 1;
+  }
   return ($x, $y, defined($status) ? ($status =~ /^MOVING$/i ? 1 : 0) : undef);
 }
 
@@ -977,29 +1031,37 @@ sub _position {
 # camera with a short continuous move to find out.  The nudge waits for the
 # camera to keep still before and after; an arrow does not wait, so it reads
 # the position once each side and teaches nothing if the camera reports
-# MOVING as it starts.  A camera without GetStatus, or whose position does
-# not change on a nudge either way, is taken at the spec's word.  The
+# MOVING as it starts.  A nudge that shows nothing (the end of the travel that
+# way, a slow motor, a position in coarse steps) is followed by a longer one
+# the other way.  A camera without GetStatus, or whose position does not
+# change on a nudge either way, is taken at the spec's word.  The
 # camera's own Reverse and E-Flip turn every space round together, so they
 # need nothing here.
 use constant SENSE_NUDGE => 250000;     # microseconds of the finding nudge
+use constant SENSE_NUDGE_LONG => 750000; # and of the one the other way, after one that showed nothing
+use constant SENSE_NOISE => 0.002;      # a position change this small (a thousandth of the range) is no movement
+use constant SENSE_MOVING_READS => 4;   # reads in one place after which MOVING is not believed
 use constant SENSE_POLL => 200000;      # microseconds between position reads
 use constant SENSE_STILL_MAX => 15;     # reads waiting for the camera to keep still
 
 my @AXES = ('Pan', 'Tilt');
 
 # The position once the camera is still: not MOVING (when it reports that) and
-# the same on two reads in a row.  () if it cannot be read or does not settle
-# within SENSE_STILL_MAX reads.
+# the same on two reads in a row.  Some cameras wobble in the last digits, so
+# the same is within SENSE_NOISE; some report MOVING for ever, so a position
+# that holds for SENSE_MOVING_READS more reads is still whatever the status
+# says.  () if it cannot be read or does not settle within SENSE_STILL_MAX
+# reads.
 sub _still {
   my $self = shift;
-  my @last;
+  my ($same, @last) = (0);
   for (my $read = 0; $read < SENSE_STILL_MAX; $read++) {
     usleep(SENSE_POLL) if $read;
     my @now = $self->_position();
     return () if !@now;
-    next if $now[2];
-    return @now if @last and $now[0] == $last[0] and $now[1] == $last[1];
+    $same = (@last and abs($now[0] - $last[0]) <= SENSE_NOISE and abs($now[1] - $last[1]) <= SENSE_NOISE) ? $same + 1 : 0;
     @last = @now;
+    return @now if $same >= ($now[2] ? SENSE_MOVING_READS : 1);
   }
   Debug('The camera did not keep still, so its direction was not learned this time');
   return ();
@@ -1045,7 +1107,7 @@ sub _senseFinish {
   return if !@now;
   for (@todo) {
     my $moved = $now[$_] - $sample->{from}[$_];
-    if (!$moved) {
+    if (abs($moved) <= SENSE_NOISE) {
       $self->_senseStuck($_, $sample->{v}[$_]) if $sample->{wait};
       next;
     }
@@ -1077,15 +1139,16 @@ sub _senseStuck {
 }
 
 # Learns the direction of the axes in ($vx, $vy) that are still unknown with a
-# short continuous move that way.  No nudge if the position cannot be read or
-# the camera does not keep still.
+# short continuous move that way, of $usec microseconds (SENSE_NUDGE without
+# it).  No nudge if the position cannot be read or the camera does not keep
+# still.
 sub _senseNudge {
-  my ($self, $vx, $vy) = @_;
+  my ($self, $vx, $vy, $usec) = @_;
   $self->_senseStart($vx, $vy, 1);
   return if !$$self{sense_sample};
   Debug('Nudging the camera to learn which way it counts its position');
   $self->_send_velocity($vx, $vy, undef);
-  usleep(SENSE_NUDGE);
+  usleep($usec // SENSE_NUDGE);
   $self->_send_stop(1, 0);
   $self->_senseFinish();
 }
@@ -1164,11 +1227,20 @@ sub _relMove {
   );
   my @unknown = grep { $d[$_] and !$$self{sense}{$AXES[$_]} } 0 .. 1;
   if (@unknown and !$$self{no_position}) {
-    $self->_senseNudge(map { $d[$_] && !$$self{sense}{$AXES[$_]} ? ($d[$_] > 0 ? 0.5 : -0.5) : 0 } 0 .. 1);
+    my @v = map { $d[$_] && !$$self{sense}{$AXES[$_]} ? ($d[$_] > 0 ? 0.5 : -0.5) : 0 } 0 .. 1;
+    $self->_senseNudge(@v);
+    # Nothing seen on an axis: at the end of its travel that way, or too small
+    # a nudge to see.  The other way and for longer settles it: either the
+    # position changes, or the camera does not report where it points.
+    my @back = map {
+      my $way = $v[$_] > 0 ? 1 : -1;
+      ($v[$_] and !$$self{sense}{$AXES[$_]} and $$self{sense_stuck}{$AXES[$_]}{$way}
+        and !$$self{sense_stuck}{$AXES[$_]}{-$way}) ? -$v[$_] : 0;
+    } 0 .. 1;
+    $self->_senseNudge(@back, SENSE_NUDGE_LONG) if !$$self{no_position} and grep { $_ } @back;
     for (@unknown) {
       next if $$self{sense}{$AXES[$_]} or $$self{no_position};
-      # Already at the end of its travel that way, too small a nudge to see, or
-      # the camera did not keep still long enough to try.
+      # The camera did not keep still long enough to try.
       Debug("$AXES[$_] direction still unknown after the nudge; not moved");
       $d[$_] = 0;
     }
@@ -1199,8 +1271,17 @@ sub _relMove {
 # own direction (see above).
 sub _sendRelative {
   my ($self, $dx, $dy) = @_;
-  my $x = $dx ? sprintf('%.4f', $dx * ($$self{sense}{Pan} // 1)) : 0;
-  my $y = $dy ? sprintf('%.4f', $dy * ($$self{sense}{Tilt} // 1)) : 0;
+  my @t = ($dx * ($$self{sense}{Pan} // 1), $dy * ($$self{sense}{Tilt} // 1));
+  # A translation outside the range the camera lists is refused, so a longer
+  # step goes as far as the camera takes in one move.
+  if (my $range = $self->_spaces()->{rel}) {
+    for (0 .. 1) {
+      my ($min, $max) = @{$range->[$_]};
+      $t[$_] = $max if $t[$_] > $max;
+      $t[$_] = $min if $t[$_] < $min;
+    }
+  }
+  my ($x, $y) = map { $_ ? sprintf('%.4f', $_) : 0 } @t;
   Debug("RelativeMove by $x, $y");
 
   # No space attribute: the default, the generic translation space, is -1..1.

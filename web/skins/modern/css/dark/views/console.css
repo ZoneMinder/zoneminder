@@ -1,0 +1,416 @@
+body.sticky #kpiCollapse,
+body.sticky .zm-kpi-grid {
+  flex-shrink: 0;
+}
+
+body.sticky #monitorsTable {
+  height: 100%;
+}
+
+/* KPI cards grid */
+.zm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  padding-bottom: 16px;
+}
+
+#btnToggleKpi .material-icons {
+  transition: transform 0.25s ease;
+}
+
+#btnToggleKpi[aria-expanded="false"] .material-icons {
+  transform: rotate(180deg);
+}
+
+#kpiCollapse {
+  contain: layout style;
+}
+
+#kpiCollapse.collapse:not(.show) {
+  display: none;
+}
+
+@media (max-width: 1199.98px) {
+  .zm-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.zm-kpi-card {
+  background: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.zm-kpi-value {
+  font-size: 20px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.25;
+}
+
+.zm-kpi-label {
+  color: var(--zm-muted);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.zm-kpi-sub {
+  color: var(--zm-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+/* Quick presets and search toolbar */
+
+
+
+
+#monitorsTable.tabulator {
+  background: var(--zm-surface);
+  border: none;
+  font-size: 13px;
+}
+
+#monitorsTable .tabulator-header {
+  background: var(--zm-elevated);
+  border-bottom: 1px solid var(--zm-border);
+  color: var(--zm-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+#monitorsTable .tabulator-header .tabulator-col {
+  background: var(--zm-elevated);
+  border-right: 1px solid rgba(38, 50, 72, 0.4);
+}
+
+/* Tabulator footer and pagination buttons background */
+#monitorsTable .tabulator-footer {
+  background-color: var(--zm-elevated);
+  border-top: 1px solid var(--zm-border);
+  color: var(--zm-muted);
+}
+
+#monitorsTable .tabulator-footer .tabulator-page,
+#monitorsTable .tabulator-footer .tabulator-page-size {
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  color: var(--zm-text);
+}
+
+#monitorsTable .tabulator-footer .tabulator-page:hover:not(:disabled) {
+  background-color: var(--zm-hover);
+  border-color: var(--zm-accent);
+  color: var(--zm-text);
+}
+
+#monitorsTable .tabulator-footer .tabulator-page.active {
+  background-color: var(--zm-accent);
+  border-color: var(--zm-accent);
+  color: #ffffff;
+}
+
+#monitorsTable .tabulator-row {
+  background: var(--zm-surface);
+  border-bottom: 1px solid rgba(38, 50, 72, 0.65);
+}
+
+#monitorsTable .tabulator-row:hover {
+  background: var(--zm-hover) !important;
+}
+
+#monitorsTable .tabulator-cell {
+  padding: 8px 10px;
+  vertical-align: middle;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+#monitorsTable .tabulator-cell[tabulator-field="zm-col-actions"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#monitorsTable .zm-row-mode {
+  /* Shrink SELECT narrower than its longest option */
+  width: 0;
+  min-width: 100%;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+#monitorsTable .zm-row-actions {
+  flex-wrap: wrap;
+}
+#monitorsTable .zm-row-actions > a:first-child,
+#monitorsTable .zm-btn-zones {
+  flex: 1 1 auto;
+}
+
+#monitorsTable .zm-row-handle {
+  display: inline-block;
+  font-size: 18px;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: grab;
+}
+
+.zm-reorder-locked .tabulator-row-handle {
+  opacity: 0.22;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.zm-ev-pill {
+  background: var(--zm-elevated);
+  border: 1px solid var(--zm-border);
+  color: var(--zm-text);
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+a.zm-ev-pill:hover,
+a.zm-ev-pill:focus-visible {
+  background: var(--zm-hover);
+  border-color: var(--zm-accent);
+  color: var(--zm-accent);
+}
+
+.zm-ev-pill.zm-ev-total {
+  background: transparent;
+  border: 1px dashed var(--zm-border);
+  color: var(--zm-muted);
+  font-size: 11px;
+}
+
+.zm-ev-pill.zm-ev-total:hover {
+  background: var(--zm-hover);
+  border-style: solid;
+  color: var(--zm-text);
+}
+
+.zm-ev-pill.hot {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: var(--zm-hot-text);
+}
+
+/* Floating bulk actions dock */
+.zm-bulk-dock {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--zm-elevated);
+  border: 1px solid var(--zm-accent);
+  border-radius: 10px;
+  padding: 8px 14px;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  z-index: 1040;
+}
+
+.zm-bulk-dock.show {
+  display: flex;
+}
+
+
+
+.zm-monitor-cell {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.zm-monitor-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.zm-monitor-title {
+  line-height: 1.25;
+}
+
+.zm-monitor-meta,
+.zm-monitor-title,
+.zm-monitor-meta > div {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+
+@media (min-width: 768px) {
+  #monitorsTable .tabulator-tableholder {
+    overflow-x: auto;
+  }
+
+  #monitorsTable .tabulator-row .tabulator-cell:last-child,
+  #monitorsTable .tabulator-header .tabulator-col:last-child {
+    padding-right: 14px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .zm-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .zm-kpi-card {
+    padding: 10px 12px;
+  }
+
+  .zm-kpi-value {
+    font-size: 16px;
+  }
+
+  body.sticky .zm-table-card,
+  body.sticky #monitorsTable,
+  #monitorsTable .tabulator-tableholder,
+  #monitorsTable .tabulator-table {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    background: transparent !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+
+  #monitorsTable .tabulator-header,
+  #monitorsTable .tabulator-row .tabulator-cell:has(.zm-row-handle)  {
+    display: none !important;
+  }
+
+  #monitorsTable .tabulator-row {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    margin: 0 0 10px 0;
+    border: 1px solid var(--zm-border);
+    border-radius: 10px;
+    background-color: var(--zm-surface);
+  }
+  #monitorsTable .tabulator-row .tabulator-cell {
+    display: flex;
+    align-items: center;
+    width: auto !important;
+    max-width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: visible;
+  }
+
+  /* Hide drag handle, storage, and first ID cell on mobile, keeping the trailing actions cell */
+  #monitorsTable .tabulator-row .tabulator-row-handle,
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="storage"],
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="id"] {
+    display: none !important;
+  }
+
+  /* Keep checkbox and name/thumbnail block on a single line */
+  #monitorsTable .tabulator-row .tabulator-cell.tabulator-row-selection {
+    flex: 0 0 20px;
+  }
+
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="name"] {
+    flex: 1 1 calc(100% - 30px);
+    min-width: 0;
+  }
+
+  /* zmc/zma badges and function selector fitted inside card */
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="zmc"] {
+    flex: 0 0 auto;
+  }
+
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="mode"] {
+    flex: 1 1 140px;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* Stream cell: collapse inner divs into a single compact row */
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="fps"] {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+    padding-top: 4px !important;
+    border-top: 1px solid var(--zm-border) !important;
+  }
+
+  /* Events cell: wrap stat pills into a compact flow */
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="ev1h"] {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  #monitorsTable .tabulator-row .tabulator-cell[tabulator-field="ev1h"] > div {
+    margin: 0 !important;
+    flex-wrap: wrap;
+  }
+
+  #monitorsTable .zm-ev-pill {
+    white-space: nowrap;
+  }
+
+  /* Bottom action buttons bar */
+  #monitorsTable .tabulator-row .tabulator-cell:last-child {
+    flex: 1 1 100%;
+    padding-top: 6px !important;
+    border-top: 1px solid var(--zm-border) !important;
+  }
+
+  #monitorsTable .tabulator-row .tabulator-cell:last-child > div {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  #monitorsTable .tabulator-col-resize-handle {
+    display: none !important;
+  }
+
+  #monitorsTable .tabulator-row .tabulator-cell:last-child .zm-row-actions {
+    width: auto;
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .zm-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.zm-storage-filter-btn {
+  background-color: var(--zm-storage-bg) !important;
+  color: var(--zm-storage-text) !important;
+  border: 1px solid var(--zm-storage-border) !important;
+}

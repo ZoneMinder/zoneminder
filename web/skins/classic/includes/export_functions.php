@@ -994,13 +994,19 @@ function exportEvents(
     foreach ($event_exportFileList as $file) {
      #if ( preg_match('/\.html$/', $file) )
         #continue;
+      $source = $event->Path().'/'.$file;
       if ($exportStructure == 'flat') {
-        $cmd = 'cp -as -- '.escapeshellarg($event->Path().'/'.$file).' '.escapeshellarg($export_dir.'/'.$event->Id().'_'.$file). ' 2>&1';
+        $destination = $export_dir.'/'.$event->Id().'_'.$file;
         $exportFileList[] = $event->Id().'_'.$file;
       } else {
-        $cmd = 'cp -as -- '.escapeshellarg($event->Path().'/'.$file).' '.escapeshellarg($export_dir.'/'.$event->Id().'/'.$file). ' 2>&1';
+        $destination = $export_dir.'/'.$event->Id().'/'.$file;
         $exportFileList[] = $event->Id().'/'.$file;
       }
+      clearstatcache();
+      if ($source[0] === '/' && ($type = @filetype($source)) !== false && $type !== 'dir'
+          && !file_exists($destination) && !is_link($destination)
+          && @symlink($source, $destination)) continue;
+      $cmd = 'cp -as -- '.escapeshellarg($source).' '.escapeshellarg($destination). ' 2>&1';
       // exec() appends to $output, so reset it or the Debug line below (and any
       // failure report) accumulates every file's output across the whole export.
       $output = array();

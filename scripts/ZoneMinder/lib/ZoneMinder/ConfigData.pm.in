@@ -491,7 +491,10 @@ our @options = (
     help        => q`This value points to the location of the Go2RTC API
     install, including username and password, for example
     http://localhost:1984. Go2RTC serves its API under /api; that suffix
-    may be included or left off.
+    may be included or left off. zmc uses the username and password;
+    browsers get the URL without them. To check ZoneMinder's per-monitor
+    permissions on live streams, serve go2rtc through the web server as
+    described in the installation guide's go2rtc page.
     `,
     type        => $types{string},
     category    => 'system',

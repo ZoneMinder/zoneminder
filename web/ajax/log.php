@@ -144,6 +144,13 @@ function logAltColumns() {
   return array('DateTime', 'Server');
 }
 
+// A request value as it can safely appear in a log message: the type for an array, and a short
+// printable string otherwise, so a request cannot add lines to the log.
+function logRequestValue($value) {
+  if (!is_string($value)) return gettype($value);
+  return substr(preg_replace('/[^\x20-\x7e]/', '?', $value), 0, 64);
+}
+
 function logDateTimeTimestamp($value) {
   if (!is_string($value) || ($timestamp = strtotime($value)) === false) return false;
   $parsed = date_parse($value);
@@ -202,7 +209,7 @@ function logFilter() {
         continue;
       }
       if (!in_array($col, $columns, true)) {
-        ZM\Error("'$col' is not a searchable column name");
+        ZM\Error("'".logRequestValue((string)$col)."' is not a searchable column name");
         continue;
       }
       // Don't use wildcards on advanced search. The text is literal, so a "_" or
@@ -349,7 +356,7 @@ function logFilter() {
       $query['values'][] = $start_time;
     } else {
       $invalid = true;
-      ZM\Warning("Unable to parse StartDateTime ".print_r($_REQUEST['StartDateTime'], true). " into a timestamp");
+      ZM\Warning("Unable to parse StartDateTime ".logRequestValue($_REQUEST['StartDateTime']). " into a timestamp");
     }
   }
   if (!empty($_REQUEST['EndDateTime'])) {
@@ -363,7 +370,7 @@ function logFilter() {
       $query['values'][] = $end_time + 1;
     } else {
       $invalid = true;
-      ZM\Warning("Unable to parse EndDateTime ".print_r($_REQUEST['EndDateTime'], true). " into a timestamp");
+      ZM\Warning("Unable to parse EndDateTime ".logRequestValue($_REQUEST['EndDateTime']). " into a timestamp");
     }
   }
 
@@ -385,7 +392,7 @@ function queryRequest() {
   $offset = 0;
   if (isset($_REQUEST['offset'])) {
     if (!is_scalar($_REQUEST['offset']) or (!is_int($_REQUEST['offset']) and !ctype_digit((string)$_REQUEST['offset']))) {
-      ZM\Error('Invalid value for offset: ' . (is_scalar($_REQUEST['offset']) ? $_REQUEST['offset'] : gettype($_REQUEST['offset'])));
+      ZM\Error('Invalid value for offset: ' . logRequestValue($_REQUEST['offset']));
     } else {
       $offset = (int)$_REQUEST['offset'];
     }
@@ -395,7 +402,7 @@ function queryRequest() {
   $limit = 100;
   if (isset($_REQUEST['limit'])) {
     if (!is_scalar($_REQUEST['limit']) or (!is_int($_REQUEST['limit']) and !ctype_digit((string)$_REQUEST['limit']))) {
-      ZM\Error('Invalid value for limit: ' . (is_scalar($_REQUEST['limit']) ? $_REQUEST['limit'] : gettype($_REQUEST['limit'])));
+      ZM\Error('Invalid value for limit: ' . logRequestValue($_REQUEST['limit']));
     } else {
       $limit = (int)$_REQUEST['limit'];
     }
@@ -420,7 +427,7 @@ function queryRequest() {
     if ($sort == 'Code') $sort = 'Level';
   }
   if (!in_array($sort, array_merge($columns, $col_alt, array('Level')))) {
-    ZM\Error('Invalid sort field: ' . $sort);
+    ZM\Error('Invalid sort field: ' . logRequestValue($sort));
     return;
   }
 

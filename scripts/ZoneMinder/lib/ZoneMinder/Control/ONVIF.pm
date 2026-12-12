@@ -62,6 +62,8 @@ our @ISA = qw(ZoneMinder::Control);
 use ZoneMinder::Logger qw(:all);
 
 use Time::HiRes qw( usleep );
+use Scalar::Util qw(blessed);
+use POSIX qw(WNOHANG);
 use LWP::UserAgent;
 use MIME::Base64;
 use Digest::SHA;
@@ -375,6 +377,7 @@ sub sendCmd {
 
   my $url = $$self{BaseURL} . $endpoint;
   $self->printMsg($url, 'Tx');
+  $self->_holdReap();
 
   my $req = HTTP::Request->new(POST => $url);
   $req->header('content-type'     => 'application/soap+xml; charset=utf-8; action="' . $action . '"');
@@ -784,6 +787,7 @@ sub _continuous_move {
   my $is_zoom = (defined $zoom_x && !defined $pan_x);
 
   if (!$is_zoom) {
+    $self->_holdStart();
     # A continuous move cannot be told where to stop, so toward a Min/Max Tilt
     # Range that is set, Up and Down become a relative move that ends at the
     # limit (a Stop still ends it early) and the diagonals only pan.  Until
@@ -833,6 +837,7 @@ sub _auto_stop {
   $self->_send_stop(!$is_zoom, $is_zoom);
   return if $is_zoom;
   $self->_senseFinish();
+  $self->_holdEnd();
 }
 
 # --- Directional continuous moves ----------------------------------------
@@ -858,6 +863,7 @@ sub moveStop {
   Debug('Move Stop');
   $self->_send_stop(1, 1);
   $self->_senseFinish();
+  $self->_holdEnd();
 }
 
 sub zoomStop {
@@ -1222,6 +1228,132 @@ sub moveRelDownLeft  { Debug('Move Rel Down-Left');  $_[0]->_relMove($_[1], -1, 
 sub moveRelDownRight { Debug('Move Rel Down-Right'); $_[0]->_relMove($_[1],  1, -1) }
 
 # =========================================================================
+#  Manual hold
+# =========================================================================
+
+# An arrow or a preset is motion in the picture, which Track Motion (zmtrack.pl)
+# would chase.  So they pause motion detection until the camera has stopped
+# (GetStatus gives the same position twice in a row and does not report
+# MOVING, at most MANUAL_SETTLE_MAX seconds) plus MANUAL_HOLD seconds, unless
+# the monitor has "Do motion detection during PTZ motion" (ModectDuringPTZ).
+# Relative moves are left to zmtrack.pl, which pauses detection around its own.
+# The wait runs in a child process: zmcontrol handles one command at a time,
+# so waiting in it would hold up the next arrow, preset or Track Motion move.
+# A new hold ends a wait still pending, so it cannot resume detection in the
+# middle of the next move.  Detection that something else paused (zmtrack.pl
+# around its Return to Home or a preset) is left alone: the hold does not
+# resume what it did not pause.
+use constant MANUAL_HOLD => 1;
+use constant MANUAL_SETTLE_MAX => 10;
+
+sub _holdStart {
+  my $self = shift;
+  my $pending = $self->_holdCancel();
+  my $mon = $self->{Monitor};
+  return if !blessed($mon) or !$mon->can('suspendMotionDetection') or $mon->{ModectDuringPTZ};
+  if (!$self->_detectionPaused) {
+    $mon->suspendMotionDetection();
+  } elsif (!$pending) {
+    Debug('Motion detection is already paused by something else; no hold');
+    return;
+  }
+  $self->{held} = 1;
+}
+
+# Whether the monitor's motion detection is paused, or about to be: zmc acts
+# on a suspend request at its next frame, so a request still pending counts.
+sub _detectionPaused {
+  my $self = shift;
+  my $mon = $self->{Monitor};
+  return 0 if !ZoneMinder::Memory::zmMemVerify($mon);
+  return 1 if (ZoneMinder::Memory::zmMemRead($mon, 'shared_data:action', 1) // 0) & ZoneMinder::Memory::ACTION_SUSPEND();
+  return (ZoneMinder::Memory::zmMemRead($mon, 'shared_data:analysing', 1) // 0) == ZoneMinder::Monitor::ANALYSING_NONE();
+}
+
+sub _holdEnd {
+  my $self = shift;
+  return if !$self->{held};
+  $self->{held} = 0;
+  $self->_inBackground(sub {
+    my @last = $self->_position();
+    for (my $waited = 0; @last and $waited < MANUAL_SETTLE_MAX; $waited += 0.3) {
+      usleep(300000);
+      my @now = $self->_position();
+      last if !@now or (!$now[2] and $now[0] == $last[0] and $now[1] == $last[1]);
+      @last = @now;
+    }
+    usleep(MANUAL_HOLD * 1000000);
+    $self->{Monitor}->resumeMotionDetection();
+  });
+}
+
+# Ends the wait of the last hold if it is still running, and returns true then
+# (detection is still paused by that hold).  A wait that already finished is
+# reaped here and not signalled.
+sub _holdCancel {
+  my $self = shift;
+  my $pid = delete $self->{hold_pid} or return 0;
+  return 0 if waitpid($pid, WNOHANG) != 0;
+  kill('TERM', $pid);
+  waitpid($pid, 0);
+  return 1;
+}
+
+# Reaps the wait of the last hold once it has finished, so it does not stay a
+# zombie until the next hold.
+sub _holdReap {
+  my $self = shift;
+  my $pid = $self->{hold_pid} or return;
+  delete $self->{hold_pid} if waitpid($pid, WNOHANG) != 0;
+}
+
+# A flock belongs to the open file, which a child shares, so the child would
+# keep zmcontrol's lock until it exits and a restarted control server would be
+# refused for up to MANUAL_SETTLE_MAX seconds.  The child closes its copy; the
+# lock stays with the server.  Found through /proc, so Linux only: elsewhere the
+# lock is only kept as long as the wait.
+sub _releaseServerLock {
+  opendir(my $dh, '/proc/self/fd') or return;
+  for my $fd (grep { /^\d+$/ } readdir($dh)) {
+    my $target = readlink("/proc/self/fd/$fd") // next;
+    POSIX::close($fd) if $target =~ m{/zmcontrol-\d+\.lock$};
+  }
+  closedir($dh);
+}
+
+# Runs $code in a child process; runs it here if fork fails.
+sub _inBackground {
+  my ($self, $code) = @_;
+  my $pid = fork();
+  if (!defined $pid) {
+    Warning("Could not start a process to wait for the camera to settle ($!), waiting here");
+    $code->();
+    return;
+  }
+  if (!$pid) {
+    # zmcontrol's TERM handler only sets a flag; the child must die on TERM.
+    $SIG{TERM} = $SIG{INT} = 'DEFAULT';
+    _releaseServerLock();
+    # The database connection is the parent's: a log line written over it from
+    # here would garble the parent's next query.  Leave it to the parent; the
+    # logger opens a connection of its own if it needs one.
+    {
+      no warnings 'once';
+      if ($ZoneMinder::Database::dbh) {
+        $ZoneMinder::Database::dbh->{InactiveDestroy} = 1;
+        $ZoneMinder::Database::dbh = undef;
+      }
+    }
+    eval { $code->(); };
+    Error("Waiting for the camera to settle failed: $@") if $@;
+    eval { $ZoneMinder::Database::dbh->disconnect() if $ZoneMinder::Database::dbh; };
+    # Skip destructors: the sockets belong to the parent.
+    POSIX::_exit(0);
+  }
+  $self->{hold_pid} = $pid;
+}
+
+# =========================================================================
 #  Presets
 # =========================================================================
 
@@ -1249,6 +1381,7 @@ sub presetGoto {
   my $preset = $self->getParam($params, 'preset');
   delete $$self{sense_sample};   # not the movement of an arrow still held
   Debug("Goto Preset $preset");
+  $self->_holdStart();
 
   my $body = '
 <s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -1260,12 +1393,14 @@ sub presetGoto {
 
   $self->sendCmd($$self{onvif_path}, $body,
     'http://www.onvif.org/ver20/ptz/wsdl/GotoPreset');
+  $self->_holdEnd();
 }
 
 sub presetHome {
   my $self = shift;
   delete $$self{sense_sample};   # not the movement of an arrow still held
   Debug('Goto Home Position');
+  $self->_holdStart();
 
   my $body = '
 <s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -1276,6 +1411,7 @@ sub presetHome {
 
   $self->sendCmd($$self{onvif_path}, $body,
     'http://www.onvif.org/ver20/ptz/wsdl/GotoHomePosition');
+  $self->_holdEnd();
 }
 
 # =========================================================================

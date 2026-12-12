@@ -117,12 +117,15 @@ class Logger {
   std::string mIdRoot;
   std::string mIdArgs;
 
-  Level mLevel;             // Level that is currently in operation
+  // mLevel and mEffectiveLevel are read with no lock by every log statement on
+  // every thread, while level() changes them under log_mutex (a reload, SIGUSR1).
+  // The other levels are only read in logPrint() and level(), under log_mutex.
+  std::atomic<Level> mLevel;  // Level that is currently in operation
   Level mTerminalLevel;     // Maximum level output via terminal
   Level mDatabaseLevel;     // Maximum level output via database
   Level mFileLevel;         // Maximum level output via file
   Level mSyslogLevel;       // Maximum level output via syslog
-  Level mEffectiveLevel;    // Level optimised to take account of maxima
+  std::atomic<Level> mEffectiveLevel;  // Level optimised to take account of maxima
 
   bool mDbConnected;
 
@@ -209,10 +212,10 @@ class Logger {
   const std::string &id(const std::string &id);
   const std::string &id() const { return mId; }
 
-  Level level() const { return mLevel; }
+  Level level() const { return mLevel.load(std::memory_order_relaxed); }
   Level level(Level = NOOPT);
 
-  bool debugOn() const { return mEffectiveLevel >= DEBUG1; }
+  bool debugOn() const { return mEffectiveLevel.load(std::memory_order_relaxed) >= DEBUG1; }
 
   Level terminalLevel(Level = NOOPT);
   Level databaseLevel(Level = NOOPT);

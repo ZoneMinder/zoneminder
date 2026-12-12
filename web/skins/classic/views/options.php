@@ -66,44 +66,82 @@ if ($tab == 'display') {
                 <button value="Save" type="submit"><?php echo translate('Save') ?></button>
               </div>
             </div>
+<?php
+$rawFileConfig = loadConfigFiles();
+$forceFileConfig = applyForceSkinConfig($rawFileConfig);
+$forceSkinEntry = (isset($rawFileConfig['ZM_FORCE_SKIN_DEFAULT']) || defined('ZM_FORCE_SKIN_DEFAULT'))
+  ? $forceFileConfig['ZM_SKIN_DEFAULT']
+  : null;
+$forceCssEntry = (isset($rawFileConfig['ZM_FORCE_CSS_DEFAULT']) || defined('ZM_FORCE_CSS_DEFAULT'))
+  ? $forceFileConfig['ZM_CSS_DEFAULT']
+  : null;
+
+$skinCssMap = array();
+foreach (glob('skins/*', GLOB_ONLYDIR) ?: array() as $skinDir) {
+  $skinName = basename($skinDir);
+  $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR) ?: array());
+}
+
+if ($forceSkinEntry !== null && isset($skinCssMap[$forceSkinEntry['Value']])) {
+  $selectedSkin = $forceSkinEntry['Value'];
+} else {
+  $selectedSkin = $skin;
+  if (isset($_REQUEST['skin']) && is_string($_REQUEST['skin']) && isset($skinCssMap[$_REQUEST['skin']])) {
+    $selectedSkin = $_REQUEST['skin'];
+  } else if (isset($_COOKIE['zmSkin']) && is_string($_COOKIE['zmSkin']) && isset($skinCssMap[$_COOKIE['zmSkin']])) {
+    $selectedSkin = $_COOKIE['zmSkin'];
+  }
+}
+?>
             <div class="form-group row">
               <label for="skin" class="col-sm-3 col-form-label"><?php echo translate('Skin')?></label>
               <div class="col-sm-6">
 <?php
-$skinCssMap = getSkinCssMap();
-
-$selectedSkin = defined('ZM_SKIN_NAME') ? ZM_SKIN_NAME : $skin;
-if (!isset($skinCssMap[$selectedSkin])) {
-  $selectedSkin = isset($skinCssMap['classic']) ? 'classic' : (array_key_first($skinCssMap) ?? '');
-}
-
-$activeCssList = isset($skinCssMap[$selectedSkin]) ? $skinCssMap[$selectedSkin] : array();
-
-$selectedCss = in_array($css, $activeCssList, true)
-  ? $css
-  : (in_array('base', $activeCssList, true) ? 'base' : ($activeCssList[0] ?? ''));
+if ($forceSkinEntry !== null) {
+  echo '<input type="text" id="skin" class="form-control-sm" value="'.validHtmlStr($forceSkinEntry['Value']).'" disabled="disabled" />'.PHP_EOL;
+  echo '<p class="form-text text-warning font-weight-bold optionfileset">'.validHtmlStr(sprintf(translate('OptionSetInConfigFile'), $forceSkinEntry['File'])).'</p>'.PHP_EOL;
+} else {
 ?>
                 <select id="skin" name="skin" class="form-control chosen" data-css-map="<?php echo htmlspecialchars(json_encode($skinCssMap), ENT_QUOTES, 'UTF-8'); ?>">
 <?php
-foreach (array_keys($skinCssMap) as $dir) {
-  echo '<option value="'.htmlspecialchars($dir).'" '.($selectedSkin == $dir ? 'selected="selected"' : '').'>'.htmlspecialchars($dir).'</option>';
-}
+  foreach (array_keys($skinCssMap) as $dir) {
+    echo '<option value="'.htmlspecialchars($dir).'" '.($selectedSkin == $dir ? 'selected="selected"' : '').'>'.htmlspecialchars($dir).'</option>';
+  }
 ?>
                 </select>
                 <span class="form-text"><?php echo translate('SkinDescription'); ?></span>
+<?php
+}
+?>
               </div>
             </div>
             <div class="form-group row">
               <label for="css" class="col-sm-3 col-form-label">CSS</label>
               <div class="col-sm-6">
+<?php
+if ($forceCssEntry !== null) {
+  echo '<input type="text" id="css" class="form-control-sm" value="'.validHtmlStr($forceCssEntry['Value']).'" disabled="disabled" />'.PHP_EOL;
+  echo '<p class="form-text text-warning font-weight-bold optionfileset">'.validHtmlStr(sprintf(translate('OptionSetInConfigFile'), $forceCssEntry['File'])).'</p>'.PHP_EOL;
+} else {
+  $activeCssList = isset($skinCssMap[$selectedSkin]) ? $skinCssMap[$selectedSkin] : array();
+  $selectedCss = $css;
+  if (isset($_REQUEST['css']) && is_string($_REQUEST['css']) && in_array($_REQUEST['css'], $activeCssList, true)) {
+    $selectedCss = $_REQUEST['css'];
+  } else if (isset($_COOKIE['zmCSS']) && is_string($_COOKIE['zmCSS']) && in_array($_COOKIE['zmCSS'], $activeCssList, true)) {
+    $selectedCss = $_COOKIE['zmCSS'];
+  }
+?>
                 <select id="css" name="css" class="form-control chosen">
 <?php
-foreach ($activeCssList as $dir) {
-  echo '<option value="'.htmlspecialchars($dir).'" '.($selectedCss == $dir ? 'selected="selected"' : '').'>'.htmlspecialchars($dir).'</option>';
-}
+  foreach ($activeCssList as $dir) {
+    echo '<option value="'.htmlspecialchars($dir).'" '.($selectedCss == $dir ? 'selected="selected"' : '').'>'.htmlspecialchars($dir).'</option>';
+  }
 ?>
                 </select>
                 <span class="form-text"><?php echo translate('CSSDescription'); ?></span>
+<?php
+}
+?>
               </div>
             </div>
             <div class="form-group row">
@@ -199,16 +237,28 @@ foreach ($activeCssList as $dir) {
   }
 
   if ($tab == 'web') {
-    if (defined('ZM_FORCE_SKIN_DEFAULT'))
+    $skinCssMap = array();
+    foreach (glob('skins/*', GLOB_ONLYDIR) ?: array() as $skinDir) {
+      $skinName = basename($skinDir);
+      $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR) ?: array());
+    }
+
+    if (defined('ZM_FORCE_SKIN_DEFAULT')) {
       $configCats[$tab]['ZM_SKIN_DEFAULT']['Hint'] = ZM_FORCE_SKIN_DEFAULT;
-    else
-      $configCats[$tab]['ZM_SKIN_DEFAULT']['Hint'] = join('|', array_map('basename', glob('skins/*',GLOB_ONLYDIR)));
+    } else {
+      $configCats[$tab]['ZM_SKIN_DEFAULT']['Hint'] = array_combine(array_keys($skinCssMap), array_keys($skinCssMap));
+    }
+
     if (defined('ZM_FORCE_CSS_DEFAULT')) {
       $configCats[$tab]['ZM_CSS_DEFAULT']['Hint'] = ZM_FORCE_CSS_DEFAULT;
     } else {
-      $configCats[$tab]['ZM_CSS_DEFAULT']['Hint'] = join('|', array_map ( 'basename', glob('skins/'.ZM_SKIN_DEFAULT.'/css/*',GLOB_ONLYDIR) ));
+      $defaultSkin = $configCats[$tab]['ZM_SKIN_DEFAULT']['Value'];
+      if (!isset($skinCssMap[$defaultSkin])) {
+        $defaultSkin = ZM_SKIN_DEFAULT;
+      }
+      $cssList = isset($skinCssMap[$defaultSkin]) ? $skinCssMap[$defaultSkin] : array();
+      $configCats[$tab]['ZM_CSS_DEFAULT']['Hint'] = !empty($cssList) ? array_combine($cssList, $cssList) : array();
     }
-    $skinCssMap = getSkinCssMap(null, defined('ZM_FORCE_CSS_DEFAULT') ? ZM_FORCE_CSS_DEFAULT : null);
     $configCats[$tab]['ZM_BANDWIDTH_DEFAULT']['Hint'] = $bandwidth_options;
 
 // create new multidim array for languages (code1|translation)
@@ -295,7 +345,14 @@ foreach ($activeCssList as $dir) {
             // Options set in zm.conf or conf.d belong to the system owner and win over the database
             // everywhere, so they are shown with the value in effect and can't be changed here.
             // Their Config row is left as is.
-            $fileConfig = loadConfigFiles();
+            $fileConfig = applyForceSkinConfig(loadConfigFiles());
+            foreach (['ZM_SKIN_DEFAULT' => 'ZM_FORCE_SKIN_DEFAULT', 'ZM_CSS_DEFAULT' => 'ZM_FORCE_CSS_DEFAULT'] as $optKey => $forceKey) {
+              if (!isset($fileConfig[$optKey]) && (isset($fileConfig[$forceKey]) || defined($forceKey))) {
+                $fileConfig[$optKey] = isset($fileConfig[$forceKey])
+                  ? $fileConfig[$forceKey]
+                  : ['Value' => constant($forceKey), 'File' => 'PHP define(' . $forceKey . ')'];
+              }
+            }
             foreach ($configCats[$tab] as $name=>$value) {
               $shortName = preg_replace( '/^ZM_/', '', $name );
               $optionPromptText = !empty($OLANG[$shortName])?$OLANG[$shortName]['Prompt']:$value['Prompt'];
@@ -369,23 +426,8 @@ foreach ($activeCssList as $dir) {
                   }
                   $attributes = ['id'=>$name, 'class'=>'form-control-sm chosen'];
                   if (!$optionCanEdit) $attributes['disabled']='disabled';
-                  if ($name == 'ZM_SKIN_DEFAULT' && isset($skinCssMap)) {
-                    $attributes['data-css-map'] = json_encode($skinCssMap);
-                  }
                   echo htmlSelect("newConfig[$name]", configSelectChoices($html_options, $value['Value']), $value['Value'], $attributes);
-                } else {
-                  $isSkinCssGroup = ($name === 'ZM_SKIN_DEFAULT' || $name === 'ZM_CSS_DEFAULT');
-                  if ($isSkinCssGroup) {
-                    $groupAttrs = 'id="'.$name.'_group"';
-                    if ($name == 'ZM_SKIN_DEFAULT' && isset($skinCssMap)) {
-                      $groupAttrs .= ' data-css-map="'.htmlspecialchars(json_encode($skinCssMap), ENT_QUOTES, 'UTF-8').'"';
-                    }
-                    if (!$optionCanEdit) {
-                      $groupAttrs .= ' data-disabled="1"';
-                    }
-                    echo '<span '.$groupAttrs.'>';
-                  }
- 
+                } else { 
                   foreach ($options as $option) {
                     if (preg_match('/^([^=]+)=(.+)$/', $option)) {
                       $optionLabel = $matches[1];
@@ -400,9 +442,6 @@ foreach ($activeCssList as $dir) {
                     </label>
 <?php
                   } # end foreach option
-                  if ($isSkinCssGroup) {
-                    echo '</span>';
-                  }
                 } # end if count options > 3
               } else if ( $value['Type'] == 'text' ) {
                 echo '<textarea class="form-control-sm" id="'.$name.'" name="newConfig['.$name.']" rows="5" cols="40"'.($optionCanEdit?'':' disabled="disabled"').'>'.validHtmlStr($value['Value']).'</textarea>'.PHP_EOL;

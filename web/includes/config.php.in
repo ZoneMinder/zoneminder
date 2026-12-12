@@ -245,6 +245,17 @@ function loadConfigFiles() {
   return $file_config;
 }
 
+function applyForceSkinConfig($fileConfig) {
+  foreach (['ZM_SKIN_DEFAULT' => 'ZM_FORCE_SKIN_DEFAULT', 'ZM_CSS_DEFAULT' => 'ZM_FORCE_CSS_DEFAULT'] as $optKey => $forceKey) {
+    if (isset($fileConfig[$forceKey])) {
+      $fileConfig[$optKey] = $fileConfig[$forceKey];
+    } else if (defined($forceKey)) {
+      $fileConfig[$optKey] = ['Value' => constant($forceKey), 'File' => 'PHP define('.$forceKey.')'];
+    }
+  }
+  return $fileConfig;
+}
+
 // zm_create.sql is generated at build time, so a new install's Config table holds the
 // shipped default secret, and only zmupdate.pl -f replaces it, which not every install
 // runs. Replace a default or empty secret with a random one, unique to this server.

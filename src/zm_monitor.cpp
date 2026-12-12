@@ -19,6 +19,7 @@
 
 #include "zm_monitor.h"
 
+#include "zm_analysis_feed.h"
 #include "zm_eventstream.h"
 #include "zm_ffmpeg_camera.h"
 #include "zm_fifo.h"
@@ -46,6 +47,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstring>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -1362,7 +1364,9 @@ bool Monitor::connect() {
 } // Monitor::connect
 
 bool Monitor::disconnect() {
+  // Zones hold the monitor; dropping them breaks the cycle
   zones.clear();
+  feed_analysis.zones.clear();
   delete linked_monitors;
   linked_monitors = nullptr;
   if (mem_ptr == nullptr) {
@@ -1434,6 +1438,10 @@ Monitor::~Monitor() {
     secondary_stream->Stop();
   secondary_stream.reset();
   secondary_stream_socket.reset();
+  // After the relay, which feeds it
+  if (analysis_feed)
+    analysis_feed->Stop();
+  analysis_feed.reset();
 #if MOSQUITTOPP_FOUND
   if (mqtt) {
     mqtt->send("offline");
@@ -2499,11 +2507,27 @@ bool Monitor::Analyse() {
             }
           }  // end if decoding enabled
 
+          // With Analysis Source = Secondary, motion detection runs on the
+          // secondary stream while it delivers frames. The lease keeps it open.
+          const FeedState feed_state = GetFeedState();
+          if (feed_state != FeedState::None)
+            analysis_feed->Lease(std::chrono::steady_clock::now());
+          const bool use_feed = feed_state == FeedState::Healthy;
+          if (use_feed != feed_analysis.active) {
+            // Another stream, frame size and set of zones: start the reference
+            // image again from the next frame.
+            Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
+            feed_analysis.active = use_feed;
+            feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
+            feed_analysis.match_noted = false;
+            ref_image.DumpImgBuffer();
+          }
+
           // Ready means that we have captured the warmup # of frames
           if ((shared_data->analysing > ANALYSING_NONE) && Ready()) {
             Debug(3, "signal and capturing and doing motion detection %d", shared_data->analysing.load());
 
-            if (analysis_fps_limit) {
+            if (analysis_fps_limit and !use_feed) {
               double capture_fps = get_capture_fps();
               int new_skip = AnalysisFrameSkip(capture_fps, analysis_fps_limit);
               if (new_skip != motion_frame_skip) {
@@ -2516,7 +2540,17 @@ bool Monitor::Analyse() {
 
             Event::StringSet zoneSet;
 
-            if (packet->image) {
+            if (use_feed) {
+              motion_score = AnalyseFeedFrame(packet, zoneSet);
+              if (motion_score > 0) {
+                if (!cause.empty()) cause += ", ";
+                cause += MOTION_CAUSE;
+                cause += ':';
+                cause += packet->alarm_cause;
+                noteSetMap[MOTION_CAUSE] = zoneSet;
+                score += motion_score;
+              }
+            } else if (packet->image) {
               // decoder may not have been able to provide an image
               if (!ref_image.Buffer()) {
                 Debug(1, "Assigning instead of Detecting");
@@ -2934,11 +2968,13 @@ bool Monitor::Analyse() {
             packet->image = nullptr;
           }
         }
-        if (packet->analysis_image and !(savejpegs & 2)) {
-          Debug(1, "Deleting analysis image data for %d", packet->image_index);
-          delete packet->analysis_image;
-          packet->analysis_image = nullptr;
-        }
+      }
+      // From the secondary stream there can be an analysis image without a
+      // decoded main image
+      if (packet->analysis_image and !(savejpegs & 2)) {
+        Debug(1, "Deleting analysis image data for %d", packet->image_index);
+        delete packet->analysis_image;
+        packet->analysis_image = nullptr;
       }
       // Free up the decoded frame as well, we won't be using it for anything at this time.
       //packet->out_frame = nullptr;
@@ -2990,11 +3026,19 @@ void Monitor::Reload() {
   // in the web UI would not fire until the monitor's daemon was restarted.
   // Zones are already re-read by Load() above; actions have the same lifetime.
   LoadActions();
+  UpdateFeedSettings();
 }  // end void Monitor::Reload()
 
 void Monitor::ReloadZones() {
   Debug(3, "Reloading zones for monitor %s have %zu", name.c_str(), zones.size());
-  zones = Zone::Load(shared_from_this());
+  std::vector<Zone::Spec> loaded_zone_specs = Zone::LoadSpecs(shared_from_this());
+  zones = Zone::Build(shared_from_this(), loaded_zone_specs, Zone::MonitorDimensions(shared_from_this()));
+  {
+    // The analysis thread builds its zones at the secondary stream's size from these
+    std::lock_guard<std::mutex> lock(zone_specs_mutex);
+    zone_specs = std::move(loaded_zone_specs);
+    ++zone_specs_version;
+  }
   Debug(1, "Reloading zones for monitor %s have %zu", name.c_str(), zones.size());
   this->AddPrivacyBitmask();
   //DumpZoneImage();
@@ -3463,7 +3507,8 @@ int Monitor::Capture() {
     // Getting packets: assume signal unless the decoder measures it
     // (SignalCheckPoints). Writing true here as well made a lost-signal
     // picture flip back to "signal" between decoded frames.
-    if (assume_signal_on_next_packet or !DecoderChecksSignal(decoding, signal_check_points, hasViewers())) {
+    if (assume_signal_on_next_packet
+        or !DecoderChecksSignal(EffectiveDecoding(decoding, GetFeedState()), signal_check_points, hasViewers())) {
       shared_data->signal = true;
       assume_signal_on_next_packet = false;
     }
@@ -3488,6 +3533,9 @@ int Monitor::Capture() {
       if (stream_socket)
         stream_socket->SendMedia(packet->packet.get(), zm::stream_socket::StreamId::Video,
                                  packet->keyframe, packet->pts);
+      // The main stream's camera time, for matching secondary frames to packets
+      if (analysis_feed)
+        analysis_feed->MainPacket(packet->timestamp, packet->camera_time_us());
     } else if (packet->codec_type == AVMEDIA_TYPE_AUDIO) {
       if (stream_socket)
         stream_socket->SendMedia(packet->packet.get(), zm::stream_socket::StreamId::Audio,
@@ -3828,6 +3876,8 @@ bool Monitor::SkipUntilKeyframe(bool keyframe) {
 }
 
 bool Monitor::Decode() {
+  // Taken once, so every phase below works to the same mode
+  const DecodingOption effective_decoding = EffectiveDecoding(decoding, GetFeedState());
   AVCodecContext *context = GetVideoCodecContext();
   ZMPacketLock packet_lock;
   std::shared_ptr<ZMPacket> packet;
@@ -3842,11 +3892,7 @@ bool Monitor::Decode() {
   if (!decoder_queue.empty()) {
     // If decoding is on-demand and no longer needed, flush rather than
     // trying to receive stale frames from the decoder.
-    bool needs_decoding =
-      (decoding == DECODING_ALWAYS) ||
-      (decoding == DECODING_KEYFRAMES) ||
-      ((decoding == DECODING_ONDEMAND) && (hasViewers() || shared_data->last_write_index == image_buffer_count)) ||
-      ((decoding == DECODING_KEYFRAMESONDEMAND) && (hasViewers() || decoder_requires_next_packet));
+    bool needs_decoding = DecoderOutputWanted(effective_decoding, GetDecodeDemand());
 
     if (!needs_decoding) {
       Debug(1, "Flushing decoder in phase 1: %zu packets queued but decoding no longer needed",
@@ -3931,12 +3977,8 @@ bool Monitor::Decode() {
 
     // Check if this packet needs to be sent to the decoder
     bool already_decoded = packet->image || packet->in_frame || !packet->packet->size;
-    bool should_decode = !already_decoded && (
-      (decoding == DECODING_ALWAYS) ||
-      ((decoding == DECODING_ONDEMAND) && (hasViewers() || shared_data->last_write_index == image_buffer_count)) ||
-      ((decoding == DECODING_KEYFRAMES) && (packet->keyframe || decoder_requires_next_packet)) ||
-      ((decoding == DECODING_KEYFRAMESONDEMAND) && (hasViewers() || packet->keyframe || decoder_requires_next_packet))
-    );
+    bool should_decode = !already_decoded
+      && PacketDecodeWanted(effective_decoding, packet->keyframe, GetDecodeDemand());
     if (should_decode && SkipUntilKeyframe(packet->keyframe)) {
       Debug(2, "Not sending packet %d to the decoder, waiting for a keyframe after the flush", packet->image_index);
       should_decode = false;
@@ -3980,7 +4022,7 @@ bool Monitor::Decode() {
 
       // Warn if send_packet is taking too long
       int fps = static_cast<int>(get_capture_fps());
-      if (ret >= 0 && packet->keyframe && (decoding == DECODING_KEYFRAMES || (decoding == DECODING_KEYFRAMESONDEMAND && !hasViewers()))) {
+      if (ret >= 0 && packet->keyframe && (effective_decoding == DECODING_KEYFRAMES || (effective_decoding == DECODING_KEYFRAMESONDEMAND && !hasViewers()))) {
         decoder_requires_next_packet = true;
         Debug(2, "Decoder requires follow-up packets after keyframe %d (EAGAIN=%s). Capture fps=%d, decoder queue size=%zu, duration=%.3f, ret=%d", packet->image_index, (ret == 0) ? "true" : "false", fps, decoder_queue.size(), FPSeconds(endtime - starttime).count(), ret);
       }
@@ -4044,7 +4086,7 @@ bool Monitor::Decode() {
     }
 
     // Packet doesn't need decoding (or already has frame/image)
-    Debug(2, "Packet %d doesn't need decoding: %s", packet->image_index, Decoding_Strings[decoding].c_str());
+    Debug(2, "Packet %d doesn't need decoding: %s", packet->image_index, Decoding_Strings[effective_decoding].c_str());
     packetqueue.increment_it(decoder_it, !decoder_queue.empty());
 
     // Update last_write_time even when not decoding so that zmwatch
@@ -4125,7 +4167,7 @@ bool Monitor::Decode() {
           y_image->Scale(camera_width, camera_height);
         }
         applyOrientation(y_image);
-      } else if (decoding == DECODING_ALWAYS) {
+      } else if (effective_decoding == DECODING_ALWAYS) {
         Error("Want to use y-channel, but no in_frame or wrong format");
       }
     }
@@ -4471,10 +4513,15 @@ void Monitor::closeEvent() {
 } // end bool Monitor::closeEvent()
 
 unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zoneSet) {
+  return DetectMotion(comp_image, zoneSet, zones);
+}
+
+unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zoneSet,
+                                   std::vector<Zone> &zone_set) {
   bool alarm = false;
   unsigned int score = 0;
 
-  if (zones.empty()) {
+  if (zone_set.empty()) {
     if (!no_zones_warned) {
       Warning("No zones to check!");
       no_zones_warned = true;
@@ -4493,7 +4540,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
   }
 
   // Blank out all exclusion zones
-  for (Zone &zone : zones) {
+  for (Zone &zone : zone_set) {
     // need previous alarmed state for preclusive zone, so don't clear just yet
     if (!zone.IsPreclusive()) {
       zone.ClearAlarm();
@@ -4508,7 +4555,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
   } // end foreach zone
 
   // Check preclusive zones first
-  for (Zone &zone : zones) {
+  for (Zone &zone : zone_set) {
     if (!zone.IsPreclusive())
       continue;
     int old_zone_score = zone.Score();
@@ -4547,7 +4594,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
     score = 0;
   } else {
     // Find all alarm pixels in active zones
-    for (Zone &zone : zones) {
+    for (Zone &zone : zone_set) {
       if (!zone.IsActive() || zone.IsPreclusive()) {
         continue;
       }
@@ -4568,7 +4615,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
     } // end foreach zone
 
     if (alarm) {
-      for (Zone &zone : zones) {
+      for (Zone &zone : zone_set) {
         if (!zone.IsInclusive()) {
           continue;
         }
@@ -4588,7 +4635,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
       } // end foreach zone
     } else {
       // Find all alarm pixels in exclusive zones
-      for (Zone &zone : zones) {
+      for (Zone &zone : zone_set) {
         if (!zone.IsExclusive()) {
           continue;
         }
@@ -4619,6 +4666,264 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
   // This is a small and innocent hack to prevent scores of 0 being returned in alarm state
   return score ? score : alarm;
 } // end DetectMotion
+
+bool Monitor::AnalysesSecondaryStream(CameraType type, AnalysisSourceOption source,
+                                      const std::string &second_path) {
+  return source == ANALYSIS_SECONDARY and type == FFMPEG and !second_path.empty();
+}
+
+Monitor::FeedState Monitor::GetFeedState() const {
+  if (!analysis_feed or analysis_source != ANALYSIS_SECONDARY or !shared_data
+      or shared_data->analysing == ANALYSING_NONE)
+    return FeedState::None;
+  return analysis_feed->Healthy() ? FeedState::Healthy : FeedState::Unhealthy;
+}
+
+Monitor::DecodeDemand Monitor::GetDecodeDemand() {
+  DecodeDemand demand;
+  demand.viewers = hasViewers();
+  demand.no_image_yet = shared_data->last_write_index == image_buffer_count;
+  demand.next_packet = decoder_requires_next_packet;
+  return demand;
+}
+
+bool Monitor::DecoderOutputWanted(DecodingOption mode, const DecodeDemand &demand) {
+  switch (mode) {
+    case DECODING_ALWAYS:
+    case DECODING_KEYFRAMES:
+      return true;
+    case DECODING_ONDEMAND:
+      return demand.viewers or demand.no_image_yet;
+    case DECODING_KEYFRAMESONDEMAND:
+      return demand.viewers or demand.next_packet;
+    default:
+      return false;
+  }
+}
+
+bool Monitor::PacketDecodeWanted(DecodingOption mode, bool keyframe, const DecodeDemand &demand) {
+  switch (mode) {
+    case DECODING_ALWAYS:
+      return true;
+    case DECODING_ONDEMAND:
+      return demand.viewers or demand.no_image_yet;
+    case DECODING_KEYFRAMES:
+      return keyframe or demand.next_packet;
+    case DECODING_KEYFRAMESONDEMAND:
+      return demand.viewers or keyframe or demand.next_packet;
+    default:
+      return false;
+  }
+}
+
+Monitor::DecodingOption Monitor::EffectiveDecoding(DecodingOption configured, FeedState feed) {
+  switch (feed) {
+    case FeedState::Healthy:
+      // Motion comes from the secondary stream. Keyframes still give
+      // full-size snapshot and alarm images, signal checks, and a clean place
+      // to resume a full decode if the secondary stream fails.
+      return configured == DECODING_ONDEMAND ? DECODING_KEYFRAMESONDEMAND : configured;
+    case FeedState::Unhealthy:
+      // The secondary stream is not delivering: decode the main stream so
+      // motion detection carries on.
+      if (configured == DECODING_ONDEMAND or configured == DECODING_KEYFRAMESONDEMAND)
+        return DECODING_ALWAYS;
+      return configured;
+    case FeedState::None:
+      break;
+  }
+  return configured;
+}
+
+int Monitor::FeedFramesDecoded() const {
+  if (!analysis_feed)
+    return 0;
+  return static_cast<int>(std::min<uint64_t>(analysis_feed->FramesDecoded(), INT_MAX));
+}
+
+void Monitor::UpdateFeedSettings() {
+  if (!analysis_feed)
+    return;
+  AnalysisFeed::Settings settings;
+  settings.monitor_width = width;
+  settings.monitor_height = height;
+  switch (orientation) {
+    case ROTATE_90: settings.orientation = AnalysisFeed::Orientation::Rotate90; break;
+    case ROTATE_180: settings.orientation = AnalysisFeed::Orientation::Rotate180; break;
+    case ROTATE_270: settings.orientation = AnalysisFeed::Orientation::Rotate270; break;
+    case FLIP_HORI: settings.orientation = AnalysisFeed::Orientation::FlipHorizontal; break;
+    case FLIP_VERT: settings.orientation = AnalysisFeed::Orientation::FlipVertical; break;
+    default: settings.orientation = AnalysisFeed::Orientation::None; break;
+  }
+  analysis_feed->SetSettings(settings);
+}
+
+void Monitor::BuildFeedZones(Zone::Dimensions size) {
+  std::vector<Zone::Spec> zone_specs_now;
+  uint64_t version;
+  {
+    std::lock_guard<std::mutex> lock(zone_specs_mutex);
+    zone_specs_now = zone_specs;
+    version = zone_specs_version;
+  }
+  feed_analysis.zones = Zone::Build(shared_from_this(), zone_specs_now, size);
+  feed_analysis.size = size;
+  feed_analysis.zones_version = version;
+
+  // Privacy zones mask the analysis frames as they mask the main picture, so
+  // nothing in them scores or shows in analysis images. A packed width*height
+  // mask, as MaskPrivacy reads it.
+  feed_analysis.privacy_mask.clear();
+  std::unique_ptr<Image> mask;
+  for (const Zone &zone : feed_analysis.zones) {
+    if (!zone.IsPrivacy())
+      continue;
+    if (!mask) {
+      mask = zm::make_unique<Image>(size.width, size.height, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+      mask->Clear();
+    }
+    mask->Fill(0xff, zone.GetPolygon());
+    mask->Outline(0xff, zone.GetPolygon());
+  }
+  if (mask) {
+    feed_analysis.privacy_mask.resize(static_cast<size_t>(size.width) * size.height);
+    for (unsigned int y = 0; y < size.height; y++)
+      memcpy(&feed_analysis.privacy_mask[static_cast<size_t>(y) * size.width], mask->Buffer(0, y), size.width);
+  }
+  Debug(1, "Monitor %u: %zu zones set up for %ux%u secondary stream frames", id,
+        feed_analysis.zones.size(), size.width, size.height);
+}
+
+int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet) {
+  // The newest frame not scored yet that was read by this packet's time, give
+  // or take a main frame. The streams arrive with their own delays; the
+  // pre-event buffer covers the difference.
+  double fps = get_capture_fps();
+  Microseconds slack = fps > 0 ? Microseconds(static_cast<int64>(1000000 / fps)) : Microseconds(100000);
+  // When both streams carry the camera's clock, a frame counts as read when a
+  // main packet captured at the same moment was
+  const FeedClockMatch::Decision match = analysis_feed->MatchMode(std::chrono::system_clock::now());
+  if (match.changed) {
+    Info("Monitor %u: matching secondary stream frames to main stream packets by %s: %s", id,
+         match.camera_time ? "camera time" : "arrival time", match.reason.c_str());
+    feed_analysis.match_noted = true;
+  } else if (!match.camera_time and !feed_analysis.match_noted
+             and std::chrono::steady_clock::now() >= feed_analysis.match_note_at) {
+    // A camera that sends no RTCP sender reports never leaves arrival time,
+    // so there is no change to log: say once why.
+    feed_analysis.match_noted = true;
+    Debug(1, "Monitor %u: matching secondary stream frames to main stream packets by arrival time: %s",
+          id, analysis_feed->MatchReason().c_str());
+  }
+  std::optional<Microseconds> camera_offset;
+  if (match.camera_time)
+    camera_offset = Microseconds(match.main_offset_us);
+  std::shared_ptr<const AnalysisFeed::Frame> frame =
+    analysis_feed->Select(packet->timestamp + slack, feed_analysis.last_seq, camera_offset);
+  if (!frame)
+    return -1;
+  if (camera_offset and frame->camera_us > 0) {
+    Debug(2, "Secondary frame %" PRIu64 " matched by camera time, %+" PRId64 " ms from its arrival time",
+          frame->seq, static_cast<int64>((frame->camera_us + match.main_offset_us
+                                          - std::chrono::duration_cast<Microseconds>(frame->ts.time_since_epoch()).count()) / 1000));
+  }
+  if (analysis_fps_limit > 0 and feed_analysis.last_seq
+      and frame->ts - feed_analysis.last_scored_ts < std::chrono::duration<double>(1.0 / analysis_fps_limit))
+    return -1;
+  feed_analysis.last_seq = frame->seq;
+  feed_analysis.last_scored_ts = frame->ts;
+
+  Zone::Dimensions size = {frame->width, frame->height};
+  uint64_t version;
+  {
+    std::lock_guard<std::mutex> lock(zone_specs_mutex);
+    version = zone_specs_version;
+  }
+  if (size.width != feed_analysis.size.width or size.height != feed_analysis.size.height
+      or version != feed_analysis.zones_version) {
+    BuildFeedZones(size);
+    ref_image.DumpImgBuffer();
+  }
+
+  // Kept in the decoder's own format when the pipeline handles it, as the
+  // main stream's frames are in Decode()
+  unsigned int colours, subpixelorder;
+  const AVPixelFormat format = static_cast<AVPixelFormat>(frame->frame->format);
+  if (!CanPassthroughFormat(format, orientation) or !zm_colours_from_pixformat(format, colours, subpixelorder)) {
+    colours = ZM_COLOUR_GRAY8;
+    subpixelorder = ZM_SUBPIX_ORDER_YUV420P;
+  }
+  const bool luma = analysis_image == ANALYSISIMAGE_YCHANNEL;
+  std::unique_ptr<Image> comp = luma ? analysis_feed->LumaImage(*frame)
+                                     : analysis_feed->ColourImage(*frame, colours, subpixelorder);
+  if (!comp)
+    return -1;
+  if (!feed_analysis.privacy_mask.empty())
+    comp->MaskPrivacy(feed_analysis.privacy_mask.data());
+
+  if (!ref_image.Buffer() or ref_image.Width() != comp->Width() or ref_image.Height() != comp->Height()
+      or ref_image.PixFormat() != comp->PixFormat()) {
+    Debug(1, "Assigning instead of Detecting on secondary stream frame %" PRIu64, frame->seq);
+    ref_image.Assign(*comp);
+    return -1;
+  }
+
+  int motion_score = DetectMotion(*comp, zoneSet, feed_analysis.zones);
+
+  if (motion_score and !packet->analysis_image
+      and ((savejpegs & 2) or hasAnalysisViewers() or !packet->image)) {
+    // In colour, at the frame's own size, for the event's analysis images,
+    // for analysis viewers, and for the event's alarm image when the main
+    // frame was not decoded. Nothing else reads it, as on the main stream.
+    if (luma) {
+      std::unique_ptr<Image> colour = analysis_feed->ColourImage(*frame, colours, subpixelorder);
+      if (colour and !feed_analysis.privacy_mask.empty())
+        colour->MaskPrivacy(feed_analysis.privacy_mask.data());
+      packet->analysis_image = colour.release();
+    } else {
+      packet->analysis_image = new Image(*comp);
+    }
+  }
+
+  // Stats and the alarm centre are kept in the monitor's own coordinates, as
+  // the web pages and motion tracking expect.
+  const Zone::Dimensions full = {width, height};
+  packet->zone_stats.reserve(feed_analysis.zones.size());
+  size_t zone_index = 0;
+  for (const Zone &zone : feed_analysis.zones) {
+    packet->zone_stats.push_back(Zone::ScaleStats(zone.GetStats(), size, full));
+    if (zone.Alarmed()) {
+      if (!packet->alarm_cause.empty()) packet->alarm_cause += ",";
+      packet->alarm_cause += zone.Label();
+      if (packet->analysis_image and zone.AlarmImage())
+        packet->analysis_image->Overlay(*(zone.AlarmImage()));
+    }
+    if (zone_scores and zone_index < zones.size())
+      zone_scores[zone_index] = zone.Score();
+    zone_index++;
+  }
+  if (shared_data->alarm_x >= 0 and size.width and size.height) {
+    shared_data->alarm_x = shared_data->alarm_x * static_cast<int>(width) / static_cast<int>(size.width);
+    shared_data->alarm_y = shared_data->alarm_y * static_cast<int>(height) / static_cast<int>(size.height);
+  }
+  motion_frame_count += 1;
+  last_motion_score = motion_score;
+
+  if (hasAnalysisViewers()) {
+    // The shared memory ring holds frames of the monitor's size. Scaling up
+    // costs, so a few frames a second is enough for a viewer.
+    auto now = std::chrono::steady_clock::now();
+    if (now - feed_analysis.last_alarm_image_write >= std::chrono::milliseconds(200)) {
+      Image shown(packet->analysis_image ? *packet->analysis_image : *comp);
+      shown.Scale(width, height);
+      WriteAlarmImage(shown);
+      feed_analysis.last_alarm_image_write = now;
+    }
+  }
+
+  ref_image.Blend(*comp, (state == ALARM ? alarm_ref_blend_perc : ref_blend_perc));
+  return motion_score;
+}
 
 unsigned int Monitor::AnalyseFrame(const Image &frame_image, Event::StringSet &zoneSet) {
   if (!ref_image.Buffer()) {
@@ -4827,30 +5132,58 @@ void Monitor::StartSecondaryStream() {
   if (!method.empty())
     config.method = method;
 
+  const bool feeds_analysis = AnalysesSecondaryStream(type, analysis_source, second_path);
+  if (analysis_source == ANALYSIS_SECONDARY and !feeds_analysis) {
+    if (!analysis_source_warned) {
+      Warning("Monitor %u: Analysis Source is Secondary but %s, so motion detection uses the main stream",
+              id, type != FFMPEG ? "the source type is not FFmpeg" : "no SourceSecondPath is set");
+      analysis_source_warned = true;
+    }
+  } else {
+    analysis_source_warned = false;
+  }
+
   if (secondary_stream) {
     const SecondaryStream::Config &running = secondary_stream->GetConfig();
-    if (type == FFMPEG and running.path == config.path and running.user == config.user
-        and running.pass == config.pass and running.method == config.method)
+    const bool same_stream = type == FFMPEG and running.path == config.path and running.user == config.user
+                             and running.pass == config.pass and running.method == config.method;
+    if (same_stream and (!feeds_analysis or secondary_stream->HasSink()))
       return;
-    // A reload changed what the relay opens, or took it away
+    // A reload changed what the relay opens, took it away, or set Analysis
+    // Source to Secondary on a relay that feeds no analysis
     secondary_stream->Stop();
     secondary_stream.reset();
-    secondary_stream_socket.reset();
+    // For the same stream the socket stays, and its consumers with it: they
+    // see the relay start again as they see a camera reconnect
+    if (!same_stream)
+      secondary_stream_socket.reset();
   }
 
   // Only a stream FfmpegCamera could open
   if (type != FFMPEG or second_path.empty())
     return;
-  secondary_stream_socket = zm::make_unique<StreamSocket>(
-      id,
-      stringtf("%s/stream_%u_secondary.sock", staticConfig.PATH_SOCKS.c_str(), id),
-      StreamSocket::ConfigFromStatic());
-  if (!secondary_stream_socket->Start()) {
-    Error("Unable to start secondary stream socket for monitor %u", id);
-    secondary_stream_socket.reset();
-    return;
+  // The feed is made here and kept: on zmc's first call, or on the one after
+  // a reload, both made while no capture, decode or analysis thread runs.
+  // Without a relay it gets no frames, and without a lease it decodes none,
+  // so motion detection stays on the main stream.
+  if (!analysis_feed and feeds_analysis) {
+    Info("Monitor %u: motion detection will use the secondary stream", id);
+    analysis_feed = std::make_shared<AnalysisFeed>(id);
+    UpdateFeedSettings();
   }
-  secondary_stream = zm::make_unique<SecondaryStream>(id, config, secondary_stream_socket.get());
+  if (!secondary_stream_socket) {
+    secondary_stream_socket = zm::make_unique<StreamSocket>(
+        id,
+        stringtf("%s/stream_%u_secondary.sock", staticConfig.PATH_SOCKS.c_str(), id),
+        StreamSocket::ConfigFromStatic());
+    if (!secondary_stream_socket->Start()) {
+      Error("Unable to start secondary stream socket for monitor %u", id);
+      secondary_stream_socket.reset();
+      return;
+    }
+  }
+  secondary_stream = zm::make_unique<SecondaryStream>(id, config, secondary_stream_socket.get(),
+                                                     analysis_feed);
   secondary_stream->Start();
 }
 
@@ -5236,6 +5569,9 @@ int Monitor::Close() {
   // prime a consumer that connects mid-reconnect with it.
   if (stream_socket)
     stream_socket->InvalidateKeyframe();
+  // The next capture session brings its own camera time
+  if (analysis_feed)
+    analysis_feed->MainReset();
 
   return 1;
 } // end Monitor::Close()

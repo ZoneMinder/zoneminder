@@ -40,6 +40,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sys/time.h>
 #include <type_traits>
 #include <vector>
@@ -65,6 +66,7 @@ class MonitorLinkExpression;
 int OpenMonitorMapFile(const char *path, bool create);
 class StreamSocket;
 class SecondaryStream;
+class AnalysisFeed;
 
 #define SIGNAL_CAUSE "Signal"
 #define MOTION_CAUSE "Motion"
@@ -851,6 +853,33 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // destroyed first; the destructor also stops it explicitly.
   std::unique_ptr<StreamSocket> secondary_stream_socket;
   std::unique_ptr<SecondaryStream> secondary_stream;
+  // Decodes the secondary stream for motion detection when Analysis Source
+  // is Secondary (zmc only). While it delivers frames, motion detection runs
+  // on them and events still record the main stream; otherwise analysis uses
+  // the main stream as before. Created before the capture threads start and
+  // stopped after the relay that feeds it.
+  std::shared_ptr<AnalysisFeed> analysis_feed;
+  // Said once that Analysis Source = Secondary cannot be used as set up
+  bool analysis_source_warned = false;
+  // Analysis-thread state for scoring frames from analysis_feed.
+  struct FeedAnalysis {
+    bool active = false;             // the last video packet was scored from the feed
+    uint64_t last_seq = 0;           // newest feed frame scored
+    SystemTimePoint last_scored_ts;  // its read time, for AnalysisFPSLimit
+    Zone::Dimensions size = {0, 0};  // frame size zones were built for
+    std::vector<Zone> zones;         // the monitor's zones at that size
+    std::vector<uint8_t> privacy_mask;  // width*height bytes, empty if no privacy zones
+    uint64_t zones_version = 0;
+    std::chrono::steady_clock::time_point last_alarm_image_write;
+    // When to say why frames are matched by arrival time, if they still are
+    std::chrono::steady_clock::time_point match_note_at;
+    bool match_noted = false;
+  } feed_analysis;
+  // The Zones rows behind `zones`, kept so the analysis thread can build them
+  // again at the secondary stream's size. Written by ReloadZones().
+  std::mutex zone_specs_mutex;
+  std::vector<Zone::Spec> zone_specs;
+  uint64_t zone_specs_version = 0;
   // Current capture health for the stream socket snapshot: 0 = healthy, else
   // the last fault event code, with its message. Guarded by stream_event_mutex
   // because health events come from the capture thread while state_changed
@@ -1073,11 +1102,14 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
       Debug(4, "Not ready because no keyframe interval.");
       return false;
     }
-    if (decoding_image_count > ready_count) {
-      Debug(4, "Ready because decoding_image_count(%d) > ready_count(%d)", decoding_image_count.load(), ready_count);
+    // On the secondary stream the main stream may only be decoded at
+    // keyframes, so count the frames analysis actually gets.
+    int decoded = feed_analysis.active ? FeedFramesDecoded() : decoding_image_count.load();
+    if (decoded > ready_count) {
+      Debug(4, "Ready because decoded(%d) > ready_count(%d)", decoded, ready_count);
       return true;
     }
-    Debug(4, "Not ready because decoding_image_count(%d) <= ready_count(%d)", decoding_image_count.load(), ready_count);
+    Debug(4, "Not ready because decoded(%d) <= ready_count(%d)", decoded, ready_count);
     return false;
   }
   inline bool Active() const {
@@ -1300,6 +1332,38 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void CheckAction();
 
   unsigned int DetectMotion( const Image &comp_image, Event::StringSet &zoneSet );
+  unsigned int DetectMotion(const Image &comp_image, Event::StringSet &zoneSet, std::vector<Zone> &zone_set);
+
+  // Whether motion detection runs on the secondary stream: Analysis Source is
+  // Secondary and there is a SecondPath the capture daemon relays.
+  static bool AnalysesSecondaryStream(CameraType type, AnalysisSourceOption source,
+                                      const std::string &second_path);
+  // Whether motion detection can use the secondary stream. None: there is no
+  // feed, Analysis Source is Primary, or analysis is off.
+  enum class FeedState { None, Unhealthy, Healthy };
+  FeedState GetFeedState() const;
+  // The mode the decoder works to. With a healthy feed, OnDemand also decodes
+  // keyframes (for snapshot and alarm images and signal checks); with a feed
+  // that is not delivering, the main stream is decoded in full so motion
+  // detection carries on. Pure, for tests.
+  static DecodingOption EffectiveDecoding(DecodingOption configured, FeedState feed);
+  // What, besides the mode, decides whether the decoder has work to do
+  struct DecodeDemand {
+    bool viewers = false;        // someone is watching
+    bool no_image_yet = false;   // nothing has been written to the image buffer
+    bool next_packet = false;    // the decoder asked for the packet after this one
+  };
+  DecodeDemand GetDecodeDemand();
+  // Whether frames still inside the decoder are worth receiving. Pure, for tests.
+  static bool DecoderOutputWanted(DecodingOption mode, const DecodeDemand &demand);
+  // Whether a packet should be sent to the decoder. Pure, for tests.
+  static bool PacketDecodeWanted(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
+  int FeedFramesDecoded() const;
+  // Scores the feed frame that goes with this main packet. Returns the
+  // motion score, or -1 when no new frame was due.
+  int AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet);
+  void BuildFeedZones(Zone::Dimensions size);
+  void UpdateFeedSettings();
   unsigned int AnalyseFrame( const Image &frame_image, Event::StringSet &zoneSet );
   unsigned int AnalyseFrame( const Image &frame_image, Event::StringSet &zoneSet, Image *analysis_image );
   // DetectBlack seems to be unused. Check it on zm_monitor.cpp for more info.

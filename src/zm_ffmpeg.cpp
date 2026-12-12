@@ -1139,6 +1139,22 @@ bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::st
   return true;
 }
 
+int64_t PacketCameraTimeUs(const AVPacket *packet) {
+#if LIBAVCODEC_VERSION_CHECK(58, 66, 100, 66, 100)
+  if (!packet)
+    return 0;
+  for (int i = 0; i < packet->side_data_elems; i++) {
+    const AVPacketSideData &side_data = packet->side_data[i];
+    if (side_data.type == AV_PKT_DATA_PRFT and side_data.size >= sizeof(AVProducerReferenceTime)) {
+      AVProducerReferenceTime prft;
+      memcpy(&prft, side_data.data, sizeof(prft));
+      return prft.wallclock > 0 ? prft.wallclock : 0;
+    }
+  }
+#endif
+  return 0;
+}
+
 bool is_video_stream(const AVStream * stream) {
   if (stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
     return true;

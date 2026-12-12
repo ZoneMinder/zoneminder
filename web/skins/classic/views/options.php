@@ -77,18 +77,18 @@ $forceCssEntry = (isset($rawFileConfig['ZM_FORCE_CSS_DEFAULT']) || defined('ZM_F
   : null;
 
 $skinCssMap = array();
-foreach (glob('skins/*', GLOB_ONLYDIR) as $skinDir) {
+foreach (glob('skins/*', GLOB_ONLYDIR) ?: array() as $skinDir) {
   $skinName = basename($skinDir);
-  $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR));
+  $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR) ?: array());
 }
 
 if ($forceSkinEntry !== null && isset($skinCssMap[$forceSkinEntry['Value']])) {
   $selectedSkin = $forceSkinEntry['Value'];
 } else {
   $selectedSkin = $skin;
-  if (isset($_REQUEST['skin']) && isset($skinCssMap[$_REQUEST['skin']])) {
+  if (isset($_REQUEST['skin']) && is_string($_REQUEST['skin']) && isset($skinCssMap[$_REQUEST['skin']])) {
     $selectedSkin = $_REQUEST['skin'];
-  } else if (isset($_COOKIE['zmSkin']) && isset($skinCssMap[$_COOKIE['zmSkin']])) {
+  } else if (isset($_COOKIE['zmSkin']) && is_string($_COOKIE['zmSkin']) && isset($skinCssMap[$_COOKIE['zmSkin']])) {
     $selectedSkin = $_COOKIE['zmSkin'];
   }
 }
@@ -125,9 +125,9 @@ if ($forceCssEntry !== null) {
 } else {
   $activeCssList = isset($skinCssMap[$selectedSkin]) ? $skinCssMap[$selectedSkin] : array();
   $selectedCss = $css;
-  if (isset($_REQUEST['css']) && in_array($_REQUEST['css'], $activeCssList, true)) {
+  if (isset($_REQUEST['css']) && is_string($_REQUEST['css']) && in_array($_REQUEST['css'], $activeCssList, true)) {
     $selectedCss = $_REQUEST['css'];
-  } else if (isset($_COOKIE['zmCSS']) && in_array($_COOKIE['zmCSS'], $activeCssList, true)) {
+  } else if (isset($_COOKIE['zmCSS']) && is_string($_COOKIE['zmCSS']) && in_array($_COOKIE['zmCSS'], $activeCssList, true)) {
     $selectedCss = $_COOKIE['zmCSS'];
   }
 ?>
@@ -238,9 +238,9 @@ if ($forceCssEntry !== null) {
 
   if ($tab == 'web') {
     $skinCssMap = array();
-    foreach (glob('skins/*', GLOB_ONLYDIR) as $skinDir) {
+    foreach (glob('skins/*', GLOB_ONLYDIR) ?: array() as $skinDir) {
       $skinName = basename($skinDir);
-      $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR));
+      $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR) ?: array());
     }
 
     if (defined('ZM_FORCE_SKIN_DEFAULT')) {

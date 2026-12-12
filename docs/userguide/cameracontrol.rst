@@ -37,6 +37,27 @@ Having a basic understanding of how camera control works in ZoneMinder will go a
 * If you ever look at any of the control protocol files, you will notice it has functions like ``moveRelUp`` or ``moveConLeft`` etc. -> these are the functions that eventually get invoked to move the camera around and it is expected that contributors who implement missing camera profiles fill in these functions with the appropriate camera specific commands. This way, the core ZoneMinder code does not need to worry about camera specific commands. All it needs to know is the features of a camera and accordinfly invoke abstract commands in the protocol perl file and it is the responsibility of the perl file for that camera to implement the specifics. So, if you are facing problems with PTZ not working, these protocol files are what you should be debugging.
 
 
+Zones for Track Motion
+^^^^^^^^^^^^^^^^^^^^^^
+
+Track Motion turns the camera towards one point per alarmed frame, which the zones decide:
+
+* The point comes from the alarmed Active zone with the highest score, or from an Inclusive zone that scores higher still. Exclusive and Preclusive zones never give it, and an alarmed Preclusive zone stops the frame from alarming at all, so the camera does not move.
+* Use the Blobs check method on the zone you track with. The point is then the centre of the largest blob, which follows the subject (or its weighted centre with ``ZM_WEIGHTED_ALARM_CENTRES``). With Alarmed Pixels or Filtered Pixels it is the centre of a box round every alarmed pixel in the zone, so changes spread over the picture put it near the middle, where the camera does not move.
+* Draw the tracking zone round where subjects go and leave out things that move by themselves, such as trees, a road or the sky, or the camera follows them. A Preclusive zone over them stops them too, but while they move it stops every alarm, so the camera does not track then either.
+* The point is the middle of the blob, not of the subject's head, so a camera mounted high is drawn downwards. A low Max Tilt Step, a Min Tilt Range or a Tilt Step of 0 holds it.
+
+ONVIF cameras
+^^^^^^^^^^^^^
+
+The ``ONVIF`` control module (Control Types ``ONVIF Camera`` and ``ONVIF``) moves the camera with ONVIF ContinuousMove (the arrows), RelativeMove (``moveRel<Direction>``: Track Motion and clicks on the image) and AbsoluteMove (``moveMap``).
+
+* For Track Motion set :guilabel:`Can Move Relative` and leave :guilabel:`Can Move Mapped` off. ``moveMap`` sends the clicked point as an absolute position across the camera's whole range of movement, not a move that centres it, so with it set Track Motion sends the camera to fixed positions.
+* Set Min and Max Pan Step and Tilt Step: they are percent of the camera's position range (-100 to 100), so a step of 10 moves a twentieth of the way from one end to the other. A step of 0 leaves that axis where it is; Min and Max Tilt Step 0 tracks by panning only.
+* Min and Max Pan Range and Tilt Range, when set, keep relative moves and the Up and Down arrows within that part of the range, in the same percent with -100 fully left or down. A Min equal to the Max, such as 0 and 0, is not a limit. They need a camera that reports its position (GetStatus).
+* ONVIF defines which way continuous and relative moves go (positive is right and up) but not which way a camera counts its position, and some cameras count it the other way round. The module finds out from the first arrow press, or from a short movement before the first relative move, and turns relative moves and the range limits round to match; it logs this once at Info. A camera that does not report its position, or whose reported position does not change when it moves either way, is taken to follow the spec. Nothing needs to be set for it. The camera's own image flip or reverse setting changes all of these together, and ZoneMinder's Orientation is handled by ``zmtrack.pl``.
+* The module reads the Control Type when ``zmcontrol.pl`` starts, and ``zmtrack.pl`` reads it when it starts: restart them after changing it.
+
 Control Capabilities
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -64,7 +85,7 @@ Can Move
 Can Move Diagonally
   The camera can move diagonally. Some devices can move only vertically or horizontally at a time.
 Can Move Mapped
-  The camera is able internally map a point on an image to a precise degree of motion to centre that point in the image.
+  The camera is able internally map a point on an image to a precise degree of motion to centre that point in the image. Clicking on the image and Track Motion then use ``moveMap``. Leave it off for the ONVIF control: see `ONVIF cameras`_.
 Can Move Absolute
   The camera can move to an absolute location.
 Can Move Relative
@@ -77,9 +98,9 @@ Pan Tab
 Can Pan
   The camera can pan, or move horizontally.
 Min/Max Pan Range
-  If the camera supports absolute motion this is the minimum and maximum pan co-ordinates that may be specified, e.g. -100 to 100.
-Min/Man Pan Step
-  If the camera supports relative motion, this is the minimum and maximum amount of movement that can be specified.
+  If the camera supports absolute motion this is the minimum and maximum pan co-ordinates that may be specified, e.g. -100 to 100. The ONVIF control uses them as limits for relative moves: see `ONVIF cameras`_.
+Min/Max Pan Step
+  If the camera supports relative motion, this is the minimum and maximum amount of movement that can be specified. Track Motion and clicks on the image send a step between the two, larger the further from the centre of the image.
 Has Pan Speed
   The camera supports specification of pan speeds.
 Min/Max Pan Speed

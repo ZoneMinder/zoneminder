@@ -71,6 +71,7 @@ VideoStore::VideoStore(
   packets_written(0),
   frame_count(0),
   packet_write_failures(0),
+  write_packet_failed_(false),
   video_encoded(false),
   video_passthrough_fallback(false),
   hw_device_ctx(nullptr),
@@ -1685,7 +1686,34 @@ int VideoStore::writeAudioFramePacket(const std::shared_ptr<ZMPacket> zm_packet)
   return 0;
 }  // end int VideoStore::writeAudioFramePacket(AVPacket *ipkt)
 
+VideoStoreFinalizeAction videostore_finalize_action(bool write_packet_failed, unsigned int packets_written) {
+  if (write_packet_failed) return VideoStoreFinalizeAction::kSkipWriteFailed;
+  if (packets_written == 0) return VideoStoreFinalizeAction::kSkipNoPackets;
+  return VideoStoreFinalizeAction::kWriteTrailer;
+}
+
+bool write_error_is_fatal(int averror) {
+  // A full or failing output leaves the muxer unusable, and feeding it another
+  // packet can trip ffmpeg's internal abort(); only these justify dropping the
+  // rest of the event. Any other error (most often a packet the muxer rejects
+  // for its own reasons, such as its timestamps) is handled without corrupting
+  // the muxer, so the event keeps writing.
+  return averror == AVERROR(EIO)
+      || averror == AVERROR(ENOSPC)
+      || averror == AVERROR(ENOMEM)
+      || averror == AVERROR(EFBIG)     // output hit a file-size limit
+      || averror == AVERROR(EDQUOT);   // filesystem quota exhausted
+}
+
 int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
+  if (write_packet_failed_) {
+    // A prior write hit an unrecoverable output error, so the muxer is unusable;
+    // another av_interleaved_write_frame could trigger ffmpeg's internal
+    // abort(). Still count the packet as dropped so finalize()'s summary covers
+    // the whole tail of the event, not just the first failure.
+    packet_write_failures++;
+    return AVERROR(EINVAL);
+  }
   pkt->pos = -1;
   pkt->stream_index = stream->index;
   ZM_DUMP_PACKET(pkt, "packet in write_packet");
@@ -1753,12 +1781,31 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
 
   int ret = av_interleaved_write_frame(oc, pkt);
   if (ret != 0) {
-    if (packet_write_failures == 0) {
-      Error("Error writing packet: %s", av_make_error_string(ret).c_str());
-    }
     packet_write_failures++;
+    // A latched error on the output context means the output itself is gone,
+    // whatever errno the muxer surfaced, so treat that as fatal as well as the
+    // known-fatal error codes.
+    bool output_unusable = write_error_is_fatal(ret) || (oc && oc->pb && oc->pb->error < 0);
+    if (output_unusable) {
+      // The output is unusable (a full or failing disk): feeding the muxer
+      // another packet could trip ffmpeg's internal abort(), so stop writing
+      // and let finalize() skip the trailer.
+      write_packet_failed_ = true;
+      Error("Error writing packet to %s: %s. The output looks unusable, so the "
+            "remaining packets of this event are dropped rather than risk a muxer abort.",
+            filename.c_str(), av_make_error_string(ret).c_str());
+    } else {
+      // The muxer rejected this one packet on its own merits (its timestamps,
+      // say) but stays usable, so drop just this packet and keep writing the
+      // event. Logged so that, if an abort ever does follow, the error that
+      // preceded it is on record.
+      WarningEvery(Seconds(1), stream->index,
+            "Dropping a packet the muxer rejected for %s: %s. Continuing the event.",
+            filename.c_str(), av_make_error_string(ret).c_str());
+    }
   } else {
     Debug(4, "Success writing packet");
+    packets_written++;
   }
 
   // HLS fragment tracking: with movflags=frag_keyframe, the muxer flushes the
@@ -1814,17 +1861,53 @@ void VideoStore::finalize() {
     }
   }
 
-  flush_codecs();
+  int rc = 0;
 
-  Debug(4, "Flushing interleaved queues");
-  av_interleaved_write_frame(oc, nullptr);
+  // flush_codecs() drains frames still held inside the encoder and writes the
+  // resulting packets through write_packet(). A hardware encoder (e.g. AV1 on a
+  // NetInt Quadra) can hold every frame of a short event until it is flushed, so
+  // the flush is what produces those packets and it must run before we decide on
+  // the trailer — deciding on packets_written first would discard them as a
+  // header-only file. Skip the flush only when a write has already failed and
+  // the muxer may be inconsistent. flush_codecs() itself writes through
+  // write_packet(), so it can set write_packet_failed_ and will bump
+  // packets_written; the trailer decision below reads those post-flush values.
+  if (!write_packet_failed_) {
+    flush_codecs();
+  }
 
-  Debug(1, "Writing trailer");
-  int rc = av_write_trailer(oc);
-  if (rc < 0) {
-    Error("Error writing trailer %s", av_err2str(rc));
-  } else {
-    Debug(3, "Success Writing trailer");
+  switch (videostore_finalize_action(write_packet_failed_, packets_written)) {
+    case VideoStoreFinalizeAction::kSkipWriteFailed:
+      Warning("Skipping interleaved flush and trailer for %s: a packet write failed, "
+              "so the muxer may be inconsistent and fragments after the failure are lost",
+              filename.c_str());
+      break;
+    case VideoStoreFinalizeAction::kSkipNoPackets:
+      Warning("Skipping interleaved flush and trailer for %s: no packets ever reached the muxer",
+              filename.c_str());
+      break;
+    case VideoStoreFinalizeAction::kWriteTrailer: {
+      Debug(4, "Flushing interleaved queues");
+      // This flush can be the first write to fail: packets accepted earlier may
+      // still be queued and only now reach a full or failing disk. Writing the
+      // trailer over that failure is the abort this guard exists to prevent, so
+      // check the result (and the output context) and skip the trailer on error.
+      int flush_rc = av_interleaved_write_frame(oc, nullptr);
+      if (flush_rc < 0 || (oc->pb && oc->pb->error < 0)) {
+        Error("Final interleaved flush failed for %s: %s. Skipping the trailer to "
+              "avoid a muxer abort.", filename.c_str(), av_make_error_string(flush_rc).c_str());
+        break;
+      }
+
+      Debug(1, "Writing trailer");
+      rc = av_write_trailer(oc);
+      if (rc < 0) {
+        Error("Error writing trailer %s", av_err2str(rc));
+      } else {
+        Debug(3, "Success Writing trailer");
+      }
+      break;
+    }
   }
 
   // After av_write_trailer, the file contains init+fragments_1..N + mfra trailer.

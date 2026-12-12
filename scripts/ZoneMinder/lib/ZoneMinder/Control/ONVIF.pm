@@ -37,6 +37,17 @@
 #                     Full:    https://admin:secret@192.168.1.100:8080/onvif/PTZ
 #   AutoStopTimeout : duration in microseconds (1000000 = 1 s)
 #
+# Control Type (Controls row):
+#   Min/Max Pan Step, Min/Max Tilt Step : size of a relative move
+#                     (moveRel<Dir>), percent of the position range; the
+#                     Watch view and zmtrack.pl pick a step between the two,
+#                     and a step of 0 leaves that axis still
+#   Min/Max Pan Range, Min/Max Tilt Range : keep relative moves and the
+#                     Up/Down arrows inside that part of the travel, percent
+#                     (-100 fully left/down); read when zmcontrol starts;
+#                     needs GetStatus on the camera; empty, or Min equal to
+#                     Max (the 0 and 0 of the shipped rows), is not set
+#
 package ZoneMinder::Control::ONVIF;
 
 use 5.006;
@@ -728,7 +739,7 @@ sub set_config {
 #  PTZ — ContinuousMove / Stop
 # =========================================================================
 
-sub _continuous_move {
+sub _send_velocity {
   my ($self, $pan_x, $pan_y, $zoom_x) = @_;
 
   my $velocity = '';
@@ -751,8 +762,63 @@ sub _continuous_move {
 
   $self->sendCmd($$self{onvif_path}, $body,
     'http://www.onvif.org/ver20/ptz/wsdl/ContinuousMove');
+}
 
+sub _send_stop {
+  my ($self, $pan_tilt, $zoom) = @_;
+  my $body = '
+<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Stop xmlns="http://www.onvif.org/ver20/ptz/wsdl">
+    <ProfileToken>' . $$self{profileToken} . '</ProfileToken>
+    <PanTilt>' . ($pan_tilt ? 'true' : 'false') . '</PanTilt>
+    <Zoom>'   . ($zoom ? 'true'  : 'false') . '</Zoom>
+  </Stop>
+</s:Body>';
+
+  $self->sendCmd($$self{onvif_path}, $body,
+    'http://www.onvif.org/ver20/ptz/wsdl/Stop');
+}
+
+sub _continuous_move {
+  my ($self, $pan_x, $pan_y, $zoom_x) = @_;
   my $is_zoom = (defined $zoom_x && !defined $pan_x);
+
+  if (!$is_zoom) {
+    # A continuous move cannot be told where to stop, so toward a Min/Max Tilt
+    # Range that is set, Up and Down become a relative move that ends at the
+    # limit (a Stop still ends it early) and the diagonals only pan.  Until
+    # the tilt direction is known the arrow moves as usual and teaches it.
+    if ($pan_y) {
+      my ($min, $max) = $self->_ranges('Tilt');
+      my $edge = $pan_y < 0 ? $min : $max;
+      if (defined $edge and $$self{sense}{Tilt}) {
+        my (undef, $py) = $self->_oriented();
+        if (defined $py and !$pan_x) {
+          my $room = $edge - $py;
+          if ($pan_y * $room > 0) {
+            # A generic translation is -1..1; a limit further away than that
+            # takes another press.
+            $room = $room > 1 ? 1 : $room < -1 ? -1 : $room;
+            $self->_sendRelative(0, $room);
+          } else {
+            Debug('Tilt at its range limit: nothing to move');
+          }
+          $self->_auto_stop(0);
+          return;
+        }
+        Warning('Could not read the camera position, so it is not tilted toward the Tilt Range limit')
+          if !defined $py;
+        $pan_y = 0;
+        if (!$pan_x) {
+          $self->_auto_stop(0);
+          return;
+        }
+      }
+    }
+    $self->_senseStart($pan_x, $pan_y);
+  }
+
+  $self->_send_velocity($pan_x, $pan_y, $zoom_x);
   $self->_auto_stop($is_zoom);
 }
 
@@ -764,17 +830,9 @@ sub _auto_stop {
   Debug("Auto stop after ${timeout} us");
   usleep($timeout);
 
-  my $body = '
-<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-  <Stop xmlns="http://www.onvif.org/ver20/ptz/wsdl">
-    <ProfileToken>' . $$self{profileToken} . '</ProfileToken>
-    <PanTilt>' . ($is_zoom ? 'false' : 'true') . '</PanTilt>
-    <Zoom>'   . ($is_zoom ? 'true'  : 'false') . '</Zoom>
-  </Stop>
-</s:Body>';
-
-  $self->sendCmd($$self{onvif_path}, $body,
-    'http://www.onvif.org/ver20/ptz/wsdl/Stop');
+  $self->_send_stop(!$is_zoom, $is_zoom);
+  return if $is_zoom;
+  $self->_senseFinish();
 }
 
 # --- Directional continuous moves ----------------------------------------
@@ -798,18 +856,8 @@ sub zoomConWide { Debug('Zoom Wide'); $_[0]->_continuous_move(undef, undef, -0.4
 sub moveStop {
   my $self = shift;
   Debug('Move Stop');
-
-  my $body = '
-<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-  <Stop xmlns="http://www.onvif.org/ver20/ptz/wsdl">
-    <ProfileToken>' . $$self{profileToken} . '</ProfileToken>
-    <PanTilt>true</PanTilt>
-    <Zoom>true</Zoom>
-  </Stop>
-</s:Body>';
-
-  $self->sendCmd($$self{onvif_path}, $body,
-    'http://www.onvif.org/ver20/ptz/wsdl/Stop');
+  $self->_send_stop(1, 1);
+  $self->_senseFinish();
 }
 
 sub zoomStop {
@@ -883,6 +931,297 @@ sub moveRel {
 }
 
 # =========================================================================
+#  Position and direction
+# =========================================================================
+
+# The camera's pan/tilt position (x, y) from GetStatus as the camera reports
+# it, or () if it cannot be read.
+sub _position {
+  my $self = shift;
+  my $body = '
+<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <GetStatus xmlns="http://www.onvif.org/ver20/ptz/wsdl">
+    <ProfileToken>' . $$self{profileToken} . '</ProfileToken>
+  </GetStatus>
+</s:Body>';
+  my $res = $self->sendCmd($$self{onvif_path}, $body,
+    'http://www.onvif.org/ver20/ptz/wsdl/GetStatus');
+  return () if !ref($res);
+  my $content = $res->decoded_content() // '';
+  my ($attrs) = $content =~ m{<(?:\w+:)?Position>.*?<(?:\w+:)?PanTilt\b([^>]*)>}s;
+  return () if !defined $attrs;
+  my ($x) = $attrs =~ /\bx="(-?[\d.]+(?:[eE][-+]?\d+)?)"/;
+  my ($y) = $attrs =~ /\by="(-?[\d.]+(?:[eE][-+]?\d+)?)"/;
+  return () if !defined($x) or !defined($y);
+  my ($status) = $content =~ m{<(?:\w+:)?MoveStatus>.*?<(?:\w+:)?PanTilt>\s*(\w+)}s;
+  return ($x, $y, defined($status) ? ($status =~ /^MOVING$/i ? 1 : 0) : undef);
+}
+
+# Which way the camera counts its position, per axis.  ONVIF fixes the
+# direction of ContinuousMove (positive is right/up) and of the generic
+# translation space, but not of the generic position space, and cameras
+# differ: a Tapo C520WS (hardware 2.0, firmware 1.2.3 Build 251114, EFlip and
+# Reverse off) reports tilt 1 fully down and tilts up on a negative
+# RelativeMove, while its ContinuousMove follows the spec.  So the direction is
+# taken from the arrows: the first continuous move of an axis that changes the
+# reported position tells whether the position grows the same way (1) or the
+# other way (-1).  Relative moves and range limits use it from then on; the
+# spec says a generic translation is a difference of two generic positions, so
+# both run the same way.  Until it is known, a relative move first nudges the
+# camera with a short continuous move to find out.  The nudge waits for the
+# camera to keep still before and after; an arrow does not wait, so it reads
+# the position once each side and teaches nothing if the camera reports
+# MOVING as it starts.  A camera without GetStatus, or whose position does
+# not change on a nudge either way, is taken at the spec's word.  The
+# camera's own Reverse and E-Flip turn every space round together, so they
+# need nothing here.
+use constant SENSE_NUDGE => 250000;     # microseconds of the finding nudge
+use constant SENSE_POLL => 200000;      # microseconds between position reads
+use constant SENSE_STILL_MAX => 15;     # reads waiting for the camera to keep still
+
+my @AXES = ('Pan', 'Tilt');
+
+# The position once the camera is still: not MOVING (when it reports that) and
+# the same on two reads in a row.  () if it cannot be read or does not settle
+# within SENSE_STILL_MAX reads.
+sub _still {
+  my $self = shift;
+  my @last;
+  for (my $read = 0; $read < SENSE_STILL_MAX; $read++) {
+    usleep(SENSE_POLL) if $read;
+    my @now = $self->_position();
+    return () if !@now;
+    next if $now[2];
+    return @now if @last and $now[0] == $last[0] and $now[1] == $last[1];
+    @last = @now;
+  }
+  Debug('The camera did not keep still, so its direction was not learned this time');
+  return ();
+}
+
+# Starts watching a continuous move at velocity ($vx, $vy) for an axis whose
+# direction is not known yet.  $wait: wait for the camera to keep still (the
+# nudge) rather than take one reading (an arrow, which must not stall).
+sub _senseStart {
+  my ($self, $vx, $vy, $wait) = @_;
+  my @v = ($vx // 0, $vy // 0);
+  # A sample still open from an arrow whose release has not come (no Auto Stop
+  # Timeout) would take this move for that one's.
+  delete $$self{sense_sample};
+  return if $$self{no_position};
+  return if !grep { $v[$_] and !$$self{sense}{$AXES[$_]} } 0 .. 1;
+  # A camera still on its way somewhere (a preset, the last move) would have
+  # that movement taken for this one's, and the direction learned backwards.
+  my @from = $self->_position();
+  if (!@from) {
+    $$self{no_position} = 1;
+    Debug('No position from GetStatus; relative moves follow the ONVIF spec');
+    return;
+  }
+  if ($wait) {
+    @from = $self->_still() or return;
+  } elsif ($from[2]) {
+    Debug('The camera is moving, so this arrow does not teach its direction');
+    return;
+  }
+  $$self{sense_sample} = { from => \@from, v => \@v, wait => $wait };
+}
+
+# After the stop: learns the direction of each watched axis that moved.
+sub _senseFinish {
+  my $self = shift;
+  my $sample = delete $$self{sense_sample} or return;
+  my @todo = grep { $sample->{v}[$_] and !$$self{sense}{$AXES[$_]} } 0 .. 1;
+  return if !@todo;
+  # After a nudge, where it stopped, not a reading taken on the way.  After an
+  # arrow one reading: a camera still slowing down has moved the right way.
+  my @now = $sample->{wait} ? $self->_still() : $self->_position();
+  return if !@now;
+  for (@todo) {
+    my $moved = $now[$_] - $sample->{from}[$_];
+    if (!$moved) {
+      $self->_senseStuck($_, $sample->{v}[$_]) if $sample->{wait};
+      next;
+    }
+    # Across the end of an endless pan the position jumps the other way.
+    next if abs($moved) >= 1;
+    my $sense = (($moved > 0) == ($sample->{v}[$_] > 0)) ? 1 : -1;
+    $$self{sense}{$AXES[$_]} = $sense;
+    if ($sense < 0) {
+      Info("The camera counts its $AXES[$_] position the other way round from its"
+        .' continuous moves; relative moves and ranges are turned round to match');
+    } else {
+      Debug("$AXES[$_] position runs the same way as continuous moves");
+    }
+  }
+}
+
+# A nudge of axis $i at velocity $v left the reported position as it was.  At
+# the end of its travel that way the camera cannot move, so that alone proves
+# nothing; once nudges both ways have shown nothing, the camera does not report
+# where it points, and the axis takes the spec direction.
+sub _senseStuck {
+  my ($self, $i, $v) = @_;
+  my $axis = $AXES[$i];
+  $$self{sense_stuck}{$axis}{$v > 0 ? 1 : -1} = 1;
+  return if keys(%{$$self{sense_stuck}{$axis}}) < 2;
+  $$self{sense}{$axis} = 1;
+  Info("The camera's $axis position does not change when it moves; relative moves"
+    .' on that axis follow the ONVIF spec');
+}
+
+# Learns the direction of the axes in ($vx, $vy) that are still unknown with a
+# short continuous move that way.  No nudge if the position cannot be read or
+# the camera does not keep still.
+sub _senseNudge {
+  my ($self, $vx, $vy) = @_;
+  $self->_senseStart($vx, $vy, 1);
+  return if !$$self{sense_sample};
+  Debug('Nudging the camera to learn which way it counts its position');
+  $self->_send_velocity($vx, $vy, undef);
+  usleep(SENSE_NUDGE);
+  $self->_send_stop(1, 0);
+  $self->_senseFinish();
+}
+
+# =========================================================================
+#  Relative moves by direction
+# =========================================================================
+
+# moveRel<Dir>, sent by the Watch view on a control with Can Move Relative and
+# by zmtrack.pl (Track Motion) on one without Can Move Map.  The pan and tilt
+# steps are percent of the position range (-100 to 100), so a step of 10 moves
+# a twentieth of the way across.  Without a step the camera moves by 10; a
+# step of 0 leaves that axis where it is.  The speed options are not sent.
+# Min/Max Pan Range and Min/Max Tilt Range: see the top of this file.
+use constant REL_DEFAULT_STEP => 10;
+
+sub _relStep {
+  my ($self, $params, $name) = @_;
+  my $step = $self->getParam($params, $name, REL_DEFAULT_STEP);
+  $step = REL_DEFAULT_STEP if !defined($step) or $step !~ /^\d+(?:\.\d+)?$/;
+  $step = 100 if $step > 100;
+  return $step / 100;
+}
+
+# Min/Max <axis> Range as (min, max) in -1..1, each undef when not set.  A Min
+# above the Max is a mistake, so neither is used (and a warning logged once).
+# Min equal to Max is no range: the shipped ONVIF Camera and Reolink rows
+# hold 0 and 0 there.
+sub _ranges {
+  my ($self, $axis) = @_;
+  my ($min, $max) = map {
+    my $v = $self->{$_.$axis.'Range'};
+    (defined($v) and $v =~ /^\s*-?\d+(?:\.\d+)?\s*$/) ? $v/100 : undef;
+  } qw(Min Max);
+  return (undef, undef) if defined($min) and defined($max) and $min == $max;
+  if (defined($min) and defined($max) and $min > $max) {
+    Warning("Min $axis Range is above Max $axis Range, so neither is used") if !$$self{range_warned}{$axis}++;
+    return (undef, undef);
+  }
+  return ($min, $max);
+}
+
+# The limits of one axis as (min, max) in -1..1, or () when neither is set.
+sub _relLimits {
+  my ($self, $axis) = @_;
+  my ($min, $max) = $self->_ranges($axis);
+  return () if !defined($min) and !defined($max);
+  return ($min // -1, $max // 1);
+}
+
+# The position with right and up positive, axes of unknown direction undef;
+# () if it cannot be read.
+sub _oriented {
+  my $self = shift;
+  my @raw = $self->_position();
+  return () if !@raw;
+  return map { $$self{sense}{$AXES[$_]} ? $raw[$_] * $$self{sense}{$AXES[$_]} : undef } 0 .. 1;
+}
+
+# Cuts a move of $delta from $pos short at the limits; never moves further out.
+sub _relClamp {
+  my ($pos, $delta, $min, $max) = @_;
+  my $target = $pos + $delta;
+  $target = $max if $delta > 0 and $target > $max;
+  $target = $min if $delta < 0 and $target < $min;
+  my $clamped = $target - $pos;
+  return 0 if ($delta > 0 and $clamped <= 0) or ($delta < 0 and $clamped >= 0);
+  return $clamped;
+}
+
+sub _relMove {
+  my ($self, $params, $pan, $tilt) = @_;   # -1, 0 or 1: left/down, none, right/up
+  my @d = (
+    $pan  ? $pan  * $self->_relStep($params, 'panstep')  : 0,
+    $tilt ? $tilt * $self->_relStep($params, 'tiltstep') : 0,
+  );
+  my @unknown = grep { $d[$_] and !$$self{sense}{$AXES[$_]} } 0 .. 1;
+  if (@unknown and !$$self{no_position}) {
+    $self->_senseNudge(map { $d[$_] && !$$self{sense}{$AXES[$_]} ? ($d[$_] > 0 ? 0.5 : -0.5) : 0 } 0 .. 1);
+    for (@unknown) {
+      next if $$self{sense}{$AXES[$_]} or $$self{no_position};
+      # Already at the end of its travel that way, too small a nudge to see, or
+      # the camera did not keep still long enough to try.
+      Debug("$AXES[$_] direction still unknown after the nudge; not moved");
+      $d[$_] = 0;
+    }
+  }
+
+  my @limits = map { $d[$_] ? [$self->_relLimits($AXES[$_])] : [] } 0 .. 1;
+  if (grep { @$_ } @limits) {
+    my @pos = $$self{no_position} ? () : $self->_oriented();
+    for (0 .. 1) {
+      next if !@{$limits[$_]};
+      if (!defined $pos[$_]) {
+        Warning("Could not read the camera position, so $AXES[$_] is not moved toward its range limit");
+        $d[$_] = 0;
+      } else {
+        $d[$_] = _relClamp($pos[$_], $d[$_], @{$limits[$_]});
+      }
+    }
+  }
+
+  if (!$d[0] and !$d[1]) {
+    Debug('Relative move: nothing to move');
+    return;
+  }
+  $self->_sendRelative(@d);
+}
+
+# Sends a RelativeMove by ($dx, $dy), right and up positive, in the camera's
+# own direction (see above).
+sub _sendRelative {
+  my ($self, $dx, $dy) = @_;
+  my $x = $dx ? sprintf('%.4f', $dx * ($$self{sense}{Pan} // 1)) : 0;
+  my $y = $dy ? sprintf('%.4f', $dy * ($$self{sense}{Tilt} // 1)) : 0;
+  Debug("RelativeMove by $x, $y");
+
+  # No space attribute: the default, the generic translation space, is -1..1.
+  my $body = '
+<s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <RelativeMove xmlns="http://www.onvif.org/ver20/ptz/wsdl">
+    <ProfileToken>' . $$self{profileToken} . '</ProfileToken>
+    <Translation>
+      <PanTilt x="' . $x . '" y="' . $y . '" xmlns="http://www.onvif.org/ver10/schema"/>
+    </Translation>
+  </RelativeMove>
+</s:Body>';
+
+  $self->sendCmd($$self{onvif_path}, $body,
+    'http://www.onvif.org/ver20/ptz/wsdl/RelativeMove');
+}
+
+sub moveRelUp        { Debug('Move Rel Up');         $_[0]->_relMove($_[1],  0,  1) }
+sub moveRelDown      { Debug('Move Rel Down');       $_[0]->_relMove($_[1],  0, -1) }
+sub moveRelLeft      { Debug('Move Rel Left');       $_[0]->_relMove($_[1], -1,  0) }
+sub moveRelRight     { Debug('Move Rel Right');      $_[0]->_relMove($_[1],  1,  0) }
+sub moveRelUpLeft    { Debug('Move Rel Up-Left');    $_[0]->_relMove($_[1], -1,  1) }
+sub moveRelUpRight   { Debug('Move Rel Up-Right');   $_[0]->_relMove($_[1],  1,  1) }
+sub moveRelDownLeft  { Debug('Move Rel Down-Left');  $_[0]->_relMove($_[1], -1, -1) }
+sub moveRelDownRight { Debug('Move Rel Down-Right'); $_[0]->_relMove($_[1],  1, -1) }
+
+# =========================================================================
 #  Presets
 # =========================================================================
 
@@ -908,6 +1247,7 @@ sub presetGoto {
   my $self   = shift;
   my $params = shift;
   my $preset = $self->getParam($params, 'preset');
+  delete $$self{sense_sample};   # not the movement of an arrow still held
   Debug("Goto Preset $preset");
 
   my $body = '
@@ -924,6 +1264,7 @@ sub presetGoto {
 
 sub presetHome {
   my $self = shift;
+  delete $$self{sense_sample};   # not the movement of an arrow still held
   Debug('Goto Home Position');
 
   my $body = '

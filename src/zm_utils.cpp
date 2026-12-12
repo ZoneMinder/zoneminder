@@ -126,6 +126,19 @@ bool pin_to_capture_cpu_set(pthread_t handle) {
   for (int c : cpus) if (c >= 0 && c < CPU_SETSIZE) CPU_SET(c, &cpuset);
   if (CPU_COUNT(&cpuset) == 0) return false;
 
+  // Intersect with the thread's current affinity so pinning never widens it past
+  // an administrator's restriction (taskset, systemd CPUAffinity=): keep the
+  // thread cache-local within the CPUs it is already allowed, rather than moving
+  // it onto CPUs reserved for other workloads.
+  cpu_set_t current;
+  CPU_ZERO(&current);
+  if (pthread_getaffinity_np(handle, sizeof(current), &current) == 0) {
+    CPU_AND(&cpuset, &cpuset, &current);
+  }
+  // With fewer than two usable CPUs left there is no shared set to exploit, so
+  // leave the thread where it already is rather than pin it to a single core.
+  if (CPU_COUNT(&cpuset) < 2) return false;
+
   const int rc = pthread_setaffinity_np(handle, sizeof(cpu_set_t), &cpuset);
   if (rc != 0) {
     Error("Error calling pthread_setaffinity_np: %d", rc);

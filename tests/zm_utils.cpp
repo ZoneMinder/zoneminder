@@ -18,6 +18,7 @@
 #include "zm_catch2.h"
 
 #include "zm_utils.h"
+#include <future>
 #include <sstream>
 
 TEST_CASE("Trim") {
@@ -760,22 +761,40 @@ TEST_CASE("PinToCaptureCpuSet pins a thread to the capture CPU's cache set") {
   REQUIRE(cpu == our_cpu);
   REQUIRE(cpu >= 0);  // sched_getcpu should succeed in the test environment
 
-  std::thread t([] { std::this_thread::sleep_for(std::chrono::milliseconds(20)); });
+  // Keep the worker blocked until we have pinned it and read its affinity back,
+  // so the inspection never races the thread's exit.
+  std::promise<void> release;
+  std::future<void> released = release.get_future();
+  std::thread t([&released] { released.wait(); });
+
   // The outcome depends on this machine's cache topology: where the capture
   // CPU's last-level cache is shared by more than one core it pins and returns
   // true; where that cache is private to the core (no shared cache to exploit)
   // it is a correct no-op returning false. Accept both, and check that a pin
   // that did happen is to a genuinely shared set that includes the capture CPU.
+  // Collect the results into locals and assert only after the thread is joined:
+  // a failing REQUIRE while t is joinable would unwind into std::terminate.
   const bool pinned = PinToCaptureCpuSet(t);
+  bool got_affinity = false, includes_capture_cpu = false;
+  int cpu_count = 0;
   if (pinned) {
     cpu_set_t cpuset;
     CPU_ZERO(&cpuset);
-    REQUIRE(pthread_getaffinity_np(t.native_handle(), sizeof(cpuset), &cpuset) == 0);
-    REQUIRE(CPU_ISSET(our_cpu, &cpuset));
-    REQUIRE(CPU_COUNT(&cpuset) > 1);
+    got_affinity = pthread_getaffinity_np(t.native_handle(), sizeof(cpuset), &cpuset) == 0;
+    if (got_affinity) {
+      includes_capture_cpu = CPU_ISSET(our_cpu, &cpuset);
+      cpu_count = CPU_COUNT(&cpuset);
+    }
   }
 
+  release.set_value();
   t.join();
+
+  if (pinned) {
+    REQUIRE(got_affinity);
+    REQUIRE(includes_capture_cpu);
+    REQUIRE(cpu_count > 1);
+  }
 }
 
 TEST_CASE("PinToCaptureCpuSet is a no-op when the capture CPU is unknown") {

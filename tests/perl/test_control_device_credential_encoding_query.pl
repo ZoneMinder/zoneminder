@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 #
-# Floureon, Wanscam and WanscamHW0025 append the monitor's ControlDevice
+# Floureon, Wanscam, WanscamHW0025 and IPCC7210W append the monitor's ControlDevice
 # ("user=admin&pwd=secret") to the camera's CGI query. The values went out as
 # typed, so a & + # % or space in the password cut or changed the query and the
 # camera saw the wrong credentials. They are encoded now.
@@ -38,6 +38,7 @@ use URI;
 use ZoneMinder::Control::Floureon;
 use ZoneMinder::Control::Wanscam;
 use ZoneMinder::Control::WanscamHW0025;
+use ZoneMinder::Control::IPCC7210W;
 
 my $failures = 0;
 sub check {
@@ -82,6 +83,7 @@ foreach my $case (
   ['ZoneMinder::Control::Floureon', 'decoder_control.cgi?command=0'],
   ['ZoneMinder::Control::Wanscam', 'decoder_control.cgi?command=0&'],
   ['ZoneMinder::Control::WanscamHW0025', 'decoder_control.cgi?command=0&'],
+  ['ZoneMinder::Control::IPCC7210W', 'decoder_control.cgi?command=0&onestep=1&'],
 ) {
   my ($class, $cmd) = @$case;
   my $name = $class; $name =~ s/.*:://;

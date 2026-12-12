@@ -3,22 +3,36 @@
 --
 
 --
--- Add CPUAffinity to Monitors: when set, the monitor's capture, decoder,
--- analysis and event threads are pinned to the set of CPUs sharing the capture
--- CPU's last-level cache, for cache locality on large/NUMA systems. Off by
--- default; it is of no benefit (and can cap throughput) on ordinary systems.
+-- Add AutoTag and AutoTagId to Filters: a filter action that adds the tag
+-- AutoTagId to every event the filter matches.
 --
 
-SELECT 'Checking for CPUAffinity in Monitors';
+SELECT 'Checking for AutoTag in Filters';
 SET @s = (SELECT IF(
   (SELECT COUNT(*)
   FROM INFORMATION_SCHEMA.COLUMNS
-  WHERE table_name = 'Monitors'
+  WHERE table_name = 'Filters'
   AND table_schema = DATABASE()
-  AND column_name = 'CPUAffinity'
+  AND column_name = 'AutoTag'
   ) > 0,
-"SELECT 'Column CPUAffinity already exists in Monitors'",
-"ALTER TABLE `Monitors` ADD COLUMN `CPUAffinity` BOOLEAN NOT NULL DEFAULT false AFTER `Go2RTCDisableBackChannel`"
+"SELECT 'Column AutoTag already exists in Filters'",
+"ALTER TABLE `Filters` ADD COLUMN `AutoTag` tinyint(3) unsigned NOT NULL default '0' AFTER `AutoCopyTo`"
+));
+
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SELECT 'Checking for AutoTagId in Filters';
+SET @s = (SELECT IF(
+  (SELECT COUNT(*)
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE table_name = 'Filters'
+  AND table_schema = DATABASE()
+  AND column_name = 'AutoTagId'
+  ) > 0,
+"SELECT 'Column AutoTagId already exists in Filters'",
+"ALTER TABLE `Filters` ADD COLUMN `AutoTagId` bigint(20) unsigned NOT NULL default 0 AFTER `AutoTag`"
 ));
 
 PREPARE stmt FROM @s;

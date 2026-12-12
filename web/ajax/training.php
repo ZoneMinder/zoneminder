@@ -77,7 +77,9 @@ function getClassLabels() {
     }
     if ($inNames) {
       if (preg_match('/^\s+(\d+):\s*(.+)$/', $line, $m)) {
-        $labels[intval($m[1])] = trim($m[2]);
+        // Labels are written double-quoted so YAML keeps `on`, `no`, `null` and `123` as strings.
+        // A file written before that has them bare.
+        $labels[intval($m[1])] = trim(trim($m[2]), '"\'');
       } else {
         break; // End of names block
       }
@@ -201,10 +203,14 @@ function writeDataYaml($labels) {
   $yaml .= "val: images/all\n";
   $yaml .= "names:\n";
   foreach ($labels as $i => $label) {
-    $yaml .= "  $i: $label\n";
+    $yaml .= "  $i: \"$label\"\n";
   }
-  file_put_contents($base.'/data.yaml', $yaml, LOCK_EX);
+  if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
+    ZM\Error('Training: failed to write '.$base.'/data.yaml');
+    return false;
+  }
   ZM\Debug('Training: wrote data.yaml with '.count($labels).' classes: '.implode(', ', $labels));
+  return true;
 }
 
 /**
@@ -329,6 +335,10 @@ switch ($action) {
       ajaxError('Event not found');
       break;
     }
+    if (!$Event->canView()) {
+      ajaxError('Insufficient permissions for event '.$eid);
+      break;
+    }
 
     $eventPath = $Event->Path();
     $objectsFile = $eventPath.'/objects.json';
@@ -398,18 +408,22 @@ switch ($action) {
       ajaxError('Invalid frame ID');
       break;
     }
-    $paths = getFramePaths($eid, $fid);
-    if (!file_exists($paths['lbl'])) {
-      ajaxResponse(['annotations' => []]);
-      break;
-    }
-    $labels = getClassLabels();
     // Need image dimensions to convert YOLO normalized back to pixels
     $Event = ZM\Event::find_one(['Id' => $eid]);
     if (!$Event) {
       ajaxError('Event not found');
       break;
     }
+    if (!$Event->canView()) {
+      ajaxError('Insufficient permissions for event '.$eid);
+      break;
+    }
+    $paths = getFramePaths($eid, $fid);
+    if (!file_exists($paths['lbl'])) {
+      ajaxResponse(['annotations' => []]);
+      break;
+    }
+    $labels = getClassLabels();
     $imgW = $Event->Width();
     $imgH = $Event->Height();
     $anns = [];
@@ -557,10 +571,14 @@ switch ($action) {
       ajaxError('Event not found');
       break;
     }
+    if (!$Event->canView()) {
+      ajaxError('Insufficient permissions for event '.$eid);
+      break;
+    }
 
     if (!ensureTrainingDirs()) break;
 
-    $annotations = json_decode($_REQUEST['annotations'], true);
+    $annotations = is_string($_REQUEST['annotations'] ?? null) ? json_decode($_REQUEST['annotations'], true) : null;
     if (!is_array($annotations)) {
       ajaxError('Invalid annotations data');
       break;
@@ -576,7 +594,7 @@ switch ($action) {
 
     // Validate and sanitize annotation labels
     foreach ($annotations as $ann) {
-      if (!isset($ann['label']) || !preg_match('/^[\p{L}\p{M}0-9_-]+$/u', $ann['label'])) {
+      if (!isset($ann['label']) || !is_scalar($ann['label']) || !preg_match('/^[\p{L}\p{M}0-9_-]+$/u', $ann['label'])) {
         ajaxError('Invalid label: labels must contain only Unicode letters, numbers, hyphens, and underscores');
         break 2;
       }
@@ -624,22 +642,33 @@ switch ($action) {
     $labelLines = [];
     foreach ($annotations as $ann) {
       $classId = array_search($ann['label'], $labels);
-      $x1 = floatval($ann['x1']);
-      $y1 = floatval($ann['y1']);
-      $x2 = floatval($ann['x2']);
-      $y2 = floatval($ann['y2']);
+      // Order the corners and clip them to the image first, so a detector box that
+      // overhangs an edge keeps its visible part instead of a shifted centre
+      $ax = floatval($ann['x1']);
+      $ay = floatval($ann['y1']);
+      $bx = floatval($ann['x2']);
+      $by = floatval($ann['y2']);
+      $x1 = max(0.0, min($imgWidth, min($ax, $bx)));
+      $x2 = max(0.0, min($imgWidth, max($ax, $bx)));
+      $y1 = max(0.0, min($imgHeight, min($ay, $by)));
+      $y2 = max(0.0, min($imgHeight, max($ay, $by)));
       // Convert pixel coords [x1, y1, x2, y2] to YOLO normalized [cx, cy, w, h]
-      $cx = max(0.0, min(1.0, (($x1 + $x2) / 2) / $imgWidth));
-      $cy = max(0.0, min(1.0, (($y1 + $y2) / 2) / $imgHeight));
-      $w  = max(0.0, min(1.0, ($x2 - $x1) / $imgWidth));
-      $h  = max(0.0, min(1.0, ($y2 - $y1) / $imgHeight));
+      $cx = (($x1 + $x2) / 2) / $imgWidth;
+      $cy = (($y1 + $y2) / 2) / $imgHeight;
+      $w  = ($x2 - $x1) / $imgWidth;
+      $h  = ($y2 - $y1) / $imgHeight;
       $labelLines[] = sprintf('%d %.6f %.6f %.6f %.6f', $classId, $cx, $cy, $w, $h);
     }
-    file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX);
+    if (file_put_contents($paths['lbl'], empty($labelLines) ? '' : implode("\n", $labelLines)."\n", LOCK_EX) === false) {
+      ZM\Error('Training: failed to write '.$paths['lbl']);
+      ajaxError('Failed to write label file');
+      break;
+    }
 
     // Write data.yaml with the current label list (only if we have labels)
-    if (!empty($labels)) {
-      writeDataYaml($labels);
+    if (!empty($labels) && !writeDataYaml($labels)) {
+      ajaxError('Failed to write data.yaml');
+      break;
     }
 
     $savedType = empty($annotations) ? 'background' : count($annotations).' annotation(s)';
@@ -672,12 +701,18 @@ switch ($action) {
     $paths = getFramePaths($eid, $fid);
 
     $deleted = false;
-    if (file_exists($paths['img'])) { unlink($paths['img']); $deleted = true; }
-    if (file_exists($paths['lbl'])) { unlink($paths['lbl']); $deleted = true; }
+    $failed = false;
+    if (file_exists($paths['img'])) { if (unlink($paths['img'])) { $deleted = true; } else { $failed = true; } }
+    if (file_exists($paths['lbl'])) { if (unlink($paths['lbl'])) { $deleted = true; } else { $failed = true; } }
 
     if ($deleted) {
       rebuildDataYaml();
       ZM\Debug('Training: removed annotation for event '.$eid.' frame '.$fid);
+    }
+
+    if ($failed) {
+      ajaxError('Failed to delete training data files');
+      break;
     }
 
     ajaxResponse([
@@ -694,16 +729,23 @@ switch ($action) {
       break;
     }
     $deleted = 0;
+    $failed = 0;
     foreach (['images/all', 'labels/all'] as $sub) {
       $dir = $base.'/'.$sub;
       if (is_dir($dir)) {
         foreach (glob($dir.'/*') as $file) {
-          if (is_file($file)) { unlink($file); $deleted++; }
+          if (is_file($file)) { if (unlink($file)) { $deleted++; } else { $failed++; } }
         }
       }
     }
     $yamlFile = $base.'/data.yaml';
-    if (file_exists($yamlFile)) { unlink($yamlFile); $deleted++; }
+    if (file_exists($yamlFile)) { if (unlink($yamlFile)) { $deleted++; } else { $failed++; } }
+
+    if ($failed > 0) {
+      ZM\Warning('Training: failed to delete '.$failed.' training data files');
+      ajaxError('Failed to delete '.$failed.' training data files');
+      break;
+    }
 
     ZM\Warning('Training: deleted ALL training data ('.$deleted.' files)');
     ajaxResponse([
@@ -732,11 +774,17 @@ switch ($action) {
     $lblFile = $base.'/labels/all/'.$stem.'.txt';
 
     $deletedFiles = [];
+    $failed = false;
     ZM\Debug('Training: browse_delete stem='.$stem);
-    if (file_exists($imgFile)) { unlink($imgFile); $deletedFiles[] = 'images/all/'.$stem.'.jpg'; }
-    if (file_exists($lblFile)) { unlink($lblFile); $deletedFiles[] = 'labels/all/'.$stem.'.txt'; }
+    if (file_exists($imgFile)) { if (unlink($imgFile)) { $deletedFiles[] = 'images/all/'.$stem.'.jpg'; } else { $failed = true; } }
+    if (file_exists($lblFile)) { if (unlink($lblFile)) { $deletedFiles[] = 'labels/all/'.$stem.'.txt'; } else { $failed = true; } }
 
     rebuildDataYaml();
+
+    if ($failed) {
+      ajaxError('Failed to delete training data files');
+      break;
+    }
 
     ajaxResponse([
       'deleted' => $deletedFiles,
@@ -765,6 +813,10 @@ switch ($action) {
     $Event = ZM\Event::find_one(['Id' => $eid]);
     if (!$Event) {
       ajaxError('Event not found');
+      break;
+    }
+    if (!$Event->canView()) {
+      ajaxError('Insufficient permissions for event '.$eid);
       break;
     }
 
@@ -843,5 +895,5 @@ switch ($action) {
     break;
 
 }
-ajaxError('Unrecognised action '.$action.' or insufficient permissions for user '.$user->Username());
+ajaxError('Unrecognised action '.validHtmlStr($action).' or insufficient permissions for user '.validHtmlStr($user->Username()));
 ?>

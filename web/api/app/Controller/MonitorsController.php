@@ -31,24 +31,39 @@ class MonitorsController extends AppController {
   public function index() {
     $this->Monitor->recursive = 0;
 
-    if ($this->request->params['named']) {
-      $this->FilterComponent = $this->Components->load('Filter');
-      // The columns of Monitors and of the tables find() joins at recursive 0
-      // (hasOne, belongsTo), plus GroupId, served by the Groups_Monitors join
-      // below. Anything else would reach MySQL as an unknown column and come
-      // back as a 500.
-      $fields = array('Monitor' => array_keys($this->Monitor->schema()));
-      foreach (array_merge(array_keys($this->Monitor->hasOne), array_keys($this->Monitor->belongsTo)) as $alias) {
-        $fields[$alias] = array_keys($this->Monitor->{$alias}->schema());
-      }
-      $named = $this->FilterComponent->qualifyFields($this->request->params['named'], $fields, array('GroupId'));
-      $conditions = $this->FilterComponent->buildFilter($named);
-    } else {
-      $conditions = array();
+    $this->FilterComponent = $this->Components->load('Filter');
+    // The columns of Monitors and of the tables find() joins at recursive 0
+    // (hasOne, belongsTo), plus GroupId, served by the Groups_Monitors join
+    // below. Anything else would reach MySQL as an unknown column and come
+    // back as a 500.
+    $fields = array('Monitor' => array_keys($this->Monitor->schema()));
+    if (!$this->canQueryCredentials($this->Monitor->find('list', array('fields' => array('Id', 'Id'), 'conditions' => array('Monitor.Deleted' => 0))))) {
+      $fields['Monitor'] = array_values(array_diff($fields['Monitor'], $this->monitorCredentialColumns()));
     }
+    foreach (array_merge(array_keys($this->Monitor->hasOne), array_keys($this->Monitor->belongsTo)) as $alias) {
+      $fields[$alias] = array_keys($this->Monitor->{$alias}->schema());
+    }
+    if ($this->request->params['named']) {
+      $filter_params = $this->request->params['named'];
+    } else {
+      // The query string filters like the equivalent named parameters, so
+      // /monitors.json?Enabled=1 is no longer ignored. The API client sends its
+      // credentials and transport keys alongside them; those are not fields.
+      $filter_params = $this->request->query;
+      foreach (array('token', 'auth', 'user', 'pass', 'username', 'password', 'stateful', 'url', 'ext') as $transport) {
+        unset($filter_params[$transport]);
+      }
+      // Keys that cannot be a field, such as a client's _=<time> cache buster,
+      // were always ignored here, so keep ignoring them.
+      foreach (array_keys($filter_params) as $key) {
+        if (!preg_match('/^[A-Za-z]/', (string)$key)) unset($filter_params[$key]);
+      }
+    }
+    $named = $this->FilterComponent->qualifyFields($filter_params, $fields, array('GroupId'));
+    $conditions = $this->FilterComponent->buildFilter($named);
 
     $filters_deleted = false;
-    foreach (array_keys($this->request->params['named']) as $attribute) {
+    foreach (array_keys($filter_params) as $attribute) {
       if (preg_match('/^(Monitor\.)?Deleted\b/i', trim($attribute))) $filters_deleted = true;
     }
     if (!$filters_deleted) {
@@ -79,7 +94,12 @@ class MonitorsController extends AppController {
     $sort = isset($this->request->params['named']['sort']) ? $this->request->params['named']['sort'] : $this->request->query('sort');
     if ($sort !== null) {
       $direction = isset($this->request->params['named']['direction']) ? $this->request->params['named']['direction'] : $this->request->query('direction');
-      if (!is_string($sort) or !in_array($sort, array_keys($this->Monitor->schema()), true)) {
+      $sortable = array_keys($this->Monitor->schema());
+      if (is_string($sort) and in_array($sort, $this->monitorCredentialColumns(), true)
+        and !$this->canQueryCredentials($this->Monitor->find('list', array('fields' => array('Id', 'Id'), 'conditions' => array('Monitor.Deleted' => 0))))) {
+        $sortable = array_diff($sortable, $this->monitorCredentialColumns());
+      }
+      if (!is_string($sort) or !in_array($sort, $sortable, true)) {
         throw new BadRequestException('Unknown sort field');
       }
       if ($direction === null) $direction = 'asc';
@@ -112,6 +132,7 @@ class MonitorsController extends AppController {
       $seen_monitor_ids[$monitor_id] = true;
       $monitor = new ZM\Monitor($m['Monitor']);
       if (!$monitor->canView()) continue;
+      $m['Monitor'] = $this->hideCredentials($m['Monitor'], $monitor);
       array_push($allowed_monitors, $m);
     }
     $this->set(array(
@@ -145,10 +166,22 @@ class MonitorsController extends AppController {
     if ($zm_monitor->JanusEnabled()) {
       $monitor['Monitor']['Janus_Pin'] = $zm_monitor->Janus_Pin();
     }
+    $monitor['Monitor'] = $this->hideCredentials($monitor['Monitor'], $zm_monitor);
     $this->set(array(
       'monitor' => $monitor,
       '_serialize' => array('monitor')
     ));
+  }
+
+  // A filter or sort on a credential column would let a user probe values the
+  // response hides, so only a user who can edit every monitor they can view may.
+  private function canQueryCredentials($monitorIds) {
+    global $user;
+    if (!$user) return false;
+    foreach ($monitorIds as $id) {
+      if (visibleMonitor($id) and !editableMonitor($id)) return false;
+    }
+    return true;
   }
 
 /**
@@ -212,12 +245,8 @@ class MonitorsController extends AppController {
       $message = 'Saved';
       $id = $this->Monitor->id;
     } else {
-      $message = 'Error';
+      $message = $this->Monitor->validationErrors ? $this->Monitor->validationErrors : 'Error';
       $this->response->statusCode(400);
-      // if there is a validation message, use it
-      if (!$this->Monitor->validates()) {
-        $message = $this->Monitor->validationErrors;
-     }
     }
     $this->set(array(
       'message' => $message,
@@ -286,7 +315,7 @@ class MonitorsController extends AppController {
         }
       } else {
         $this->response->statusCode(400);
-        $message = 'Error ' . print_r($this->Monitor->invalidFields(), true);
+        $message = 'Error ' . print_r($this->Monitor->validationErrors, true);
       }
     } else {
       throw new BadRequestException(__('Invalid method. Should be post or put'));
@@ -438,6 +467,10 @@ class MonitorsController extends AppController {
     if ( !$this->Monitor->exists($id) ) {
       throw new NotFoundException(__('Invalid monitor'));
     }
+    require_once __DIR__ .'/../../../includes/Monitor.php';
+    if ( (new ZM\Monitor($id))->Deleted() ) {
+      throw new NotFoundException(__('Invalid monitor'));
+    }
 
     $cmd = strtolower($this->request->params['named']['command']);
     switch ($cmd) {
@@ -537,6 +570,9 @@ class MonitorsController extends AppController {
     $monitor = $this->Monitor->find('first', array(
       'conditions' => array('Monitor.'.$this->Monitor->primaryKey => $id)
     ));
+    if (!empty($monitor['Monitor']['Deleted'])) {
+      throw new NotFoundException(__('Invalid monitor'));
+    }
     $zm_monitor = new ZM\Monitor($monitor['Monitor']);
     # Reporting state needs view; starting or stopping capture is a change to
     # the monitor, so it needs edit, the same as any other mutation here.
@@ -574,7 +610,7 @@ class MonitorsController extends AppController {
     }
 
     $monitor = $this->Monitor->find('first', array(
-      'fields' => array('Id', 'Type', 'Device', 'Capturing'),
+      'fields' => array('Id', 'Type', 'Device', 'Capturing', 'ServerId'),
       'conditions' => array('Id' => $id)
     ));
 
@@ -584,6 +620,14 @@ class MonitorsController extends AppController {
       $this->set(array(
         'status' => false,
         'statustext' => 'Monitor capturing is set to None',
+        '_serialize' => array('status','statustext'),
+      ));
+      return;
+    }
+    if (defined('ZM_SERVER_ID') and ($monitor[0]['ServerId'] != ZM_SERVER_ID)) {
+      $this->set(array(
+        'status' => false,
+        'statustext' => 'Monitor is assigned to a different server',
         '_serialize' => array('status','statustext'),
       ));
       return;

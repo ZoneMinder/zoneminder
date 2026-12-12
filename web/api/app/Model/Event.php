@@ -10,6 +10,9 @@ App::uses('AppModel', 'Model');
  */
 class Event extends AppModel {
 
+  // Set by beforeSave(), so a null sent for them is not refused.
+  public $serverSetColumns = array('StateId');
+
 /**
  * Use table
  *
@@ -127,7 +130,7 @@ class Event extends AppModel {
       'joinTable' =>  'Events_Tags',
       'foreignKey' => 'EventId',
       'associationForeignKey' => 'TagId',
-      'unique'      =>  true,
+      'unique'      =>  'keepExisting',
       'dependent' => false,
       'conditions' => '',
       'fields' => '',
@@ -205,6 +208,31 @@ class Event extends AppModel {
       $this->data[$this->alias]['StateId'] = $state ? $state['State']['Id'] : 0;
     }
     return true;
+  }
+
+  // A save replaces the event's tags with the Tag list. An id that is no tag is a foreign key
+  // error, and an entry that is not an id is skipped, leaving the event with no tags.
+  public function beforeValidate($options = array()) {
+    if (isset($this->data['Tag']) and is_array($this->data['Tag'])) {
+      $rows = array_key_exists('Tag', $this->data['Tag']) ? $this->data['Tag']['Tag'] : $this->data['Tag'];
+      if ($rows === '' or $rows === null) $rows = array();
+      $ids = array();
+      foreach ((array)$rows as $row) {
+        if (is_array($row)) {
+          $row = isset($row['TagId']) ? $row['TagId'] : (isset($row['EventsTag']['TagId']) ? $row['EventsTag']['TagId'] : null);
+        }
+        if (is_numeric($row) and $row >= 0 and $row <= 4294967295 and $row == (int)$row) {
+          $ids[(int)$row] = (int)$row;
+        } else {
+          $ids = null;
+          break;
+        }
+      }
+      if ($ids === null or ($ids and ClassRegistry::init('Tag')->find('count', array('conditions' => array('Tag.Id' => array_values($ids)), 'recursive' => -1)) != count($ids))) {
+        $this->invalidate('Tag', 'Tag must be a list of existing tag ids');
+      }
+    }
+    return parent::beforeValidate($options);
   }
 
   public function beforeDelete($cascade=true) {

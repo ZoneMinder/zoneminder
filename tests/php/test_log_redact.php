@@ -53,6 +53,23 @@ check('@ in the query does not cut the host', ZM\urlForLog('http://zm2/x?token=a
 // the last @ of the authority), so the userinfo ends at the last one.
 check('password with a raw @', ZM\urlForLog('rtsp://admin:p@ss@192.0.2.5:554/s'), 'rtsp://192.0.2.5:554/s');
 check('ControlAddress without a scheme', ZM\urlForLog('admin:hunter2@192.0.2.5:8080'), '192.0.2.5:8080');
+
+// A password with a raw /, ? or # in it
+check('raw delimiter: rtsp://admin:pa/ss@cam:554/live', ZM\removeUserinfo('rtsp://admin:pa/ss@cam:554/live'), 'rtsp://cam:554/live');
+check('raw delimiter: rtsp://admin:pa#ss@cam/live', ZM\removeUserinfo('rtsp://admin:pa#ss@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: rtsp://admin:pa?ss@cam/live', ZM\removeUserinfo('rtsp://admin:pa?ss@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: s3fs://AKIAID:ab/cd+ef@host/bucket', ZM\removeUserinfo('s3fs://AKIAID:ab/cd+ef@host/bucket'), 's3fs://host/bucket');
+check('raw delimiter: s3fs://AKIAID:ab/cd@https://s3.example.com/zm', ZM\removeUserinfo('s3fs://AKIAID:ab/cd@https://s3.example.com/zm'), 's3fs://https://s3.example.com/zm');
+check('raw delimiter: admin:pa/ss@cam:80', ZM\removeUserinfo('admin:pa/ss@cam:80'), 'cam:80');
+check('raw delimiter: rtsp://admin:/ss@cam/live', ZM\removeUserinfo('rtsp://admin:/ss@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: rtsp://admin:p/a@s@cam/live', ZM\removeUserinfo('rtsp://admin:p/a@s@cam/live'), 'rtsp://cam/live');
+check('raw delimiter: rtsp://admin:pa/ss@cam/live?x=a@b', ZM\removeUserinfo('rtsp://admin:pa/ss@cam/live?x=a@b'), 'rtsp://cam/live?x=a@b');
+check('not userinfo: http://cam:80/a@b', ZM\removeUserinfo('http://cam:80/a@b'), 'http://cam:80/a@b');
+check('not userinfo: http://cam/a:b@c', ZM\removeUserinfo('http://cam/a:b@c'), 'http://cam/a:b@c');
+check('not userinfo: http://[fe80::1]/x@y', ZM\removeUserinfo('http://[fe80::1]/x@y'), 'http://[fe80::1]/x@y');
+check('not userinfo: cam:80/path@x', ZM\removeUserinfo('cam:80/path@x'), 'cam:80/path@x');
+check('not userinfo: file:/a@b', ZM\removeUserinfo('file:/tmp/a@b'), 'file:/tmp/a@b');
+check('urlForLog with a ? in the password', ZM\urlForLog('rtsp://admin:pa?ss@cam/live'), 'rtsp://cam/live');
 check('host:port alone unchanged', ZM\urlForLog('192.0.2.5:8080'), '192.0.2.5:8080');
 
 echo "\nredactForLog\n";

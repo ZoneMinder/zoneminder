@@ -67,6 +67,8 @@ zmc processes and provide those streams over rtsp
 #include "xop/G711USource.h"
 #include "xop/RtspServer.h"
 
+#include <cerrno>
+#include <climits>
 #include <condition_variable>
 #include <getopt.h>
 #include <iostream>
@@ -354,14 +356,24 @@ std::shared_ptr<Monitor> FindLoadedMonitor(
   return nullptr;
 }
 
-void Usage() {
+void Usage(int status = 1) {
   fprintf(stderr, "zm_rtsp_server -m <monitor_id>\n");
 
   fprintf(stderr, "Options:\n");
   fprintf(stderr, "  -m, --monitor <monitor_id> : We default to all monitors use this to specify just one\n");
   fprintf(stderr, "  -h, --help                 : This screen\n");
   fprintf(stderr, "  -v, --version              : Report the installed version of ZoneMinder\n");
-  exit(0);
+  exit(status);
+}
+
+// The -m argument: a positive integer. Returns -1 for anything else.
+int ParseMonitorId(const char *arg) {
+  if (!arg || !*arg) return -1;
+  char *end = nullptr;
+  errno = 0;
+  long id = strtol(arg, &end, 10);
+  if (errno || *end || id <= 0 || id > INT_MAX) return -1;
+  return static_cast<int>(id);
 }
 
 }  // namespace
@@ -388,9 +400,15 @@ int main(int argc, char *argv[]) {
 
     switch (c) {
     case 'm':
-      monitor_id = atoi(optarg);
+      monitor_id = ParseMonitorId(optarg);
+      if (monitor_id < 0) {
+        fprintf(stderr, "Error, invalid monitor id '%s'\n", optarg);
+        Usage();
+      }
       break;
     case 'h':
+      Usage(0);
+      break;
     case '?':
       Usage();
       break;
@@ -406,8 +424,8 @@ int main(int argc, char *argv[]) {
   if (optind < argc) {
     fprintf(stderr, "Extraneous options, ");
     while (optind < argc)
-      printf("%s ", argv[optind++]);
-    printf("\n");
+      fprintf(stderr, "%s ", argv[optind++]);
+    fprintf(stderr, "\n");
     Usage();
   }
 
@@ -477,6 +495,16 @@ int main(int argc, char *argv[]) {
       Debug(1, "Removing %d %s from monitors", it->second->Id(), it->second->Name());
       streams.erase(it->first);
       monitors.erase(it->first);
+    }
+
+    {
+      // Tell the authenticator which stream name belongs to which monitor
+      std::map<std::string, unsigned int> stream_monitors;
+      for (const auto &entry : monitors) {
+        if (!entry.second->GetRTSPStreamName().empty())
+          stream_monitors[entry.second->GetRTSPStreamName()] = entry.second->Id();
+      }
+      authenticator->SetStreams(stream_monitors);
     }
 
     for (auto it = monitors.begin(); it != monitors.end(); ++it) {

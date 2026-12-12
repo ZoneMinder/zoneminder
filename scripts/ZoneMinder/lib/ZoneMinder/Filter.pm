@@ -91,6 +91,8 @@ AutoMove
 AutoMoveTo
 AutoCopy
 AutoCopyTo
+AutoTag
+AutoTagId
 UpdateDiskSpace
 UserId
 Background
@@ -268,12 +270,22 @@ sub Sql {
             $from .= ' LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId LEFT JOIN Tags AS T ON T.Id = ET.TagId';
           }
         } elsif ( $term->{attr} =~ /^Monitor/ ) {
+          # Only the Monitors columns a filter may test. The suffix used to be taken
+          # as the column name, so a saved term on MonitorPass, MonitorPath or
+          # MonitorONVIF_Password read camera credentials: a filter runs with no
+          # per-monitor restriction, and its actions tell the owner whether a
+          # guess matched. The web side (FilterTerm.php) knows the same attrs.
+          my ( $temp_attr_name ) = $term->{attr} =~ /^Monitor(.*)$/;
+          $temp_attr_name = 'Id' if !$temp_attr_name;
+          if ( $temp_attr_name !~ /^(Id|Name|ServerId)$/ ) {
+            Error("Invalid monitor attr '$$term{attr}' in filter '$$self{Name}', skipping filter");
+            return;
+          }
           if (!($fields =~ /MonitorName/)) {
             $fields .= ', M.Name as MonitorName';
             $from .= ' INNER JOIN Monitors as M on M.Id = E.MonitorId';
           }
-          my ( $temp_attr_name ) = $term->{attr} =~ /^Monitor(.+)$/;
-          $self->{Sql} .= 'M.'.($temp_attr_name ? $temp_attr_name : 'Id');
+          $self->{Sql} .= 'M.'.$temp_attr_name;
         } elsif ( $term->{attr} eq 'ServerId' or $term->{attr} eq 'MonitorServerId' ) {
           if (!($fields =~ /MonitorName/)) {
             $fields .= ', M.Name as MonitorName';
@@ -590,6 +602,10 @@ sub Sql {
     if ( $self->{AutoExecute} ) {
       push @auto_terms, 'E.Executed = 0';
     }
+    # The tag id goes into the SQL, so only ever as digits
+    if ( $self->{AutoTag} and ($self->{AutoTagId} // '') =~ /^\s*([1-9]\d*)\s*$/ ) {
+      push @auto_terms, 'NOT EXISTS (SELECT 1 FROM Events_Tags AS ET WHERE ET.EventId=E.Id AND ET.TagId='.$1.')';
+    }
     if ( @auto_terms ) {
       $sql .= ($has_where ? ' AND' : ' WHERE').' ( '.join(' or ', @auto_terms).' )';
       $has_where = 1;
@@ -605,6 +621,7 @@ sub Sql {
     }
 
     my $sort_column = '';
+    my $sort_last_has_direction = 0;
     if ($filter_expr->{sort_field}) {
       if ( $filter_expr->{sort_field} eq 'Id' ) {
         $sort_column = 'E.Id';
@@ -663,13 +680,16 @@ sub Sql {
             Secs => 'E.Length',
           );
           push @sort_columns, ($sort_column_map{$sort_name} || 'E.'.$sort_name).$sort_rest;
+          $sort_last_has_direction = ($sort_rest =~ /\s(?:ASC|DESC)$/i) ? 1 : 0;
         }
         $sort_column = join(', ', @sort_columns) if $sort_valid;
       }
     }
     #$sql .= ' GROUP BY E.Id ';
     if ( $sort_column ne '' ) {
-      $sql .= ' ORDER BY '.$sort_column.' '.($filter_expr->{sort_asc} ? 'ASC' : 'DESC');
+      # The direction applies to the last part; a part that names its own keeps it.
+      $sql .= ' ORDER BY '.$sort_column;
+      $sql .= ' '.($filter_expr->{sort_asc} ? 'ASC' : 'DESC') if !$sort_last_has_direction;
     }
     if ($filter_expr->{limit} and $filter_expr->{limit} =~ /^\d+$/) {
       $sql .= ' LIMIT 0,'.$filter_expr->{limit};

@@ -65,12 +65,14 @@ possible, this should run at more or less constant speed.
 #include "zm_utils.h"
 
 #include <algorithm>
+#include <cerrno>
+#include <climits>
 #include <functional>
 #include <getopt.h>
 #include <iostream>
 #include <unistd.h>
 
-void Usage() {
+static void Usage(int status = 1) {
   fprintf(stderr, "zmc -d <device_path> or -r <proto> -H <host> -P <port> -p <path> or -f <file_path> or -m <monitor_id>\n");
 
   fprintf(stderr, "Options:\n");
@@ -83,11 +85,21 @@ void Usage() {
   fprintf(stderr, "  -m, --monitor <monitor_id> : For sources associated with a single monitor\n");
   fprintf(stderr, "  -h, --help                 : This screen\n");
   fprintf(stderr, "  -v, --version              : Report the installed version of ZoneMinder\n");
-  exit(0);
+  exit(status);
 }
 
 // -r takes the protocol and -h is a flag
 static const char *const kZmcShortOptions = "d:r:H:P:p:f:m:hv";
+
+// The -m argument: a positive integer. Returns -1 for anything else.
+static int ParseMonitorId(const char *arg) {
+  if (!arg || !*arg) return -1;
+  char *end = nullptr;
+  errno = 0;
+  long id = strtol(arg, &end, 10);
+  if (errno || *end || id <= 0 || id > INT_MAX) return -1;
+  return static_cast<int>(id);
+}
 
 // Wait up to total, calling tick() about every 100ms; returns false when stop() ends the wait early.
 static bool InterruptibleSleep(std::chrono::milliseconds total, const std::function<bool()> &stop,
@@ -156,9 +168,15 @@ int main(int argc, char *argv[]) {
       file = optarg;
       break;
     case 'm':
-      monitor_id = atoi(optarg);
+      monitor_id = ParseMonitorId(optarg);
+      if (monitor_id < 0) {
+        fprintf(stderr, "Error, invalid monitor id '%s'\n", optarg);
+        Usage();
+      }
       break;
     case 'h':
+      Usage(0);
+      break;
     case '?':
       Usage();
       break;
@@ -174,8 +192,8 @@ int main(int argc, char *argv[]) {
   if ( optind < argc ) {
     fprintf(stderr, "Extraneous options, ");
     while ( optind < argc )
-      printf("%s ", argv[optind++]);
-    printf("\n");
+      fprintf(stderr, "%s ", argv[optind++]);
+    fprintf(stderr, "\n");
     Usage();
   }
 
@@ -183,13 +201,11 @@ int main(int argc, char *argv[]) {
   if ( modes > 1 ) {
     fprintf(stderr, "Only one of device, host/port/path, file or monitor id allowed\n");
     Usage();
-    exit(0);
   }
 
   if ( modes < 1 ) {
     fprintf(stderr, "One of device, host/port/path, file or monitor id must be specified\n");
     Usage();
-    exit(0);
   }
 
   char log_id_string[32] = "";

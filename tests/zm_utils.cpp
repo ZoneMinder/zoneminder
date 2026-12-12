@@ -33,6 +33,17 @@ TEST_CASE("Trim") {
   REQUIRE(Trim("\"te\"st\"", "\"") == "te\"st");
 }
 
+TEST_CASE("Utf8Truncate") {
+  REQUIRE(Utf8Truncate("", 2) == "");
+  REQUIRE(Utf8Truncate("abc", 3) == "abc");
+  REQUIRE(Utf8Truncate("abcd", 3) == "abc");
+  REQUIRE(Utf8Truncate("abc", 0) == "");
+  // \xc3\xa9 is one character (e acute), \xe4\xba\xba another (person)
+  REQUIRE(Utf8Truncate("\xc3\xa9\xc3\xa9\xc3\xa9", 2) == "\xc3\xa9\xc3\xa9");
+  REQUIRE(Utf8Truncate("a\xe4\xba\xba", 2) == "a\xe4\xba\xba");
+  REQUIRE(Utf8Truncate("a\xe4\xba\xba" "b", 2) == "a\xe4\xba\xba");
+}
+
 TEST_CASE("TrimSpaces") {
   REQUIRE(TrimSpaces(" ") == "");
 
@@ -284,6 +295,7 @@ TEST_CASE("QueryString") {
     REQUIRE(p != nullptr);
     REQUIRE(p->name() == "name1");
     REQUIRE(p->size() == 0);
+    REQUIRE(p->firstValue().empty());
   }
 
   SECTION("no value and ampersand") {
@@ -404,6 +416,24 @@ TEST_CASE("remove_authentication") {
     std::string result = remove_authentication(url);
     REQUIRE(result == "http://192.168.1.1");
   }
+}
+
+TEST_CASE("authentication with a raw /, ? or # in the password") {
+  REQUIRE(remove_authentication("rtsp://admin:pa/ss@cam:554/live") == "rtsp://cam:554/live");
+  REQUIRE(remove_authentication("rtsp://admin:pa#ss@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("rtsp://admin:pa?ss@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("s3fs://AKIAID:ab/cd+ef@host/bucket") == "s3fs://host/bucket");
+  REQUIRE(remove_authentication("s3fs://AKIAID:ab/cd@https://s3.example.com/zm") == "s3fs://https://s3.example.com/zm");
+  REQUIRE(remove_authentication("admin:pa/ss@cam:80") == "cam:80");
+  REQUIRE(remove_authentication("rtsp://admin:/ss@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("rtsp://admin:p/a@s@cam/live") == "rtsp://cam/live");
+  REQUIRE(remove_authentication("rtsp://admin:pa/ss@cam/live?x=a@b") == "rtsp://cam/live?x=a@b");
+  REQUIRE(remove_authentication("http://cam:80/a@b") == "http://cam:80/a@b");
+  REQUIRE(remove_authentication("http://cam/a:b@c") == "http://cam/a:b@c");
+  REQUIRE(remove_authentication("http://[fe80::1]/x@y") == "http://[fe80::1]/x@y");
+  REQUIRE(remove_authentication("cam:80/path@x") == "cam:80/path@x");
+  REQUIRE(remove_authentication("file:/tmp/a@b") == "file:/tmp/a@b");
+  REQUIRE(url_for_log("rtsp://admin:pa?ss@cam/live?x=1") == "rtsp://cam/live?...");
 }
 
 TEST_CASE("zm_strncpy") {
@@ -553,6 +583,33 @@ TEST_CASE("request_for_log") {
     std::string req = "GET /video.mjpg HTTP/1.1\r\nHost: cam\r\n\r\n";
     REQUIRE(request_for_log(req) == req);
     REQUIRE(request_for_log("") == "");
+  }
+}
+
+TEST_CASE("options_for_log") {
+  SECTION("a headers value is removed") {
+    REQUIRE(options_for_log("headers=Authorization: Basic dXNlcjpwYXNz") == "headers=<not logged>");
+  }
+  SECTION("the separators around a removed value are kept") {
+    REQUIRE(options_for_log("tls_verify=0,headers=Authorization: Bearer abc,timeout=5")
+            == "tls_verify=0,headers=<not logged>,timeout=5");
+  }
+  SECTION("a newline separated options string") {
+    REQUIRE(options_for_log("cookies=sid=abc\ntimeout=5000000")
+            == "cookies=<not logged>\ntimeout=5000000");
+  }
+  SECTION("a proxy url carrying credentials is removed") {
+    REQUIRE(options_for_log("http_proxy=http://u:p@host:3128") == "http_proxy=<not logged>");
+  }
+  SECTION("a command-line style authorization value without '=' is removed") {
+    REQUIRE(options_for_log("-headers Authorization: Basic xyz") == "<not logged>");
+  }
+  SECTION("options without credentials are unchanged") {
+    std::string opts = "tls_verify=0,rw_timeout=5000000";
+    REQUIRE(options_for_log(opts) == opts);
+  }
+  SECTION("the empty string") {
+    REQUIRE(options_for_log("") == "");
   }
 }
 
@@ -736,3 +793,18 @@ TEST_CASE("PinToCaptureCpuSet reports failure where it is unsupported") {
   t.join();
 }
 #endif
+
+TEST_CASE("Utf8Sanitize") {
+  REQUIRE(Utf8Sanitize(std::string("")) == std::string(""));
+  REQUIRE(Utf8Sanitize(std::string("abc")) == std::string("abc"));
+  REQUIRE(Utf8Sanitize(std::string("caf" "\xC3\xA9")) == std::string("caf" "\xC3\xA9"));
+  REQUIRE(Utf8Sanitize(std::string("\xE2\x82\xAC")) == std::string("\xE2\x82\xAC"));
+  REQUIRE(Utf8Sanitize(std::string("\xF0\x9F\x98\x80")) == std::string("\xF0\x9F\x98\x80"));
+  REQUIRE(Utf8Sanitize(std::string("ab\xE2\x82")) == std::string("ab??"));
+  REQUIRE(Utf8Sanitize(std::string("ab\xE2")) == std::string("ab?"));
+  REQUIRE(Utf8Sanitize(std::string("a\x80" "z")) == std::string("a?z"));
+  REQUIRE(Utf8Sanitize(std::string("caf\xE9")) == std::string("caf?"));
+  REQUIRE(Utf8Sanitize(std::string("\xC0\x80")) == std::string("??"));
+  REQUIRE(Utf8Sanitize(std::string("\xED\xA0\x80")) == std::string("???"));
+  REQUIRE(Utf8Sanitize(std::string("\xFF")) == std::string("?"));
+}

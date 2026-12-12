@@ -29,11 +29,20 @@ if ( !canEdit('Groups') ) {
 
 if ( $action == 'save' ) {
   $group_id = null;
-  if ( !empty($_REQUEST['gid']) )
-    $group_id = $_REQUEST['gid'];
+  if ( !empty($_REQUEST['gid']) ) {
+    $gid = validCardinal($_REQUEST['gid']);
+    if ($gid !== '') $group_id = $gid;
+  }
   $group = new ZM\Group($group_id);
+  // A group deleted in another tab would be saved here as a new one
+  if ($group_id and !$group->Id()) {
+    ZM\Warning('Group not found for save');
+    $error_message .= 'Group not found.<br/>';
+    $view = 'groups';
+    return;
+  }
 
-  $new_ids = isset($_REQUEST['newGroup']['MonitorIds']) ? array_map('intval', (array)$_REQUEST['newGroup']['MonitorIds']) : array();
+  $new_ids = isset($_REQUEST['newGroup']['MonitorIds']) ? array_map('intval', array_filter((array)$_REQUEST['newGroup']['MonitorIds'], 'is_scalar')) : array();
   $old_ids = $group->Id() ? dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($group->Id())) : array();
   $moved = array_merge(array_diff($old_ids, $new_ids), array_diff($new_ids, $old_ids));
   $new_parent = (($_REQUEST['newGroup']['ParentId'] ?? '') == '' ? null : $_REQUEST['newGroup']['ParentId']);

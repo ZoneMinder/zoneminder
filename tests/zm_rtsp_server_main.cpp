@@ -39,6 +39,19 @@ TEST_CASE("zm_rtsp_server finds the monitor loaded in the current pass", "[zm_rt
   REQUIRE(FindLoadedMonitor(loaded, 9) == nullptr);
 }
 
+// atoi() read these as 12 and 0, and 0 left the monitor filter off, so a typo served every monitor.
+TEST_CASE("zm_rtsp_server -m takes a positive whole number only", "[zm_rtsp_server]") {
+  REQUIRE(ParseMonitorId("3") == 3);
+  REQUIRE(ParseMonitorId("2147483647") == 2147483647);
+  REQUIRE(ParseMonitorId("12abc") == -1);
+  REQUIRE(ParseMonitorId("abc") == -1);
+  REQUIRE(ParseMonitorId("0") == -1);
+  REQUIRE(ParseMonitorId("-3") == -1);
+  REQUIRE(ParseMonitorId("") == -1);
+  REQUIRE(ParseMonitorId(nullptr) == -1);
+  REQUIRE(ParseMonitorId("99999999999") == -1);
+}
+
 // An empty RTSPStreamName must not take the "" session slot.
 #include "net/EventLoop.h"
 #include "zm_stream_socket.h"

@@ -73,11 +73,13 @@ if ($preference) {
   foreach (explode(',', $preference->Value()) as $id) {
     if (isset($monitors_by_id[$id])) {
       $sorted_monitors[] = $monitors_by_id[$id];
+      unset($monitors_by_id[$id]);
     } else {
       ZM\Debug("Ordered monitor not found in monitorsById $id");
     }
   }
-  if (count($sorted_monitors)) $displayMonitors = $sorted_monitors;
+  // A monitor the saved order does not list (added since) goes after the listed ones.
+  if (count($sorted_monitors)) $displayMonitors = array_merge($sorted_monitors, array_values($monitors_by_id));
 }
 
 $liveMode = 0; // default to live
@@ -261,8 +263,9 @@ if ( count($selected_monitor_ids) ) {
 }
 
 $fitMode = 1;
-if (isset($_REQUEST['fit']))
-  $fitMode = validCardinal($_REQUEST['fit']);
+$fit = isset($_REQUEST['fit']) ? validCardinal($_REQUEST['fit']) : '';
+if ($fit !== '')
+  $fitMode = $fit;
 
 if (isset($_REQUEST['scale'])) {
   $defaultScale = (float)validNum($_REQUEST['scale']);
@@ -290,8 +293,10 @@ for ( $i = 0; $i < count($speeds); $i++ ) {
 }
 
 $initialDisplayInterval = 100;
-if (isset($_REQUEST['displayinterval']))
-  $initialDisplayInterval = validCardinal($_REQUEST['displayinterval']);
+// The page adapts its interval in tenths of a millisecond and sends it back as it is
+$displayInterval = isset($_REQUEST['displayinterval']) ? validNum($_REQUEST['displayinterval']) : '';
+if (is_numeric($displayInterval) and $displayInterval >= 0)
+  $initialDisplayInterval = (float)$displayInterval;
 
 $minTimeSecs = $maxTimeSecs = 0;
 if (isset($minTime) && isset($maxTime)) {
@@ -442,6 +447,7 @@ if (count($filter->terms())) {
     }
   } else if (count($displayMonitors) != 0) {
 ?>
+          <button type="button" id="eventsButton" data-on-click="click_events"><?php echo translate('Events') ?></button>
           <button type="button" id="downloadVideo" data-on-click="click_download"><?php echo translate('Download Video') ?></button>
 <?php } // end if !live ?>
 <button type="button" id="collapse" data-flip-control-object="#timelinediv" data-flip-control-run-after-func="drawGraph" title="<?php echo translate('Toggle timeline visibility');?>"> <!-- OR run redrawScreen? -->

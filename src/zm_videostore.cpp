@@ -682,15 +682,16 @@ bool VideoStore::open() {
     }
   }
   if ((ret = avformat_write_header(oc, &opts)) < 0) {
-    // we crash if we try again
-    if (ENOSPC != ret) {
+    // we crash if we try again. ret is an AVERROR, so compare with AVERROR(ENOSPC).
+    if (ret != AVERROR(ENOSPC)) {
       Warning("Unable to set movflags trying with defaults.%d %s",
               ret, av_make_error_string(ret).c_str());
 
       ret = avformat_write_header(oc, nullptr);
       Debug(1, "Done %d", ret);
     } else {
-      Error("ENOSPC. fail");
+      Error("Monitor %u: disk full writing %s, the event will not be recorded. Free space on the storage area",
+          monitor->Id(), filename.c_str());
     }
   } else if (av_dict_count(opts) != 0) {
     Info("some options not used, turn on debugging for a list.");
@@ -1075,7 +1076,7 @@ bool VideoStore::setup_resampler() {
     Error("could not open codec (%d) (%s)",
           ret, av_make_error_string(ret).c_str());
     audio_out_codec = nullptr;
-    audio_out_ctx = nullptr;
+    avcodec_free_context(&audio_out_ctx);
     audio_out_stream = nullptr;
     return false;
   }
@@ -1204,15 +1205,19 @@ bool VideoStore::setup_resampler() {
 
   // The codec gives us the frame size, in samples, we calculate the size of the
   // samples buffer in bytes
-  unsigned int audioSampleBuffer_size = av_samples_get_buffer_size(
-                                          nullptr,
+  int audioSampleBuffer_size = av_samples_get_buffer_size(
+                                 nullptr,
 #if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
-                                          audio_out_ctx->ch_layout.nb_channels,
+                                 audio_out_ctx->ch_layout.nb_channels,
 #else
-                                          audio_out_ctx->channels,
+                                 audio_out_ctx->channels,
 #endif
-                                          audio_out_ctx->frame_size,
-                                          audio_out_ctx->sample_fmt, 0);
+                                 audio_out_ctx->frame_size,
+                                 audio_out_ctx->sample_fmt, 0);
+  if (audioSampleBuffer_size < 0) {
+    Error("Could not get the audio sample buffer size (%s)", av_make_error_string(audioSampleBuffer_size).c_str());
+    return false;
+  }
   converted_in_samples = reinterpret_cast<uint8_t *>(av_malloc(audioSampleBuffer_size));
 
   if (!converted_in_samples) {
@@ -1871,9 +1876,59 @@ void VideoStore::finalize() {
     }
   }
 
+  // Rebuild HLS fragment table directly from on-disk MP4 moof/trun boxes so
+  // merged multi-GOP fragments and fluctuating input DTS do not cause drift
+  // in the final VOD manifest.
+  if (!filename.empty() && !fragments_.empty()) {
+    std::vector<Fragment> exact_fragments;
+    if (fragmentsFromFile(filename, fragments_.front().offset, &exact_fragments)) {
+      fragments_ = std::move(exact_fragments);
+    }
+  }
+
   if (packet_write_failures > 1) {
     Warning("%d packets could not be written to %s", packet_write_failures, filename.c_str());
   }
+}
+
+bool VideoStore::fragmentsFromFile(const std::string &path, int64_t first_moof,
+                                   std::vector<Fragment> *out) {
+  if (!out || path.empty() || first_moof < 0) return false;
+
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size <= first_moof) {
+    close(fd);
+    return false;
+  }
+  const int64_t file_size = st.st_size;
+
+  zm_mp4::VideoTrack track;
+  if (!zm_mp4::read_video_track(fd, file_size, &track) || track.timescale == 0) {
+    close(fd);
+    return false;
+  }
+
+  const int64_t end = zm_mp4::media_end(fd, file_size);
+  std::vector<zm_mp4::Fragment> scanned;
+  if (!zm_mp4::scan_fragments(fd, first_moof, end, track, &scanned) || scanned.empty()) {
+    close(fd);
+    return false;
+  }
+  close(fd);
+
+  std::vector<Fragment> result;
+  result.reserve(scanned.size());
+  for (const auto &frag : scanned) {
+    if (frag.trun_duration <= 0) return false;
+    const double duration = static_cast<double>(frag.trun_duration) / track.timescale;
+    result.push_back({frag.offset, frag.size, duration});
+  }
+
+  *out = std::move(result);
+  return true;
 }
 
 int VideoStore::m3u8TargetDuration(const std::vector<Fragment> &frags) {

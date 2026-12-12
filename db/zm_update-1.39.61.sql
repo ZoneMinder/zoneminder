@@ -11,3 +11,8 @@ UPDATE `Controls` SET `CanMoveRel` = 1
   WHERE (`Name` = 'ONVIF Camera' AND `Protocol` = 'ONVIF')
      OR (`Name` = 'ONVIF' AND `Protocol` = 'ONVIF');
 
+--
+-- ZoneMinder::Control::TapoC520WS_ONVIF is retired in favour of the ONVIF
+-- module.  No shipped row used it; rows added by hand move to ONVIF.
+--
+UPDATE `Controls` SET `Protocol` = 'ONVIF' WHERE `Protocol` = 'TapoC520WS_ONVIF';

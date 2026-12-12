@@ -102,7 +102,6 @@ my @modules = (
   [ 'ZoneMinder::Control::PSIA',                  'Control/PSIA.pm' ],
   [ 'ZoneMinder::Control::Reolink',               'Control/Reolink.pm' ],
   [ 'ZoneMinder::Control::Sony',                  'Control/Sony.pm' ],
-  [ 'ZoneMinder::Control::TapoC520WS_ONVIF',      'Control/TapoC520WS_ONVIF.pm' ],
   [ 'ZoneMinder::Control::Toshiba_IK_WB11A',      'Control/Toshiba_IK_WB11A.pm' ],
   [ 'ZoneMinder::Control::Serial_HEX_PelcoD',     'Control/Serial_HEX_PelcoD.pm' ],
 );

@@ -6,13 +6,16 @@
 //     offset into the merged file, and a label carrying the UTC offset
 //  3. downloadEvents() gives each group of matching events (one ffmpeg run)
 //     its own track, with cue offsets restarting at 0 per group and advancing
-//     by the probed file duration rather than the event's DB Length
+//     by the file's full-precision ffprobe duration (the centisecond 'ffmpeg -i'
+//     one when ffprobe has none), not the event's DB Length
+//  4. a file whose duration is unknown ends its group's cues, since the later
+//     files start at an unknown point in the merged video
 //
 // With the option off the merge is a plain stream copy (checked through
 // exportTimestampTrackOptions('') here; test_download_events.php runs
 // downloadEvents() with the option undefined).
 //
-// Fake event storage in a temp dir, stub ffmpeg/zip first on PATH.
+// Fake event storage in a temp dir, stub ffmpeg/ffprobe/zip first on PATH.
 //
 // Run: php tests/php/test_download_timestamp_track.php
 
@@ -77,11 +80,12 @@ namespace {
   }
 
   $root = sys_get_temp_dir().'/zm_dl_vtt_'.getmypid();
-  foreach (['bin', 'exports', 'ev1', 'ev2', 'ev3'] as $d) mkdir("$root/$d", 0700, true);
+  foreach (['bin', 'exports', 'ev1', 'ev2', 'ev3', 'ev5', 'ev6', 'ev7'] as $d) mkdir("$root/$d", 0700, true);
 
-  // ffmpeg: a -hide_banner probe prints the stream and duration stored in the
-  // fake video file ("codec WxH duration"); a merge logs its arguments and the
-  // VTT file it was given, one numbered set per run.
+  // ffmpeg: a -hide_banner probe prints the stream and centisecond duration
+  // stored in the fake video file ("codec WxH duration [precise]"); a merge logs
+  // its arguments and the VTT file it was given, one numbered set per run.
+  // ffprobe prints the file's precise duration, or N/A when it has none.
   file_put_contents("$root/bin/ffmpeg", <<<'SH'
 #!/bin/sh
 for last; do :; done
@@ -97,8 +101,15 @@ echo "$*" > "$ZM_TEST_ROOT/run$n.args"
 echo merged > "$last"
 SH
   );
+  file_put_contents("$root/bin/ffprobe", <<<'SH'
+#!/bin/sh
+for last; do :; done
+read codec size dur precise < "$last"
+echo "${precise:-N/A}"
+SH
+  );
   file_put_contents("$root/bin/zip", "#!/bin/sh\nexit 0\n");
-  foreach (['ffmpeg', 'zip'] as $p) chmod("$root/bin/$p", 0755);
+  foreach (['ffmpeg', 'ffprobe', 'zip'] as $p) chmod("$root/bin/$p", 0755);
   putenv("PATH=$root/bin:/usr/bin:/bin");
   putenv("ZM_TEST_ROOT=$root");
 
@@ -137,11 +148,15 @@ SH
     " -metadata:s:s:0 language=eng -metadata:s:s:0 title=timestamp -metadata creation_time='2026-01-01T10:00:00Z'");
 
   // 3. per-group tracks. ev1 and ev2 share a stream and merge together; ev1's
-  // file runs 2.5s though the DB says 3s, so ev2's cues start at 2.5s. ev3 has
-  // a different stream and goes in a second run whose cues start at 0.
-  file_put_contents("$root/ev1/1-video.mp4", "h264 320x240 00:00:02.50\n");
-  file_put_contents("$root/ev2/2-video.mp4", "h264 320x240 00:00:01.00\n");
-  file_put_contents("$root/ev3/3-video.mp4", "hevc 640x480 00:00:02.00\n");
+  // file runs 2.504s (ffmpeg -i rounds it to 2.50) though the DB says 3s, so
+  // ev2's cues start at 2.504s. ev3 has a different stream and goes in a second
+  // run whose cues start at 0; ffprobe has no duration for it, so the 'ffmpeg
+  // -i' one is used.
+  file_put_contents("$root/ev1/1-video.mp4", "h264 320x240 00:00:02.50 2.504\n");
+  file_put_contents("$root/ev2/2-video.mp4", "h264 320x240 00:00:01.00 1.000\n");
+  file_put_contents("$root/ev3/3-video.mp4", "hevc 640x480 00:00:02.00 N/A\n");
+  check('ffprobe duration keeps the milliseconds', videoFileDuration("$root/ev1/1-video.mp4"), 2.504);
+  check('ffprobe N/A is no duration', videoFileDuration("$root/ev3/3-video.mp4"), 0.0);
   ZM\Event::$fixtures = [
     1 => ['Id'=>1, 'Path'=>"$root/ev1", 'Video'=>'1-video.mp4', 'Length'=>3, 'Start'=>'2026-01-01 10:00:00', 'End'=>'2026-01-01 10:00:03'],
     2 => ['Id'=>2, 'Path'=>"$root/ev2", 'Video'=>'2-video.mp4', 'Length'=>1, 'Start'=>'2026-01-01 10:05:00', 'End'=>'2026-01-01 10:05:01'],
@@ -151,13 +166,13 @@ SH
   define('ZM_OPT_EXPORT_TIMESTAMP_TRACK', true);
   $r = downloadEvents([1, 2, 3], 'Export', 'zip', false);
   check('export succeeds', $r, '?view=download&type=zip&file=u0_Export.zip');
-  check('first group track: ev1 then ev2 at the probed 2.5s',
+  check('first group track: ev1 then ev2 at the precise 2.504s',
     @file_get_contents("$root/run0.vtt"),
     "WEBVTT\n\n".
     "00:00:00.000 --> 00:00:01.000\n2026-01-01 10:00:00+00:00\n\n".
     "00:00:01.000 --> 00:00:02.000\n2026-01-01 10:00:01+00:00\n\n".
-    "00:00:02.000 --> 00:00:02.500\n2026-01-01 10:00:02+00:00\n\n".
-    "00:00:02.500 --> 00:00:03.500\n2026-01-01 10:05:00+00:00\n\n");
+    "00:00:02.000 --> 00:00:02.504\n2026-01-01 10:00:02+00:00\n\n".
+    "00:00:02.504 --> 00:00:03.504\n2026-01-01 10:05:00+00:00\n\n");
   check('second group track restarts at 0',
     @file_get_contents("$root/run1.vtt"),
     "WEBVTT\n\n".
@@ -167,6 +182,24 @@ SH
   check('second run maps the subtitle track', strpos($args1, '-map 1 -c:v copy -c:a copy -c:s mov_text') !== false, true);
   check('second run creation_time is its own group start', strpos($args1, 'creation_time=2026-01-01T10:10:00Z') !== false, true);
   check('VTT file is removed after the runs', file_exists(DIR_EXPORTS_DOWNLOAD.'/u0_Export/timestamps.vtt'), false);
+
+  // 4. ev6 has no duration anywhere (no container duration, no DB Length, no
+  // end time), so ev5 gets its cues and the track stops there: ev7 still goes
+  // into the merge but is not labelled with times from ev6's footage.
+  file_put_contents("$root/ev5/5-video.mp4", "h264 320x240 00:00:01.00 1.000\n");
+  file_put_contents("$root/ev6/6-video.mp4", "h264 320x240 N/A\n");
+  file_put_contents("$root/ev7/7-video.mp4", "h264 320x240 00:00:01.00 1.000\n");
+  ZM\Event::$fixtures = [
+    5 => ['Id'=>5, 'Path'=>"$root/ev5", 'Video'=>'5-video.mp4', 'Length'=>1, 'Start'=>'2026-01-02 10:00:00', 'End'=>'2026-01-02 10:00:01'],
+    6 => ['Id'=>6, 'Path'=>"$root/ev6", 'Video'=>'6-video.mp4', 'Length'=>0, 'Start'=>'2026-01-02 10:05:00'],
+    7 => ['Id'=>7, 'Path'=>"$root/ev7", 'Video'=>'7-video.mp4', 'Length'=>1, 'Start'=>'2026-01-02 10:10:00', 'End'=>'2026-01-02 10:10:01'],
+  ];
+  $r = downloadEvents([5, 6, 7], 'Export2', 'zip', false);
+  check('export with an unknown duration succeeds', $r, '?view=download&type=zip&file=u0_Export2.zip');
+  check('the track stops before the event with no duration',
+    @file_get_contents("$root/run2.vtt"),
+    "WEBVTT\n\n".
+    "00:00:00.000 --> 00:00:01.000\n2026-01-02 10:00:00+00:00\n\n");
 
   deletePath($root);
   echo "\n$tests tests, $failures failures\n";

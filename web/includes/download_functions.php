@@ -41,6 +41,20 @@ function videoProbe($path) {
   return parseVideoProbe(implode("\n", $output));
 }
 
+# The container duration of $path in seconds at full precision, from ffprobe
+# next to ZM_PATH_FFMPEG, or 0 when ffprobe is missing or reports none. The
+# Duration line of 'ffmpeg -i' is rounded to centiseconds, and over many files
+# that rounding would move the timestamp cues away from the concatenated video.
+function videoFileDuration($path) {
+  $ffprobe = preg_replace('/ffmpeg(\.exe)?$/i', 'ffprobe$1', ZM_PATH_FFMPEG);
+  if ($ffprobe === ZM_PATH_FFMPEG or !is_executable($ffprobe)) return 0.0;
+  $output = [];
+  exec(escapeshellarg($ffprobe).' -v error -show_entries format=duration'
+    .' -of default=noprint_wrappers=1:nokey=1 '.escapeshellarg($path).' 2>/dev/null', $output);
+  $value = trim(implode('', $output));
+  return is_numeric($value) ? max(0.0, (float)$value) : 0.0;
+}
+
 # Return 'codec WIDTHxHEIGHT' of the first video stream of $path, or '' if the
 # file is missing, empty or has no readable video stream.
 function videoStreamSignature($path) {
@@ -185,13 +199,19 @@ function downloadEvents(
         ZM\Warning('The file path for event '.$event->Id().' was not found.');
         continue;
       }
-      $probe = videoProbe(isset($generatedVideos[$event->Id()]) ? $filePath : $event->Path().'/'.basename($filePath));
+      $videoPath = isset($generatedVideos[$event->Id()]) ? $filePath : $event->Path().'/'.basename($filePath);
+      $probe = videoProbe($videoPath);
       $signature = $probe['signature'];
       if ($signature === '') {
         ZM\Warning('The video file '.$filePath.' of event '.$event->Id().' is empty or unreadable, not exporting it.');
         continue;
       }
-      $groups[$signature][] = [$event, $filePath, $probe['duration']];
+      $duration = $probe['duration'];
+      if ($useTimestampTrack) {
+        $precise = videoFileDuration($videoPath);
+        if ($precise > 0) $duration = $precise;
+      }
+      $groups[$signature][] = [$event, $filePath, $duration];
     }
 
     foreach ($groups as $group) {
@@ -205,6 +225,9 @@ function downloadEvents(
       # durations of the files before it in this group.
       $vttCues = '';
       $concatOffset = 0.0;
+      # Cleared at the first file whose duration is unknown: the files after it
+      # start at an unknown point in the merged video, so they get no cues.
+      $offsetKnown = true;
       foreach ($group as list($event, $filePath, $fileDuration)) {
         if ($minTimeSecs == -1 or $minTimeSecs > $event->StartDateTimeSecs()) {
           $minTimeSecs = $event->StartDateTimeSecs();
@@ -221,7 +244,7 @@ function downloadEvents(
         if (strpos($fileName, 'incomplete') !== false && !$endSecs) $maxTime = date('Y-m-d H:i:s'); # Probably incomplete event.
         $eventFileList .= 'file \''.(isset($generatedVideos[$event->Id()]) ? $filePath : $event->Path().'/'.$fileName).'\''.PHP_EOL;
 
-        if ($useTimestampTrack) {
+        if ($useTimestampTrack and $offsetKnown) {
           $duration = $fileDuration;
           if ($duration <= 0) {
             # No Duration in the container; fall back to what the database says.
@@ -233,7 +256,9 @@ function downloadEvents(
             $vttCues .= vttCuesForEvent($event->StartDateTimeSecs(), $duration, $concatOffset);
             $concatOffset += $duration;
           } else {
-            ZM\Debug('Event '.$event->Id().' has no usable duration; skipping its timestamp cues');
+            ZM\Warning('Event '.$event->Id().' has no usable duration, so the timestamp track of '
+              .$monitor->Name().' stops before it: the place of the later footage in the merged file is unknown');
+            $offsetKnown = false;
           }
         }
       }

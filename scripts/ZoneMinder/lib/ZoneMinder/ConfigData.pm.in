@@ -1856,7 +1856,7 @@ our @options = (
   },
   {
     name        => 'ZM_OPT_EXPORT_TIMESTAMP_TRACK',
-    default     => 'no',
+    default     => '0',
     description => 'Embed a per-second wall-clock timestamp subtitle track in exported MP4s',
     help        => q`
       When exporting (concatenating) events to an MP4 file, write a

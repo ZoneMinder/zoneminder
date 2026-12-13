@@ -144,6 +144,7 @@ function cleanup() {
   global.setInterval = realSetInterval;
   global.clearInterval = realClearInterval;
   EventStream.onPlaceholderRemoved = null;
+  EventStream.onZmsReady = null;
 }
 
 function hasPlaceholder(zoompan) {
@@ -483,6 +484,34 @@ test('the zms readiness poll gives up after its time limit', () => {
     Date.now = realNow;
     cleanup();
   }
+});
+
+test('zms readiness is reported once, even when the placeholder is already gone', () => {
+  const dom = installDom();
+  installVideojs();
+  const timers = installTimers();
+  let ready = 0;
+  EventStream.onZmsReady = function() {
+    ready++;
+  };
+  // A native-player fallback: the placeholder went when that player loaded.
+  EventStream.removePlaceholder();
+  assert.ok(!hasPlaceholder(dom.zoompan));
+
+  EventStream.buildZmsImg(PLAYER_DATA, EVENT_DATA);
+  const img = dom.zoompan.children.find(function(c) {
+    return c.id === 'evtStream';
+  });
+  img.naturalWidth = 0;
+  timers[0].fn();
+  assert.strictEqual(ready, 0, 'not ready before a frame');
+  assert.strictEqual(timers[0].cleared, false, 'the poll keeps running without a placeholder');
+
+  img.naturalWidth = 1920;
+  timers[0].fn();
+  assert.strictEqual(ready, 1);
+  assert.strictEqual(timers[0].cleared, true);
+  cleanup();
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

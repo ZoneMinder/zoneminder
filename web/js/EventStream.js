@@ -606,6 +606,11 @@ EventStream.removePlaceholder = function() {
 };
 
 // How often, and for how long, the zms <img> is checked for a decoded frame.
+// Called once when a zms <img> built by buildZmsImg() shows its first frame
+// (load, or decoded pixels). event.js uses it to resume status polling that a
+// command sent before zms was listening had stopped.
+EventStream.onZmsReady = null;
+
 EventStream.PLACEHOLDER_POLL_MS = 200;
 EventStream.PLACEHOLDER_POLL_MAX_MS = 30000;
 
@@ -737,17 +742,25 @@ EventStream.buildZmsImg = function(playerData, eventData) {
   if (eventData && eventData.Name) img.alt = eventData.Name;
   if (playerData.width) img.style.width = playerData.width + 'px';
   if (playerData.height) img.style.height = playerData.height + 'px';
-  img.addEventListener('load', EventStream.removePlaceholder, {once: true});
   // A multipart/x-mixed-replace stream can paint frames without firing load, so
   // also watch for decoded pixels, for a bounded time. If no frame ever comes the
-  // placeholder stays, which is better than an empty box.
+  // placeholder stays, which is better than an empty box. Readiness is tracked on
+  // its own: after a native-player fallback the placeholder can already be gone,
+  // and the page still needs to hear that zms is up.
+  var ready = false;
   var pollStart = Date.now();
-  var poll = setInterval(function() {
-    if (!document.getElementById('eventPlaceholder')) {
-      clearInterval(poll);
-    } else if (img.naturalWidth > 0) {
-      clearInterval(poll);
-      EventStream.removePlaceholder();
+  var poll = null;
+  var onReady = function() {
+    if (ready) return;
+    ready = true;
+    clearInterval(poll);
+    EventStream.removePlaceholder();
+    if (typeof EventStream.onZmsReady === 'function') EventStream.onZmsReady();
+  };
+  img.addEventListener('load', onReady, {once: true});
+  poll = setInterval(function() {
+    if (img.naturalWidth > 0) {
+      onReady();
     } else if (Date.now() - pollStart > EventStream.PLACEHOLDER_POLL_MAX_MS) {
       clearInterval(poll);
     }

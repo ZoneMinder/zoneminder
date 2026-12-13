@@ -1708,10 +1708,25 @@ function startZmsPlayback() {
   }
 }
 
+// The zms <img> showed its first frame. A command sent before zms was listening
+// (the first query, or changeScale()'s scale) answers no_socket, which sets
+// zmsBroke and makes streamQuery() stop polling; zms is up now, so resume it.
+function zmsStreamReady() {
+  if (vid || !zmsBroke) return;
+  zmsBroke = false;
+  clearInterval(streamCmdInterval);
+  streamCmdInterval = setInterval(streamQuery, streamTimeout);
+}
+
 // codec=auto picked the native player, but it could not play this finished event
 // (canPlayType() said "maybe"). Play it through zms instead, as the page would
 // have if the probe had said no.
 function switchToZmsPlayer() {
+  // A reverse rate drives the native player from intervalRewind; with vid gone each
+  // tick would throw, and zms controls never stop that timer.
+  stopRewind();
+  // zms starts at 1x whatever rate the native player had.
+  $j('select[name="rate"]').val(100);
   vid = null;
   EventStream.buildZmsImg(zmPlayerData, eventData);
   $j('#streamQualityControl').show();
@@ -1761,6 +1776,7 @@ function initPage() {
     autoChosePlayer = true;
     // With Scale=Auto the placeholder set the cell's height until it went.
     EventStream.onPlaceholderRemoved = changeScale;
+    EventStream.onZmsReady = zmsStreamReady;
     const choice = EventStream.chooseEventPlayer(zmPlayerData, eventData, switchToZmsPlayer);
     if (choice.mode === 'video') {
       vid = choice.vid;

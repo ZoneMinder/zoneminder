@@ -102,6 +102,8 @@ $statusData = array(
     'permission' => 'Events',
     'table' => 'Events',
     'selector' => 'Events.MonitorId',
+    # A list of events: only those on monitors the user can view, see collectData().
+    'monitorFilter' => 'Events.MonitorId',
     'elements' => array(
       'Id' => true,
       'MonitorId' => true,
@@ -250,6 +252,22 @@ function collectData() {
       else
         $id = array_values($_REQUEST['id']);
 
+    # An entity that lists rows of many monitors keeps to the monitors the user
+    # can view: a monitor named by id must be one of them, and the query is
+    # limited to them. The global permission checked above does not look at
+    # monitors.
+    $viewableMonitorIds = null;
+    if ( !empty($entitySpec['monitorFilter']) ) {
+      global $user;
+      if ( $user and !empty($user['MonitorIds']) ) {
+        if ( $id and !visibleMonitor(validInt($id[0])) ) {
+          ajaxError('Insufficient permissions for monitor '.validInt($id[0]));
+          return;
+        }
+        $viewableMonitorIds = array_map('intval', explode(',', $user['MonitorIds']));
+      }
+    }
+
     if ( !isset($_REQUEST['element']) )
       $_REQUEST['element'] = array_keys($elements);
     else if ( !is_array($_REQUEST['element']) )
@@ -292,9 +310,9 @@ function collectData() {
       $sql = 'SELECT '.join(', ', $fieldSql).' FROM '.$entitySpec['table'];
       if ( $joinSql )
         $sql .= ' '.join(' ', array_unique($joinSql));
+      $where = array();
       if ( $id && !empty($entitySpec['selector']) ) {
         $index = 0;
-        $where = array();
         foreach ( $entitySpec['selector'] as $selIndex => $selector ) {
           $selectorParamName = ':selector' . $selIndex;
           if ( is_array($selector) ) {
@@ -306,8 +324,17 @@ function collectData() {
           }
           $index++;
         }
-        $sql .= ' WHERE '.join(' AND ', $where);
       }
+      if ( $viewableMonitorIds !== null ) {
+        $params = array();
+        foreach ( $viewableMonitorIds as $index => $monitorId ) {
+          $params[] = ':viewable'.$index;
+          $values[':viewable'.$index] = $monitorId;
+        }
+        $where[] = $entitySpec['monitorFilter'].' IN ('.join(',', $params).')';
+      }
+      if ( $where )
+        $sql .= ' WHERE '.join(' AND ', $where);
       if ( $groupSql )
         $sql .= ' GROUP BY '.join(',', array_unique($groupSql));
       if ( !empty($_REQUEST['sort']) ) {

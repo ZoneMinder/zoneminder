@@ -1731,6 +1731,12 @@ function switchToZmsPlayer() {
   zmPlayerData.zmsImgSrc = EventStream.withZmsRate(zmPlayerData.zmsImgSrc, 100);
   $j('select[name="rate"]').val(100);
   setCookie('zmEventRate', 100);
+  // The native player may have read this file's frame size before it failed.
+  // zms moves on to other events by itself, and changeScale() prefers this
+  // size over eventData's, so a next event of another resolution would be
+  // sized as this one. zms is sized from eventData, as when it is chosen at load.
+  realEventWidth = 0;
+  realEventHeight = 0;
   vid = null;
   EventStream.buildZmsImg(zmPlayerData, eventData);
   $j('#streamQualityControl').show();

@@ -1797,6 +1797,17 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
   // fragment. Record it, then move tracking to the new fragment.
   if (is_video_keyframe && oc && oc->pb) {
     avio_flush(oc->pb);
+    if (oc->pb->error < 0) {
+      // The muxer call succeeded but flushing the finished fragment to disk did
+      // not (a full disk, say). The output is now unusable, so latch it like a
+      // failed write and stop before the next packet or finalize() re-enters
+      // the muxer.
+      write_packet_failed_ = true;
+      Error("Error flushing output for %s: %s. The output looks unusable, so the "
+            "remaining packets of this event are dropped rather than risk a muxer abort.",
+            filename.c_str(), av_make_error_string(oc->pb->error).c_str());
+      return oc->pb->error;
+    }
     int64_t pos_after = avio_tell(oc->pb);
 
     if (last_fragment_start_dts_ != AV_NOPTS_VALUE && pos_after > last_fragment_offset_) {

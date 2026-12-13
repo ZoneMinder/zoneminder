@@ -68,7 +68,10 @@ test('prints a literal percent', () => {
   assert.strictEqual(f('100%% %H', 'X'), '100% 14');
 });
 test('keeps a trailing percent and an unknown code', () => {
-  assert.strictEqual(f('%Q %H%', 'X'), '%Q 14%');
+  assert.strictEqual(f('%X %H%', 'X'), '%X 14%');
+});
+test('leaves out %Q when there is no show text', () => {
+  assert.strictEqual(f('%Q %H', 'X'), ' 14');
 });
 test('names and 12 hour clock match strftime in English', () => {
   assert.strictEqual(f('%a %A %b %B %I %l %p', 'X'),

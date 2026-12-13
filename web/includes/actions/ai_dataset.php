@@ -41,8 +41,31 @@ if ($action == 'save') {
     $dbDataset = array();
   }
 
+  $newDataset = (isset($_REQUEST['newDataset']) and is_array($_REQUEST['newDataset'])) ? $_REQUEST['newDataset'] : array();
+
+  // AI_Datasets.Name is unique, so a name another dataset already has is refused
+  // here instead of by MySQL as a duplicate key error.
+  if (isset($newDataset['Name']) and is_scalar($newDataset['Name'])) {
+    $taken = dbFetchOne('SELECT Name AS Taken FROM AI_Datasets WHERE Name=? AND Id!=?',
+      'Taken', array($newDataset['Name'], (int)validCardinal($_REQUEST['id'] ?? 0)));
+    if ($taken !== false) {
+      $error_message .= sprintf(translate('DatasetNameInUse'),
+        validHtmlStr($newDataset['Name'])).'<br/>';
+    }
+  }
+
+  // The modal marks these fields required, but only in the browser. A blank value
+  // becomes NULL, which the NOT NULL column refuses with a raw DB error.
+  foreach (array('Name'=>'Name', 'NumClasses'=>'Number of Classes') as $field=>$label) {
+    $value = array_key_exists($field, $newDataset) ? $newDataset[$field] : ($dbDataset[$field] ?? null);
+    if (!is_scalar($value) or trim((string)$value) === '') {
+      ZM\Warning('Refusing to save AI dataset with an empty '.$field);
+      $error_message .= 'AI dataset '.$label.' is required<br/>';
+    }
+  }
+
   $types = array();
-  $changes = getFormChanges($dbDataset, $_REQUEST['newDataset'], $types);
+  $changes = $error_message ? array() : getFormChanges($dbDataset, $newDataset, $types);
 
   if (count($changes)) {
     if (!empty($_REQUEST['id'])) {

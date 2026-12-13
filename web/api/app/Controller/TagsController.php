@@ -69,7 +69,9 @@ class TagsController extends AppController {
     );
 
     # Each tag's event count, from one grouped query, counting only events on
-    # monitors the caller may view. The tag list itself stays unrestricted.
+    # monitors the caller may view and that are not deleted. A deleted monitor
+    # is left out of the event and tag lists, so its events are not counted.
+    # The tag list itself stays unrestricted.
     global $user;
     $monitorCondition = $this->viewableMonitorCondition('Events.MonitorId');
     $count_rows = $this->Tag->find('all', array(
@@ -88,6 +90,12 @@ class TagsController extends AppController {
           'type'  => 'inner',
           'conditions' => array_merge(array('Events.Id = Events_Tags.EventId'), $monitorCondition),
         ),
+        array(
+          'table' => 'Monitors',
+          'alias' => 'Monitors',
+          'type'  => 'inner',
+          'conditions' => array('Monitors.Id = Events.MonitorId', 'Monitors.Deleted = 0'),
+        ),
       ),
       'group' => array('Tag.Id'),
     ));
@@ -96,11 +104,23 @@ class TagsController extends AppController {
       $visibleCounts[$row['Tag']['Id']] = (int)$row[0]['VisibleEvents'];
     }
 
-    if (isset($conditions['Events.Id'])) {
+    # buildFilter() puts an operator into the key and writes a list as array('Events.Id IN' => list)
+    # under a numeric key, so look for the field in the keys rather than for the bare key.
+    $references_events = function($conds) use (&$references_events) {
+      foreach ($conds as $key => $value) {
+        if (is_string($key) and preg_match('/^Events\.Id(\s|$)/', $key)) {
+          return true;
+        }
+        if (is_array($value) and $references_events($value)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    if ($references_events($conditions)) {
       // Support comma-separated Event IDs for querying tags across multiple events
-      $event_id_value = $conditions['Events.Id'];
-      if (!is_array($event_id_value) && strpos($event_id_value, ',') !== false) {
-        $conditions['Events.Id'] = array_map('intval', explode(',', $event_id_value));
+      if (isset($conditions['Events.Id']) && is_string($conditions['Events.Id']) && strpos($conditions['Events.Id'], ',') !== false) {
+        $conditions['Events.Id'] = array_map('intval', explode(',', $conditions['Events.Id']));
       }
 
       // Include EventId in the results
@@ -299,6 +319,26 @@ class TagsController extends AppController {
     ));
   } # end tagEventLinks
 
+  # Throw unless every event carrying the tag is on a monitor the user may view.
+  # Renaming or deleting a tag changes what those events show, as
+  # web/ajax/tags.php renametag and deletetag require.
+  protected function requireTagEventsView($tagId) {
+    global $user;
+    # With authentication off there is no user, and the global permission
+    # checks above treat that as unrestricted.
+    if ( !$user ) return;
+    $monitorIds = dbFetchAll(
+      'SELECT DISTINCT E.MonitorId FROM Events_Tags AS ET INNER JOIN Events AS E ON E.Id = ET.EventId WHERE ET.TagId = ?',
+      'MonitorId',
+      array($tagId)
+    );
+    foreach ( $monitorIds as $monitorId ) {
+      if ( !visibleMonitor($monitorId) ) {
+        throw new UnauthorizedException(__('Insufficient Privileges'));
+      }
+    }
+  }
+
 /**
  * edit method
  *
@@ -321,8 +361,14 @@ class TagsController extends AppController {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
       }
+      # A tag name is shared with every event that carries the tag, so do not let
+      # a rename reach events on monitors this user cannot see. An event list
+      # edit below already preserves those links.
+      if ( $this->requestField('Tag', 'Name') !== null ) {
+        $this->requireTagEventsView($id);
+      }
       $this->pinRequestId($this->Tag, $id);
-      $eventIds = $this->requestAssociatedIds('Tag', 'Event');
+      $eventIds = $this->requestAssociatedIds('Tag', 'Event', true);
       if ($eventIds !== null) {
         $this->request->data['Event'] = array('Event' => $this->eventLinksToSave('Events_Tags', 'TagId', $id, $eventIds));
       }
@@ -365,8 +411,17 @@ class TagsController extends AppController {
       return;
     }
 
+    # Deleting the tag removes it from every event that carries it, including
+    # events on monitors this user cannot see.
+    $this->requireTagEventsView($id);
+
     # Events_Tags has no Id column, so Cake cannot clear the links itself.
     $this->Tag->unbindModel(array('hasAndBelongsToMany' => array('Event')), false);
+    # Filters.AutoTagId has no foreign key, so a filter using the tag would be left
+    # pointing at a row that no longer exists.
+    if ( dbFetchOne('SELECT Id FROM Filters WHERE AutoTag = 1 AND AutoTagId = ? LIMIT 1', 'Id', array($id)) ) {
+      throw new BadRequestException(__('The tag is used by a filter and cannot be deleted'));
+    }
 		if ( $this->Tag->delete() ) {
       dbQuery('DELETE FROM `Events_Tags` WHERE `TagId`=?', array($id));
       $this->set(array(

@@ -270,10 +270,10 @@ function processRows(rows) {
     var tz_difference = (-1 * date.getTimezoneOffset() * 60) - server_utc_offset;
     now -= tz_difference;
 
-    if (!row.UpdatedOn || (new Date(row.UpdatedOn).getTime() / 1000 < now - fps_report_seconds)) {
+    if (!row.UpdatedOn || (new Date(String(row.UpdatedOn).replace(' ', 'T')).getTime() / 1000 < now - fps_report_seconds)) {
       var last_seen = '';
       if (row.UpdatedOn) {
-        var updated = new Date(row.UpdatedOn);
+        var updated = new Date(String(row.UpdatedOn).replace(' ', 'T'));
         var updated_seconds = updated.getTime() / 1000;
         if (!isNaN(updated_seconds)) {
           var age_seconds = now - Math.floor(updated_seconds);

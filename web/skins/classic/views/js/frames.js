@@ -30,6 +30,11 @@ function ajaxRequest(params) {
       .fail(function(jqXHR, textStatus, errorThrown) {
         // A superseded request is aborted; a newer request owns the loading overlay.
         if (jqXHR.statusText == 'abort') return;
+        // A dead session returns 401 here; go to login rather than leave a dead table.
+        if (typeof authFailureAction === 'function' && authFailureAction(jqXHR.status) == 'login') {
+          goToLogin();
+          return;
+        }
         ajax = null;
         // Without this the table stays on "Loading, please wait" for good.
         table.bootstrapTable('hideLoading');

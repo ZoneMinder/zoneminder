@@ -60,11 +60,14 @@ foreach ($dnsmasq_config as $name=>$value) {
     $interfaces = get_networks();
     $default_interface = isset($interfaces['default']) ? $interfaces['default'] : '';
     unset($interfaces['default']);
+    $selected_interface = !empty($dnsmasq_config['interface']) ? $dnsmasq_config['interface'] : $default_interface;
+    # Keep a saved interface the network list does not offer, such as lo, selectable.
+    if ($selected_interface !== '' and !isset($interfaces[$selected_interface]))
+      $interfaces[$selected_interface] = $selected_interface;
 
     echo '<div class="row"><label class="form-label" for="interface">'.translate('Interface').'</label>'.PHP_EOL.
       '<span class="value">'.
-      htmlSelect('config[interface]', $interfaces,
-        (!empty($dnsmasq_config['interface']) ? $dnsmasq_config['interface'] : $default_interface),
+      htmlSelect('config[interface]', $interfaces, $selected_interface,
         ['data-on-change-this'=>'interface_onchange'],
       ).'</span></div>'.PHP_EOL;
   } else if ($name == 'bind-interfaces') {
@@ -206,7 +209,7 @@ function read_leasefile($file) {
     <tr>
       <th data-sortable="true" data-field="hostname" class="hostname"><?php echo translate('Hostname') ?></th>
       <th data-sortable="true" data-field="mac" class="mac"><?php echo translate('Mac Address') ?></th>
-      <th data-sortable="true" data-field="ip" class="ip"><?php echo translate('IP Address') ?></th>
+      <th data-sortable="true" data-sorter="dnsmasqIpSorter" data-field="ip" class="ip"><?php echo translate('IP Address') ?></th>
       <th data-sortable="true" data-field="expires" class="expires"><?php echo translate('Expires') ?></th>
       <th data-sortable="true" data-field="Monitor" class="expires"><?php echo translate('Monitor') ?></th>
     </tr>

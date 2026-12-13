@@ -64,6 +64,8 @@ class StreamSocket {
 
   bool IsRunning() const { return thread_.joinable(); }
   const std::string &Path() const { return path_; }
+  // Consumers connected right now.
+  size_t ClientCount();
 
   // Apply the monitor's complete stream parameter set in one step. Either
   // pointer may be null (or carry AV_CODEC_ID_NONE) for "this source has no

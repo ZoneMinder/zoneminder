@@ -61,6 +61,32 @@ if ($action == 'save') {
   # For convenience
   $newMonitor = $_REQUEST['newMonitor'];
 
+  # A clone copies the source monitor, but the clone form does not render every
+  # per-monitor field: image settings are changed from Watch -> settings and
+  # Enabled from the console, so neither is posted. Take their stored values
+  # from the source instead of letting the insert fall back to the class defaults.
+  if (empty($_REQUEST['mid']) and !empty($_REQUEST['dupId'])) {
+    $cloneId = validCardinal($_REQUEST['dupId']);
+    if ($cloneId and canEdit('Monitors', $cloneId)) {
+      $cloneMonitor = new ZM\Monitor($cloneId);
+      if ($cloneMonitor->Id()) {
+        foreach (array('Brightness', 'Contrast', 'Hue', 'Colour', 'Enabled') as $field) {
+          if (!array_key_exists($field, $newMonitor)) {
+            $newMonitor[$field] = $cloneMonitor->$field();
+          }
+        }
+      }
+    }
+  }
+
+  # A monitor stored without a Name is a blank entry in the list and gets a
+  # storage link named after the id; the API requires a Name on create.
+  if (!isset($newMonitor['Name']) or !is_string($newMonitor['Name']) or trim($newMonitor['Name']) === '') {
+    ZM\Warning('Refusing to save monitor '.$mid.' with an empty Name');
+    $error_message .= 'Monitor Name is required<br/>';
+    return;
+  }
+
   # Validate Device path to prevent command injection (CVE-worthy).
   # Only Local monitors pass Device to a shell; for other Types the field
   # is unused and may legitimately hold legacy values (e.g. an RTSP URL).
@@ -72,6 +98,8 @@ if ($action == 'save') {
     }
   }
 
+  if (isset($newMonitor['Manufacturer']))
+    $newMonitor['Manufacturer'] = is_string($newMonitor['Manufacturer']) ? trim($newMonitor['Manufacturer']) : '';
   if (!$newMonitor['ManufacturerId'] and ($newMonitor['Manufacturer'] != '')) {
     # Need to add a new Manufacturer entry
     $newManufacturer = ZM\Manufacturer::find_one(array('Name'=>$newMonitor['Manufacturer']));
@@ -85,6 +113,8 @@ if ($action == 'save') {
     unset($newMonitor['Manufacturer']);
   }
 
+  if (isset($newMonitor['Model']))
+    $newMonitor['Model'] = is_string($newMonitor['Model']) ? trim($newMonitor['Model']) : '';
   if (!$newMonitor['ModelId'] and ($newMonitor['Model'] != '')) {
     # Need to add a new Model entry
     # Model names are only unique per manufacturer, so look under this one.
@@ -106,6 +136,14 @@ if ($action == 'save') {
   }
 
   $monitor = new ZM\Monitor($mid);
+
+  // A monitor deleted in another tab loads empty. Saving it would insert a new
+  // monitor with the same Id, so refuse when the edit request names a missing row.
+  if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
+    $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
+    ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
 
   # A new monitor may reuse the Id of a deleted one. A live monitor with that Id
   # would be overwritten by a user who may only create monitors.

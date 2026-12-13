@@ -25,6 +25,7 @@ if (!canView('Stream')) {
 
 require_once('includes/MontageLayout.php');
 require_once('includes/Zone.php');
+require_once('includes/log_redact.php');
 
 $showControl = false;
 $showZones = false;
@@ -394,7 +395,7 @@ foreach ($monitors as $monitor) {
   if ($monitor->Type() == 'WebSite') {
     echo getWebSiteUrl(
       'liveStream'.$monitor->Id(),
-      $monitor->Path(),
+      $monitor->canEdit() ? $monitor->Path() : ZM\removeUserinfo($monitor->Path()),
       (!empty($options['width']) ? $options['width'] : reScale($monitor->ViewWidth(), $scale).'px' ),
       (!empty($options['height']) ? $options['height'] : reScale($monitor->ViewHeight(), $scale).'px' ),
       $monitor->Name()

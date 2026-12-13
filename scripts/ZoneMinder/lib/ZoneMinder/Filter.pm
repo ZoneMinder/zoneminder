@@ -818,6 +818,15 @@ sub _dateRangeSQL {
     }
   }
 
+  # A list given with = or != means IN or NOT IN, as in the API filter builder.
+  if ( @values > 1 ) {
+    if ( $op eq '=' ) {
+      $op = 'IN';
+    } elsif ( $op eq '!=' ) {
+      $op = 'NOT IN';
+    }
+  }
+
   if ( $op eq 'IN' or $op eq '=[]' ) {
     my @ors;
     for my $v (@values) {

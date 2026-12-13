@@ -375,10 +375,8 @@ if [ "${OS}" == "el" ] || [ "${OS}" == "fedora" ]; then
   dlurl="https://download1.rpmfusion.org/free/${OS}/${reporpm}-${DIST}.noarch.rpm"
 
   # Give our downloaded repo rpm a common name so redhat_package.mk can find it
-  if [ -n "$dlurl" ] && [ $? -eq 0  ]; then
-    echo "Retrieving ${reporpm} repo rpm..."
-    curl $dlurl > build/external-repo.noarch.rpm
-  else
+  echo "Retrieving ${reporpm} repo rpm..."
+  if ! curl -f "$dlurl" > build/external-repo.noarch.rpm; then
     echo "ERROR: Failed to retrieve ${reporpm} repo rpm..."
     echo "Download url was: $dlurl"
     exit 1

@@ -211,6 +211,7 @@ function selectLayout(new_layout_id) {
       }
 
       checkRatioForAllMonitors();
+      setTriggerChangedMonitors();
       initGridStack(layout.Positions.gridStack);
     } else { //Probably the layout was saved in the old (until May 2024) version of ZM
       initGridStack();
@@ -809,8 +810,7 @@ function initPage() {
   }
 
   createVolumeSlider(getVolumeSlider());
-  const volumeControl = getVolumeControls();
-  if (volumeControl) volumeControl.classList.remove("disabled");
+  updateMontageGlobalVolumeControls();
   controlMute(null, 'on');
   window.addEventListener('resize', on_scroll);
 } // end initPage

@@ -97,11 +97,12 @@ check('jpgs and a finished mkv are all archived',
   archived_with(qw(00001-capture.jpg 8-video.h264.mkv)), '00001-capture.jpg,8-video.h264.mkv');
 
 # A recording still being written is named incomplete.<codec>.<container> (or
-# incomplete.<container> before the codec is known). It is not a finished file.
+# incomplete.<container> before the codec is known). It is not a finished file:
+# the upload is held back so the recording is not lost from the archive.
 foreach my $partial (qw(incomplete.mkv incomplete.h264.mkv incomplete.webm incomplete.vp9.webm)) {
   check("event with only $partial has nothing to archive", archived_with($partial), '');
-  check("jpgs and $partial: only the jpgs are archived",
-    archived_with('00001-capture.jpg', $partial), '00001-capture.jpg');
+  check("jpgs and $partial: the upload is held back until the video is finished",
+    archived_with('00001-capture.jpg', $partial), '');
 }
 
 # The same for mp4, whose name the glob matches whatever it is, so the recording is held back by its name.
@@ -132,6 +133,13 @@ foreach my $partial (qw(incomplete.mp4 incomplete.h264.mp4 incomplete.hevc.mp4))
     archived_event(undef, '00001-capture.jpg', $partial), '');
   check("recording event with a final video and $partial is not archived yet",
     archived_event(undef, '9-video.h264.mp4', $partial), '');
+  check("ended event with only $partial archives it as its video", archived_event($ended, $partial), $partial);
+  check("ended event with jpgs and $partial archives both",
+    archived_event($ended, '00001-capture.jpg', $partial), "00001-capture.jpg,$partial");
+}
+# mkv and webm recordings are written under the same incomplete.* names, so a
+# finished event that kept that name must still have its video archived.
+foreach my $partial (qw(incomplete.mkv incomplete.h264.mkv incomplete.webm incomplete.vp9.webm)) {
   check("ended event with only $partial archives it as its video", archived_event($ended, $partial), $partial);
   check("ended event with jpgs and $partial archives both",
     archived_event($ended, '00001-capture.jpg', $partial), "00001-capture.jpg,$partial");

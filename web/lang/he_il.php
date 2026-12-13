@@ -65,9 +65,7 @@ header( "Content-Type: text/html; charset=UTF-8" );
 //
 // Examples
 // setlocale( 'LC_ALL', 'he_IL' ); All locale settings pre-4.3.0
-setlocale( LC_ALL, 'he_IL' ); //All locale settings 4.3.0 and after
-// setlocale( LC_CTYPE, 'he_IL' ); Character class settings 4.3.0 and after
-// setlocale( LC_TIME, 'he_IL' ); Date and time formatting 4.3.0 and after
+// setlocale( LC_ALL, 'he_IL' ); All locale settings 4.3.0 and after
 
 // Simple String Replacements
 $SLANG = array(

@@ -74,6 +74,11 @@ sub execute {
     if ( \$s->{sql} =~ /MonitorId`\\s*=\\s*\\?/ ) {
       \@rows = grep { \$_->{MonitorId} == \$args[0] } \@rows;
     }
+    if ( \$s->{sql} =~ /StorageId`\\s+IN/ ) {
+      my \@id_args = (\$s->{sql} =~ /MonitorId`\\s*=\\s*\\?/) ? \@args[1 .. \$#args] : \@args;
+      my \%keep = map { \$_ => 1 } \@id_args;
+      \@rows = grep { \$keep{\$_->{StorageId} // -1} } \@rows;
+    }
     \$s->{rows} = \\\@rows;
   } elsif ( \$s->{sql} =~ /DELETE LOW_PRIORITY FROM Events WHERE Id/ ) {
     ZMALog::l("DELETE_EVENT \$args[0]");
@@ -208,8 +213,8 @@ sub finish {
 my %data = (
   monitors => [ { Id => 1, EventPrefix => 'E-' }, { Id => 2, EventPrefix => 'E-' } ],
   empty_events => [
-    { Id => 11, MonitorId => 1, StartDateTime => '2026-01-01 10:00:00', Archived => 0 },
-    { Id => 22, MonitorId => 2, StartDateTime => '2026-01-01 10:00:00', Archived => 0 },
+    { Id => 11, MonitorId => 1, StorageId => 1, StartDateTime => '2026-01-01 10:00:00', Archived => 0 },
+    { Id => 22, MonitorId => 2, StorageId => 1, StartDateTime => '2026-01-01 10:00:00', Archived => 0 },
   ],
 );
 
@@ -226,4 +231,26 @@ check('empty event of monitor 2 is deleted in a full audit', ($log =~ /DELETE_EV
 ($out, $exit, $log, $dir) = run_zmaudit(data => {%data}, args => ['-r']);
 check('report mode keeps empty event of monitor 1', ($log =~ /DELETE_EVENT 11/ ? 'deleted' : 'kept'), 'kept');
 check('report mode keeps empty event of monitor 2', ($log =~ /DELETE_EVENT 22/ ? 'deleted' : 'kept'), 'kept');
+
+# --storage_id limits the empty events pass to the chosen storage area, even
+# when the event's monitor is otherwise in scope.
+my %two_storages = (
+  storages => [
+    { Id => 1, Name => 'one', Path => '@DIR@/storage', ServerId => 0, DoDelete => 1 },
+    { Id => 2, Name => 'two', Path => '@DIR@/storage2', ServerId => 0, DoDelete => 1 },
+  ],
+  monitors => [ { Id => 1, EventPrefix => 'E-' } ],
+  empty_events => [
+    { Id => 11, MonitorId => 1, StorageId => 1, StartDateTime => '2026-01-01 10:00:00', Archived => 0 },
+    { Id => 22, MonitorId => 1, StorageId => 2, StartDateTime => '2026-01-01 10:00:00', Archived => 0 },
+  ],
+);
+
+($out, $exit, $log, $dir) = run_zmaudit(
+  data => {%two_storages},
+  setup => sub { my $d = shift; make_path("$d/storage2"); },
+  args => ['--storage_id', '1'],
+);
+check('empty event on the audited storage area is deleted', ($log =~ /DELETE_EVENT 11/ ? 'deleted' : 'kept'), 'deleted');
+check('empty event on another storage area is left alone', ($log =~ /DELETE_EVENT 22/ ? 'deleted' : 'kept'), 'kept');
 finish();

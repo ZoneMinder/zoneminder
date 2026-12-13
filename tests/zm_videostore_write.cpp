@@ -146,6 +146,49 @@ TEST_CASE("VideoStore passthrough: dts that steps back is not lost when packets 
   CHECK(pkts.size() == 7);
 }
 
+TEST_CASE("VideoStore passthrough: a sub-frame dts blip does not cascade into a one-frame-behind drift",
+          "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+  // 20fps: one frame is 4500 ticks (0.05s). One packet carries an oversized
+  // duration (a hardware encoder derives duration from pts gaps, so it varies),
+  // then a later packet's dts steps back by 90 ticks (1ms, well under a frame).
+  // That blip must cost one minimal correction, not drag every following,
+  // correctly-ordered packet forward a whole frame.
+  struct In { int64_t dts, dur; };
+  const In frames[] = {
+    {0, 4500}, {4500, 4500}, {9000, 9000},  // 9000: oversized duration
+    {8910, 4500},                            // 1ms backward blip
+    {13500, 4500}, {18000, 4500}, {22500, 4500},
+    {27000, 4500}, {31500, 4500}, {36000, 4500},
+  };
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    bool first = true;
+    for (const In &f : frames) {
+      store.writePacket(MakePacket(vs, AVMEDIA_TYPE_VIDEO, f.dts, f.dts, f.dur, first));
+      first = false;
+    }
+    store.finalize();
+  }
+  auto pkts = ReadBack(file);
+  REQUIRE(pkts.size() == 10);
+  // dts stays strictly increasing (the muxer requires it)...
+  for (size_t i = 1; i < pkts.size(); i++) {
+    INFO("packet " << i);
+    CHECK(pkts[i].dts > pkts[i - 1].dts);
+  }
+  // ...and the span matches the 0.4s of input. A whole-frame bump would push
+  // last_dts past the next real packet and cascade, inflating the span.
+  double span = (pkts.back().dts - pkts.front().dts) * av_q2d(pkts.front().tb);
+  CHECK(span == Catch::Approx(0.4).margin(0.01));
+}
+
 TEST_CASE("VideoStore passthrough: packets with dts but no pts keep their duration in the output time base",
           "[VideoStore][write]") {
   EnsureConfig();

@@ -125,6 +125,12 @@ namespace {
     public function __construct($snapshots = 'Edit') { $this->snapshots = $snapshots; }
     public function Id() { return 2; }
     public function Snapshots() { return $this->snapshots; }
+    public function canView($area) {
+      return $area === 'Snapshots' ? ($this->snapshots != 'None') : true;
+    }
+    public function canEdit($area) {
+      return $area === 'Snapshots' ? ($this->snapshots == 'Edit' || $this->snapshots == 'Create') : true;
+    }
   }
 
   class StubConn {

@@ -39,6 +39,15 @@ class UnauthorizedException extends Exception {}
 function __($s) { return $s; }
 eval('namespace ZM; function Debug($m) {}');
 
+// requestPassword() lives in AppController, which this harness replaces with a stub, so the real
+// method is read from its source.
+$app_source = file_get_contents(__DIR__.'/../../web/api/app/Controller/AppController.php');
+if (!preg_match('/^  protected function requestPassword\(\) \{.*?^  }\n/ms', $app_source, $rp)) {
+  echo "FAIL - could not find requestPassword() in AppController.php\n";
+  exit(1);
+}
+eval('trait RequestPasswordTrait { '.$rp[0].' }');
+
 class LoginRequest {
   public $q;
   public function __construct($q) { $this->q = $q; }
@@ -51,7 +60,7 @@ class TokenUser {
   public function Username() { return $this->name; }
 }
 
-eval('class LoginHarness { public $request; public $minted; public $out;
+eval('class LoginHarness { use RequestPasswordTrait; public $request; public $minted; public $out;
   private function _getVersion() { return array("1.39", "2.0"); }
   private function _getCredentials($refresh = false, $token = "", $username = "") {
     global $user;

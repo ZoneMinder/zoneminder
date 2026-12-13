@@ -602,6 +602,11 @@ function visibleMonitor($mid) {
   global $user;
   if (!$user) return false;
   if (!is_scalar($mid)) return false;
+  # "01" is not the key 1 in the permission maps, so a deny on monitor 1 was skipped.
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
+  }
 
   global $monitor_permissions;
 
@@ -706,6 +711,10 @@ function editableMonitor($mid) {
   if (!$user) {
     ZM\Debug("Not logged in");
     return false;
+  }
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
   }
 
   # A monitor the user can't see can't be edited either. The checks below only
@@ -853,8 +862,11 @@ function userFromSession() {
         $sql = 'SELECT * FROM Users WHERE Enabled=1 AND Username=?';
       }
       $user = new ZM\User(dbFetchOne($sql, NULL, array($_SESSION['username'])));
+      # A session whose user row is gone (deleted or disabled) is over: an empty
+      # User object is valid, but validateUser() refuses that same row.
+      if (!$user->Id()) $user = null;
       # A password reset ends the sessions that logged in with the old password.
-      if ($user->Id() and isset($_SESSION['passwordHash']) and !hash_equals((string)$_SESSION['passwordHash'], (string)$user->Password())) {
+      if ($user and isset($_SESSION['passwordHash']) and !hash_equals((string)$_SESSION['passwordHash'], (string)$user->Password())) {
         ZM\Info('The password of '.$_SESSION['username'].' changed since this session logged in, ending it');
         $user = null;
       }
@@ -1001,8 +1013,11 @@ function zm_authenticate_request() {
             zm_session_regenerate_id_login();
           }
           $_SESSION['username'] = $user->Username();
+          // Remember the password hash so a password change ends this session
+          // even after hash logins are turned off (userFromSession()).
+          if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
         }
-      } else if (!(empty($requestUser) or empty($requestPass))) {
+      } else if (($requestUser !== null) and ($requestUser !== '') and ($requestPass !== null) and ($requestPass !== '')) {
         # The shortened versions are used in auth_relay = PLAIN
         $ret = validateUser($requestUser, $requestPass);
         if (!$ret[0]) {
@@ -1012,7 +1027,7 @@ function zm_authenticate_request() {
         }
         $user = $ret[0];
         migrateHash($requestUser, $requestPass);
-      } else if (!(empty($requestUsername) or empty($requestPassword))) {
+      } else if (($requestUsername !== null) and ($requestUsername !== '') and ($requestPassword !== null) and ($requestPassword !== '')) {
         # Longer versions are used on login page
         $ret = validateUser($requestUsername, $requestPassword);
         # The right password, but the default one: on the login page the account
@@ -1098,6 +1113,9 @@ function zm_authenticate_request() {
         }
         // local user, shouldn't affect the global user
         $user = new ZM\User(dbFetchOne($sql, NULL, array($_SERVER['REMOTE_USER'])));
+        # A REMOTE_USER that is not an enabled Users row is not a login, as
+        # validateUser() would refuse it.
+        if (!$user->Id()) $user = null;
       } else {
         $user = userFromSession();
       }

@@ -25,7 +25,7 @@ class ConfigsController extends AppController {
  */
   private function requireSystemView() {
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient privileges'));
     }
   }
@@ -199,7 +199,7 @@ class ConfigsController extends AppController {
  */
 	public function edit($id = null) {
 		global $user;
-		$canEdit = (!$user) || ($user->System() == 'Edit');
+		$canEdit = (!$user) || ($user->canEdit('System'));
 		if (!$canEdit) {
 			throw new UnauthorizedException(__('Insufficient privileges'));
 			return;
@@ -254,7 +254,7 @@ class ConfigsController extends AppController {
  */
 	public function delete($id = null) {
 		global $user;
-		$canEdit = (!$user) || ($user->System() == 'Edit');
+		$canEdit = (!$user) || ($user->canEdit('System'));
 		if (!$canEdit) {
 			throw new UnauthorizedException(__('Insufficient privileges'));
 			return;

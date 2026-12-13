@@ -196,7 +196,7 @@ class Event {
   void Run();
 
   std::atomic<bool> terminate_;
-  std::atomic<SystemTimePoint> drain_until{};
+  std::atomic<SystemTimePoint> drain_until{SystemTimePoint{}};
   std::thread thread_;
 
   // Names AddTag has tried to link to this event. AddTag is called from the

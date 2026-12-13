@@ -1,8 +1,8 @@
 name: CI C++ Tests
 
-# Builds the Catch2 suite and runs it. Nothing else in CI does: the packaging
-# workflows and the -Werror job all configure with BUILD_TEST_SUITE off, so
-# tests/ could stop compiling and no job would notice.
+# Builds the Catch2 suite and runs it. Nothing else in CI runs it: the -Werror
+# job builds it without running it, and the packaging workflows configure with
+# BUILD_TEST_SUITE off.
 #
 # Pinned to ubuntu-24.04 rather than ubuntu-latest because the suite needs
 # Catch2 v3, which is what noble packages. An older image ships v2, where the

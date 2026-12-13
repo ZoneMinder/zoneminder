@@ -9,7 +9,7 @@ open my $fh, '<', $file or BAIL_OUT("cannot open $file: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 
-my $opening = 'if ( $cascade || $version lt \'1.26.0\' ) {';
+my $opening = 'if ( $cascade || ( version->parse(\'v\'.$version) < version->parse(\'v1.26.0\') ) ) {';
 my ($block) = $src =~ /^\s*\Q$opening\E[^\n]*\n(.*?)^    \$version = '1\.26\.0';\n^  \}\n/ms;
 
 ok( defined $block, 'extracted the 1.26.0 column block' ) or BAIL_OUT('could not extract block');

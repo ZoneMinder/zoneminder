@@ -52,6 +52,8 @@ if ($action == 'save') {
       $error_message .= 'Storage area Path is required<br/>';
       $changes = array();
     } else {
+      // The row written is the one named by the request's id
+      unset($_REQUEST['newStorage']['Id']);
       $changes = $storage->changes($_REQUEST['newStorage']);
 
       # Storage::changes() filters Name and Path down to letters, numbers and - . ( ) : / space.

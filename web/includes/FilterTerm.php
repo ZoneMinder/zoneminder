@@ -134,6 +134,12 @@ class FilterTerm {
     }
   }
 
+  private function is_parsable_date($value) {
+    if (strtotime($value) === false) return false;
+    $parsed = date_parse($value);
+    return $parsed !== false && !$parsed['error_count'] && !$parsed['warning_count'];
+  }
+
   # Returns an array of values.  AS term->value can be a list, we will break it apart, remove quotes etc
   public function sql_values() {
     $values = array();
@@ -159,7 +165,7 @@ class FilterTerm {
     foreach ( $vals as $value ) {
       $value_upper = strtoupper($value);
       if ( in_array($this->attr, array('CurrentDateTime', 'DateTime', 'StartDateTime', 'EndDateTime', 'CurrentDate', 'Date', 'StartDate', 'EndDate', 'CurrentTime', 'Time', 'StartTime', 'EndTime'))
-        and !in_array($value_upper, array('NULL', 'CURDATE()', 'NOW()')) and strtotime($value) === false ) {
+        and !in_array($value_upper, array('NULL', 'CURDATE()', 'NOW()')) and !$this->is_parsable_date($value) ) {
         Warning("Unable to parse '$value' as a date or time in term ".$this->attr);
         $this->unparsable_date = true;
       }
@@ -575,6 +581,12 @@ class FilterTerm {
     if (count($values) === 1 && strtoupper($values[0]) === 'NULL') {
       if ($op === 'IS' || $op === '=')         return "$column IS NULL";
       if ($op === 'IS NOT' || $op === '!=')    return "$column IS NOT NULL";
+    }
+
+    // A list given with = or != means IN or NOT IN, as in the API filter builder.
+    if (count($values) > 1) {
+      if ($op === '=')       $op = 'IN';
+      else if ($op === '!=') $op = 'NOT IN';
     }
 
     if ($op === 'IN' || $op === '=[]') {

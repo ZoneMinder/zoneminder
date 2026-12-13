@@ -32,6 +32,7 @@ if ( $sid and ! $Server->Id() ) return;
           echo getCSRFinputHTML();
           ?>
           <input type="hidden" name="object" value="server"/>
+          <input type="hidden" name="action" value="save"/>
           <input type="hidden" name="id" value="<?php echo $sid ?>"/>
           <table class="table-sm">
             <tbody>

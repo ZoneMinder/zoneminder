@@ -73,14 +73,17 @@ fi
 
 # Now that we've found ConfidData, verify the supplied variable
 # is defined inside the ConfigData file.
-if [ -z "$(grep $variable $configdata)" ]; then
+# Only the line that defines the variable ("name => 'VARIABLE',"), not the
+# "requires" entries of other options that name it.
+definition="^[[:space:]]*name[[:space:]]*=>[[:space:]]*'${variable}'"
+if [ -z "$(grep "$definition" $configdata)" ]; then
 	echo "ZONEMINDER VARIABLE NOT FOUND: $variable"
 	exit 1
 fi
 
 # Update the supplied variable with the new default value.
 # Don't stare too closely. You will burn your eyes out.
-sed -i '/.*'${variable}'.*/{
+sed -i '/'"${definition}"'/{
 	$!{ N
 	s/\(.*'${variable}'.*\n.*\)'\''\(.*\)'\''/\1'\'''"${default}"''\''/
 	t yes

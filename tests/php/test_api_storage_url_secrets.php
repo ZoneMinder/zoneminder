@@ -24,6 +24,8 @@ if (!function_exists('__')) { function __($s) { return $s; } }
 class FakeUser {
   private $system;
   function __construct($system) { $this->system = $system; }
+  function canEdit($area) { return $this->System() == 'Edit'; }
+  function canView($area) { return $this->System() != 'None'; }
   function System() { return $this->system; }
 }
 

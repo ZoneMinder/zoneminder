@@ -41,8 +41,18 @@ if ($action == 'save') {
     $dbModel = array();
   }
 
+  $newModel = (isset($_REQUEST['newModel']) and is_array($_REQUEST['newModel'])) ? $_REQUEST['newModel'] : array();
+
+  // The modal marks Name required, but only in the browser. A blank value
+  // becomes NULL, which the NOT NULL column refuses with a raw DB error.
+  $name = array_key_exists('Name', $newModel) ? $newModel['Name'] : ($dbModel['Name'] ?? null);
+  if (!is_scalar($name) or trim((string)$name) === '') {
+    ZM\Warning('Refusing to save AI model with an empty Name');
+    $error_message .= 'AI model Name is required<br/>';
+  }
+
   $types = array();
-  $changes = getFormChanges($dbModel, $_REQUEST['newModel'], $types);
+  $changes = $error_message ? array() : getFormChanges($dbModel, $newModel, $types);
 
   if (count($changes)) {
     if (!empty($_REQUEST['id'])) {

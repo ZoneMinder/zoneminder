@@ -60,7 +60,7 @@ my ($on_demand) = $src =~ /^(my \$on_demand = .*?;)/ms;
 check('a one-pass run without --daemon is on demand',
   (defined $on_demand and $on_demand =~ /\$daemon/ and $on_demand =~ /\$filter_id/) ? 1 : 0, 1);
 check('a concurrent filter child is marked background',
-  $src =~ /local \$ENV\{ZM_FILTER_BACKGROUND\} = 1/ ? 1 : 0, 1);
+  $src =~ /(?:local )?\$ENV\{ZM_FILTER_BACKGROUND\} = 1;/ ? 1 : 0, 1);
 check('the on-demand check excludes a background child',
   (defined $on_demand and $on_demand =~ /\$ENV\{ZM_FILTER_BACKGROUND\}/) ? 1 : 0, 1);
 check('the filter loop tells checkFilter whether the run is on demand',

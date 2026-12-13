@@ -140,6 +140,31 @@ TEST_CASE("StreamSocket lifecycle", "[stream_socket]") {
   REQUIRE(stat(kSockPath, &st) != 0);
 }
 
+TEST_CASE("StreamSocket::ClientCount follows consumers as they come and go", "[stream_socket]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  REQUIRE(socket.ClientCount() == 0);
+
+  auto wait_for_count = [&](size_t count) {
+    for (int i = 0; i < 300 and socket.ClientCount() != count; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return socket.ClientCount() == count;
+  };
+  {
+    TestClient first;
+    REQUIRE(first.Connect());
+    REQUIRE(wait_for_count(1));
+    {
+      TestClient second;
+      REQUIRE(second.Connect());
+      REQUIRE(wait_for_count(2));
+    }
+    REQUIRE(wait_for_count(1));
+  }
+  REQUIRE(wait_for_count(0));
+  socket.Stop();
+}
+
 TEST_CASE("StreamSocket sends HELLO first, then media", "[stream_socket]") {
   StreamSocket server(1, kSockPath);
   REQUIRE(server.Start());

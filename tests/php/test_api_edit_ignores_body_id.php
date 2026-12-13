@@ -16,6 +16,8 @@ class StubUser {
   public $uid; public $sys;
   function __construct($uid, $sys) { $this->uid = $uid; $this->sys = $sys; }
   function Id() { return $this->uid; }
+  function canEdit($area) { return $this->System() == 'Edit'; }
+  function canView($area) { return $this->System() != 'None'; }
   function System() { return $this->sys; }
 }
 class FakeRequest {

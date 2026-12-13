@@ -390,6 +390,11 @@ void StreamSocket::SetSnapshotEvent(std::vector<uint8_t> payload) {
   snapshot_payload_ = std::move(payload);
 }
 
+size_t StreamSocket::ClientCount() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return clients_.size();
+}
+
 void StreamSocket::InvalidateKeyframe() {
   std::lock_guard<std::mutex> lock(mutex_);
   keyframe_.reset();

@@ -109,6 +109,7 @@ class FakeController {
   function set($a) { $this->out = $a; }
   function requestCommandFields() { return array(); }
   function resizeZones($id, $old, $new) {}
+  function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) { return null; }
   function pinRequestId($model, $id) {
     $this->pinCalls++;
     $model->id = $id;

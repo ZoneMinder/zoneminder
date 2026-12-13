@@ -1,8 +1,9 @@
 <?php
-// The monitor entity of web/ajax/status.php returns Host, Path and ControlAddress, which hold
-// the camera's user:password@. Those credentials are for users who can edit the monitor, so a
-// caller who cannot edit it must get the fields with the userinfo removed, while a caller who
-// can edit it still gets them unchanged.
+// The monitor entity of web/ajax/status.php returns Host, Path, ControlAddress and
+// ControlDevice, which hold the camera's user:password@ or pwd=. Those credentials are
+// for users who can edit the monitor, so a caller who cannot edit it must get the
+// fields without the credentials, while a caller who can edit it still gets them
+// unchanged.
 //
 // The functions are taken from status.php and called with stubbed SQL, permission and request
 // so no database or web server is needed.
@@ -39,6 +40,7 @@ namespace {
       'Host' => true,
       'Path' => true,
       'ControlAddress' => true,
+      'ControlDevice' => true,
     ),
   ));
   function validJsStr($s) { return $s; }
@@ -71,6 +73,7 @@ namespace {
     'Host' => 'admin:hunter2@10.0.0.9',
     'Path' => 'rtsp://admin:hunter2@10.0.0.9/live',
     'ControlAddress' => 'root:camsecret@10.0.0.9:80',
+    'ControlDevice' => 'usr=admin&pwd=ptzsecret',
   );
   $GLOBALS['rows'] = array(
     1 => array('Id' => 1) + $row,
@@ -85,15 +88,18 @@ namespace {
   check('id 1 Host without userinfo', $result['Host'], '10.0.0.9');
   check('id 1 Path without userinfo', $result['Path'], 'rtsp://10.0.0.9/live');
   check('id 1 ControlAddress without userinfo', $result['ControlAddress'], '10.0.0.9:80');
+  check('id 1 ControlDevice without credentials', $result['ControlDevice'], '');
   $json = json_encode($result);
   check('id 1 json has no Host password', strpos($json, 'hunter2'), false);
   check('id 1 json has no ControlAddress password', strpos($json, 'camsecret'), false);
+  check('id 1 json has no ControlDevice password', strpos($json, 'ptzsecret'), false);
 
   $_REQUEST = array('entity' => 'monitor', 'id' => 2);
   $result = collectData();
   check('id 2 Host unchanged', $result['Host'], 'admin:hunter2@10.0.0.9');
   check('id 2 Path unchanged', $result['Path'], 'rtsp://admin:hunter2@10.0.0.9/live');
   check('id 2 ControlAddress unchanged', $result['ControlAddress'], 'root:camsecret@10.0.0.9:80');
+  check('id 2 ControlDevice unchanged', $result['ControlDevice'], 'usr=admin&pwd=ptzsecret');
 
   exit($failures ? 1 : 0);
 }

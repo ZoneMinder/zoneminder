@@ -74,7 +74,7 @@ class RuleModel extends FakeModel {
     return true;
   }
 }
-class FakeUser { function System() { return 'View'; } function Id() { return 2; } }
+class FakeUser { function canEdit($area) { return $this->System() == 'Edit'; } function canView($area) { return $this->System() != 'None'; } function System() { return 'View'; } function Id() { return 2; } }
 $GLOBALS['user'] = new FakeUser;
 function written($body) {
   $c = new Ctl; $c->request = new FakeRequest($body);

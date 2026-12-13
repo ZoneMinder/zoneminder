@@ -45,7 +45,7 @@ possible, this should run at more or less constant speed.
 
  -d, --device <device_path>         - For local cameras, device to access. e.g /dev/video0 etc
  -f, --file <file_path>           - For local images, jpg file to access.
- -m, --monitor_id             - ID of the monitor to analyse
+ -m, --monitor <monitor_id>     - ID of the monitor to analyse
  -h, --help                 - Display usage information
  -v, --version              - Print the installed version of ZoneMinder
 
@@ -100,6 +100,29 @@ static int ParseMonitorId(const char *arg) {
   if (errno || *end || id <= 0 || id > INT_MAX) return -1;
   return static_cast<int>(id);
 }
+
+// Pacing feedback for one monitor's configured frame rate. The interval
+// measured for the next frame already includes the sleep taken after the
+// previous one, so the stored sleep is added back before working out how much
+// longer to wait. It has to be per monitor: sharing it lets one monitor's
+// delay leak into another's interval, roughly halving everyone's pacing.
+class CapturePacer {
+ public:
+  Microseconds SleepFor(Microseconds delay, Microseconds delta_time) {
+    Microseconds sleep = delay - (delta_time - sleep_);
+    // Limit negative feedback: an error can lose seconds and then run too
+    // fast for a while, so rather accept the frame loss. Likewise a long
+    // exposure should not build up credit and burst later.
+    if (sleep < (delay * -1)) sleep = delay * -1;
+    sleep_ = sleep;
+    // Never wait longer than one frame interval, whatever the measured delta was
+    if (sleep > delay) return delay;
+    return sleep;
+  }
+
+ private:
+  Microseconds sleep_ = Microseconds(0);
+};
 
 // Wait up to total, calling tick() about every 100ms; returns false when stop() ends the wait early.
 static bool InterruptibleSleep(std::chrono::milliseconds total, const std::function<bool()> &stop,
@@ -298,6 +321,7 @@ int main(int argc, char *argv[]) {
       // camera ever comes up (the listener needs no camera, only lifecycle
       // events until the first HELLO).
       monitor->StartStreamSocket();
+      monitor->StartSecondaryStream();
 
       bool connection_failed = false;
       while (!monitor->connect() and !zm_terminate) {
@@ -377,8 +401,9 @@ int main(int argc, char *argv[]) {
 
     TimePoint connect_time = std::chrono::steady_clock::now();
     int failed_monitor_id = monitors[0]->Id();
-    std::vector<SystemTimePoint> last_capture_times = std::vector<SystemTimePoint>(monitors.size());
-    Microseconds sleep_time = Microseconds(0);
+    // Pacing is measured on the steady clock, so a step of the system clock cannot stretch a sleep
+    std::vector<TimePoint> last_capture_times(monitors.size());
+    std::vector<CapturePacer> capture_pacers(monitors.size());
 
     while (!zm_terminate) {
       for (size_t i = 0; i < monitors.size(); i++) {
@@ -445,6 +470,7 @@ int main(int argc, char *argv[]) {
         if (!result) monitors[i]->UpdateFPS();
 
         SystemTimePoint now = std::chrono::system_clock::now();
+        TimePoint steady_now = std::chrono::steady_clock::now();
         monitors[i]->SetHeartbeatTime(now);
 
         if (reconnect_delay > Seconds(0) and (std::chrono::steady_clock::now() - connect_time >= Seconds(10))) {
@@ -456,21 +482,15 @@ int main(int argc, char *argv[]) {
                              : monitors[i]->GetCaptureDelay();
         if (delay != Microseconds(0)) {
           if (last_capture_times[i].time_since_epoch() != Seconds(0)) {
-            Microseconds delta_time = std::chrono::duration_cast<Microseconds>(now - last_capture_times[i]);
+            Microseconds delta_time = std::chrono::duration_cast<Microseconds>(steady_now - last_capture_times[i]);
 
             // You have to add back in the previous sleep time
-            sleep_time = delay - (delta_time - sleep_time);
-
-            // Limit negative since feedback - if an error occurred can loose seconds and then run too fast for a while so rather accept the frame loss
-            // Or if the camera exposure is longer than intended FPS (eg at night) don't build up a huge negative that will disable the FPS limit later and OOM (eg at dawn)
-            if (sleep_time < (delay * -1)) {
-              sleep_time = delay * -1;
-            }
+            Microseconds sleep_time = capture_pacers[i].SleepFor(delay, delta_time);
 
             Debug(4,
                   "Sleep time is %" PRIi64 " us from now: %.3f s last: %.3f s delta % " PRIi64 " us delay: %" PRIi64 " us",
                   static_cast<int64>(Microseconds(sleep_time).count()),
-                  FPSeconds(now.time_since_epoch()).count(),
+                  FPSeconds(steady_now.time_since_epoch()).count(),
                   FPSeconds(last_capture_times[i].time_since_epoch()).count(),
                   static_cast<int64>(delta_time.count()),
                   static_cast<int64>(Microseconds(delay).count()));
@@ -481,7 +501,7 @@ int main(int argc, char *argv[]) {
             }
           }  // end if has a last_capture time
 
-          last_capture_times[i] = now;
+          last_capture_times[i] = steady_now;
         }  // end if delay
       }  // end foreach n_monitors
 

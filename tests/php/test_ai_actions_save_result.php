@@ -29,6 +29,7 @@ function getFormChanges($old, $new, &$types) { return array("Name='COCO'"); }
 function dbFetchOne($sql, $col = NULL, $args = array()) {
   if ($col == 'NextIndex') return 7;
   if ($col == 'ClassName') return $GLOBALS['taken'] ?? false;
+  if ($col == 'Taken') return false;
   return array();
 }
 function validCardinal($v) { return is_scalar($v) ? (int)$v : 0; }
@@ -70,18 +71,18 @@ function run_action($file, $action, $request, $db_ok) {
 }
 
 $cases = array(
-  array('ai_dataset.php', 'newDataset', '?view=options&tab=ai_datasets'),
-  array('ai_class.php',   'newClass',   '?view=options&tab=ai_classes'),
-  array('ai_model.php',   'newModel',   '?view=options&tab=ai_models'),
+  array('ai_dataset.php', 'newDataset', '?view=options&tab=ai_datasets', array('NumClasses' => '1')),
+  array('ai_class.php',   'newClass',   '?view=options&tab=ai_classes',   array('DatasetId' => '1', 'ClassName' => 'person', 'ClassIndex' => '0')),
+  array('ai_model.php',   'newModel',   '?view=options&tab=ai_models',    array()),
 );
 
 foreach ($cases as $case) {
-  list($file, $key, $want_redirect) = $case;
+  list($file, $key, $want_redirect, $required) = $case;
   $want_tab = substr($want_redirect, strlen('?view=options&tab='));
   echo "$file\n";
 
   echo "  db failure (duplicate Name):\n";
-  $s = run_action($file, 'save', array($key => array('Name' => 'COCO')), false);
+  $s = run_action($file, 'save', array($key => $required + array('Name' => 'COCO')), false);
   check('reports Error saving', strpos($s['error_message'], 'Error saving') !== false);
   check('includes the db error', strpos($s['error_message'], 'Duplicate entry') !== false);
   check('escapes the db error', strpos($s['error_message'], '<b>') === false
@@ -93,7 +94,7 @@ foreach ($cases as $case) {
   check('raises no warnings', count($s['problems']) == 0);
 
   echo "  db success:\n";
-  $s = run_action($file, 'save', array($key => array('Name' => 'COCO')), true);
+  $s = run_action($file, 'save', array($key => $required + array('Name' => 'COCO')), true);
   check('no error message', $s['error_message'] === '');
   check('redirects to '.$want_redirect, $s['redirect'] === $want_redirect);
   check('refreshParent is true', $s['refreshParent'] === true);

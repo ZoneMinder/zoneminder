@@ -426,6 +426,13 @@ DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consum
   return DecodeResult::OK;
 }
 
+size_t JpegBufferSize(unsigned int width, unsigned int height) {
+  const size_t padded_width = (static_cast<size_t>(width) + 15) / 16 * 16;
+  const size_t padded_height = (static_cast<size_t>(height) + 15) / 16 * 16;
+  const size_t worst = padded_width * padded_height * 6 + 64 * 1024;
+  return std::max(worst, static_cast<size_t>(ZM_MAX_IMAGE_SIZE));
+}
+
 bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target) {
   return ExtractHandshakeRequestTarget(request, target) && ExtractHandshakeKey(request, client_key);
 }
@@ -469,8 +476,8 @@ MessageAssembler::Result MessageAssembler::Add(const Frame &frame, Opcode *opcod
   return Result::kMessage;
 }
 
-size_t DropUnstartedBuffers(std::deque<PendingBuffer> *queue) {
-  const bool keep_front = !queue->empty() && (queue->front().offset > 0);
+size_t DropUnstartedBuffers(std::deque<PendingBuffer> *queue, bool front_in_flight) {
+  const bool keep_front = !queue->empty() && (front_in_flight || (queue->front().offset > 0));
   size_t dropped = 0;
   for (auto it = queue->begin() + (keep_front ? 1 : 0); it != queue->end(); ++it) {
     dropped += it->data.size();
@@ -1052,7 +1059,8 @@ bool MonitorWebSocketServer::readAvailable(Client *client, bool *closed) {
     }
 
     client->recv_buffer.append(buffer, bytes_read);
-    if (client->recv_buffer.size() > kMaxMessageSize) {
+    // One frame of the largest payload DecodeFrame() accepts, header included.
+    if (client->recv_buffer.size() > kMaxMessageSize + websocket::kMaxFrameHeaderSize) {
       Warning("Closing websocket client for monitor %u due to oversized message", monitor->Id());
       return false;
     }
@@ -1197,7 +1205,7 @@ bool MonitorWebSocketServer::handleControlFrame(Client *client, const websocket:
     // Queued, not written straight to the socket: a video or image frame may be
     // part sent, and the reply's bytes would land inside its payload. Output not
     // yet started is dropped, since the client asked to stop.
-    client->queued_bytes -= websocket::DropUnstartedBuffers(&client->send_queue);
+    client->queued_bytes -= websocket::DropUnstartedBuffers(&client->send_queue, client->tls_write_in_flight);
     // A 1-byte close body is invalid (the code is 2 bytes), so echo none.
     const std::string reply = (frame.payload.size() == 1) ? std::string() : frame.payload.substr(0, 2);
     if (!queueFrame(client, websocket::Opcode::CLOSE, reply)) {
@@ -1345,7 +1353,9 @@ bool MonitorWebSocketServer::handleCommand(Client *client, const std::string &me
         }
 
         Monitor::WebSocketPayload payload;
-        if (monitor->GetWebSocketImagePayload("jpeg", &payload)) {
+        // Keep the image for the interval plus a margin, as broadcastStreams()
+        // does, so it is still there when the first scheduled update is due.
+        if (monitor->GetWebSocketImagePayload("jpeg", &payload, client->stream_interval + Milliseconds(5000))) {
           payload.type = "stream";
           payload.format = "mjpeg";
           client->last_stream_sequence = payload.sequence;
@@ -1451,12 +1461,14 @@ bool MonitorWebSocketServer::flushWrites(Client *client) {
           pending.data.data() + pending.offset, pending.data.size() - pending.offset, &bytes_sent);
       if (result == zm::tls::Result::kWantWrite) {
         client->tls_out_wants_read = false;
+        client->tls_write_in_flight = true;
         return true;
       }
       if (result == zm::tls::Result::kWantRead) {
         // Mid-renegotiation the write needs readable data first; wait for
         // POLLIN rather than spinning on a writable socket.
         client->tls_out_wants_read = true;
+        client->tls_write_in_flight = true;
         return true;
       }
       if (result == zm::tls::Result::kClosed) {
@@ -1466,6 +1478,7 @@ bool MonitorWebSocketServer::flushWrites(Client *client) {
         return false;
       }
       client->tls_out_wants_read = false;
+      client->tls_write_in_flight = false;
     } else {
       const ssize_t raw =
         ::send(client->fd, pending.data.data() + pending.offset, pending.data.size() - pending.offset, MSG_NOSIGNAL);
@@ -1601,8 +1614,8 @@ void MonitorWebSocketServer::broadcastStreams(std::vector<Client> *clients, Time
       }
 
       Monitor::WebSocketPayload payload;
-      if (monitor->GetWebSocketImagePayload("jpeg", &payload, client.stream_interval + Milliseconds(5000))
-          && (payload.sequence != client.last_stream_sequence)) {
+      if (monitor->GetWebSocketImagePayload("jpeg", &payload, client.stream_interval + Milliseconds(5000),
+                                            client.last_stream_sequence)) {
         payload.type = "stream";
         payload.format = "mjpeg";
         if (!sendImagePayload(&client, payload, "")) {

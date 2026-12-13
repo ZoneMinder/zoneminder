@@ -33,6 +33,8 @@ enum class Opcode : uint8_t {
 
 // Largest client frame or reassembled message accepted.
 constexpr size_t kMaxMessageSize = 1024 * 1024;
+// Largest client frame header: 2 bytes, an 8-byte length and a 4-byte mask.
+constexpr size_t kMaxFrameHeaderSize = 14;
 
 struct Frame {
   bool fin = true;
@@ -88,8 +90,10 @@ struct PendingBuffer {
 
 // Removes the queued output that has not started going out, keeping a buffer
 // that is part sent so the peer still gets whole frames. Returns the bytes
-// removed. Used before queueing a close reply.
-size_t DropUnstartedBuffers(std::deque<PendingBuffer> *queue);
+// removed. Used before queueing a close reply. front_in_flight keeps the front
+// buffer even at offset 0: a TLS write that returned want-read/write may have
+// taken some of it already and must be retried with the same buffer.
+size_t DropUnstartedBuffers(std::deque<PendingBuffer> *queue, bool front_in_flight);
 // MIN_WEBSOCKET_PORT + monitor id, or 0 when that is not a TCP port (1-65535).
 unsigned int MonitorWebSocketPort(int base_port, unsigned int monitor_id);
 
@@ -128,6 +132,12 @@ SendAction DecideSend(size_t queued_bytes, SendKind kind);
 // Works from the image's own pixel format, so planar YUV keeps its chroma.
 bool EncodeRawImage(const Image &image, AVPixelFormat dst_format, int dst_align,
                     std::string *output, uint32_t *line_size);
+
+// Bytes a JPEG of a width x height image can take in the worst case (4:4:4,
+// incompressible content, as libjpeg-turbo's tjBufSize() works it out), plus
+// room for markers, and never less than ZM_MAX_IMAGE_SIZE. The JPEG
+// destination copies into the buffer without a capacity check.
+size_t JpegBufferSize(unsigned int width, unsigned int height);
 
 // Formats the numeric IP of an accepted peer (the sockaddr accept() filled in),
 // or "" when it cannot be determined. An IPv4-mapped IPv6 address is reduced to
@@ -176,6 +186,9 @@ class MonitorWebSocketServer {
     std::unique_ptr<zm::tls::Session> tls;
     bool tls_in_wants_write = false;
     bool tls_out_wants_read = false;
+    // The front of send_queue was handed to a TLS write that has to be retried
+    // (want-read/write); it may already be partly in a record.
+    bool tls_write_in_flight = false;
     bool handshake_complete = false;
     bool subscribe_status = false;
     bool subscribe_events = false;

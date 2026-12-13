@@ -75,7 +75,9 @@ TEST_CASE("websocket video stream info starts invalid", "[websocket]") {
 
 TEST_CASE("websocket video stream info publishes a matching codec", "[websocket]") {
   zm::websocket::VideoStreamInfo info;
-  const std::string extradata = "\x00\x00\x00\x01sps";  // arbitrary bytes
+  // Explicit length: the C-string constructor would stop at the first NUL.
+  const std::string extradata("\x00\x00\x00\x01sps", 7);  // arbitrary bytes
+  REQUIRE(extradata.size() == 7);
   AVCodecParameters *par = makeCodecpar(AV_CODEC_ID_H264, 1920, 1080, extradata);
   REQUIRE(par != nullptr);
 

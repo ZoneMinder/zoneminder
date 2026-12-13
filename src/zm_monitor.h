@@ -1315,8 +1315,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // keep_for: how long after this call the decoder should keep copying its
   // latest processed frame for the WebSocket thread (an MJPEG subscription
   // passes its interval plus a margin).
+  // unless_sequence: a nonzero sequence the caller already has; when the latest
+  // frame is still that one this returns false before encoding anything.
   bool GetWebSocketImagePayload(const std::string &format, WebSocketPayload *payload,
-                                Milliseconds keep_for = Milliseconds(5000));
+                                Milliseconds keep_for = Milliseconds(5000), uint64_t unless_sequence = 0);
   packetqueue_iterator *CreateWebSocketVideoIterator(const std::string &codec);
   bool GetNextWebSocketVideoPayload(packetqueue_iterator *it, const std::string &codec, WebSocketPayload *payload);
   void FreeWebSocketIterator(packetqueue_iterator *it);

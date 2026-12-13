@@ -1444,6 +1444,9 @@ bool Monitor::disconnect() {
     analysis_image_buffer[i] = nullptr;
   }
 
+  // Only UpdateFPS() sets this; clear it so the disconnected status does not
+  // carry the last capture's bandwidth next to zero fps.
+  websocket_capture_bandwidth = 0;
   RefreshWebSocketStatus();
   return true;
 }  // end bool Monitor::disconnect()
@@ -1665,7 +1668,13 @@ std::vector<zm::websocket::QueuedEvent> Monitor::DrainWebSocketMessages() {
 namespace {
 
 bool encodeJpegImage(const Image &image, std::string *output) {
-  static thread_local std::vector<unsigned char> buffer(ZM_MAX_IMAGE_SIZE);
+  // Sized to the image, not ZM_MAX_IMAGE_SIZE: a noisy high-quality frame
+  // above 2048x1536 can encode to more than that.
+  static thread_local std::vector<unsigned char> buffer;
+  const size_t needed = zm::websocket::JpegBufferSize(image.Width(), image.Height());
+  if (buffer.size() < needed) {
+    buffer.resize(needed);
+  }
   size_t encoded_size = 0;
   if (!image.EncodeJpeg(buffer.data(), &encoded_size)) {
     return false;
@@ -1741,7 +1750,8 @@ bool Monitor::TakeWebSocketImage(Image *image, uint64_t *sequence, Milliseconds 
   return true;
 }
 
-bool Monitor::GetWebSocketImagePayload(const std::string &format, WebSocketPayload *payload, Milliseconds keep_for) {
+bool Monitor::GetWebSocketImagePayload(const std::string &format, WebSocketPayload *payload, Milliseconds keep_for,
+                                       uint64_t unless_sequence) {
   if (!payload) {
     return false;
   }
@@ -1753,6 +1763,10 @@ bool Monitor::GetWebSocketImagePayload(const std::string &format, WebSocketPaylo
   Image image;
   uint64_t sequence = 0;
   if (!TakeWebSocketImage(&image, &sequence, keep_for)) {
+    return false;
+  }
+  // A paused or slow decoder leaves the same frame; don't compress it again.
+  if (unless_sequence && (sequence == unless_sequence)) {
     return false;
   }
 

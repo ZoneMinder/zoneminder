@@ -34,6 +34,7 @@ extern "C" {
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 TEST_CASE("Websocket accept key uses RFC6455 example") {
   REQUIRE(
@@ -341,15 +342,52 @@ TEST_CASE("Websocket close keeps a part-sent frame and drops output not started"
   queue.push_back({std::string(30, 's'), 0});
   queue.push_back({std::string(20, 'i'), 0});
 
-  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue) == 50);
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue, false) == 50);
   REQUIRE(queue.size() == 1);
   REQUIRE(queue.front().offset == 40);
 
   // Nothing part sent: everything goes.
   queue.front().offset = 0;
-  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue) == 100);
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue, false) == 100);
   REQUIRE(queue.empty());
-  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue) == 0);
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue, false) == 0);
+}
+
+TEST_CASE("Websocket close keeps a TLS write that is waiting to be retried") {
+  std::deque<zm::websocket::PendingBuffer> queue;
+  // Offset 0, but SSL_write/gnutls_record_send returned want-read/write on it.
+  queue.push_back({std::string(100, 'v'), 0});
+  queue.push_back({std::string(30, 's'), 0});
+
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue, true) == 30);
+  REQUIRE(queue.size() == 1);
+  REQUIRE(queue.front().data.size() == 100);
+}
+
+TEST_CASE("Websocket JPEG buffer holds a worst-case frame") {
+  REQUIRE(zm::websocket::JpegBufferSize(320, 240) == static_cast<size_t>(ZM_MAX_IMAGE_SIZE));
+  // 8K: more than ZM_MAX_IMAGE_SIZE, which used to be the fixed size.
+  REQUIRE(zm::websocket::JpegBufferSize(7680, 4320) >= static_cast<size_t>(7680) * 4320 * 6);
+  REQUIRE(zm::websocket::JpegBufferSize(7680, 4320) > static_cast<size_t>(ZM_MAX_IMAGE_SIZE));
+
+  // Noise at quality 100 is close to the worst case; it has to fit.
+  const unsigned int w = 1024;
+  const unsigned int h = 768;
+  Image image(w, h, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  uint32_t state = 12345;
+  for (unsigned int y = 0; y < h; ++y) {
+    uint8_t *row = image.Buffer() + y * image.LineSize();
+    for (unsigned int x = 0; x < w * 3; ++x) {
+      state = state * 1103515245 + 12345;
+      row[x] = static_cast<uint8_t>(state >> 16);
+    }
+  }
+  const size_t bound = zm::websocket::JpegBufferSize(w, h);
+  std::vector<JOCTET> buffer(bound);
+  size_t encoded = 0;
+  REQUIRE(image.EncodeJpeg(buffer.data(), &encoded, 100));
+  REQUIRE(encoded > 0);
+  REQUIRE(encoded <= bound);
 }
 
 TEST_CASE("Websocket monitor streaming port uses configured base port") {

@@ -123,6 +123,14 @@ class AppModel extends Model {
         }
       } else if ($type == 'string' and !empty($column['length'])) {
         if (mb_strlen($value) > $column['length']) $this->invalidate($field, $field.' must be at most '.$column['length'].' characters');
+      } else if ($type == 'boolean') {
+        // Cake writes any non-empty value except 0 as 1, so the text "false", "0.0" or "maybe" turned a flag on.
+        $word = strtolower($value);
+        if ($word === 'true' || $word === 'false') {
+          $this->data[$this->alias][$field] = $word === 'true' ? 1 : 0;
+        } else if ($value !== '' && $value !== '0' && $value !== '1') {
+          $this->invalidate($field, $field.' must be true or false');
+        }
       } else if (strpos($type, 'enum(') === 0) {
         preg_match_all("/'((?:[^']|'')*)'/", $type, $m);
         $allowed = array_map(function($v) { return str_replace("''", "'", $v); }, $m[1]);

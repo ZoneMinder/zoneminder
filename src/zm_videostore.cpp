@@ -575,12 +575,12 @@ bool VideoStore::open() {
           if (!audio_out_ctx) {
             Error("could not allocate codec ctx for AAC");
           } else {
-            audio_out_stream = avformat_new_stream(oc, audio_out_codec);
-            if (!audio_out_stream) {
-              Error("Could not allocate new audio stream");
-            } else {
-              audio_out_stream->time_base = audio_in_stream->time_base;
-              setup_resampler();
+            // setup_resampler() adds the output stream once the encoder is open
+            if (!setup_resampler()) {
+              Error("Failed to set up the audio resampler; recording without audio");
+              audio_out_stream = nullptr;
+              avcodec_free_context(&audio_out_ctx);
+              audio_out_codec = nullptr;
             }
           } // end fail to alloc audio_out_ctx
         } // codec opened
@@ -906,7 +906,8 @@ VideoStore::~VideoStore() {
     }
   }
 
-  if (audio_out_stream) {
+  if (audio_out_stream || audio_in_ctx || audio_out_ctx
+      || resample_ctx || fifo || converted_in_samples) {
     audio_in_codec = nullptr;
     if (audio_in_ctx) {
       //avcodec_close(audio_in_ctx);
@@ -919,18 +920,18 @@ VideoStore::~VideoStore() {
       avcodec_free_context(&audio_out_ctx);
     }
 
+    if (fifo) {
+      av_audio_fifo_free(fifo);
+      fifo = nullptr;
+    }
     if (resample_ctx) {
-      if (fifo) {
-        av_audio_fifo_free(fifo);
-        fifo = nullptr;
-      }
       swr_free(&resample_ctx);
     }
     if (converted_in_samples) {
       av_free(converted_in_samples);
       converted_in_samples = nullptr;
     }
-  } // end if audio_out_stream
+  } // end if audio was configured
 
   Debug(4, "free context");
   /* free the streams */
@@ -989,7 +990,7 @@ bool VideoStore::setup_resampler() {
       0, (const void **) &sample_fmts,
       &num_sample_fmts);
   if (ret < 0)
-    return ret;
+    return false;
   if (sample_fmts) {
     int i;
     for (i = 0; i < num_sample_fmts; i++) {
@@ -1019,7 +1020,7 @@ bool VideoStore::setup_resampler() {
       0, (const void **) &supported_samplerates,
       &num_samplerates);
   if (ret < 0)
-    return ret;
+    return false;
   if (supported_samplerates) {
     int i;
     for (i = 0; i < num_samplerates; i++)
@@ -1077,25 +1078,9 @@ bool VideoStore::setup_resampler() {
           ret, av_make_error_string(ret).c_str());
     audio_out_codec = nullptr;
     avcodec_free_context(&audio_out_ctx);
-    audio_out_stream = nullptr;
     return false;
   }
   zm_dump_codec(audio_out_ctx);
-
-  audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
-  if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
-    Error("Could not initialize stream parameters");
-    return false;
-  }
-  zm_dump_codecpar(audio_out_stream->codecpar);
-
-  Debug(3,
-        "Time bases: AUDIO in stream (%d/%d) in codec: (%d/%d) out "
-        "stream: (%d/%d) out codec (%d/%d)",
-        audio_in_stream->time_base.num, audio_in_stream->time_base.den,
-        audio_in_ctx->time_base.num, audio_in_ctx->time_base.den,
-        audio_out_stream->time_base.num, audio_out_stream->time_base.den,
-        audio_out_ctx->time_base.num, audio_out_ctx->time_base.den);
 
 #if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
   Debug(1,
@@ -1122,17 +1107,6 @@ bool VideoStore::setup_resampler() {
 #endif
         audio_out_ctx->sample_fmt,
         audio_out_ctx->frame_size);
-
-  Debug(1,
-        "Audio out stream bit_rate (%" PRIi64 ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
-        audio_out_stream->codecpar->bit_rate, audio_out_stream->codecpar->sample_rate,
-#if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
-        audio_out_stream->codecpar->ch_layout.nb_channels,
-#else
-        audio_out_stream->codecpar->channels,
-#endif
-        audio_out_stream->codecpar->format,
-        audio_out_stream->codecpar->frame_size);
 
   /** Create a new frame to store the audio samples. */
   if (!in_frame) {
@@ -1241,6 +1215,39 @@ bool VideoStore::setup_resampler() {
     Error("Could not allocate converted in sample pointers");
     return false;
   }
+
+  // Added last, so a failure above leaves no stream in the output: one without codec
+  // parameters makes the muxer refuse the header, and one with them is an empty track
+  audio_out_stream = avformat_new_stream(oc, audio_out_codec);
+  if (!audio_out_stream) {
+    Error("Could not allocate new audio stream");
+    return false;
+  }
+  audio_out_stream->time_base = (AVRational) {1, audio_out_ctx->sample_rate};
+  if ((ret = avcodec_parameters_from_context(audio_out_stream->codecpar, audio_out_ctx)) < 0) {
+    Error("Could not initialize stream parameters");
+    return false;
+  }
+  zm_dump_codecpar(audio_out_stream->codecpar);
+
+  Debug(3,
+        "Time bases: AUDIO in stream (%d/%d) in codec: (%d/%d) out "
+        "stream: (%d/%d) out codec (%d/%d)",
+        audio_in_stream->time_base.num, audio_in_stream->time_base.den,
+        audio_in_ctx->time_base.num, audio_in_ctx->time_base.den,
+        audio_out_stream->time_base.num, audio_out_stream->time_base.den,
+        audio_out_ctx->time_base.num, audio_out_ctx->time_base.den);
+
+  Debug(1,
+        "Audio out stream bit_rate (%" PRIi64 ") sample_rate(%d) channels(%d) fmt(%d) frame_size(%d)",
+        audio_out_stream->codecpar->bit_rate, audio_out_stream->codecpar->sample_rate,
+#if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
+        audio_out_stream->codecpar->ch_layout.nb_channels,
+#else
+        audio_out_stream->codecpar->channels,
+#endif
+        audio_out_stream->codecpar->format,
+        audio_out_stream->codecpar->frame_size);
 
   return true;
 }  // end bool VideoStore::setup_resampler()
@@ -1699,8 +1706,14 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
         WarningEvery(Seconds(1), stream->index, "non increasing dts, fixing. our dts %" PRId64 " stream %d last_dts %" PRId64 " last_duration %" PRId64 " (%.3f seconds back). reorder_queue_size=%zu",
             pkt->dts, stream->index, last_dts[stream->index], last_duration[stream->index],
             (last_dts[stream->index] - pkt->dts) * av_q2d(stream->time_base), reorder_queue_size);
-        // A packet with no duration must still move dts forward, the muxer refuses equal values.
-        pkt->dts = last_dts[stream->index]+std::max<int64_t>(last_duration[stream->index], 1);
+        // Move dts to the minimal strictly-greater value. Bumping by a whole
+        // last_duration overshoots the true stream: the encode path derives
+        // duration from pts gaps, so it varies (4500, 6300, 8100 ...), and a
+        // bump past the next genuine, correctly-ordered packet drags that one
+        // into this branch too, turning a single sub-frame timestamp blip into
+        // a permanent one-frame-behind cascade. +1 keeps the output monotonic
+        // without running ahead of the stream.
+        pkt->dts = last_dts[stream->index] + 1;
         if (pkt->dts > pkt->pts) pkt->pts = pkt->dts; // Do it here to avoid warning below
       } else if (pkt->dts == last_dts[stream->index]) {
         // Commonly seen

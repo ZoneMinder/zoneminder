@@ -15,7 +15,7 @@
       <allow_inactive>yes</allow_inactive>
       <allow_active>yes</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/perl</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">@PERL_EXECUTABLE@</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">@BINDIR@/zmsystemctl.pl</annotate>
   </action>
 

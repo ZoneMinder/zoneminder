@@ -23,6 +23,7 @@ namespace ZM {
     function save($v) { self::$calls[] = $this->id === null ? 'insert' : "save $this->id"; return true; }
     function get_last_error() { return ''; }
     function zmcControl($m) { self::$calls[] = "zmc $m"; }
+    function Controllable() { return false; }
     function zmtrackControl($m) { self::$calls[] = "zmtrack $m"; }
   }
 }

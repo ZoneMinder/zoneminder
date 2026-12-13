@@ -4,6 +4,7 @@ var enableAlmBtn = $j('#enableAlmBtn');
 var forceAlmBtn = $j('#forceAlmBtn');
 var analyseBtn = $j('#analyseBtn');
 var eventListTable = $j('#eventList');
+var eventListAjax = null;
 var sidebarView = $j('#sidebar');
 var sidebarControls = $j('#ptzControls');
 var wrapperMonitor = $j('#wrapperMonitor');
@@ -62,6 +63,8 @@ var params =
 // Called by bootstrap-table to retrieve zm event data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(eventListTable)) return;
+  // A late reply to an older request must not replace the newest rows.
+  if (eventListAjax) eventListAjax.abort();
   // Maintain legacy behavior by statically setting these parameters
   const data = params.data;
   data.order = 'desc';
@@ -72,8 +75,9 @@ function ajaxRequest(params) {
   data.mid = monitorId;
   if (zmAuth.hash) data.auth = zmAuth.hash;
 
-  $j.getJSON(thisUrl, data)
+  eventListAjax = $j.getJSON(thisUrl, data)
       .done(function(data) {
+        eventListAjax = null;
         if (data.result == 'Error') {
           // ajaxError() answers 200 with result=Error, so params.success()
           // would never run and the table would load for ever.
@@ -85,6 +89,9 @@ function ajaxRequest(params) {
         params.success(rows);
       })
       .fail(function(jqXHR, textStatus, errorThrown) {
+        // A superseded request is aborted; a newer request owns the loading overlay.
+        if (jqXHR.statusText == 'abort') return;
+        eventListAjax = null;
         // Without this the table stays on "Loading, please wait" for good.
         eventListTable.bootstrapTable('hideLoading');
         logAjaxFail(jqXHR, textStatus, errorThrown);
@@ -697,9 +704,17 @@ function updatePresetLabels() {
 
 function changeControl(e) {
   const input = e.target;
+  // Where the slider goes back to if zmu could not apply the change
+  const previous = ('zmApplied' in input) ? input.zmApplied : input.defaultValue;
   $j.getJSON(zmAuth.appendTo(monitorUrl+'?request=v4l2_settings&mid='+monitorId+'&'+input.name+'='+input.value))
       .done(function(evt) {
+        if (evt.result == 'Error') {
+          alert(evt.message);
+          input.value = previous;
+          return;
+        }
         if (evt.result == 'Ok') {
+          input.zmApplied = input.value;
           evt.controls.forEach(function(control) {
             // zmu printed nothing, so nothing was applied; keep the slider where it is
             if (control.value === '') return;
@@ -717,8 +732,11 @@ function changeControl(e) {
 }
 
 function getSettingsModal() {
-  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=settings&mid=' + monitorId))
+  const mid = monitorId;
+  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=settings&mid=' + mid))
       .done(function(data) {
+        // The page switched monitors while loading; its Save would change the old one
+        if (mid != monitorId) return;
         let modal = $j('#settingsModal');
         if (modal.length) modal.remove();
         insertModalHtml('settingsModal', data.html);
@@ -802,8 +820,12 @@ function controlSetClicked() {
   console.log("Clicked");
   // Always reload: the modal is rendered for one monitor and the page can switch monitors.
   // Load the PTZ Preset modal into the DOM
-  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + monitorId))
+  const mid = monitorId;
+  $j.getJSON(zmAuth.appendTo(monitorUrl + '?request=modal&modal=controlpreset&mid=' + mid))
       .done(function(data) {
+        // The page switched monitors while loading; its hidden mid and labels
+        // belong to the old monitor.
+        if (mid != monitorId) return;
         insertModalHtml('ctrlPresetModal', data.html);
         // The page's labels are those of the monitor it was loaded for; use this monitor's.
         labels = JSON.parse($j('#ctrlPresetForm').attr('data-labels') || '{}');
@@ -1343,23 +1365,10 @@ function watchAllEvents() {
 }
 
 function toggleAnalyseFrames() {
+  if (!monitorStream) return;
   // Read current state from MonitorStream (server may have changed it)
-  if (monitorStream) {
-    analyse_frames = monitorStream.analyse_frames;
-  }
-  analyse_frames = !analyse_frames;
-  if (analyse_frames) {
-    analyseBtn.addClass('btn-primary');
-    analyseBtn.removeClass('btn-secondary');
-    analyseBtn.attr('title', translate['Showing Analysis']);
-  } else {
-    analyseBtn.removeClass('btn-primary');
-    analyseBtn.addClass('btn-secondary');
-    analyseBtn.attr('title', translate['Show Analysis']);
-  }
-  if (monitorStream) {
-    monitorStream.show_analyse_frames(analyse_frames);
-  }
+  analyse_frames = !monitorStream.analyse_frames;
+  monitorStream.show_analyse_frames(analyse_frames);
 }
 
 var cycleIntervalId;

@@ -44,7 +44,12 @@ int Event::pre_alarm_count = 0;
 
 std::string EventNameOnCloseSql(const std::string &prefix, uint64_t id) {
   return stringtf("IF(Name='New Event', CONCAT(LEFT('%s', %d), '%" PRIu64 "'), Name)",
-                  zmDbEscapeString(prefix).c_str(), EventNamePrefixLength(id), id);
+                  zmDbEscapeString(Utf8Sanitize(prefix)).c_str(), EventNamePrefixLength(id), id);
+}
+
+std::string EventNotesUpdateSql(const std::string &notes, uint64_t id) {
+  return stringtf("UPDATE `Events` SET `Notes` = '%s' WHERE `Id` = %" PRIu64,
+                  zmDbEscapeString(Utf8Sanitize(notes)).c_str(), id);
 }
 
 Event::PreAlarmData Event::pre_alarm_data[MAX_PRE_ALARM_FRAMES] = {};
@@ -416,9 +421,7 @@ void Event::addNote(const char *cause, const std::string &note) {
     return;
   std::string notes;
   createNotes(notes);
-  std::string sql = stringtf("UPDATE `Events` SET `Notes` = '%s' WHERE `Id` = %" PRIu64,
-                             zmDbEscapeString(notes).c_str(), id);
-  dbQueue.push(std::move(sql));
+  dbQueue.push(EventNotesUpdateSql(notes, id));
 }
 
 bool Event::WriteFrameImage(Image *image, SystemTimePoint timestamp, const char *event_file, bool alarm_frame) const {
@@ -490,9 +493,7 @@ void Event::updateNotes(const StringSetMap &newNoteSetMap) {
 
     Debug(2, "Updating notes for event %" PRIu64 ", '%s'", id, notes.c_str());
 
-    std::string sql = stringtf("UPDATE `Events` SET `Notes` = '%s' WHERE `Id` = %" PRIu64,
-                               zmDbEscapeString(notes).c_str(), id);
-    dbQueue.push(std::move(sql));
+    dbQueue.push(EventNotesUpdateSql(notes, id));
   }  // end if update
 }  // void Event::updateNotes(const StringSetMap &newNoteSetMap)
 

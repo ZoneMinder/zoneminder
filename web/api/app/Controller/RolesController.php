@@ -19,7 +19,7 @@ class RolesController extends AppController {
 
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -35,7 +35,7 @@ class RolesController extends AppController {
     $this->Role->recursive = 0;
 
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -61,7 +61,7 @@ class RolesController extends AppController {
     $this->Role->recursive = 1;
 
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -87,7 +87,7 @@ class RolesController extends AppController {
   public function add() {
     if ($this->request->is('post')) {
       global $user;
-      if ($user and ($user->System() != 'Edit')) {
+      if ($user and (!$user->canEdit('System'))) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
       }
@@ -124,7 +124,7 @@ class RolesController extends AppController {
     $this->Role->id = $id;
 
     global $user;
-    if ($user and ($user->System() != 'Edit')) {
+    if ($user and (!$user->canEdit('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -163,7 +163,7 @@ class RolesController extends AppController {
     $this->Role->id = $id;
 
     global $user;
-    if ($user and ($user->System() != 'Edit')) {
+    if ($user and (!$user->canEdit('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }

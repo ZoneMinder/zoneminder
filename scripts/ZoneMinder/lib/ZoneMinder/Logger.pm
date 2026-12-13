@@ -756,6 +756,11 @@ sub _logKeyKind {
 sub redactCredentials {
   my $string = shift;
   return $string if !defined($string) or $string eq '';
+  # A password can hold a raw /, ? or # (S3 secrets often hold a /). That is
+  # assumed when there is no @ before the first of them and user:... is not
+  # host:port, and the userinfo then runs to the following @.
+  $string =~ s{\b([a-z][a-z0-9+.\-]*://)[^\s/?#:\@'"<>\[\]]*:(?!\d{1,5}[/?#])[^\s/?#\@'"<>]*[/?#][^\s\@'"<>]*\@(?:[^\s/?#'"<>]*\@)?(?=[A-Za-z0-9\[])}{$1}gi;
+  $string =~ s{(^|[\s'"(\[=,])[^\s/?#:\@'"<>\[\]]+:(?!//)(?!\d{1,5}[/?#])[^\s/?#\@'"<>\]]+[/?#][^\s\@'"<>]*\@(?:[^\s/?#'"<>]*\@)?(?=[A-Za-z0-9\[])}{$1}g;
   # scheme://user:password@host: up to the last @ before the path, since
   # older installs have passwords with a raw @ in them.
   $string =~ s{\b([a-z][a-z0-9+.\-]*://)[^\s/?#'"<>]*\@}{$1}gi;

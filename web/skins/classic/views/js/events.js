@@ -400,7 +400,15 @@ function initPage() {
     // Columns the event view has no matching order for keep the previous one
     if (['Id', 'Name', 'Cause', 'MonitorName', 'StartDateTime', 'EndDateTime', 'Length', 'Frames',
       'AlarmFrames', 'TotScore', 'AvgScore', 'MaxScore', 'DiskSpace'].indexOf(sortField) < 0) return;
-    sortQuery = '&sort_field=' + sortField + '&sort_asc=' + (order == 'asc' ? '1' : '0');
+    const sortAsc = (order == 'asc');
+    sortQuery = '&sort_field=' + sortField + '&sort_asc=' + (sortAsc ? '1' : '0');
+    // filterQuery carries the Filter's own sort, and event.php gives
+    // filter[Query][sort_field] precedence over the top-level sort_field. Keep
+    // it on the clicked sort too, or the event view keeps the old one.
+    filterQuery = withQuerySort(filterQuery, sortField, sortAsc);
+    // A reload comes back to the address bar, so it has to carry the new sort too.
+    history.replaceState({filterQuery: filterQuery, sortQuery: sortQuery}, '',
+        '?view=events' + filterQuery + sortQuery);
   });
 
   // Don't enable the back button if there is no previous zm page to go back to
@@ -650,6 +658,15 @@ function initDatepickerEventsPage() {
       el.on('change', filterEvents);
     }
   });
+}
+
+// Replace the Filter's sort in filterQuery with the sort the table now shows.
+// whole param removal keeps it correct whether the page arrived with a sort in
+// the Filter or with only the top-level sort_field.
+function withQuerySort(query, sortField, sortAsc) {
+  return query.replace(/&(?:amp;)?filter(?:%5B|\[)Query(?:%5D|\])(?:%5B|\[)sort_(?:field|asc)(?:%5D|\])=[^&]*/g, '') +
+    '&filter%5BQuery%5D%5Bsort_asc%5D=' + (sortAsc ? '1' : '0') +
+    '&filter%5BQuery%5D%5Bsort_field%5D=' + encodeURIComponent(sortField);
 }
 
 // Build filterQuery string from current form field values

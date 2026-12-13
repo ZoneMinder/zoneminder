@@ -48,7 +48,38 @@ class UserPreference extends AppModel {
 				//'last' => false, // Stop validation after this rule
 				//'on' => 'create', // Limit validation to 'create' or 'update' operations
 		),
+		'Name' => array(
+			'uniquePerUser' => array(
+				'rule' => array('nameFreeForUser'),
+				'message' => 'Name already used by the same user',
+			),
+		),
 	);
+
+	// User_Preferences is unique on (UserId, Name), so saving a name the user already has is a
+	// duplicate key error. Refuse it as a validation error. An edit may leave UserId out when an
+	// administrator changes only the name, so take the owner from the stored row.
+	public function nameFreeForUser($check) {
+		$name = reset($check);
+		if (empty($this->data[$this->alias])) return true;
+		$data = $this->data[$this->alias];
+		$userId = array_key_exists('UserId', $data) ? $data['UserId'] : null;
+		$id = array_key_exists($this->primaryKey, $data) ? $data[$this->primaryKey] : $this->id;
+		if (($userId === null or $userId === '') and !empty($id)) {
+			$row = $this->find('first', array(
+				'conditions' => array($this->alias.'.'.$this->primaryKey => $id),
+				'recursive' => -1,
+			));
+			if ($row and isset($row[$this->alias]['UserId'])) $userId = $row[$this->alias]['UserId'];
+		}
+		if (!is_scalar($name) or $name === '' or !is_scalar($userId) or $userId === '') return true;
+		$conditions = array(
+			$this->alias.'.UserId' => $userId,
+			$this->alias.'.Name' => $name,
+		);
+		if (!empty($id)) $conditions[$this->alias.'.'.$this->primaryKey.' !='] = $id;
+		return $this->find('count', array('conditions' => $conditions, 'recursive' => -1)) === 0;
+	}
 
 	// User_Preferences.UserId is a foreign key to Users, so a user that does not exist is refused
 	// here instead of by MySQL as a 500. With authentication off the session user has Id 0.

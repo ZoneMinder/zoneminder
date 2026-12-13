@@ -9,6 +9,9 @@ name: CI Build Warnings
 # The packaging workflows do build Release, but without -Werror, so these were
 # only ever printed as noise and first failed builds downstream.
 #
+# The test suite is built here too: tests/ gets the same warnings, and the
+# C++ tests job builds Debug, where GCC doesn't emit them.
+#
 # Pinned to a fixed runner image rather than ubuntu-latest: -Wclobbered in
 # particular is sensitive to compiler version and inlining decisions, so an
 # unannounced GCC bump should not redden CI on its own. Bump deliberately.
@@ -38,6 +41,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config gcc-multilib g++-multilib \
+            catch2 \
             libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
             libswresample-dev libswscale-dev \
             default-libmysqlclient-dev \
@@ -66,6 +70,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_WERROR=ON \
             -DBUILD_MAN=0 \
+            -DBUILD_TEST_SUITE=ON \
             -DCMAKE_C_FLAGS="-Wno-error=cpp -Wno-error=conditionally-supported" \
             -DCMAKE_CXX_FLAGS="-Wno-error=cpp -Wno-error=conditionally-supported"
 

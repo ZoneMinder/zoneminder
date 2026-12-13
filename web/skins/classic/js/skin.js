@@ -505,9 +505,7 @@ if ( currentView != 'none' && currentView != 'login' ) {
       console.error("No data in setNavBar");
       return;
     }
-    if (zmAuth.update(data)) {
-      console.log("Updated auth to "+zmAuth.hash);
-    }
+    zmAuth.update(data);
     // The remaining keys are navbar widgets; drop the credential so the loop
     // below doesn't go looking for elements named after it.
     delete data.auth;
@@ -725,8 +723,30 @@ function submitThisForm(param = null) {
     var uri = "?" + $j(form).serialize() + param;
     window.location = uri;
   } else {
+    if (form.id == 'montagereview_form' && typeof carryDisplayStateInForm === 'function') {
+      carryDisplayStateInForm(form);
+    }
     form.submit();
   }
+}
+
+/**
+ * Keep a select-all checkbox in line with the rows it describes.
+ * @param {Element} headerCheckbox The select all/none checkbox.
+ */
+function syncFormCheckboxHeader( headerCheckbox ) {
+  const name = headerCheckbox.getAttribute("data-checkbox-name");
+  const form = headerCheckbox.form;
+  let count = 0;
+  let checked = 0;
+  for (let i = 0, len=form.elements.length; i < len; i++) {
+    if (form.elements[i].name.indexOf(name) == 0) {
+      count++;
+      if (form.elements[i].checked) checked++;
+    }
+  }
+  headerCheckbox.checked = count > 0 && checked == count;
+  headerCheckbox.indeterminate = checked > 0 && checked < count;
 }
 
 /**
@@ -737,30 +757,48 @@ function updateFormCheckboxesByName( headerCheckbox ) {
   const name = headerCheckbox.getAttribute("data-checkbox-name");
   const form = headerCheckbox.form;
   const checked = headerCheckbox.checked;
-  for (let i = 0, len=form.elements.length; i < len; i++) {
-    if (form.elements[i].name.indexOf(name) == 0) {
-      form.elements[i].checked = checked;
+  // Rows are only actionable for a user allowed to delete them.
+  if (typeof canEdit == 'undefined' || canEdit.System) {
+    for (let i = 0, len=form.elements.length; i < len; i++) {
+      if (form.elements[i].name.indexOf(name) == 0) {
+        form.elements[i].checked = checked;
+      }
     }
   }
   setButtonStates(headerCheckbox);
 }
 
-function configureDeleteButton( element ) {
-  var form = element.form;
-  var checked = element.checked;
-  if ( !checked ) {
+// Enable or disable the form's Delete button from the Mark checkboxes. A null
+// name means the table has no rows left to mark, so the button is disabled.
+function updateDeleteButton( form, name ) {
+  var checked = false;
+  if ( form && name ) {
     for ( let i = 0; i < form.elements.length; i++ ) {
-      if ( form.elements[i].name == element.name ) {
-        if ( form.elements[i].checked ) {
-          checked = true;
-          break;
-        }
+      if ( form.elements[i].name == name && form.elements[i].checked ) {
+        checked = true;
+        break;
       }
     }
   }
-  let btn = form.deleteBtn;
+  let btn = form ? form.deleteBtn : null;
   if (!btn) btn = document.getElementById('deleteBtn');
   if (btn) btn.disabled = !checked;
+}
+
+function configureDeleteButton( element ) {
+  updateDeleteButton(element.form, element.name);
+}
+
+// bootstrap-table rebuilds the tbody from the row data it cached at init when
+// it sorts or a column is toggled. That data holds the cells' HTML, so the Mark
+// checkboxes return unchecked and without the onclick dataOnClickThis()
+// attached at page load, while the Delete button keeps its old enabled state.
+// Re-attach the handlers and reconcile the button with the rebuilt rows.
+function refreshMarkedTable( table ) {
+  dataOnClickThis();
+  if ( !table ) return;
+  const mark = table.querySelector('input[data-on-click-this="configureDeleteButton"]');
+  updateDeleteButton(table.closest('form'), mark ? mark.name : null);
 }
 
 function confirmDelete( message ) {
@@ -800,42 +838,46 @@ function getDelConfirmModal(key, title, formName=null) {
 
 window.addEventListener( 'DOMContentLoaded', checkSize );
 
-function convertLabelFormat(LabelFormat, monitorName) {
-  //convert label format from strftime to moment's format (modified from
-  //https://raw.githubusercontent.com/benjaminoakes/moment-strftime/master/lib/moment-strftime.js
-  //added %f and %N below (TODO: add %Q)
-  var replacements = {
-    'a': 'ddd',
-    'A': 'dddd',
-    'b': 'MMM',
-    'B': 'MMMM',
-    'd': 'DD',
-    'e': 'D',
-    'F': 'YYYY-MM-DD',
+// Render a monitor's label format, a strftime pattern such as "%N - %d/%m/%y %H:%M:%S", for a luxon
+// DateTime the way zmc draws it on the frame. Each %X is formatted on its own and everything else is
+// copied as is, so letters and apostrophes in the literal text or the monitor name are never read as
+// luxon tokens (luxon 3.4 has no way to print an apostrophe from a format string).
+function formatLabel(LabelFormat, monitorName, dt) {
+  const tokens = {
+    'a': 'ccc',
+    'A': 'cccc',
+    'b': 'LLL',
+    'B': 'LLLL',
+    'd': 'dd',
+    'e': 'd',
+    'F': 'yyyy-MM-dd',
     'H': 'HH',
     'I': 'hh',
-    'j': 'DDDD',
+    'j': 'ooo',
     'k': 'H',
     'l': 'h',
     'm': 'MM',
     'M': 'mm',
-    'p': 'A',
-    'r': 'hh:mm:ss A',
+    'p': 'a',
+    'r': 'hh:mm:ss a',
     'S': 'ss',
     'u': 'E',
-    'w': 'd',
     'W': 'WW',
-    'y': 'YY',
-    'Y': 'YYYY',
-    'z': 'ZZ',
-    'Z': 'z',
-    'f': 'SS'};
-  const lit = (s) => s ? '[' + s.replace(/[\[\]]/g, '') + ']' : '';
-  return LabelFormat.replace(/%(.)|([^%]+)|%$/g, (m, k, t) => {
-    if (t !== undefined) return lit(t);
-    if (k === 'N') return lit(monitorName);
-    if (k === '%') return '[%]';
-    return replacements[k] !== undefined ? replacements[k] : lit(m);
+    'y': 'yy',
+    'Y': 'yyyy',
+    'z': 'ZZZ',
+    'Z': 'ZZZZ'};
+  return LabelFormat.replace(/%(.)|%$/g, (m, k) => {
+    if (k === 'N') return monitorName;
+    if (k === '%') return '%';
+    // zmc fills %Q with the trigger show text, which the event page does not
+    // have; leave it out rather than printing the code into the caption.
+    if (k === 'Q') return '';
+    // strftime counts Sunday as 0, luxon as 7
+    if (k === 'w') return String(dt.weekday % 7);
+    // zmc's %f is hundredths of a second
+    if (k === 'f') return String(Math.floor(dt.millisecond / 10)).padStart(2, '0');
+    return tokens[k] !== undefined ? dt.toFormat(tokens[k]) : m;
   });
 }
 
@@ -852,44 +894,24 @@ function addVideoTimingTrack(video, LabelFormat, monitorName, duration, startTim
     return;
   }
 
-  var labelFormat = convertLabelFormat(LabelFormat, monitorName);
-  startTime = moment(startTime);
+  // StartDateTime is the server's wall clock as 'yyyy-MM-dd HH:mm:ss'. English names match the label zmc
+  // draws on the frame.
+  const opts = {zone: serverTimeZone(), locale: 'en-US'};
+  let cueTime = DateTime.fromSQL(startTime, opts);
+  if (!cueTime.isValid) cueTime = DateTime.fromISO(startTime, opts);
 
   // In Video.js 8, we need to add cues using the addCue method
   for (let i = 0; i <= duration; i++) {
-    var cue = new VTTCue(i, i + 1, startTime.format(labelFormat));
+    var cue = new VTTCue(i, i + 1, formatLabel(LabelFormat, monitorName, cueTime));
     cue.id = i;
     try {
       track.addCue(cue);
     } catch (e) {
       console.warn('Failed to add cue:', e);
     }
-    startTime.add(1, 's');
+    cueTime = cueTime.plus({seconds: 1});
   }
 }
-/*
-var labelFormat = convertLabelFormat(LabelFormat, monitorName);
-var webvttformat = 'HH:mm:ss.SSS', webvttdata="WEBVTT\n\n";
-
-startTime = moment(startTime);
-
-var seconds = moment({s:0}), endduration = moment({s:duration});
-while(seconds.isBefore(endduration)){
-  webvttdata += seconds.format(webvttformat) + " --> ";
-  seconds.add(1,'s');
-  webvttdata += seconds.format(webvttformat) + "\n";
-  webvttdata += startTime.format(labelFormat) + "\n\n";
-  startTime.add(1, 's');
-}
-var track = document.createElement('track');
-track.kind = "captions";
-track.srclang = "en";
-track.label = "English";
-track['default'] = true;
-track.src = 'data:plain/text;charset=utf-8,'+encodeURIComponent(webvttdata);
-video.appendChild(track);
-}
-*/
 
 var resizeTimer;
 
@@ -1012,7 +1034,10 @@ function setCookie(name, value, seconds) {
   }
   // Encoded so a ';' or '%' in a typed filter value is not cut off or decoded
   // twice; PHP decodes $_COOKIE and getCookie() below decodes it again.
-  document.cookie = name + "=" + encodeURIComponent(newValue || "") + expires + "; path=/; samesite=strict";
+  // Secure matches zm_setcookie(), which adds it on the same https request, so
+  // JS does not downgrade a web cookie the server set with the flag.
+  const secure = (typeof window !== 'undefined' && window.location && window.location.protocol === 'https:') ? '; secure' : '';
+  document.cookie = name + "=" + encodeURIComponent(newValue || "") + expires + "; path=/; samesite=strict" + secure;
 }
 
 /*
@@ -1197,6 +1222,18 @@ function stateStuff(action, runState, newState) {
     dataType: 'html',
     timeout: 0
   }).done(function(data) {
+    // A refused save renders its message in the returned console page. Show it
+    // in the modal rather than reloading, which would drop it.
+    var error = null;
+    if (data && data.indexOf('id="error"') !== -1) {
+      var doc = new DOMParser().parseFromString(String(data), 'text/html');
+      error = doc.getElementById('error');
+    }
+    if (error) {
+      $j('#pleasewait').addClass('hidden');
+      $j('#stateError').text(error.textContent || '').removeClass('hidden');
+      return;
+    }
     location.reload();
   }).fail(function(jqxhr, textStatus, error) {
     // Put the modal back so the user can see it failed and try again.
@@ -1583,7 +1620,7 @@ function createThumbnailOverlay(img, overlaySrc, dimensions, streamType, monitor
     } else if (eventStart) {
       // Wall clock time for recorded video with clock icon
       statusBar.innerHTML = '<span class="time-indicator"><i class="fa fa-clock-o"></i><span class="time-display">' +
-        formatDateTime(new Date(eventStart)) + '</span><span id="info-status-bar"></span></span>';
+        formatDateTime(new Date(String(eventStart).replace(' ', 'T'))) + '</span><span id="info-status-bar"></span></span>';
     }
   }
 
@@ -1632,7 +1669,27 @@ function formatDateTime(date) {
 // the /ws websocket under it, at /api, but the natural thing to enter is the server
 // address, so "http://host:1984" and "http://host:1984/api" both work.
 function go2rtcApiUrl(path) {
+  // A password may hold characters that end a URL's authority (#, ?, / or \), which
+  // new URL() rejects or reads as the start of the path, query or fragment. Credentials
+  // come before the last "@", so split them off and let the URL setters encode them.
+  // Trade-off: an "@" after the authority (in a path or query) is read as the end of
+  // the credentials, which is unlikely for an API base and ambiguous with a "/" in a password.
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(path);
+  let credentials = null;
+  if (scheme) {
+    const rest = path.slice(scheme[0].length);
+    const at = rest.lastIndexOf('@');
+    if (at !== -1) {
+      credentials = rest.slice(0, at);
+      path = scheme[0] + rest.slice(at + 1);
+    }
+  }
   const url = new URL(path);
+  if (credentials !== null) {
+    const colon = credentials.indexOf(':');
+    url.username = colon === -1 ? credentials : credentials.slice(0, colon);
+    url.password = colon === -1 ? '' : credentials.slice(colon + 1);
+  }
   // Build the path in one go: a URL's pathname is never empty, so stripping the
   // slash from "/" and appending to it would give "//api".
   let pathname = url.pathname.replace(/\/+$/, '');
@@ -1646,6 +1703,13 @@ function go2rtcApiUrl(path) {
 // RTSP2Web is behind a reverse proxy, so the suffix is appended to the base path
 // rather than replacing it, the way zmc talks to RTSP2Web.
 function rtsp2webUrl(base, suffix) {
+  // The credentials are dropped below. A password may hold characters (#, ? or /) that
+  // new URL() rejects, so cut them off before parsing. They end at the last "@".
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(base);
+  if (scheme) {
+    const rest = base.slice(scheme[0].length);
+    base = scheme[0] + rest.slice(rest.lastIndexOf('@') + 1);
+  }
   const url = new URL(base);
   // Build the path in one go: a URL's pathname is never empty, so stripping the
   // slash from "/" and appending to it would give "//stream".
@@ -1658,22 +1722,29 @@ function rtsp2webUrl(base, suffix) {
   return url;
 }
 
+// The go2rtc stream a console hover preview asks for. The direct channels keep
+// their names, which Go2RTCManager only registers when the monitor has a Path.
+// Everything else uses the bare monitor id: go2rtc registers it for the restream
+// or the camera path, so it also exists for a local camera with no Path.
+function go2rtcStreamName(mid, streamChannel) {
+  const channel = (streamChannel || '').toLowerCase();
+  return (channel.indexOf('direct') !== -1) ? mid + '_' + streamChannel : String(mid);
+}
+
 function createGo2rtcStream(container, img, src, mid, fallbackToMjpeg) {
   ensureVideoStreamLoaded().then(function() {
     if (!document.getElementById('thumb-overlay')) return;
 
-    const channel = (img.dataset.streamChannel && img.dataset.streamChannel.toLowerCase().indexOf("direct") !== -1 ) ? img.dataset.streamChannel : 'CameraDirectPrimary';
     const url = go2rtcApiUrl(src);
     url.protocol = (url.protocol === 'https:') ? 'wss:' : 'ws:';
     url.pathname += '/ws';
-    //url.search = 'src=' + mid + '_0';
-    url.search = 'src=' + mid + '_' + channel;
+    url.search = 'src=' + go2rtcStreamName(mid, img.dataset.streamChannel);
 
     const stream = document.createElement('video-stream');
     stream.handlerEventListener = {};
     stream.style.cssText = 'width: 100%; height: 100%; display: block;';
     stream.background = true;
-    stream.muted = getCookie('zmWatchMuted') === 'true';
+    stream.muted = getCookie('zmWatchMuted') !== 'false';
     stream.src = url.href;
     container.appendChild(stream);
 
@@ -1740,7 +1811,7 @@ function createRtsp2webStream(container, img, monitorId, fallbackToMjpeg, eventS
     video.removeAttribute('controls');
     video.style.cssText = 'width: 100%; height: 100%;';
     video.autoplay = false;
-    video.muted = getCookie('zmWatchMuted') === 'true';
+    video.muted = getCookie('zmWatchMuted') !== 'false';
     video.playsInline = true;
     container.appendChild(video);
     video.streamType = 'rtsp2web';
@@ -1892,7 +1963,7 @@ function thumbnailVideoPlay(video, currentMode, eventStart, statusBar) {
 function updateTimeWallClock(video, eventStart, statusBar) {
   // Update wall clock time as video plays
   if (eventStart && statusBar) {
-    const startTime = new Date(eventStart).getTime();
+    const startTime = new Date(String(eventStart).replace(' ', 'T')).getTime();
     const timeDisplay = statusBar.querySelector('.time-display');
     if (timeDisplay && !isNaN(startTime)) {
       video.addEventListener('timeupdate', function() {
@@ -1927,7 +1998,7 @@ function tryPlayMp4(container, img, monitorId, fallbackToMjpeg, statusBar) {
       // Wall clock time for recorded video with clock icon
       if (statusBar) {
         statusBar.innerHTML = '<span class="time-indicator"><i class="fa fa-clock-o"></i><span class="time-display">' +
-          formatDateTime(new Date(eventStart)) + '</span><span id="info-status-bar"> [MP4] </span></span>';
+          formatDateTime(new Date(String(eventStart).replace(' ', 'T'))) + '</span><span id="info-status-bar"> [MP4] </span></span>';
       }
     }
     video = createVideoElement(container, videoSrc, eventStart, statusBar);
@@ -1995,7 +2066,7 @@ function playEventHLS(container, img, monitorId, fallbackToMjpeg, statusBar, eve
     video.removeAttribute('controls');
     video.style.cssText = 'width: 100%; height: 100%;';
     video.autoplay = false;
-    video.muted = getCookie('zmWatchMuted') === 'true';
+    video.muted = getCookie('zmWatchMuted') !== 'false';
     video.playsInline = true;
     container.appendChild(video);
 
@@ -2070,7 +2141,7 @@ function createVideoElement(container, src, eventStart, statusBar) {
   const previewRate = getPreviewRate();
   video.src = src;
   video.autoplay = false;
-  video.muted = getCookie('zmWatchMuted') === 'true';
+  video.muted = getCookie('zmWatchMuted') !== 'false';
   video.playsInline = true;
   video.playbackRate = previewRate;
   video.addEventListener("loadeddata", () => {
@@ -3642,9 +3713,12 @@ async function getTracksFromStream(videoFeedStream) {
 
   console.debug(`mediaStream for ID=${mid}:`, videoFeedStream.mediaStream);
   console.debug(`audioTrack for ID=${mid}:`, videoFeedStream.audioTrack);
+  // Without captureStream (Safari) the tracks cannot be seen, so there may be audio
+  videoFeedStream.audioPossible = !!(videoFeedStream.audioTrack || streamCaptureNotSupported);
   console.debug(`videoTrack for ID=${mid}:`, videoFeedStream.videoTrack);
   if (currentView == 'watch' || currentView == 'montage') {
     (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
+    if (currentView == 'montage') updateMontageGlobalVolumeControls();
   } else if (currentView == 'event') {
 
   }
@@ -3908,6 +3982,39 @@ const getAVStream = function(mid) {
   This.getElement() may need to be changed, but the implications of such a change need to be analyzed
   */
   return (document.querySelector('#liveStream'+mid + ' video') || document.getElementById('liveStream'+mid));
+};
+
+const setVolumeControlsEnabled = function(mid, enabled) {
+  const volumeControls = getVolumeControls(mid);
+  if (volumeControls) {
+    if (enabled) {
+      volumeControls.classList.remove('disabled');
+    } else {
+      volumeControls.classList.add('disabled');
+    }
+  }
+  const volumeSlider = getVolumeSlider(mid);
+  if (volumeSlider && volumeSlider.noUiSlider) {
+    if (enabled) {
+      volumeSlider.noUiSlider.enable();
+    } else {
+      volumeSlider.noUiSlider.disable();
+    }
+  }
+};
+
+const updateMontageGlobalVolumeControls = function() {
+  if (typeof monitors === 'undefined') return;
+  const hasAudio = monitors.some(function(monitor) {
+    return monitor && monitor.audioPossible;
+  });
+  const volumeControls = getVolumeControls();
+  if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {
+    // The page starts muted, so show the slider and the icon the same way
+    changeStateIconMute(null, 'off');
+    changeVolumeSlider(null, 'off');
+  }
+  setVolumeControlsEnabled(null, hasAudio);
 };
 
 const replaceDoubleTildeToBR = function(str) {

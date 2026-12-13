@@ -20,6 +20,13 @@ namespace {
   }
   $block = $m[1];
 
+  // The block logs rejected values through logRequestValue(), so load it too.
+  if (!preg_match('/^function logRequestValue\(.*?^}\n/ms', $src, $fn)) {
+    echo "FAIL - logRequestValue() not found\n";
+    exit(1);
+  }
+  eval($fn[0]);
+
   $GLOBALS['php_errors'] = array();
   set_error_handler(function($errno, $errstr) {
     $GLOBALS['php_errors'][] = $errstr;

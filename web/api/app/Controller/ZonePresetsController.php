@@ -20,7 +20,7 @@ class ZonePresetsController extends AppController {
   public function beforeFilter() {
     parent::beforeFilter();
     global $user;
-    if ($user and !in_array($this->request->action, array('index', 'view')) and ($user->System() != 'Edit')) {
+    if ($user and !in_array($this->request->action, array('index', 'view')) and (!$user->canEdit('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
   }

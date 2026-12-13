@@ -64,4 +64,31 @@ check('a refused edit answers 400', $status, 400);
 check('a refused edit answers the validation errors', $vars, array('message' => array('Value' => array('too long')), '_serialize' => array('message')));
 list($status, $vars) = run(false);
 check('a refused edit without errors answers Error', $vars['message'], 'Error');
+
+// The body must not pick the row written or its owner. save() here follows the rule of CakePHP's
+// Model::set(): a non-empty UserPreference entry is saved in place of the flat keys.
+class RuleModel extends FakeModel {
+  public $written;
+  function save($d) {
+    $this->written = !empty($d['UserPreference']) ? $d['UserPreference'] : $d;
+    return true;
+  }
+}
+class FakeUser { function canEdit($area) { return $this->System() == 'Edit'; } function canView($area) { return $this->System() != 'None'; } function System() { return 'View'; } function Id() { return 2; } }
+$GLOBALS['user'] = new FakeUser;
+function written($body) {
+  $c = new Ctl; $c->request = new FakeRequest($body);
+  $c->UserPreference = new RuleModel; $c->response = new Resp;
+  $c->edit(7);
+  $w = (array)$c->UserPreference->written;
+  return array(isset($w['Id']) ? $w['Id'] : null, isset($w['UserId']) ? $w['UserId'] : null, isset($w['Value']) ? $w['Value'] : null);
+}
+check('a plain edit writes the row in the URL for its user', written(array('Value' => 'v')), array(7, 2, 'v'));
+check('a wrapped edit does too', written(array('UserPreference' => array('Value' => 'v', 'Id' => 10, 'UserId' => 1))), array(7, 2, 'v'));
+check('a nested Id does not pick another row',
+  written(array('UserPreference' => array('UserPreference' => array('Id' => 10, 'Value' => 'x')))), array(7, 2, null));
+check('a nested UserId does not move the row to another user',
+  written(array('UserPreference' => array('Value' => 'v', 'UserPreference' => array('UserId' => 1)))), array(7, 2, 'v'));
+check('a nested entry without an Id does not add a row for another user',
+  written(array('UserPreference' => array('UserPreference' => array('UserId' => 1, 'Name' => 'n', 'Value' => 'x')))), array(7, 2, null));
 exit($failures ? 1 : 0);

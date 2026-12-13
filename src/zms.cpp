@@ -265,11 +265,15 @@ int main(int argc, const char *argv[], char **envp) {
     } else if ( !strcmp(name, "maxfps") ) {
       maxfps = atof(value);
     } else if ( !strcmp(name, "bitrate") ) {
-      bitrate = atoi(value);
+      if (!ParseUint(value, INT_MAX, bitrate)) {
+        Warning("Ignoring bitrate '%s', out of range", value);
+      }
     } else if ( !strcmp(name, "quality") ) {
       quality = StreamBase::ParseQualityParam(value);
     } else if ( !strcmp(name, "ttl") ) {
-      ttl = atoi(value);
+      if (!ParseUint(value, INT_MAX, ttl)) {
+        Warning("Ignoring ttl '%s', out of range", value);
+      }
     } else if ( !strcmp(name, "replay") ) {
       if ( !strcmp(value, "gapless") ) {
         replay = EventStream::MODE_ALL_GAPLESS;
@@ -283,7 +287,9 @@ int main(int argc, const char *argv[], char **envp) {
         Error("Unsupported value %s for replay, defaulting to none", value);
       }
     } else if ( !strcmp(name, "connkey") ) {
-      connkey = atoi(value);
+      if (!ParseUint(value, INT_MAX, connkey)) {
+        Warning("Ignoring connkey '%s', out of range", value);
+      }
     } else if ( !strcmp(name, "buffer") ) {
       playback_buffer = atoi(value);
     } else if ( !strcmp(name, "auth") ) {

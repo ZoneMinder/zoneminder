@@ -22,6 +22,8 @@ $app = file_get_contents("$ctl/AppController.php");
 $groups = file_get_contents("$ctl/GroupsController.php");
 $events = file_get_contents("$ctl/EventsController.php");
 
+// hideCredentials() uses ZM\removeUserinfo()
+require_once __DIR__.'/../../web/includes/log_redact.php';
 function extractMethod($source, $name) {
   if (!preg_match('/(public|private|protected) function '.$name.'\(/', $source, $m, PREG_OFFSET_CAPTURE)) return '';
   $start = $m[0][1];

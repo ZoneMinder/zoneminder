@@ -240,6 +240,11 @@ class Logger {
                 TimePoint now = std::chrono::steady_clock::now());
 };
 
+// The INSERT that stores one log line in the Logs table.
+std::string LogRowSql(time_t sec, int64 usec, const std::string &component, unsigned int server_id,
+                      int pid, int level, const char *code, const std::string &message,
+                      const char *file, int line);
+
 void logInit(
   const char *name,
   const Logger::Options &options = Logger::Options()

@@ -214,6 +214,20 @@ std::string request_for_log(const std::string &request);
 // authorization are replaced with "<not logged>".
 std::string options_for_log(const std::string &options);
 
+// A monitor path for a Reolink camera that speaks only the vendor's Baichuan
+// protocol (TCP 9000) and has no RTSP or ONVIF:
+//   neolink://[user[:pass]@]host[:port][/main|/sub|/extern][?channel=N]
+// zmneolink.pl runs a neolink for each such monitor, which serves the camera
+// as RTSP on 127.0.0.1:helper_port (ZM_NEOLINK_PORT plus the monitor's Id).
+// NeolinkHelperUrl() gives that RTSP url,
+// or "" when url is not a valid neolink:// path or helper_port is not a port.
+// The camera name in it must match camera_name() in ZoneMinder::Neolink.
+bool IsNeolinkUrl(const std::string &url);
+std::string NeolinkHelperUrl(const std::string &url, int helper_port);
+// Whether path is a regular file this process may execute: neolink is
+// optional, and used only when it is installed at ZM_PATH_NEOLINK.
+bool IsExecutableFile(const std::string &path);
+
 std::string UriEncode(const std::string &value);
 // url with user:pass@ inserted after its scheme://, as stored (not encoded: a
 // value already percent-encoded by the operator must reach the camera as is). A url without a scheme is taken to be RTSP. Any scheme is
@@ -224,13 +238,15 @@ std::string UrlWithCredentials(const std::string &url, const std::string &user, 
 std::string Go2RTCApiEndpoint(std::string path);
 std::string UriDecode(const std::string &encoded);
 
+// Parses a whole decimal number in [0, max]. Anything else returns false and leaves result untouched.
+bool ParseUint(const char *value, unsigned int max, unsigned int &result);
+
 class QueryParameter {
  public:
   explicit QueryParameter(std::string name) : name_(std::move(name)) {}
 
   const std::string &name() const { return name_; }
-  // Empty for a parameter given with no value (?token=), which QueryString keeps
-  // with no values: has() is true for it, so callers would read past the end.
+  // A parameter given without a value ("?token=") has no values: answer with an empty string.
   const std::string &firstValue() const {
     static const std::string empty;
     return values_.empty() ? empty : values_[0];

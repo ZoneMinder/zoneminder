@@ -92,5 +92,11 @@ test('http server gets a ws websocket', () => {
   assert.ok(mseUrlFor('http://cam.example.com:8083').startsWith('ws://'));
 });
 
+test('a password with #, ? or / in the path does not stop playback', () => {
+  ['p#ss', 'p?ss', 'p/ss'].forEach((pw) => {
+    assert.ok(mseUrlFor('https://u:' + pw + '@cam.example.com:8083').startsWith('wss://'));
+  });
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

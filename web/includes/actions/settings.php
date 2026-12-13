@@ -36,6 +36,17 @@ if (!canView('Control', $_REQUEST['mid']) or !canEdit('Control')) {
 require_once('includes/Monitor.php');
 $mid = validInt($_REQUEST['mid']);
 if ($action == 'settings') {
+  // A monitor assigned to another server is controlled there, so the local zmu
+  // cannot reach it. Only a multi-server install defines ZM_SERVER_ID.
+  if (defined('ZM_SERVER_ID')) {
+    $monitor = new ZM\Monitor($mid);
+    if ($monitor->ServerId() != ZM_SERVER_ID) {
+      ZM\Warning('Settings for monitor '.$mid.' not saved: it is recorded by server '.$monitor->ServerId());
+      global $redirect;
+      $redirect = '?view=watch&mid='.$mid;
+      return;
+    }
+  }
   // A camera without one of the controls has no slider for it, so nothing is posted; a bare
   // option makes zmu read the current value.
   $args = ' -m ' . escapeshellarg($mid);

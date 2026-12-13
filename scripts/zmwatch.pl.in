@@ -84,6 +84,17 @@ $ZoneMinder::Object::no_cache = 1;
 # Wall-clock of the last completed check pass, to detect systemic stalls (see below).
 my $last_pass_time = time();
 
+# The Options page, API and config files accept 0 for this integer, which would
+# make the reconnect and check loops call sleep(0) and query the database back
+# to back. Like zmaudit and zmfilter, keep it at least one second.
+sub check_interval {
+  my $value = shift;
+  return $value if defined($value) and $value =~ /^\d+$/ and $value >= 1;
+  Warning('ZM_WATCH_CHECK_INTERVAL is '.(defined($value) ? "'$value'" : 'unset').', which is below the minimum of 1, using 10 seconds.');
+  return 10;
+}
+my $check_interval = check_interval($Config{ZM_WATCH_CHECK_INTERVAL});
+
 # --- Startup grace --------------------------------------------------------
 # This used to be a flat sleep(30) before the first pass. When we start, zmc
 # has not necessarily created its shared memory or written a heartbeat yet,
@@ -141,7 +152,7 @@ while (!$zm_terminate) {
   while (!($dbh and $dbh->ping()) and !$zm_terminate) {
     $db_was_down = 1;
     if (!($dbh = zmDbConnect())) {
-      sleep($Config{ZM_WATCH_CHECK_INTERVAL});
+      sleep($check_interval);
     }
   }
 
@@ -164,7 +175,7 @@ while (!$zm_terminate) {
   my $since_last_pass = $pass_now - $last_pass_time;
   $last_pass_time = $pass_now;
   my $stall_grace = $db_was_down
-    || ($since_last_pass > 2 * $Config{ZM_WATCH_CHECK_INTERVAL});
+    || ($since_last_pass > 2 * $check_interval);
   if ($stall_grace) {
     Warning("zmwatch: systemic stall detected (db_was_down=$db_was_down, "
       ."${since_last_pass}s since last check) - skipping restart/reboot actions "
@@ -302,9 +313,9 @@ while (!$zm_terminate) {
     } # end if check analysis daemon
   } # end foreach monitor
 
-  Debug("Sleeping $Config{ZM_WATCH_CHECK_INTERVAL}");
-  sleep($Config{ZM_WATCH_CHECK_INTERVAL});
-  Debug("Done Sleeping $Config{ZM_WATCH_CHECK_INTERVAL}");
+  Debug("Sleeping $check_interval");
+  sleep($check_interval);
+  Debug("Done Sleeping $check_interval");
 } # end while (!$zm_terminate)
 
 Debug('Watchdog exiting');

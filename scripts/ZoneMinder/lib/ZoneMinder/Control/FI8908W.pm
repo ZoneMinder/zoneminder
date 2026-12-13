@@ -39,6 +39,7 @@ our @ISA = qw(ZoneMinder::Control);
 
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
+use URI::Escape qw( uri_escape_utf8 );
 
 # Seconds. The camera answers in milliseconds when it is there at all, so this
 # only ever bounds the case where it is not.
@@ -93,6 +94,14 @@ sub printMsg
     Debug( $msg."[".$msg_len."]" );
 }
 
+# Encode a credential for the query string, leaving %XX sequences alone because
+# existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
 sub sendCmd
 {
     my $self = shift;
@@ -107,7 +116,7 @@ sub sendCmd
         $user = 'admin';
     }
 
-    $cmd .= "user=$user&pwd=$password";
+    $cmd .= "user=".encodeCredentialValue($user)."&pwd=".encodeCredentialValue($password);
 
     $self->printMsg( $cmd, "Tx" );
 

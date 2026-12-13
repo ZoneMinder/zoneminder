@@ -40,6 +40,10 @@ namespace ZM {
     public function Server() {
       return new EventServer();
     }
+
+    public function getThumbnailSrc($args = array(), $querySep = '&') {
+      return '?view=image'.$querySep.'eid=2'.$querySep.'fid=objdetect';
+    }
   }
 
   function Error($message) {}

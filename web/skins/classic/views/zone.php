@@ -101,13 +101,18 @@ foreach ( getEnumValues('Zones', 'CheckMethod') as $optCheckMethod ) {
 }
 
 $monitor = new ZM\Monitor($mid);
+if ( !$monitor->Id() or $monitor->Deleted() ) {
+  // A stale link to a monitor that does not exist or was deleted
+  $view = 'error';
+  return;
+}
 
 $minX = 0;
 $maxX = 100;
 $minY = 0;
 $maxY = 100;
 
-if ( !isset($zone) ) {
+if ( !isset($zone['Points']) ) {
   if ( $zid > 0 ) {
     $zone = dbFetchOne('SELECT * FROM Zones WHERE MonitorId=? AND Id=?', NULL, array($monitor->Id(), $zid));
     if (!$zone) {

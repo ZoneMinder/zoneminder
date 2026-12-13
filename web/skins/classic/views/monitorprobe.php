@@ -219,7 +219,7 @@ function probeHikvision($ip) {
   $camera = array(
     'model' => 'Unknown Hikvision Camera',
     'monitor' =>  array(
-      'Type'  =>  'FFmpeg',
+      'Type'  =>  'Ffmpeg',
       'Path' => $url,
       'Colours' =>  4,
       'Width'   =>  1920,
@@ -233,7 +233,7 @@ function probeUbiquiti($ip) {
   $camera = [
     'model' => 'Unknown Ubiquiti Camera',
     'monitor' => [
-      'Type' => 'FFmpeg',
+      'Type' => 'Ffmpeg',
       'Path' => 'rtsp://ubnt:ubnt@'.$ip.':554/s0',
       'Colours' => 4,
       'Width'   => 1920,
@@ -245,6 +245,8 @@ function probeUbiquiti($ip) {
 
 function probeVivotek($ip) {
   $url = 'http://'.$ip.'/cgi-bin/viewer/getparam.cgi';
+  $port = 554;
+  $accessName = '';
   $camera = array(
     'model'   => 'Unknown Vivotek Camera',
     'monitor' => array(
@@ -264,13 +266,14 @@ function probeVivotek($ip) {
         if ( $matches[1] == 'system_info_modelname' ) {
           $camera['model'] = 'Vivotek '.$matches[2];
         } elseif ( $matches[1] == 'network_rtsp_port' ) {
-          $camera['monitor']['Port'] = $matches[2];
+          if ( ctype_digit($matches[2]) ) $port = $matches[2];
         } elseif ( $matches[1] == 'network_rtsp_s0_accessname' ) {
-          $camera['monitor']['Path'] = $matches[2];
+          $accessName = $matches[2];
         }
       }
     }
   }
+  $camera['monitor']['Path'] = 'rtsp://'.$ip.':'.$port.($accessName === '' ? '' : '/'.ltrim($accessName, '/'));
   return $camera;
 }
 

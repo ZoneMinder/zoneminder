@@ -97,7 +97,7 @@ For advanced users who really want to go out into uncharted waters, it is theore
 
 ::
 
-	OS=ubuntu DIST=hirsute ARCH=armhfp utils/packpack/startpackpack.sh
+	OS=ubuntu DIST=hirsute ARCH=armhf utils/packpack/startpackpack.sh
 
 Building arm packages in this manner has not been tested by us, however.
 

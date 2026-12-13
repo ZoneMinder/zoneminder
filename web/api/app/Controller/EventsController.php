@@ -182,7 +182,7 @@ class EventsController extends AppController {
       // with many event APIs. In future, we can
       // make a nice ZM_API_ITEMS_PER_PAGE for all pagination
       // API
-      // ICON: 2023-11-16: MontageReview now uses API and unless we specifiy a limit in params, there should be no limit
+      // ICON: 2023-11-16: MontageReview now uses API and unless we specify a limit in params, there should be no limit
       // TODO: Implement request based limits.
 
       'paramType' => 'querystring',
@@ -232,6 +232,7 @@ class EventsController extends AppController {
         ),
       );
       $settings['contain'][] = 'Group';
+      $settings['group'] = 'Event.Id';
     }
     if ($tag_filter_value !== null) {
       #$settings['contain'][] = 'Tag';
@@ -305,6 +306,14 @@ class EventsController extends AppController {
     $this->Paginator->settings = $settings;
     if ($this->request->query('limit') or $this->request->query('page')) {
       $this->requireScalarSort();
+      // Paginator replaces this order with the bare request sort, so keep the sort from
+      // hiding the Id tiebreak that stops tied events repeating across pages.
+      if (isset($this->Paginator->settings['order'])) {
+        if (!isset($this->Paginator->settings['order']['Event.Id'])) {
+          $this->Paginator->settings['order']['Event.Id'] = 'asc';
+        }
+        unset($this->request->query['sort'], $this->request->query['direction']);
+      }
       $events = $this->Paginator->paginate('Event');
     } else {
       $events = $this->Event->find('all', $settings);
@@ -437,13 +446,9 @@ class EventsController extends AppController {
         $message = 'Saved';
         $id = $this->Event->id;
       } else {
-        $message = 'Error';
+        $message = $this->Event->validationErrors ? $this->Event->validationErrors : 'Error';
         $this->response->statusCode(400);
         $id = null;
-        // if there is a validation message, use it
-        if (!$this->Event->validates()) {
-          $message = $this->Event->validationErrors;
-        }
       }
       $this->set(array(
         'message' => $message,
@@ -493,6 +498,10 @@ class EventsController extends AppController {
       $this->requireMonitorView($monitorId);
     }
 
+    # An event's groups come from its monitor (Event->Group joins Groups_Monitors through
+    # MonitorId), so an edit does not save them. The Group list view() returns has no join
+    # key, which save() reads as "link nothing" and uses to clear the monitor's groups.
+    unset($this->request->data['Group']);
     if ( $this->Event->save($this->request->data) ) {
       $message = 'Saved';
     } else {
@@ -631,6 +640,11 @@ class EventsController extends AppController {
     } 
     array_push($conditions, array("StartDateTime >= DATE_SUB(NOW(), $interval_sql)"));
     array_push($conditions, $this->viewableMonitorCondition('Event.MonitorId'));
+    # The monitor list and the web console leave out deleted monitors, so their
+    # events are not counted here either.
+    # A subquery rather than a join: the named filter writes bare column names, and
+    # Name, StorageId and others exist on Monitors too, so a join makes them ambiguous.
+    array_push($conditions, array('Event.MonitorId IN (SELECT Id FROM Monitors WHERE Deleted = 0)'));
     $query = $this->Event->find('all', array(
       'fields' => array('MonitorId', 'COUNT(*) AS Count'),
       'conditions' => $conditions,

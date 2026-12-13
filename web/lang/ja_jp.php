@@ -1405,7 +1405,7 @@ $OLANG = array(
     'OPTIONS_RTSPSTREAMNAME' => array(
         'Help' => '
      RTSPServer が有効な場合、これがアクセス可能なエンドポイントになります。
-     例えば、モニター ID が 6、MIN_RTSP_PORT が 20000 で、RTSPServerName が "my_camera" に設定されている場合、rtsp://ZM_HOST:20006/my_camera でストリームにアクセスします。
+     例えば、モニター ID が 6、MIN_RTSP_PORT が 20000 で、RTSPStreamName が "my_camera" に設定されている場合、rtsp://ZM_HOST:20000/my_camera でストリームにアクセスします。
      ',
     ),
     'FUNCTION_ANALYSIS_ENABLED' => array(

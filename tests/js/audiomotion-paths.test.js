@@ -18,6 +18,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const INSTALL_PATH = 'assets/audioMotion-analyzer/src/audioMotion-analyzer.js';
 
 const functionsPhp = read('web/skins/classic/includes/functions.php');
+const skinJsPhp = read('web/skins/classic/js/skin.js.php');
 const analyzerJs = read('web/skins/classic/js/audioMotionAnalyzer.js');
 const helpTxt = read('web/skins/classic/' + INSTALL_PATH.replace(/[^/]+$/, 'help.txt'));
 const assetsVersion = read('web/skins/classic/assets/version');
@@ -41,16 +42,18 @@ function test(name, fn) {
 console.log('install path agreement');
 
 test('AUDIO_MOTION_ENABLED probes the path the skin JS imports', () => {
-  const probe = functionsPhp.match(/define\("AUDIO_MOTION_ENABLED",\s*file_exists\("([^"]+)"\)\)/);
+  const probe = functionsPhp.match(/define\("AUDIO_MOTION_ENABLED",\s*getSkinFile\('([^']+)'\)\s*!==\s*false\)/);
   assert.ok(probe, 'AUDIO_MOTION_ENABLED define not found in functions.php');
-  // skins/$skin/assets/... -> assets/...
-  const probed = probe[1].replace(/^skins\/\$skin\//, '');
-  assert.strictEqual(probed, INSTALL_PATH);
+  // getSkinFile() resolves paths relative to the skin root, e.g. assets/...
+  assert.strictEqual(probe[1], INSTALL_PATH);
 
-  const imported = analyzerJs.match(/import\('([^']+audioMotion-analyzer\.js)'\)/);
-  assert.ok(imported, 'dynamic import of the library not found in audioMotionAnalyzer.js');
-  // The import is relative to skins/<skin>/js/, so ../assets/... is assets/...
-  assert.strictEqual(imported[1].replace(/^\.\.\//, ''), INSTALL_PATH);
+  const resolved = skinJsPhp.match(/AUDIO_MOTION_MODULE_URL[\s\S]*?getSkinFile\('([^']+)'\)/);
+  assert.ok(resolved, 'AUDIO_MOTION_MODULE_URL getSkinFile lookup not found in skin.js.php');
+  assert.strictEqual(resolved[1], INSTALL_PATH);
+
+  assert.ok(
+      analyzerJs.includes('import(new URL(AUDIO_MOTION_MODULE_URL, document.baseURI).href)'),
+      'dynamic import of AUDIO_MOTION_MODULE_URL not found in audioMotionAnalyzer.js');
 });
 
 test('help.txt tells the admin the path the code actually looks at', () => {

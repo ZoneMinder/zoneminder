@@ -4,6 +4,17 @@ function getServerModal(sid) {
       .done(function(data) {
         insertModalHtml('ServerModal', data.html);
         $j('#ServerModal').modal('show');
+        // The modal saves with a native submit, so two clicks inserted two
+        // servers. Hold the button and refuse a second submit; action also
+        // travels in a hidden field so disabling Save cannot drop it.
+        $j('#serverModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+          $j('#serverSubmitBtn').prop('disabled', true);
+        });
       })
       .fail(logAjaxFail);
 }
@@ -20,12 +31,32 @@ function enableServerModal() {
   });
 }
 
+// A DHCP lease IP cell holds an input, so the table's markup text sorter sees
+// only empty text. Sort by the input's value, with the numbers in the address
+// compared as numbers so 192.168.1.9 comes before 192.168.1.10.
+function dnsmasqIpSorter(a, b) {
+  function address(cell) {
+    const match = String(cell ?? '').match(/<input[^>]*\bvalue="([^"]*)"/i);
+    return match ? match[1] : String(cell ?? '');
+  }
+  return address(a).localeCompare(address(b), undefined, {numeric: true});
+}
+
 // Load the Storage Modal HTML via Ajax call
 function getStorageModal(sid) {
   $j.getJSON(thisUrl + '?request=modal&modal=storage&id=' + sid)
       .done(function(data) {
         insertModalHtml('storageModal', data.html);
         $j('#storageModal').modal('show');
+        // The modal saves with a native submit, so a second click on Save while the
+        // first request loads posted it again and inserted a second row.
+        $j('#storageModalForm').submit(function(evt) {
+          if (this.dataset.submitting) {
+            evt.preventDefault();
+            return;
+          }
+          this.dataset.submitting = '1';
+        });
       })
       .fail(logAjaxFail);
 }
@@ -251,6 +282,22 @@ function DeleteRole() {
   getDelConfirmModal('ConfirmDeleteRole', 'ConfirmDeleteRoleTitle', 'roleForm');
 }
 
+// The Dataset filter only hides the rows of the other datasets. A class marked
+// before the filter stays checked but invisible, so Delete would submit it too.
+// Clear the marks on the rows being hidden and re-evaluate Delete against what
+// is still shown.
+function filterAiClassesByDataset(datasetId) {
+  $j('#contentTable tbody tr').each(function() {
+    const $row = $j(this);
+    const visible = (datasetId === '') || ($row.data('dataset-id') == datasetId);
+    $row.toggle(visible);
+    if (!visible) {
+      $row.find('input[name="markIds[]"]').prop('checked', false);
+    }
+  });
+  updateDeleteButton(document.forms.classesForm, 'markIds[]');
+}
+
 function initPage() {
   const NewStorageBtn = $j('#NewStorageBtn');
   const NewServerBtn = $j('#NewServerBtn');
@@ -272,21 +319,7 @@ function initPage() {
 
   // Dataset filter functionality for AI Classes tab
   $j('#datasetFilter').change(function() {
-    var datasetId = $j(this).val();
-    var $rows = $j('#contentTable tbody tr');
-    if (datasetId === '') {
-      $rows.show();
-    } else {
-      $rows.each(function() {
-        var $row = $j(this);
-        var rowDatasetId = $row.data('dataset-id');
-        if (rowDatasetId == datasetId) {
-          $row.show();
-        } else {
-          $row.hide();
-        }
-      });
-    }
+    filterAiClassesByDataset($j(this).val());
   });
 
   $j('.bootstraptable').bootstrapTable({icons: icons}).show();
@@ -350,6 +383,88 @@ function initPage() {
       $form.find('input[name="action"]').val('deletemenuitems');
       $j('<input>', {type: 'hidden', name: 'deleteIds[]', value: id}).appendTo($form);
       $form.submit();
+    });
+  }
+
+  bindSkinCssSelector('#skin', '#css');
+  bindSkinCssSelector('#ZM_SKIN_DEFAULT', '#ZM_CSS_DEFAULT');
+}
+
+function bindSkinCssSelector(skinSelector, cssSelector) {
+  const $skinSelect = $j('select' + skinSelector);
+  const $skinGroup = $j(skinSelector + '_group');
+  const $cssSelect = $j('select' + cssSelector);
+  const $cssGroup = $j(cssSelector + '_group');
+
+  const hasSkin = $skinSelect.length > 0 || $skinGroup.length > 0;
+  const hasCss = $cssSelect.length > 0 || $cssGroup.length > 0;
+  if (!hasSkin || !hasCss) {
+    return;
+  }
+
+  const cssMap = $skinSelect.length ? $skinSelect.data('css-map') : $skinGroup.data('css-map');
+  if (!cssMap) {
+    return;
+  }
+
+  function pickNextCss(availableStyles, previousCss) {
+    if (availableStyles.includes(previousCss)) {
+      return previousCss;
+    }
+    if (availableStyles.includes('base')) {
+      return 'base';
+    }
+    return availableStyles.length > 0 ? availableStyles[0] : '';
+  }
+
+  function updateCssOptions(selectedSkin) {
+    const availableStyles = cssMap[selectedSkin] || [];
+
+    if ($cssSelect.length) {
+      const previousCss = $cssSelect.val();
+      const nextCss = pickNextCss(availableStyles, previousCss);
+      $cssSelect.empty();
+      availableStyles.forEach(function(style) {
+        $cssSelect.append($j('<option></option>').val(style).text(style));
+      });
+      if (nextCss) {
+        $cssSelect.val(nextCss);
+      }
+      applyChosen($cssSelect);
+      return;
+    }
+
+    if ($cssGroup.length) {
+      const previousCss = $cssGroup.find('input[type="radio"]:checked').val() || '';
+      const nextCss = pickNextCss(availableStyles, previousCss);
+      const isDisabled = String($cssGroup.data('disabled') || '') === '1';
+      const fieldName = cssSelector.replace(/^#/, '');
+
+      $cssGroup.empty();
+      availableStyles.forEach(function(style) {
+        const safeId = fieldName + '_' + style.replace(/[^a-zA-Z0-9]/g, '');
+        const $label = $j('<label>', {class: 'font-weight-bold form-control-sm'});
+        const $radio = $j('<input>', {
+          type: 'radio',
+          id: safeId,
+          name: 'newConfig[' + fieldName + ']',
+          value: style,
+          checked: style === nextCss,
+          disabled: isDisabled
+        });
+        $label.append($radio).append(document.createTextNode(' ' + style + '\n'));
+        $cssGroup.append($label);
+      });
+    }
+  }
+
+  if ($skinSelect.length) {
+    $skinSelect.on('change', function() {
+      updateCssOptions($skinSelect.val());
+    });
+  } else {
+    $skinGroup.on('change', 'input[type="radio"]', function() {
+      updateCssOptions($j(this).val());
     });
   }
 }

@@ -37,6 +37,45 @@ unsigned long db_thread_id;
 
 bool zmDbConnected = false;
 
+bool zmDbHostAndPort(const std::string &value, std::string &host,
+                     std::string &portOrSocket) {
+  portOrSocket.clear();
+
+  if (!value.empty() && value[0] == '[') {
+    std::string::size_type close = value.find(']');
+    if (close != std::string::npos) {
+      host = value.substr(1, close - 1);
+      if (close + 1 < value.size() && value[close + 1] == ':') {
+        portOrSocket = value.substr(close + 2);
+        return !portOrSocket.empty();
+      }
+      return false;
+    }
+  }
+
+  // A socket path may itself contain colons.
+  std::string::size_type first_colon = value.find(':');
+  bool has_socket = first_colon != std::string::npos
+      && value.compare(first_colon + 1, 1, "/") == 0;
+
+  // A bare IPv6 literal has no port: every colon is part of the address.
+  if (!has_socket && std::count(value.begin(), value.end(), ':') > 1) {
+    host = value;
+    return false;
+  }
+
+  std::string::size_type colon = value.find(':');
+  if (colon == std::string::npos) {
+    host = value;
+    return false;
+  }
+
+  host = value.substr(0, colon);
+  portOrSocket = value.substr(colon + 1);
+  // An empty port is no port
+  return !portOrSocket.empty();
+}
+
 bool zmDbConnect() {
   // For some reason having these lines causes memory corruption and crashing on newer debian/ubuntu
   // But they really need to be here in order to prevent a double open of mysql
@@ -84,11 +123,14 @@ bool zmDbConnect() {
     }
   }
 
-  std::string::size_type colonIndex = staticConfig.DB_HOST.find(":");
-  if ( colonIndex == std::string::npos ) {
+  std::string dbHost;
+  std::string dbPortOrSocket;
+  bool havePortOrSocket =
+    zmDbHostAndPort(staticConfig.DB_HOST, dbHost, dbPortOrSocket);
+  if ( !havePortOrSocket ) {
     if ( !mysql_real_connect(
            &dbconn,
-           staticConfig.DB_HOST.c_str(),
+           dbHost.c_str(),
            staticConfig.DB_USER.c_str(),
            staticConfig.DB_PASS.c_str(),
            nullptr, 0, nullptr, 0) ) {
@@ -96,33 +138,29 @@ bool zmDbConnect() {
       mysql_close(&dbconn);
       return false;
     }
+  } else if ( !dbPortOrSocket.empty() && dbPortOrSocket[0] == '/' ) {
+    if ( !mysql_real_connect(
+           &dbconn,
+           nullptr,
+           staticConfig.DB_USER.c_str(),
+           staticConfig.DB_PASS.c_str(),
+           nullptr, 0, dbPortOrSocket.c_str(), 0) ) {
+      Error("Can't connect to server: %s", mysql_error(&dbconn));
+      mysql_close(&dbconn);
+      return false;
+    }
   } else {
-    std::string dbHost = staticConfig.DB_HOST.substr(0, colonIndex);
-    std::string dbPortOrSocket = staticConfig.DB_HOST.substr(colonIndex+1);
-    if ( !dbPortOrSocket.empty() && dbPortOrSocket[0] == '/' ) {
-      if ( !mysql_real_connect(
-             &dbconn,
-             nullptr,
-             staticConfig.DB_USER.c_str(),
-             staticConfig.DB_PASS.c_str(),
-             nullptr, 0, dbPortOrSocket.c_str(), 0) ) {
-        Error("Can't connect to server: %s", mysql_error(&dbconn));
-        mysql_close(&dbconn);
-        return false;
-      }
-    } else {
-      if ( !mysql_real_connect(
-             &dbconn,
-             dbHost.c_str(),
-             staticConfig.DB_USER.c_str(),
-             staticConfig.DB_PASS.c_str(),
-             nullptr,
-             atoi(dbPortOrSocket.c_str()),
-             nullptr, 0) ) {
-        Error("Can't connect to server: %s", mysql_error(&dbconn));
-        mysql_close(&dbconn);
-        return false;
-      }
+    if ( !mysql_real_connect(
+           &dbconn,
+           dbHost.c_str(),
+           staticConfig.DB_USER.c_str(),
+           staticConfig.DB_PASS.c_str(),
+           nullptr,
+           atoi(dbPortOrSocket.c_str()),
+           nullptr, 0) ) {
+      Error("Can't connect to server: %s", mysql_error(&dbconn));
+      mysql_close(&dbconn);
+      return false;
     }
   }
   if ( mysql_select_db(&dbconn, staticConfig.DB_NAME.c_str()) ) {

@@ -305,7 +305,7 @@ TEST_CASE("LocalCamera: a JPEG frame that does not decode is dropped", "[local_c
   source.Fill(0x00406080);
   std::vector<JOCTET> jpeg(1 << 16);
   size_t jpeg_size = 0;
-  REQUIRE(source.EncodeJpeg(jpeg.data(), &jpeg_size, 75));
+  REQUIRE(source.EncodeJpeg(jpeg.data(), jpeg.size(), &jpeg_size, 75));
   REQUIRE(jpeg_size > 0);
   REQUIRE(jpeg_size <= 128 * 48);
   memcpy(LocalCamera::v4l2_data.buffers[0].start, jpeg.data(), jpeg_size);

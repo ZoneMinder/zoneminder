@@ -64,7 +64,7 @@ Decoded EncodeAndDecode(AVPixelFormat fmt, int w, int h, uint8_t y_left, uint8_t
 
   std::vector<JOCTET> out(1 << 20);
   size_t out_size = out.size();
-  REQUIRE(image.EncodeJpeg(out.data(), &out_size, 95));
+  REQUIRE(image.EncodeJpeg(out.data(), out.size(), &out_size, 95));
 
   Image decoded;
   REQUIRE(decoded.DecodeJpeg(out.data(), static_cast<int>(out_size), ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE));

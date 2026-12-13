@@ -198,7 +198,7 @@ std::string JpegReply(unsigned int w, unsigned int h) {
   source.Fill(0x00808080);
   std::vector<JOCTET> jpeg(1 << 20);
   size_t jpeg_size = 0;
-  REQUIRE(source.EncodeJpeg(jpeg.data(), &jpeg_size));
+  REQUIRE(source.EncodeJpeg(jpeg.data(), jpeg.size(), &jpeg_size));
   std::string reply = "HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " +
                       std::to_string(jpeg_size) + "\r\n\r\n";
   reply.append(reinterpret_cast<const char *>(jpeg.data()), jpeg_size);

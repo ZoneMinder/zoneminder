@@ -453,7 +453,7 @@ bool MonitorStream::sendFrame(Image *image, SystemTimePoint timestamp) {
 
     switch (type) {
     case STREAM_JPEG :
-      encodeJpeg(*send_image, img_buffer, &img_buffer_size);
+      encodeJpeg(*send_image, img_buffer, temp_img_buffer_size, &img_buffer_size);
       fputs("Content-Type: image/jpeg\r\n", stdout);
       break;
     case STREAM_RAW :
@@ -1153,7 +1153,10 @@ void MonitorStream::SingleImage(int scale) {
     scaled_image.Scale(scale);
     snap_image = &scaled_image;
   }
-  encodeJpeg(*snap_image, img_buffer, &img_buffer_size);
+  if (!encodeJpeg(*snap_image, img_buffer, sizeof(img_buffer), &img_buffer_size)) {
+    sendTextFrame("Image too large at this scale");
+    return;
+  }
 
   fprintf(stdout,
           "Content-Length: %zu\r\n"

@@ -37,7 +37,7 @@ class UserPreferenceController extends AppController {
   private function assertOwned($id) {
     global $user;
     if (!$user) return;
-    if ($user->System() == 'Edit') return;
+    if ($user->canEdit('System')) return;
     $row = $this->UserPreference->find('first', array(
       'conditions' => array('UserPreference.'.$this->UserPreference->primaryKey => $id)
     ));
@@ -61,7 +61,7 @@ class UserPreferenceController extends AppController {
     }
 
     global $user;
-    if ($user and ($user->System() != 'Edit')) {
+    if ($user and (!$user->canEdit('System'))) {
       $conditions['UserPreference.UserId'] = $user->Id();
     }
 
@@ -182,7 +182,7 @@ class UserPreferenceController extends AppController {
 			// The row is the one in the URL, whatever Id the body names.
 			$row['Id'] = $id;
 			global $user;
-			if ($user and ($user->System() != 'Edit')) {
+			if ($user and (!$user->canEdit('System'))) {
 				$row['UserId'] = $user->Id();
 			}
 			if ($this->UserPreference->save($row)) {

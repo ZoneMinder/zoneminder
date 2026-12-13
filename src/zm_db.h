@@ -47,6 +47,14 @@ constexpr int kMaxDbContentionRetries = 5;
 // 3 seconds across the whole budget.
 useconds_t zmDbContentionBackoff(int attempt);
 
+// Split a ZM_DB_HOST value into the host and an optional port or unix socket
+// path. A bracketed IPv6 literal ("[::1]:3306") keeps its colons and loses the
+// brackets, because the client library takes the bare address; a bare IPv6
+// literal (two or more colons) is the host with no port. Returns true when a
+// port or socket was present.
+bool zmDbHostAndPort(const std::string &value, std::string &host,
+                     std::string &portOrSocket);
+
 class zmDbQueue {
  private:
   // The flag marks rows the logger queued (inserts into Logs).

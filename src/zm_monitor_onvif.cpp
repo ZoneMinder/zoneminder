@@ -18,6 +18,7 @@
 //
 
 #include "zm_monitor_onvif.h"
+#include "zm_config.h"
 #include "zm_db.h"
 #include "zm_monitor.h"
 #include "zm_signal.h"
@@ -893,7 +894,10 @@ void ONVIF::ProcessPullResponse(_tev__PullMessagesResponse &tev__PullMessagesRes
       std::vector<ONVIFEventItem> items;
 
       // Use improved parsing that handles different message structures
-      if (!parse_event_message(msg, topic, value, operation, items, rule)) {
+      // A Deleted message ends the alarm whether or not it still carries a
+      // value, so it is handled even when no value could be parsed.
+      if (!parse_event_message(msg, topic, value, operation, items, rule) &&
+          !(operation == "Deleted" && !topic.empty())) {
         Debug(1, "ONVIF Got a message that we couldn't parse. Topic: %s",
               ((msg->Topic && msg->Topic->__any.text) ? msg->Topic->__any.text : "null"));
         continue;
@@ -1177,12 +1181,16 @@ void ONVIF::cleanup_subscription() {
 //   max_retries=10 - Maximum retry attempts (default: 10)
 //   timestamp_validity=60 - WS-Security timestamp validity in seconds (default: 60, range: 10-600)
 //                          Increase if getting auth errors due to clock drift between ZM and camera
-//   soap_log=/path/to/logfile - Enable SOAP message logging
+//   soap_log[=false] - Log SOAP messages to ZM_PATH_LOGS/zmc_m<MonitorId>_soap.log
 //   renewal_enabled=false - Disable subscription renewal
 //   closes_event[=false] - Treat the camera as sending explicit alarm-off notifications
 //   expire_alarms=false - Disable per-topic alarm expiry
 //   max_alarm_duration=300 - Clear an alarm active longer than this many seconds, for cameras
 //                          that never send the alarm-off notification (default: 0, no limit)
+std::string soap_log_path(const std::string &log_dir, unsigned int monitor_id) {
+  return log_dir + "/zmc_m" + std::to_string(monitor_id) + "_soap.log";
+}
+
 void ONVIF::parse_onvif_options() {
   if (parent->onvif_options.empty()) {
     Info("ONVIF: Using pull_timeout=%ds, subscription_timeout=%ds, timestamp_validity=%ds, renewal_enabled=%s, expire_alarms=%s",
@@ -1196,8 +1204,10 @@ void ONVIF::parse_onvif_options() {
 
   for (const std::string &option : Split(parent->onvif_options, ',')) {
     // Bare flag has no '=' so PairSplit would drop it; handle it before splitting.
-    if (option == "closes_event") { closes_event = true; continue; }
-    auto [key, value] = PairSplit(option, '=');
+    const std::string trimmed = TrimSpaces(option);
+    if (trimmed == "closes_event") { closes_event = true; continue; }
+    if (trimmed == "soap_log") { soap_log_file = soap_log_path(staticConfig.PATH_LOGS, parent->Id()); continue; }
+    auto [key, value] = PairSplit(trimmed, '=');
     // "pull_timeout=5, subscription_timeout=120" must not lose the second option
     key = TrimSpaces(key);
     value = TrimSpaces(value);
@@ -1247,8 +1257,18 @@ void ONVIF::parse_onvif_options() {
         Error("ONVIF: Invalid max_retries value '%s': %s", value.c_str(), e.what());
       }
     } else if (key == "soap_log") {
-      soap_log_file = value;
-      Debug(2, "ONVIF: Will enable SOAP logging to %s", soap_log_file.c_str());
+      // A switch: the log holds the WS-Security headers, so the file name is
+      // fixed per monitor rather than taken from the monitor form.
+      if (value == "false" || value == "0" || value == "no") {
+        soap_log_file.clear();
+      } else {
+        soap_log_file = soap_log_path(staticConfig.PATH_LOGS, parent->Id());
+        if (!value.empty() && value != "true" && value != "1" && value != "yes") {
+          Warning("ONVIF: soap_log now only turns SOAP logging on or off, the path '%s' is ignored and the log is written to %s",
+                  value.c_str(), soap_log_file.c_str());
+        }
+        Debug(2, "ONVIF: Will enable SOAP logging to %s", soap_log_file.c_str());
+      }
     } else if (key == "closes_event") {
       if (value == "false" || value == "0" || value == "no") {
         closes_event = false;

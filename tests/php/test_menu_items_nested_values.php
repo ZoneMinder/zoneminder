@@ -40,6 +40,11 @@ namespace {
   function canView($a) { return true; }
   function canEdit($a) { return true; }
   function translate($s) { return $s; }
+  function cache_bust($file) { return $file; }
+  function getSkinFile($file) {
+    global $skin;
+    return 'skins/'.$skin.'/'.$file;
+  }
   function validHtmlStr($i) { return $i === null ? '' : htmlspecialchars($i, ENT_QUOTES); }
   function dbQuery($sql, $params = array()) { $GLOBALS['queries'][] = array($sql, $params); return true; }
   function dbLastError() { return ''; }

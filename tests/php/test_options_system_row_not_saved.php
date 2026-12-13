@@ -111,7 +111,7 @@ namespace {
   $stubDir = sys_get_temp_dir().'/zm_opt_sys_'.getmypid();
   if (!is_dir($stubDir.'/includes')) mkdir($stubDir.'/includes', 0777, true);
   file_put_contents($stubDir.'/includes/config_values.php',
-    "<?php\nfunction configValueIsValid(\$v, \$t, \$d) { return true; }\nfunction configRequirementsMet(\$r, \$e) { return true; }\n");
+    "<?php\nfunction configValueIsValid(\$v, \$t, \$d) { return true; }\nfunction configRequirementsMet(\$r, \$e) { return true; }\nfunction configOptionMinimum(\$n) { return null; }\n");
   set_include_path($stubDir.PATH_SEPARATOR.get_include_path());
 
   // --- drive the save handler ---------------------------------------------

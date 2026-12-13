@@ -78,7 +78,7 @@ Listed below are the parameters unique to FFmpeg Source. Please also see :ref:`c
     - **HTTP Tunnel**: Tunnel RTSP over HTTP.
 
 - **Options**: Here you can pass various settings to the FFmpeg libraries. Common options include ``reorder_queue_size`` and ``allowed_media_types``.
-- **SourceSecondPath**: This can be used to define a second stream for this Monitor. Enter URL path for second stream. The target use case is for a low resolution substream to use for analysis which can trigger recording on the main high resolution stream.
+- **SourceSecondPath**: This can be used to define a second stream for this Monitor. Enter URL path for second stream. The target use case is for a low resolution substream to use for analysis which can trigger recording on the main high resolution stream. ``zmc`` also relays this stream on a stream socket of its own, so a consumer that wants a smaller picture, such as a grid of live views, can take it in place of the main stream. See :doc:`/stream_socket`.
 
 .. admonition:: New Feature in ZoneMinder 1.37
 
@@ -91,6 +91,47 @@ Listed below are the parameters unique to FFmpeg Source. Please also see :ref:`c
 .. attention::
 
     Limited GPU support. Note that GPU support has not yet been fully implemented in ZoneMinder. Use at your own risk with expectation that functionality may change in the future.
+
+Reolink cameras that only speak Baichuan
+""""""""""""""""""""""""""""""""""""""""
+
+Some Reolink cameras, the ones sold with an NVR kit among them, have no RTSP, ONVIF or HTTP service. They only speak Reolink's own Baichuan protocol on TCP port 9000. ZoneMinder reads these through `neolink <https://github.com/QuantumEntangledAndy/neolink>`__, a separate program that logs in to the camera and serves its video as RTSP. ZoneMinder starts and stops neolink itself, one for each such monitor.
+
+Setup, once per server:
+
+#. Install neolink and the GStreamer plugins it needs (base, good, bad and the RTSP server library). Which neolink is covered below.
+#. Restart ZoneMinder. It looks for neolink at ``ZM_PATH_NEOLINK`` each time it starts. That is where neolink was when ZoneMinder was built, or ``/usr/bin/neolink``; ``/etc/zm/conf.d/01-system-paths.conf`` shows the value. If yours is somewhere else, set it in a file of your own under ``/etc/zm/conf.d/``, for example ``ZM_PATH_NEOLINK=/usr/local/bin/neolink``.
+
+Then add a monitor with Source Type ``FFmpeg`` and:
+
+- **Source Path**: ``neolink://camera`` where camera is the host name or address of the camera itself (ZoneMinder runs neolink; there is no neolink server to point at). The full form is ``neolink://host[:port][/main|/sub|/extern][?channel=N]``. The port defaults to 9000, the stream to ``main`` and the channel to 0. A camera attached to a Reolink NVR is reached at the NVR's address with its channel number.
+- **Username** and **Password**: the camera's own login. ZoneMinder writes them into neolink's configuration, which only the web server user can read. They are not placed in a URL. Credentials can also be given in the path as ``neolink://user:password@camera``; there a ``/``, ``?``, ``#`` or ``%`` in them must be percent-encoded (``%2F``, ``%3F``, ``%23``, ``%25``). The Username and Password fields need no encoding and keep the password out of the path.
+- **Secondary Path**: optionally the camera's other stream, for example ``neolink://camera/sub`` when the Source Path is the main stream. Both come from the same neolink.
+
+The stream is chosen in the path; there is no separate setting for it. ``/main`` is the full resolution stream, ``/sub`` the low resolution one. Set the monitor's width and height to match the stream.
+
+Each neolink listens on the loopback address only, on ``ZM_NEOLINK_PORT`` (default 8654) plus the monitor's Id. ZoneMinder restarts it when the monitor is changed, when it exits, when it loses the camera and when the capture process cannot open its stream for 90 seconds. Its messages are in the ZoneMinder log under the ``zmneolink`` component.
+
+Without an executable file at ``ZM_PATH_NEOLINK`` the feature is off: no neolink is started, nothing listens on those ports, and a monitor with a ``neolink://`` path does not capture and logs that neolink is needed. The monitor keeps retrying, as for any camera that is away, and captures after neolink is installed and ZoneMinder restarted. Setting ``ZM_PATH_NEOLINK=`` (empty) turns it off where neolink is installed.
+
+Which neolink to install:
+
+ZoneMinder runs whatever program is at ``ZM_PATH_NEOLINK`` and does not depend on a particular build. There are several, and they differ in ways that matter here:
+
+- The original, `QuantumEntangledAndy/neolink <https://github.com/QuantumEntangledAndy/neolink>`__, at 0.6.3 and on its master branch (unchanged since January 2025). It fails to play some sub streams (the client gets ``503 Service Unavailable``), and a second RTSP client of a camera freezes the first. ZoneMinder is that second client whenever a Secondary Path, go2rtc or RTSP2Web reads the same camera, and its capture then stops without an error.
+- `neolink-hub <https://github.com/calebdame/neolink-hub>`__, a fork of it. It fixes both, hands one camera stream to any number of clients, and has tests for its RTSP server.
+
+neolink-hub is the recommended one, and the one this feature was developed with (commit ``94c3b56``, December 2026). With a Reolink B1200 from an NVR kit, 30 of 30 extra plays worked next to a long-running reader on the sub stream and on the main stream, and its memory stayed level over seven minutes. Not tested: days of uptime, a camera reboot, other camera models.
+
+Treat that as a starting point and check the build you choose against your own cameras before you rely on it: both streams, a second viewer while ZoneMinder records, and a day or more of recording. If you stay on the original, use ``/main`` only and no Secondary Path, go2rtc or RTSP2Web on these monitors.
+
+Limits:
+
+- Video and audio only. PTZ, motion events and two-way audio are not carried.
+- On a multi-server installation, neolink runs on the server the monitor is assigned to.
+- go2rtc, RTSP2Web and Janus are given the loopback address, so they reach these monitors only when they run on the same host as ZoneMinder. Each is one more client of that monitor's neolink.
+- The monitor's Username and Password are the camera's Baichuan login. A Secondary Path that is not ``neolink://`` gets no credentials from them; put its login in that path.
+
 
 Source Tab for Remote
 ^^^^^^^^^^^^^^^^^^^^^

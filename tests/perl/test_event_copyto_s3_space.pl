@@ -82,5 +82,25 @@ for my $name ('events', 'zm events') {
     join(',', sort keys %FakeBucket::uploaded) eq 'zm/1/2024-01-01/7/00001-capture.jpg,zm/1/2024-01-01/7/7-video.h264.mp4');
 }
 
+# A storage path from the database is a character string, file names from
+# readdir() are bytes
+{
+  my $dir = "$tmp/\xc3\xa9v/1/2024-01-01/7";
+  make_path($dir);
+  open(my $fh, '>', "$dir/Vid\xc3\xa9.mp4") or die;
+  print $fh 'x' x 100;
+  close($fh);
+  my $path = "$tmp/\xc3\xa9v";
+  utf8::decode($path);
+  %FakeBucket::uploaded = ();
+  my $event = bless {Id => 7, MonitorId => 1, StorageId => 1, Scheme => 'Medium',
+    EndDateTime => '2024-01-01 00:01:00', RelativePath => '1/2024-01-01/7',
+    Storage => FakeStorage->new(Id => 1, Path => $path, Type => 'local')}, 'ZoneMinder::Event';
+  my $error = $event->CopyTo($new);
+  check('non-ASCII: no error', !$error);
+  check('non-ASCII: the file is uploaded under its name',
+    join(',', sort keys %FakeBucket::uploaded) eq "zm/1/2024-01-01/7/Vid\xc3\xa9.mp4");
+}
+
 print "\n", ($failures ? "$failures failed\n" : "all passed\n");
 exit($failures ? 1 : 0);

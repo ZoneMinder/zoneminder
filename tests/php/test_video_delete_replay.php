@@ -123,6 +123,14 @@ namespace {
   check('request 2 replay keeps c-video.mp4', file_exists($dir.'/c-video.mp4'), true);
   check('request 2 replay logs a warning', count($GLOBALS['warnings']) > 0, true);
 
+  // A non-scalar deleteName names no file, so it must not fall back to deleting by index.
+  $aIndex = videoIndex($dir, 'a-video.mp4');
+  check('a-video.mp4 is in the list', $aIndex >= 0, true);
+  check('array deleteName does not throw',
+    view(array('deleteIndex' => (string)$aIndex, 'deleteName' => array('zzz'))), 'ok');
+  check('array deleteName keeps a-video.mp4', file_exists($dir.'/a-video.mp4'), true);
+  check('array deleteName logs a warning', count($GLOBALS['warnings']) > 0, true);
+
   // Request 3: deleteIndex alone still deletes, for links without a name.
   $cIndex = videoIndex($dir, 'c-video.mp4');
   check('c-video.mp4 is in the list', $cIndex >= 0, true);

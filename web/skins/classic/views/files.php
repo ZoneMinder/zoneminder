@@ -141,7 +141,7 @@ if ($path) {
             <table id="contentTable" class="major table-striped">
               <thead class="thead-highlight">
                 <tr>
-                  <th class="colSelect"><input type="checkbox" name="toggleCheck" value="1" data-checkbox-name="files[]" data-on-click-this="updateFormCheckboxesByName"></th>
+                  <th class="colSelect"><input type="checkbox" name="toggleCheck" value="1" data-checkbox-name="files[]" data-on-click-this="updateFormCheckboxesByName"<?php if (!canEdit('System')) echo ' disabled="disabled"' ?>></th>
                   <th class="colName"><?php echo translate('Filename') ?></th>
                   <th class="colMtime"><?php echo translate('Last Modified') ?></th>
                   <th class="colSize"><?php echo translate('Size') ?></th>

@@ -37,8 +37,10 @@ if [ -z "$FPS" ]; then
 fi;
 
 $FFMPEG -i "$EVENT_PATH/$VIDEO_FILE" -filter:v fps=fps=$FPS "$EVENT_PATH/output.mp4"
-if [ $? -eq 0 ]; then
+STATUS=$?
+if [ $STATUS -eq 0 ]; then
   mv "$EVENT_PATH/output.mp4" "$EVENT_PATH/$VIDEO_FILE"
+  STATUS=$?
 fi;
 
-exit 0;
+exit $STATUS;

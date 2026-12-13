@@ -20,6 +20,7 @@
 
 require_once('includes/Zone.php');
 require_once('includes/ZonePreset.php');
+global $error_message;
 
 // Monitor edit actions, require a monitor id and edit permissions for that monitor
 if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
@@ -53,19 +54,31 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       }
     }
 
+    # A zone stored without a Name is a blank entry in the zone list; the API
+    # refuses one on create, so refuse it here as well.
+    if ( !isset($_REQUEST['newZone']['Name']) or !is_string($_REQUEST['newZone']['Name']) or trim($_REQUEST['newZone']['Name']) === '' ) {
+      ZM\Warning('Refusing to save zone '.$zid.' for monitor '.$mid.' with an empty Name');
+      $error_message .= 'Zone Name is required<br/>';
+      return;
+    }
+
     // Ensure threshold values are always stored as percentages of zone area (0-100).
     // Values > 100 are pixel counts; convert them using the zone's pixel area.
     $thresholdFields = array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels');
     if (isset($_REQUEST['newZone']['Coords'])) {
-      # coordsToPoints() prints a message for a string with no points in it
-      ob_start();
       $points = coordsToPoints($_REQUEST['newZone']['Coords']);
-      ob_end_clean();
       if (!$points || count($points) < 3 || count($points) != count(preg_split('/\s+/', trim($_REQUEST['newZone']['Coords'])))) {
         ZM\Warning('Not saving zone '.$zid.' for monitor '.$mid.', Coords are not a polygon: '.$_REQUEST['newZone']['Coords']);
         // Stay on the zone editor and say why; redirecting to the list lost the
         // edit without a word.
         $error_message .= 'The zone was not saved: its points do not make a polygon of at least 3 points.<br/>';
+        return;
+      }
+      # The browser checks this too, but a request that does not run its script
+      # must not store a shape the point editor cannot draw or fix.
+      if ( isSelfIntersecting($points) ) {
+        ZM\Warning('Not saving zone '.$zid.' for monitor '.$mid.', polygon edges intersect: '.$_REQUEST['newZone']['Coords']);
+        $error_message .= 'The zone was not saved: '.translate('SelfIntersecting').'.<br/>';
         return;
       }
       # Keep Coords, NumCoords and Area in step with each other
@@ -111,9 +124,14 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
 
     if ( count($changes) ) {
       if ( $zid > 0 ) {
-        dbQuery('UPDATE Zones SET '.implode(', ', $changes).' WHERE MonitorId=? AND Id=?', array($mid, $zid));
+        $saved = dbQuery('UPDATE Zones SET '.implode(', ', $changes).' WHERE MonitorId=? AND Id=?', array($mid, $zid));
       } else {
-        dbQuery('INSERT INTO Zones SET MonitorId=?, '.implode(', ', $changes), array($mid));
+        $saved = dbQuery('INSERT INTO Zones SET MonitorId=?, '.implode(', ', $changes), array($mid));
+      }
+      if ( !$saved ) {
+        $error_message .= 'Error saving zone: '.validHtmlStr(dbLastError()).'<br/>';
+        ZM\Error('Error saving zone '.$zid.' for monitor '.$mid.': '.dbLastError());
+        return;
       }
       ZM\AuditAction(($zid > 0 ? 'update' : 'create'), 'zone', $zid, 'MonitorId: '.$mid);
       if ( daemonCheck() && ($monitor->Type() != 'WebSite') ) {
@@ -200,7 +218,9 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       ajaxError(translate('ZoneCannotDeleteBuiltInPreset'));
     }
     $targetName = $target->Name();
-    $target->delete();
+    if ( !$target->delete() ) {
+      ajaxError('Unable to delete zone preset '.$targetName);
+    }
     ZM\AuditAction('delete', 'zone_preset', $presetId, 'Name: '.$targetName);
     ajaxResponse(array('deletedId' => $presetId));
   }

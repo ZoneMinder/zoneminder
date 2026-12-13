@@ -80,6 +80,10 @@ if (isset($_REQUEST['object']) and ($_REQUEST['object'] == 'filter')) {
         $autoTagId = 0;
       }
       $_REQUEST['filter']['AutoTagId'] = $autoTagId;
+      // zmfilter would run an interval of 0 again without pausing
+      if (isset($_REQUEST['filter']['ExecuteInterval']) and ($_REQUEST['filter']['ExecuteInterval'] !== '')) {
+        $_REQUEST['filter']['ExecuteInterval'] = max(1, (int)validCardinal($_REQUEST['filter']['ExecuteInterval']));
+      }
       if (!$autoTagId) $_REQUEST['filter']['AutoTag'] = 0;
       $_REQUEST['filter']['AutoUnarchive'] = empty($_REQUEST['filter']['AutoUnarchive']) ? 0 : 1;
       // The view only renders this checkbox when ZM_OPT_FFMPEG is on, so leave the stored value alone otherwise
@@ -125,6 +129,8 @@ if (isset($_REQUEST['object']) and ($_REQUEST['object'] == 'filter')) {
         $error_message .= 'You do not have permission to save this filter.<br/>';
         return;
       }
+      // The row written is the one named by the request's Id, which the check above covered
+      unset($_REQUEST['filter']['Id']);
       $changes = $filter->changes($_REQUEST['filter']);
       ZM\Debug('Changes: ' . print_r($changes, true));
 
@@ -194,6 +200,8 @@ if (isset($_REQUEST['object']) and ($_REQUEST['object'] == 'filter')) {
           $executed = $status ? '&executed=0' : '&executed=1';
         } else {
           $error_message .= 'You do not have permission to execute this filter.<br/>';
+          // The redirect below would drop the message before the page renders.
+          return;
         }
       } else if ($filter->Background()) {
         $filter->control('start');

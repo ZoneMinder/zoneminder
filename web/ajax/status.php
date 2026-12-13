@@ -256,12 +256,13 @@ $statusData = array(
   )
 );
 
-// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part.
+// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part, and no ControlDevice.
 function statusHideMonitorCredentials(array $row) {
   if (!isset($row['Id']) || editableMonitor($row['Id'])) return $row;
   foreach (array('Host', 'Path', 'ControlAddress') as $field) {
     if (isset($row[$field]) && $row[$field] !== '') $row[$field] = ZM\removeUserinfo($row[$field]);
   }
+  if (isset($row['ControlDevice'])) $row['ControlDevice'] = '';
   return $row;
 }
 
@@ -411,6 +412,7 @@ function collectData() {
     if ( !empty($_REQUEST['sort']) && is_string($_REQUEST['sort']) ) {
       $sort_fields = explode(',', $_REQUEST['sort']);
       $order_clauses = array();
+      $sorted_fields = array();
       foreach ( $sort_fields as $sort_field ) {
         if (!preg_match('/^`?(\w+)`?\s*(ASC|DESC)?( NULLS FIRST)?$/i', $sort_field, $matches)) {
           ZM\Error('Sort field didn\'t match regexp '.$sort_field);
@@ -439,8 +441,17 @@ function collectData() {
           $clause .= ' '.strtoupper(trim($matches[3]));
         }
         $order_clauses[] = $clause;
+        $sorted_fields[] = $field;
       } # end foreach sort field
       if ($order_clauses) {
+        // Rows sharing a sort value have no other order, so pages can repeat or skip them.
+        // End the order with the primary key, which is Id except for the composite Frames.
+        $primary_keys = ($entitySpec['table'] == 'Frames') ? array('EventId', 'FrameId') : array('Id');
+        foreach ($primary_keys as $primary_key) {
+          if (!in_array($primary_key, $sorted_fields, true)) {
+            $order_clauses[] = '`'.$primary_key.'`';
+          }
+        }
         $sql .= ' ORDER BY '.join(', ', $order_clauses);
       }
     } # end if has sort

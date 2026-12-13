@@ -174,7 +174,7 @@ function addFilterSelect($name, $options, $selectedValue=null, $label=null) {
         'data-on-change-this'=>'monitorFilterOnChange',
         'class'=>'chosen',
         'multiple'=>'multiple',
-        'data-placeholder'=>'All',
+        'data-placeholder'=>translate('All'),
       )
     );
   $html .= addButtonResetForFilterSelect($name.'[]');
@@ -294,7 +294,7 @@ function buildMonitorsFilters() {
         'data-on-change-this'=>'monitorFilterOnChange',
         'class'=>'chosen',
         'multiple'=>'multiple',
-        'data-placeholder'=>'All',
+        'data-placeholder'=>translate('All'),
       )
     );
     $html .= addButtonResetForFilterSelect('ServerId[]');
@@ -311,7 +311,7 @@ function buildMonitorsFilters() {
         'data-on-change-this'=>'monitorFilterOnChange',
         'class'=>'chosen',
         'multiple'=>'multiple',
-        'data-placeholder'=>'All',
+        'data-placeholder'=>translate('All'),
       ) );
     $html .= addButtonResetForFilterSelect('StorageId[]');
     $html .= '</span>';
@@ -333,7 +333,7 @@ function buildMonitorsFilters() {
       'data-on-change-this'=>'monitorFilterOnChange',
       'class'=>'chosen',
       'multiple'=>'multiple',
-      'data-placeholder'=>'All'
+      'data-placeholder'=>translate('All')
     ) );
   $html .= addButtonResetForFilterSelect('Status[]');
   $html .= '</span>';
@@ -447,7 +447,7 @@ function buildMonitorsFilters() {
       'data-on-change-this'=>'monitorFilterOnChange',
       'class'=>'chosen',
       'multiple'=>'multiple',
-      'data-placeholder'=>'All',
+      'data-placeholder'=>translate('All'),
     ) );
   $monitor_select_html .= addButtonResetForFilterSelect('MonitorId[]');
   $monitor_select_html .= '</span>';

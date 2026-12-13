@@ -18,7 +18,7 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
-define("AUDIO_MOTION_ENABLED", file_exists("skins/$skin/assets/audioMotion-analyzer/src/audioMotion-analyzer.js"));
+define("AUDIO_MOTION_ENABLED", getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js') !== false);
 
 function xhtmlHeaders($file, $title) {
   xhtmlHeadersStart($file, $title);
@@ -287,12 +287,35 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
     $iconType = $menuIconOverride['iconType'];
   }
 
-   /* Highlighting the active menu section */
-  if ($viewItemName == 'watch') {
-    $activeClass = ($view == $viewItemName && (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == "true")) ? ' active' : '';
-  } else {
-    $activeClass = $view == $viewItemName ? ' active' : '';
+  /* Highlighting the active menu section */
+  $isActive = ($view == $viewItemName);
+  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
+    $isLinkActive = function($url) use ($view) {
+      $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+      if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
+      if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
+      parse_str($parts['query'], $params);
+      if (!isset($params['view']) || $params['view'] !== $view) return false;
+      unset($params['view']);
+      foreach ($params as $key => $val) {
+        if (!isset($_REQUEST[$key]) || $_REQUEST[$key] !== $val) return false;
+      }
+      return true;
+    };
+    if (strpos($viewItemName, 'customMenu-') === 0) {
+      $isActive = $isLinkActive($href);
+    } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
+      $funcMap = getMenuItemFunctions();
+      foreach (getMenuItems() as $menuItem) {
+        if ($menuItem->Enabled() && !isset($funcMap[$menuItem->MenuKey()]) && $isLinkActive(menuItemEffectiveLink($menuItem))) {
+          $isActive = false;
+          break;
+        }
+      }
+    }
   }
+  $activeClass = $isActive ? ' active' : '';
+
   if (!$skipTranslate) $itemName = translate($itemName);
   // Escape the attribute values here rather than trust every caller to. An
   // entity a caller already wrote (&amp;) is kept as it is, so a pre-escaped
@@ -518,7 +541,9 @@ function getSidebarTopHTML() {
       <!-- Start of scrolling menu -->
       <div class="sidebar-content">
 ' . buildSidebarMenu() . '
-      </div>
+      </div>';
+  if (!defined('ZM_OPT_USE_AUTH') || !ZM_OPT_USE_AUTH || !empty($user)) {
+    $block .= '
       <div class="sidebar-footer hidden-for-collapsed">
         <div class="footer-box">
           <div>
@@ -537,7 +562,9 @@ function getSidebarTopHTML() {
             </ul>
           </div>
         </div>
-      </div>
+      </div>';
+  }
+  $block .= '
     </div>
   </aside>
   <div id="overlay" class="overlay"></div>
@@ -1192,6 +1219,9 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
     'menu'
   ]);
   $zmMenu::buildSubMenuOptions($categoryDisplayOrder);
+  if (!defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL) {
+    unset($zmMenu::$submenuOptionsItems['control']);
+  }
 
   // AI object-detection management tabs. These are not Config categories, so
   // register them explicitly with readable labels instead of the auto-generated
@@ -1929,8 +1959,8 @@ function xhtmlFooter() {
   $skinJsFile = getSkinFile('js/skin.js');
 ?>
   <script nonce="<?php echo $cspNonce; ?>" src="<?php echo cache_bust($skinJsFile) ?>"></script>
-<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) ) { ?>
-  <script nonce="<?php echo $cspNonce; ?>" type="module" src="skins/<?php echo $skin ?>/js/audioMotionAnalyzer.js"></script>
+<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) && ($audioMotionJsFile = getSkinFile('js/audioMotionAnalyzer.js')) ) { ?>
+  <script nonce="<?php echo $cspNonce; ?>" type="module" src="<?php echo cache_bust($audioMotionJsFile) ?>"></script>
 <?php } ?>
   </body>
 </html>

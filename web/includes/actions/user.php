@@ -43,8 +43,16 @@ if ($action == 'Save') {
       # Save and check the filtered name, not what was typed.
       $_REQUEST['user']['Username'] = $username;
     }
-    # Need to check for uniqueness of Username
-    $user_with_my_username = isset($_REQUEST['user']['Username']) ? ZM\User::find_one(array('Username'=>$_REQUEST['user']['Username'])) : null;
+    # Need to check for uniqueness of Username. Login ignores case when the option is on, so the
+    # duplicate check does too, otherwise "Admin" could exist next to "admin".
+    $user_with_my_username = null;
+    if (isset($_REQUEST['user']['Username'])) {
+      if (defined('ZM_CASE_INSENSITIVE_USERNAMES') and ZM_CASE_INSENSITIVE_USERNAMES) {
+        $user_with_my_username = ZM\User::find_one_by_username_case_insensitive($_REQUEST['user']['Username']);
+      } else {
+        $user_with_my_username = ZM\User::find_one(array('Username'=>$_REQUEST['user']['Username']));
+      }
+    }
     if ($user_with_my_username and 
       ( ( $uid and ($user_with_my_username->Id() != $uid) ) or !$uid)
     ) {
@@ -56,7 +64,7 @@ if ($action == 'Save') {
 
     if (isset($_REQUEST['user']['MonitorIds']) and is_array($_REQUEST['user']['MonitorIds']))
       $_REQUEST['user']['MonitorIds'] = implode(',', $_REQUEST['user']['MonitorIds']);
-    if (!empty($_REQUEST['user']['Password'])) {
+    if (isset($_REQUEST['user']['Password']) and is_string($_REQUEST['user']['Password']) and $_REQUEST['user']['Password'] !== '') {
       $problem = passwordProblem($_REQUEST['user']['Password']);
       if ($problem !== null) {
         $error_message .= passwordProblemText($problem).'<br/>';
@@ -142,7 +150,7 @@ if ($action == 'Save') {
     } # end if isset monitor_permission
     $dbUser->Monitor_Permissions(null); # reload
   } else if (ZM_USER_SELF_EDIT and ($uid == $user->Id())) {
-    if (!empty($_REQUEST['user']['Password'])) {
+    if (isset($_REQUEST['user']['Password']) and is_string($_REQUEST['user']['Password']) and $_REQUEST['user']['Password'] !== '') {
       $problem = passwordProblem($_REQUEST['user']['Password']);
       if ($problem !== null) {
         $error_message .= passwordProblemText($problem).'<br/>';

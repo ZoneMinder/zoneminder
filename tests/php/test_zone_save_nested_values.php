@@ -78,6 +78,7 @@ namespace {
   }
   function pointsToCoords($p) { return implode(' ', array_map(function($q) { return $q['x'].','.$q['y']; }, $p)); }
   function getPolyArea($p) { return 10000; }
+  function isSelfIntersecting($p) { return false; }
   function localRedirectUrl($referer, $default) { return $default; }
   function daemonCheck() { return false; }
   function translate($s) { return $s; }

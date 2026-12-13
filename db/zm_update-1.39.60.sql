@@ -3,24 +3,23 @@
 --
 
 --
--- Add CPUAffinity to Monitors: when set, the monitor's capture, decoder,
--- analysis and event threads are pinned to the set of CPUs sharing the capture
--- CPU's last-level cache, for cache locality on large/NUMA systems. Off by
--- default; it is of no benefit (and can cap throughput) on ordinary systems.
+-- Clear Controls flags that advertise commands the control module does not
+-- implement, which gave buttons that did nothing.  Same flags as db/controls.sql.
 --
+UPDATE `Controls` SET `CanAutoZoom` = 0, `CanAutoWhite` = 0
+  WHERE (`Name` = 'Pelco-D' AND `Protocol` = 'PelcoD')
+     OR (`Name` = 'Pelco-P' AND `Protocol` = 'PelcoP');
 
-SELECT 'Checking for CPUAffinity in Monitors';
-SET @s = (SELECT IF(
-  (SELECT COUNT(*)
-  FROM INFORMATION_SCHEMA.COLUMNS
-  WHERE table_name = 'Monitors'
-  AND table_schema = DATABASE()
-  AND column_name = 'CPUAffinity'
-  ) > 0,
-"SELECT 'Column CPUAffinity already exists in Monitors'",
-"ALTER TABLE `Monitors` ADD COLUMN `CPUAffinity` BOOLEAN NOT NULL DEFAULT false AFTER `Go2RTCDisableBackChannel`"
-));
+UPDATE `Controls` SET `CanMoveRel` = 0
+  WHERE (`Name` = 'ONVIF Camera' AND `Protocol` = 'ONVIF')
+     OR (`Name` = 'ONVIF' AND `Protocol` = 'ONVIF')
+     OR (`Name` = 'Maginon Supra IPC' AND `Protocol` = 'MaginonIPC');
 
-PREPARE stmt FROM @s;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+UPDATE `Controls` SET `CanAutoFocus` = 0, `CanAutoIris` = 0
+  WHERE (`Name` = 'Floureon 1080P' AND `Protocol` = 'Floureon');
+
+UPDATE `Controls` SET `HasPresets` = 0
+  WHERE (`Name` = 'IOS Camera' AND `Protocol` = 'IPCAMIOS');
+
+UPDATE `Controls` SET `CanAutoWhite` = 0
+  WHERE (`Name` = 'Netcat ONVIF' AND `Protocol` = 'ONVIF');

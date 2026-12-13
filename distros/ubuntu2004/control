@@ -73,7 +73,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends}, ${perl:Depends}
         ,libxml-libxml-perl
         ,default-mysql-client | mariadb-client | virtual-mysql-client
         ,php-mysql (>= 2:8.0), php-gd, php-apcu, php-json, php-intl, php-xml, php-curl, php-mbstring
-        ,policykit-1|pkexec
+        ,pkexec | policykit-1
         ,rsyslog | system-log-daemon
         ,zip
         ,arp-scan, net-tools, iproute2

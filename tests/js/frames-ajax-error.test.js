@@ -12,7 +12,7 @@ const vm = require('vm');
 
 function load(file) {
   const src = fs.readFileSync(path.join(__dirname, '../../web/skins/classic/views/js/' + file), 'utf8');
-  const state = {tableCalls: [], alerts: [], urls: [], fail: null, done: null, ajaxFails: []};
+  const state = {tableCalls: [], alerts: [], urls: [], fail: null, done: null, ajaxFails: [], logins: 0};
   const chain = {
     bootstrapTable: (a) => {
       state.tableCalls.push(a);
@@ -47,6 +47,10 @@ function load(file) {
     encodeURIComponent, $j, state, console: {log() {}}, thisUrl: '/zm/index.php', eid: 5,
     deferTableRequestWhileHidden: () => false,
     logAjaxFail: (...a) => state.ajaxFails.push(a),
+    authFailureAction: (status) => (status === 401 || status === 403) ? 'login' : 'ignore',
+    goToLogin: () => {
+      state.logins++;
+    },
     alert: (m) => state.alerts.push(m), canEdit: {Devices: true},
     document: {addEventListener() {}, referrer: ''},
   };
@@ -79,6 +83,22 @@ test('frames: HTTP failure hides the loading indicator', () => {
   sandbox.ajaxRequest({data: {}, success() {}});
   state.fail({status: 500, responseText: ''});
   assert.ok(state.tableCalls.includes('hideLoading'));
+  assert.strictEqual(state.logins, 0, 'a 500 is not an auth failure');
+});
+test('frames: a 401 sends the user to login', () => {
+  const {sandbox, state} = load('frames.js');
+  sandbox.ajaxRequest({data: {}, success() {}});
+  state.fail({status: 401, statusText: 'Unauthorized'});
+  assert.strictEqual(state.logins, 1, 'a dead session must redirect to login');
+  assert.strictEqual(state.ajaxFails.length, 0, 'the stale table is replaced by login');
+  assert.ok(!state.tableCalls.includes('hideLoading'), 'goToLogin owns the page from here');
+});
+test('frames: a 403 sends the user to login', () => {
+  const {sandbox, state} = load('frames.js');
+  sandbox.ajaxRequest({data: {}, success() {}});
+  state.fail({status: 403, statusText: 'Forbidden'});
+  assert.strictEqual(state.logins, 1, 'an expired auth hash also needs a login');
+  assert.strictEqual(state.ajaxFails.length, 0);
 });
 test('frames: result=Error hides the loading indicator and says why', () => {
   const {sandbox, state} = load('frames.js');

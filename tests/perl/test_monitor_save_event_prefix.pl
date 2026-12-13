@@ -92,20 +92,26 @@ sub save_state_change {
   check('state change is written', $written{Capturing}, 'None');
 }
 
+# save() writes only the fields it is given (#8718), so a state change need not
+# write EventPrefix at all; if it does, it must write the stored value back.
+sub kept { my ($orig) = @_; return exists $written{EventPrefix} ? $written{EventPrefix} : $orig; }
+
 save_state_change('');
-check('empty EventPrefix stays empty', $written{EventPrefix}, '');
+check('empty EventPrefix stays empty', kept(''), '');
 
 save_state_change('Door-');
-check('a configured EventPrefix is kept', $written{EventPrefix}, 'Door-');
+check('a configured EventPrefix is kept', kept('Door-'), 'Door-');
 
 save_state_change('Event-');
-check('the default EventPrefix is kept', $written{EventPrefix}, 'Event-');
+check('the default EventPrefix is kept', kept('Event-'), 'Event-');
 
-# A row with no EventPrefix at all (NOT NULL column) still gets the default.
+# A row read without EventPrefix: a partial update must not write a NULL into
+# the NOT NULL column; leaving it out keeps the stored value.
 %written = ();
 my $partial = ZoneMinder::Monitor->new(30, { Id => 30, Name => 'cam' });
 check('partial save succeeds', $partial->save({ Capturing => 'None' }), '');
-check('a missing EventPrefix gets the default', $written{EventPrefix}, 'Event-');
+check('a missing EventPrefix is not written as NULL',
+  (exists $written{EventPrefix} and !defined $written{EventPrefix}) ? 'NULL' : 'ok', 'ok');
 
 # A monitor that is not in the database yet still starts with the default.
 %written = ();

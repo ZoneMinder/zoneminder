@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_logger.h"
 #include "zm_regexp.h"
 #include "zm_image.h"
 #include "zm_packet.h"
@@ -29,6 +30,8 @@
 #include <unistd.h>
 #include <atomic>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
@@ -202,6 +205,19 @@ std::string JpegReply(unsigned int w, unsigned int h) {
   return reply;
 }
 
+// Puts the reply's header values behind the given whitespace instead of one space.
+std::string WithHeaderWhitespace(std::string reply, const std::string &whitespace) {
+  for (const char *name : {"Content-Type:", "Content-Length:"}) {
+    const size_t at = reply.find(name);
+    if (at == std::string::npos) continue;
+    const size_t value = at + strlen(name);
+    size_t first = value;
+    while (first < reply.size() && (reply[first] == ' ' || reply[first] == '\t')) first++;
+    reply.replace(value, first - value, whitespace);
+  }
+  return reply;
+}
+
 // Capture() result for a 4x4 monitor served the reply; the captured image's size goes to *w, *h.
 int HttpCaptureFor(const std::string &reply, unsigned int *w = nullptr, unsigned int *h = nullptr) {
   config.http_timeout = 300;
@@ -222,6 +238,15 @@ int HttpCaptureFor(const std::string &reply, unsigned int *w = nullptr, unsigned
   return result;
 }
 
+std::string ReadFile(const std::string &path) {
+  std::ifstream in(path);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+std::string TestLogPath(const char *name) {
+  return std::string(name) + "_" + std::to_string(getpid()) + ".log";
+}
+
 }  // namespace
 
 TEST_CASE("HTTP camera: a JPEG of a different size than the monitor is scaled to it", "[RemoteCamera]") {
@@ -240,6 +265,26 @@ TEST_CASE("HTTP camera: a JPEG of a different size than the monitor is scaled to
     REQUIRE(HttpCaptureFor(JpegReply(2, 2), &w, &h) == 1);
     REQUIRE(w == 4);
     REQUIRE(h == 4);
+  }
+}
+
+TEST_CASE("HTTP camera accepts tabs and extra spaces after a header colon", "[RemoteCamera]") {
+  const std::string reply = JpegReply(4, 4);
+  const size_t body_at = reply.find("\r\n\r\n") + 4;
+  const int expected = static_cast<int>(reply.size() - body_at);
+
+  for (const std::string &whitespace : {std::string("\t"), std::string("  "), std::string(" \t ")}) {
+    const std::string spaced = WithHeaderWhitespace(reply, whitespace);
+
+    bool simple_watchdog_fired = false;
+    CHECK(HttpResponseFor(spaced, simple_watchdog_fired) == expected);
+    CHECK_FALSE(simple_watchdog_fired);
+
+#if HAVE_LIBPCRE
+    bool regexp_watchdog_fired = false;
+    CHECK(HttpResponseFor(spaced, regexp_watchdog_fired, "regexp") == expected);
+    CHECK_FALSE(regexp_watchdog_fired);
+#endif
   }
 }
 
@@ -307,5 +352,31 @@ TEST_CASE("HTTP camera regexp parser: a single image without Content-Length ends
     REQUIRE_FALSE(watchdog_fired);
     REQUIRE(r < 0);
   }
+}
+
+TEST_CASE("HTTP camera regexp parser: an error status log is bounded to the response buffer", "[RemoteCamera]") {
+  const std::string path = TestLogPath("zm_test_http_status");
+  unlink(path.c_str());
+  Logger::Options options(Logger::NOLOG, Logger::NOLOG, Logger::ERROR, Logger::NOLOG);
+  options.mLogFile = path;
+  logInit("zm_test_http_status", options);
+  Logger::fetch()->level(Logger::ERROR);
+
+  // No NUL in the body or the header. An unbound %s reads past the buffer once
+  // it runs out of bytes that were read from the camera.
+  std::string reply = "HTTP/1.0 403 Forbidden\r\n\r\n";
+  reply.append(512, 'x');
+  reply += "END-OF-ERROR-BODY";
+
+  bool watchdog_fired = false;
+  int r = HttpResponseFor(reply, watchdog_fired, "regexp");
+  logTerm();
+  const std::string log = ReadFile(path);
+  unlink(path.c_str());
+
+  REQUIRE_FALSE(watchdog_fired);
+  REQUIRE(r < 0);
+  REQUIRE(log.find("Invalid response status 403: Forbidden") != std::string::npos);
+  REQUIRE(log.find("END-OF-ERROR-BODY]\n") != std::string::npos);
 }
 #endif

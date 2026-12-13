@@ -317,6 +317,17 @@ sub _digest_base64 {
   return encode_base64($sha->digest, '');
 }
 
+sub _xml_escape {
+  my ($text) = @_;
+  $text = '' if !defined $text;
+  $text =~ s/&/&amp;/g;
+  $text =~ s/</&lt;/g;
+  $text =~ s/>/&gt;/g;
+  $text =~ s/"/&quot;/g;
+  $text =~ s/'/&apos;/g;
+  return $text;
+}
+
 sub _auth_header {
   my ($username, $password) = @_;
   return '' if !$username;
@@ -330,7 +341,7 @@ sub _auth_header {
 <s:Header>
   <Security s:mustUnderstand="1" xmlns="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">
     <UsernameToken xmlns="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">
-      <Username>' . $username . '</Username>
+      <Username>' . _xml_escape($username) . '</Username>
       <Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">' . _digest_base64($nonce, $date, $password) . '</Password>
       <Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">' . $nonceBase64 . '</Nonce>
       <Created xmlns="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">' . $date . '</Created>

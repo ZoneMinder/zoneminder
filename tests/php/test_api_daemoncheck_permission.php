@@ -27,6 +27,8 @@ eval('namespace ZM; function Error($m) {}');
 class FakeUser {
   private $s;
   function __construct($s) { $this->s = $s; }
+  function canEdit($area) { return $this->System() == 'Edit'; }
+  function canView($area) { return $this->System() != 'None'; }
   function System() { return $this->s; }
 }
 eval('class CheckHarness { public $vars; function set($v) { $this->vars = $v; } '.$method.' }');

@@ -284,7 +284,7 @@ echo $navbar ?>
             'cnj'=>'and',
             'attr'=>'Monitor',
             'op'=>'IN',
-            'val'=>implode(',', $displayMonitorIds)
+            'val'=>count($displayMonitorIds) ? implode(',', $displayMonitorIds) : '0'
             )
           : array('cnj'=>'and', 'attr'=>'Monitor')
       );

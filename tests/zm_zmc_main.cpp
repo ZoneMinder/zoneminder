@@ -90,6 +90,36 @@ TEST_CASE("interruptible sleep stops when asked and keeps ticking", "[zmcmain]")
   REQUIRE(InterruptibleSleep(std::chrono::milliseconds(150), []() { return false; }, nullptr));
 }
 
+TEST_CASE("zmc paces each monitor from its own sleep history", "[zmcmain]") {
+  CapturePacer first;
+  // A monitor with a 200ms target whose frame took 60ms sleeps the remainder.
+  REQUIRE(first.SleepFor(Milliseconds(200), Milliseconds(60)) == Milliseconds(140));
+
+  // A 40ms monitor must not add back the first monitor's 140ms sleep. With one
+  // shared sleep_time that is 40 - (20 - 140) = 160ms, eight times the sleep
+  // this monitor should take.
+  CapturePacer second;
+  REQUIRE(second.SleepFor(Milliseconds(40), Milliseconds(20)) == Milliseconds(20));
+
+  // The sleep this monitor took is part of its next interval, so it is added
+  // back exactly once.
+  REQUIRE(first.SleepFor(Milliseconds(200), Milliseconds(250)) == Milliseconds(90));
+}
+
+TEST_CASE("zmc pacing never sleeps longer than one frame interval", "[zmcmain]") {
+  CapturePacer pacer;
+  const Microseconds delay(40000);
+  // A delta far below zero, as a step back of the clock would give
+  REQUIRE(pacer.SleepFor(delay, Microseconds(-5000000)) == delay);
+  // and the pacer is back to normal on the next frame
+  REQUIRE(pacer.SleepFor(delay, delay) <= delay);
+}
+
+TEST_CASE("zmc pacing does not build up credit after a slow frame", "[zmcmain]") {
+  CapturePacer pacer;
+  REQUIRE(pacer.SleepFor(Milliseconds(100), Milliseconds(900)) == Milliseconds(-100));
+}
+
 namespace {
 std::string ReadZmcSource() {
   std::ifstream in(std::string(ZM_SOURCE_DIR) + "/src/zmc.cpp");
@@ -130,3 +160,4 @@ TEST_CASE("zmc keeps the -r/--protocol value for the remote monitor filter", "[z
   const std::string src = ReadZmcSource();
   REQUIRE(src.find("case 'r':\n      protocol = optarg;") != std::string::npos);
 }
+

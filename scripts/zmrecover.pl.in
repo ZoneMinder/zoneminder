@@ -20,6 +20,7 @@ use constant RECOVER_TEXT => 'Recovered.'; # Text to append to event notes when 
 
 @EXTRA_PERL_LIB@
 use ZoneMinder;
+our %Config;
 use DBI;
 use POSIX;
 use File::Find;
@@ -139,6 +140,14 @@ if ( defined $storage_id ) {
   foreach my $Storage ( @Storage_Areas ) {
     Info('Recovering from ' . $Storage->Name() . ' at ' . $Storage->Path() . ' on ' . $Storage->Server()->Name() );
   }
+} elsif ( $Config{ZM_SERVER_ID} ) {
+  # Another server's storage would be recovered under its StorageId on this host.
+  @Storage_Areas = grep { !$$_{ServerId} or ($$_{ServerId} == $Config{ZM_SERVER_ID}) } ZoneMinder::Storage->find();
+  if ( ! @Storage_Areas ) {
+    Error('No Storage Area found for server '.$Config{ZM_SERVER_ID});
+    Term();
+  }
+  Info('Recovering from Storage Areas of server '.$Config{ZM_SERVER_ID});
 } else {
   @Storage_Areas = ZoneMinder::Storage->find();
   Info("Recovering from All Storage Areas");

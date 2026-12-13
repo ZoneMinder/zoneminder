@@ -76,7 +76,7 @@ sub cppDefaultValue {
   $default = '' if !defined($default);
 
   if ( $db_type eq 'boolean' ) {
-    return $default ? 'true' : 'false';
+    return ZoneMinder::ConfigData::booleanValue($default) ? 'true' : 'false';
   } elsif ( $db_type eq 'integer' ) {
     return ($default ne '') ? int($default) : '0';
   } elsif ( $db_type eq 'hexadecimal' ) {

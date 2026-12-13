@@ -121,7 +121,17 @@ class StubMonitorModel extends Monitor {
   }
 }
 
+// requestPassword() lives in AppController, which this harness replaces with a stub, so the real
+// method is read from its source.
+$app_source = file_get_contents(__DIR__.'/../../web/api/app/Controller/AppController.php');
+if (!preg_match('/^  protected function requestPassword\(\) \{.*?^  }\n/ms', $app_source, $rp)) {
+  echo "FAIL - could not find requestPassword() in AppController.php\n";
+  exit(1);
+}
+eval('trait RequestPasswordTrait { '.$rp[0].' }');
+
 class AppController {
+  use RequestPasswordTrait;
   public $Monitor;
   public $request;
   public $viewVars = array();

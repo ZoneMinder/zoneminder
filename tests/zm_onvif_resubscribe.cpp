@@ -106,6 +106,16 @@ class FakeCamera {
         "<tt:Data><tt:SimpleItem Name=\"State\" Value=\"" + state + "\"/></tt:Data>"
         "</tt:Message></wsnt:Message></wsnt:NotificationMessage></tev:PullMessagesResponse>")};
   }
+  // The motion topic ending with a Deleted message that has no tt:Data.
+  static Reply pull_motion_deleted_without_data() {
+    return {200, envelope(
+        "<tev:PullMessagesResponse><wsnt:NotificationMessage>"
+        "<wsnt:Topic Dialect=\"http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet\">"
+        "tns1:VideoSource/MotionAlarm</wsnt:Topic><wsnt:Message>"
+        "<tt:Message UtcTime=\"2026-11-16T10:00:05Z\" PropertyOperation=\"Deleted\">"
+        "<tt:Source><tt:SimpleItem Name=\"Source\" Value=\"VS\"/></tt:Source>"
+        "</tt:Message></wsnt:Message></wsnt:NotificationMessage></tev:PullMessagesResponse>")};
+  }
 
  private:
   void serve() {
@@ -241,6 +251,30 @@ TEST_CASE("ONVIF does not keep an alarm when the renewal fails", "[onvif]") {
   REQUIRE(cam.count("renew") >= 1);
   REQUIRE_FALSE(onvif.isHealthy());
   onvif.observeAlarm();
+  REQUIRE_FALSE(onvif.isAlarmed());
+}
+
+TEST_CASE("ONVIF ends an alarm on a Deleted message without data", "[onvif]") {
+  // A camera may end the property with PropertyOperation="Deleted" and no
+  // tt:Data. No value could be parsed from it, so the message was dropped before
+  // the Deleted handling and the alarm stayed up.
+  FakeCamera *cp = nullptr;
+  FakeCamera cam(camera_script(&cp, [](int n) -> FakeCamera::Reply {
+    if (n == 2) return FakeCamera::pull_motion("Changed", "true");
+    if (n == 3) return FakeCamera::pull_motion_deleted_without_data();
+    return FakeCamera::pull_empty();
+  }));
+  cp = &cam;
+  Monitor monitor;
+  TestONVIF onvif(&monitor, cam.port());
+
+  onvif.subscribe();
+  REQUIRE(onvif.isHealthy());
+  onvif.wait();
+  REQUIRE(onvif.isAlarmed());
+  onvif.wait();
+  REQUIRE(onvif.isHealthy());
+  onvif.observeAlarm();  // the analysis thread has seen the alarm
   REQUIRE_FALSE(onvif.isAlarmed());
 }
 

@@ -69,6 +69,7 @@ namespace {
   set_include_path($stubdir.PATH_SEPARATOR.$root.'/web/includes'.PATH_SEPARATOR.get_include_path());
 
   if (!defined('SCALE_BASE')) define('SCALE_BASE', 100);
+  if (!defined('ZM_OPT_CONTROL')) define('ZM_OPT_CONTROL', 1);
   if (!function_exists('__')) { function __($s) { return $s; } }
   if (!function_exists('validInt')) { function validInt($v) { return (int)$v; } }
   if (!function_exists('canEdit')) { function canEdit($area, $mid=false) { return true; } }

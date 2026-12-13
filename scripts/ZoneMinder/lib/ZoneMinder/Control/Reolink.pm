@@ -98,8 +98,21 @@ sub open
     else { # Just a host
       $host = $self->{Monitor}{ControlAddress};
     }
-    # Check if it is a host and port or just a host
-    if( $host =~ /([^:]+):(.+)/ ) 
+    # Check if it is a host and port or just a host. A bracketed IPv6
+    # literal keeps its brackets and the colons inside them; only a colon
+    # after the closing bracket separates the port.
+    if( $host =~ /^\[([^\]]+)\](?::(.*))?$/ )
+    {
+      $host = '['.$1.']';
+      $port = defined($2) && $2 ne '' ? $2 : 80;
+    }
+    elsif( $host =~ /:[^:]*:/ )
+    {
+      # A bare IPv6 literal has no port; all of its colons are address.
+      $host = '['.$host.']';
+      $port = 80;
+    }
+    elsif( $host =~ /^([^:]+):(.+)$/ )
     {
       $host = $1;
       $port = $2;

@@ -25,6 +25,10 @@ function zm_session_set_remote_addr() {
 // over plain http.
 function zm_request_is_secure() {
   if (!empty($_SERVER['HTTPS']) and (strtolower($_SERVER['HTTPS']) !== 'off')) return true;
+  // IIS/ARR and some load balancers report TLS with Front-End-Https rather than
+  // X-Forwarded-Proto. Server::Protocol() treats it as https, so the cookies
+  // this deployment sets must agree.
+  if (!empty($_SERVER['HTTP_FRONT_END_HTTPS']) and (strtolower($_SERVER['HTTP_FRONT_END_HTTPS']) === 'on')) return true;
   if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
     $proto = explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO']);
     return strtolower(trim($proto[0])) === 'https';

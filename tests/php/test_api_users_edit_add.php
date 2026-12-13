@@ -47,6 +47,8 @@ define('ZM_USER_SELF_EDIT', false);
 class FakeUser {
   public $system;
   function __construct($system) { $this->system = $system; }
+  function canEdit($area) { return $this->System() == 'Edit'; }
+  function canView($area) { return $this->System() != 'None'; }
   function System() { return $this->system; }
   function Id() { return 1; }
 }

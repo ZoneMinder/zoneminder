@@ -85,6 +85,8 @@ function extract_edit($file) {
 }
 
 $user = new class {
+  function canEdit($area) { return $this->System() == 'Edit'; }
+  function canView($area) { return $this->System() != 'None'; }
   function System() { return 'Edit'; }
 };
 

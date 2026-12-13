@@ -448,7 +448,7 @@ Here are some commands to get information about your hardware. Some commands are
 * ``[[dmesg]]`` -- Shows you how your hardware initialized (or didn't) on boot-up. You will get the most use of this.
 * ``[[v4l-info]]`` -- to see how driver is talking to card. look for unusual values.
 * ``[[modinfo bttv]]`` -- some bttv driver stats.
-* ``[[zmu]]  -m 0 -q -v`` -- Returns various information regarding a monitor configuration.
+* ``[[zmu]]  -m 1 -q -v`` -- Returns various information regarding a monitor configuration (use the desired monitor ID).
 * ``[[ipcs]] ``  -- Provides information on the ipc facilities for which the calling process has read access.
 * ``[[ipcrm]] ``  -- The ipcrm command can be used to remove an IPC object from the kernel.
 * ``cat /proc/interrupts``  -- This will display what interrupts your hardware is using.

@@ -98,8 +98,10 @@ if ( isset($_REQUEST['object']) ) {
           if (preg_match('/^(Auto|Freeform|\d+ Wide)$/', $Layout->Name())) {
             ZM\Warning('Cannot delete preset layout ' . $Layout->Name());
             $redirect = '?view=montage';
+          } else if (!$Layout->delete()) {
+            $error_message = 'Unable to delete layout ' . validHtmlStr($Layout->Name());
+            ZM\Warning($error_message);
           } else {
-            $Layout->delete();
             zm_session_start();
             unset($_SESSION["zmMontageLayout"]);
             $_SESSION['zmMontageLayout'] = '';

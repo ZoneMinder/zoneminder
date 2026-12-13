@@ -539,3 +539,37 @@ TEST_CASE("VideoStore: running out of space mid-event ends the file cleanly", "[
   CHECK(read_back >= 5);
   CHECK(read_back < 60);
 }
+
+// The disk fills exactly when the trailer goes out: every packet was written,
+// and the trailer is the first write that cannot reach the disk.
+TEST_CASE("VideoStore: running out of space in the trailer keeps the last fragment out of the playlist",
+          "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+
+  struct rlimit saved;
+  REQUIRE(getrlimit(RLIMIT_FSIZE, &saved) == 0);
+  void (*saved_handler)(int) = signal(SIGXFSZ, SIG_IGN);
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    WriteKeyframes(&store, vs, 6, 2000);
+    // Each keyframe flushed the fragment before it, so the disk holds all of
+    // them but the last, which only the trailer writes. Let the first 100
+    // bytes of it land, so the file ends in a partial fragment and the rescan
+    // of the file in finalize() fails too.
+    struct rlimit limit = saved;
+    limit.rlim_cur = std::filesystem::file_size(file) + 100;
+    REQUIRE(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    store.finalize();
+    setrlimit(RLIMIT_FSIZE, &saved);
+    CHECK_FALSE(store.fragments().empty());  // the completed fragments are kept
+    CheckFragmentsOnDisk(store, file);
+  }
+  setrlimit(RLIMIT_FSIZE, &saved);
+  signal(SIGXFSZ, saved_handler);
+}

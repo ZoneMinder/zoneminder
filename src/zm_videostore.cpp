@@ -1874,8 +1874,10 @@ void VideoStore::finalize() {
   }
 
   int rc = 0;
-  // Set when the final interleaved flush fails, which write_packet() never sees.
-  bool final_flush_failed = false;
+  // Set when a write in finalize() itself fails (the final interleaved flush,
+  // the trailer, or flushing and closing the file), which write_packet() never
+  // sees. Any of them leaves the last fragment unfinished on disk.
+  bool finalize_write_failed = false;
 
   // flush_codecs() drains frames still held inside the encoder and writes the
   // resulting packets through write_packet(). A hardware encoder (e.g. AV1 on a
@@ -1908,7 +1910,7 @@ void VideoStore::finalize() {
       // check the result (and the output context) and skip the trailer on error.
       int flush_rc = write_frame_(oc, nullptr);
       if (flush_rc < 0 || (oc->pb && oc->pb->error < 0)) {
-        final_flush_failed = true;
+        finalize_write_failed = true;
         Error("Final interleaved flush failed for %s: %s. Skipping the trailer to "
               "avoid a muxer abort.", filename.c_str(), av_make_error_string(flush_rc).c_str());
         break;
@@ -1917,6 +1919,7 @@ void VideoStore::finalize() {
       Debug(1, "Writing trailer");
       rc = av_write_trailer(oc);
       if (rc < 0) {
+        finalize_write_failed = true;
         Error("Error writing trailer %s", av_err2str(rc));
       } else {
         Debug(3, "Success Writing trailer");
@@ -1928,12 +1931,23 @@ void VideoStore::finalize() {
   // After av_write_trailer, the file contains init+fragments_1..N + mfra trailer.
   // Capture the on-disk length so we can size the final fragment.
   avio_flush(oc->pb);
+  // The trailer can be the first write to meet a full disk. avio keeps the
+  // error and stops writing, but avio_tell() still counts what it was given.
+  if (oc->pb->error < 0) {
+    finalize_write_failed = true;
+    // write_packet() already logged an error it latched.
+    if (!write_packet_failed_) {
+      Error("Error flushing %s at the end of the event: %s", filename.c_str(),
+            av_make_error_string(oc->pb->error).c_str());
+    }
+  }
   int64_t file_size = avio_tell(oc->pb);
 
   // Close the output file before reading it back to inspect the mfra box.
   if (!(out_format->flags & AVFMT_NOFILE)) {
     Debug(4, "Closing");
     if ((rc = avio_close(oc->pb)) < 0) {
+      finalize_write_failed = true;
       Error("Error closing avio %s", av_err2str(rc));
     }
   }
@@ -1956,10 +1970,10 @@ void VideoStore::finalize() {
   }
 
   // Record the final fragment that no subsequent keyframe was around to record.
-  // Not after a write or final-flush failure: the bytes past the failure may
+  // Not after any write failure, in write_packet() or in finalize(): the bytes past the failure may
   // never have reached the disk, so avio_tell() is not where the fragment ends,
   // and nothing checks that tail. The fragments completed before it are kept.
-  const bool output_failed = write_packet_failed_ || final_flush_failed;
+  const bool output_failed = write_packet_failed_ || finalize_write_failed;
   if (output_failed && (last_fragment_start_dts_ != AV_NOPTS_VALUE)) {
     Warning("Leaving the unfinished last fragment of %s out of the playlist after a write failure",
             filename.c_str());

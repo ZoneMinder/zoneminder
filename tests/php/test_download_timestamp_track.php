@@ -150,7 +150,7 @@ SH
 
   define('ZM_OPT_EXPORT_TIMESTAMP_TRACK', true);
   $r = downloadEvents([1, 2, 3], 'Export', 'zip', false);
-  check('export succeeds', $r, '?view=download&type=zip&file=Export.zip');
+  check('export succeeds', $r, '?view=download&type=zip&file=u0_Export.zip');
   check('first group track: ev1 then ev2 at the probed 2.5s',
     @file_get_contents("$root/run0.vtt"),
     "WEBVTT\n\n".
@@ -166,7 +166,7 @@ SH
   $args1 = (string)@file_get_contents("$root/run1.args");
   check('second run maps the subtitle track', strpos($args1, '-map 1 -c:v copy -c:a copy -c:s mov_text') !== false, true);
   check('second run creation_time is its own group start', strpos($args1, 'creation_time=2026-01-01T10:10:00Z') !== false, true);
-  check('VTT file is removed after the runs', file_exists(DIR_EXPORTS_DOWNLOAD.'/Export/timestamps.vtt'), false);
+  check('VTT file is removed after the runs', file_exists(DIR_EXPORTS_DOWNLOAD.'/u0_Export/timestamps.vtt'), false);
 
   deletePath($root);
   echo "\n$tests tests, $failures failures\n";

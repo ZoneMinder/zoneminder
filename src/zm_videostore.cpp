@@ -72,6 +72,7 @@ VideoStore::VideoStore(
   frame_count(0),
   packet_write_failures(0),
   write_packet_failed_(false),
+  write_frame_(av_interleaved_write_frame),
   video_encoded(false),
   video_passthrough_fallback(false),
   hw_device_ctx(nullptr),
@@ -1779,7 +1780,7 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
   // Snapshot the keyframe's dts before the write call may modify the packet.
   int64_t this_keyframe_dts = is_video_keyframe ? pkt->dts : AV_NOPTS_VALUE;
 
-  int ret = av_interleaved_write_frame(oc, pkt);
+  int ret = write_frame_(oc, pkt);
   if (ret != 0) {
     packet_write_failures++;
     // A latched error on the output context means the output itself is gone,
@@ -1873,6 +1874,8 @@ void VideoStore::finalize() {
   }
 
   int rc = 0;
+  // Set when the final interleaved flush fails, which write_packet() never sees.
+  bool final_flush_failed = false;
 
   // flush_codecs() drains frames still held inside the encoder and writes the
   // resulting packets through write_packet(). A hardware encoder (e.g. AV1 on a
@@ -1903,8 +1906,9 @@ void VideoStore::finalize() {
       // still be queued and only now reach a full or failing disk. Writing the
       // trailer over that failure is the abort this guard exists to prevent, so
       // check the result (and the output context) and skip the trailer on error.
-      int flush_rc = av_interleaved_write_frame(oc, nullptr);
+      int flush_rc = write_frame_(oc, nullptr);
       if (flush_rc < 0 || (oc->pb && oc->pb->error < 0)) {
+        final_flush_failed = true;
         Error("Final interleaved flush failed for %s: %s. Skipping the trailer to "
               "avoid a muxer abort.", filename.c_str(), av_make_error_string(flush_rc).c_str());
         break;
@@ -1952,7 +1956,15 @@ void VideoStore::finalize() {
   }
 
   // Record the final fragment that no subsequent keyframe was around to record.
-  if (last_fragment_start_dts_ != AV_NOPTS_VALUE
+  // Not after a write or final-flush failure: the bytes past the failure may
+  // never have reached the disk, so avio_tell() is not where the fragment ends,
+  // and nothing checks that tail. The fragments completed before it are kept.
+  const bool output_failed = write_packet_failed_ || final_flush_failed;
+  if (output_failed && (last_fragment_start_dts_ != AV_NOPTS_VALUE)) {
+    Warning("Leaving the unfinished last fragment of %s out of the playlist after a write failure",
+            filename.c_str());
+  }
+  if (!output_failed && last_fragment_start_dts_ != AV_NOPTS_VALUE
       && fragment_n_end > last_fragment_offset_
       && video_out_stream && video_out_stream->time_base.den > 0
       && last_dts.count(video_out_stream->index)

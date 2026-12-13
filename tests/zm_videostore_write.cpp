@@ -22,10 +22,15 @@
 #include "zm_videostore.h"
 
 #include <cerrno>
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <vector>
+
+#include <sys/resource.h>
 
 // VideoStore passthrough/transcode writing, checked by reading the file back.
 
@@ -361,4 +366,176 @@ TEST_CASE("VideoStore transcode: a tail shorter than one encoder frame is flushe
   for (const auto &p : ReadBack(file))
     if (p.stream == 1) audio++;
   CHECK(audio >= 1);
+}
+
+// --- Write failures ---------------------------------------------------------
+//
+// SetWriteFrameForTest() stands in for av_interleaved_write_frame(), so a
+// failure can be put on a chosen packet or on the final flush (pkt == nullptr).
+
+namespace {
+
+// Writes count one-frame-a-keyframe video packets, 3000 ticks apart at 1/90000.
+void WriteKeyframes(VideoStore *store, AVStream *vs, int count, int size = 100) {
+  for (int i = 0; i < count; i++) {
+    store->writePacket(MakePacket(vs, AVMEDIA_TYPE_VIDEO, i * 3000, i * 3000, 3000, true, size));
+  }
+}
+
+bool FileContains(const std::string &file, const std::string &needle) {
+  std::ifstream in(file, std::ios::binary);
+  const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return data.find(needle) != std::string::npos;
+}
+
+// Every playlist fragment has to lie inside the file that is really on disk.
+void CheckFragmentsOnDisk(const VideoStore &store, const std::string &file) {
+  const auto size = static_cast<int64_t>(std::filesystem::file_size(file));
+  for (const auto &frag : store.fragments()) {
+    INFO("fragment at " << frag.offset << " size " << frag.size << ", file " << size);
+    CHECK(frag.offset + frag.size <= size);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("VideoStore: a fatal write failure stops further muxer writes and skips the trailer",
+          "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+  int calls = 0;
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    store.SetWriteFrameForTest([&calls](AVFormatContext *oc, AVPacket *pkt) {
+      calls++;
+      if (calls == 4) return AVERROR(ENOSPC);  // the disk filled up
+      return av_interleaved_write_frame(oc, pkt);
+    });
+    WriteKeyframes(&store, vs, 8);
+    store.finalize();
+    // Nothing reached the muxer after the failure, not even the final flush.
+    CHECK(calls == 4);
+    CheckFragmentsOnDisk(store, file);
+  }
+  CHECK_FALSE(FileContains(file, "mfra"));  // no trailer
+}
+
+TEST_CASE("VideoStore: an AVIO error found when a fragment is flushed stops further writes",
+          "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+  int calls = 0;
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    store.SetWriteFrameForTest([&calls](AVFormatContext *oc, AVPacket *pkt) {
+      calls++;
+      const int ret = av_interleaved_write_frame(oc, pkt);
+      // The muxer took the packet, but the output then failed underneath it.
+      if (calls == 3) oc->pb->error = AVERROR(ENOSPC);
+      return ret;
+    });
+    WriteKeyframes(&store, vs, 8);
+    store.finalize();
+    CHECK(calls == 3);
+    CheckFragmentsOnDisk(store, file);
+  }
+  CHECK_FALSE(FileContains(file, "mfra"));
+}
+
+TEST_CASE("VideoStore: a failure first met in the final flush skips the trailer",
+          "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+  bool flushed = false;
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    store.SetWriteFrameForTest([&flushed](AVFormatContext *oc, AVPacket *pkt) {
+      if (pkt) return av_interleaved_write_frame(oc, pkt);
+      // Only the flush reports the failure; the output context itself still
+      // works, so a trailer written anyway would land in the file.
+      flushed = true;
+      return AVERROR(ENOSPC);
+    });
+    WriteKeyframes(&store, vs, 6);
+    store.finalize();
+    REQUIRE(flushed);
+    CHECK_FALSE(store.fragments().empty());  // the completed fragments are kept
+    CheckFragmentsOnDisk(store, file);
+  }
+  CHECK_FALSE(FileContains(file, "mfra"));
+}
+
+TEST_CASE("VideoStore: a packet the muxer rejects is dropped and the event goes on",
+          "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+  int calls = 0;
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    store.SetWriteFrameForTest([&calls](AVFormatContext *oc, AVPacket *pkt) {
+      calls++;
+      if (calls == 3) return AVERROR(EINVAL);  // this one packet only
+      return av_interleaved_write_frame(oc, pkt);
+    });
+    WriteKeyframes(&store, vs, 6);
+    store.finalize();
+    // Six packets and the final flush all reached the muxer.
+    CHECK(calls == 7);
+  }
+  CHECK(ReadBack(file).size() == 5);
+  CHECK(FileContains(file, "mfra"));  // the trailer was written
+}
+
+// A real write failure: the file-size limit makes the disk "full" mid-event.
+TEST_CASE("VideoStore: running out of space mid-event ends the file cleanly", "[VideoStore][write]") {
+  EnsureConfig();
+  TempDir dir;
+  const std::string file = (dir.path / "out.mp4").string();
+  PassthroughMonitor mon;
+  InputFormat in;
+  AVStream *vs = in.NewVideo({1, 90000});
+
+  struct rlimit saved;
+  REQUIRE(getrlimit(RLIMIT_FSIZE, &saved) == 0);
+  void (*saved_handler)(int) = signal(SIGXFSZ, SIG_IGN);
+  size_t read_back = 0;
+  {
+    VideoStore store(file.c_str(), "mp4", vs, nullptr, nullptr, &mon);
+    REQUIRE(store.open());
+    WriteKeyframes(&store, vs, 5, 2000);
+    struct rlimit limit = saved;
+    limit.rlim_cur = std::filesystem::file_size(file) + 8000;
+    REQUIRE(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    for (int i = 5; i < 60; i++) {
+      store.writePacket(MakePacket(vs, AVMEDIA_TYPE_VIDEO, i * 3000, i * 3000, 3000, true, 2000));
+    }
+    store.finalize();
+    setrlimit(RLIMIT_FSIZE, &saved);
+    CheckFragmentsOnDisk(store, file);
+  }
+  setrlimit(RLIMIT_FSIZE, &saved);
+  signal(SIGXFSZ, saved_handler);
+  read_back = ReadBack(file).size();
+  CHECK(read_back >= 5);
+  CHECK(read_back < 60);
 }

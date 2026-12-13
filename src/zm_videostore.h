@@ -6,6 +6,7 @@
 #include "zm_ffmpeg.h"
 #include "zm_swscale.h"
 
+#include <functional>
 #include <list>
 #include <memory>
 #include <map>
@@ -84,6 +85,8 @@ class VideoStore {
   // Sticky: once av_interleaved_write_frame fails the muxer state may be
   // inconsistent, so further writes and the trailer are skipped.
   bool write_packet_failed_;
+  // av_interleaved_write_frame() unless a test replaced it to make a write fail.
+  std::function<int(AVFormatContext *, AVPacket *)> write_frame_;
   bool video_encoded;  // true once at least one frame has been sent to the video encoder
   // Set in open() when the monitor asked for ENCODE but no encoder would
   // open. We then copy the input stream and write its packets unchanged,
@@ -171,6 +174,9 @@ class VideoStore {
   int write_packets(PacketQueue &queue);
   void flush_codecs();
   const std::vector<Fragment> &fragments() const { return fragments_; }
+  // For tests: every packet write and the final interleaved flush go through
+  // fn instead of av_interleaved_write_frame(), so a failure can be injected.
+  void SetWriteFrameForTest(std::function<int(AVFormatContext *, AVPacket *)> fn) { write_frame_ = std::move(fn); }
   int64_t init_segment_end() const { return init_segment_end_; }
   void writeM3U8(const std::string &path, const std::string &video_url, bool is_complete);
 

@@ -30,7 +30,9 @@ namespace {
 
 static constexpr const char *kWebSocketMagic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 static constexpr size_t kMaxHandshakeSize = 16384;
-static constexpr size_t kMaxMessageSize = 1024 * 1024;
+using zm::websocket::kMaxMessageSize;
+// How long a client that sent CLOSE gets for our close reply to drain.
+static constexpr Milliseconds kCloseDrainTimeout = Milliseconds(2000);
 static constexpr size_t kMaxClientsPerMonitor = 32;
 static constexpr int kPollTimeoutMs = 100;
 // Shortest gap between change-driven status pushes to one client, so rapid
@@ -347,6 +349,17 @@ DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consum
   uint64_t payload_len = (second & 0x7f);
   size_t pos = 2;
 
+  // No extension is ever negotiated, so RSV1-3 must be clear.
+  if ((first & 0x70) != 0) {
+    Warning("Rejecting websocket frame with reserved bits 0x%02x set", first & 0x70);
+    return DecodeResult::ERROR;
+  }
+  // 0x3-0x7 and 0xB-0xF are reserved.
+  if ((opcode > 0x2 && opcode < 0x8) || opcode > 0xA) {
+    Warning("Rejecting websocket frame with reserved opcode 0x%x", opcode);
+    return DecodeResult::ERROR;
+  }
+
   if (payload_len == 126) {
     if (buffer.size() < pos + 2) {
       return DecodeResult::INCOMPLETE;
@@ -411,6 +424,59 @@ DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consum
 
   *consumed = pos + payload_len;
   return DecodeResult::OK;
+}
+
+bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target) {
+  return ExtractHandshakeRequestTarget(request, target) && ExtractHandshakeKey(request, client_key);
+}
+
+MessageAssembler::Result MessageAssembler::Add(const Frame &frame, Opcode *opcode, std::string *message) {
+  if ((static_cast<uint8_t>(frame.opcode) & 0x08) != 0) {
+    return Result::kControl;
+  }
+  if (frame.opcode == Opcode::CONTINUATION) {
+    if (!in_progress_) {
+      return Result::kError;
+    }
+  } else {
+    // A new TEXT or BINARY frame while a fragmented message is unfinished.
+    if (in_progress_) {
+      return Result::kError;
+    }
+    if (frame.fin) {
+      *opcode = frame.opcode;
+      *message = frame.payload;
+      return Result::kMessage;
+    }
+    in_progress_ = true;
+    opcode_ = frame.opcode;
+    buffer_.clear();
+  }
+
+  if (frame.payload.size() > max_size_ - buffer_.size()) {
+    in_progress_ = false;
+    buffer_.clear();
+    return Result::kError;
+  }
+  buffer_.append(frame.payload);
+  if (!frame.fin) {
+    return Result::kIncomplete;
+  }
+  in_progress_ = false;
+  *opcode = opcode_;
+  message->swap(buffer_);
+  buffer_.clear();
+  return Result::kMessage;
+}
+
+size_t DropUnstartedBuffers(std::deque<PendingBuffer> *queue) {
+  const bool keep_front = !queue->empty() && (queue->front().offset > 0);
+  size_t dropped = 0;
+  for (auto it = queue->begin() + (keep_front ? 1 : 0); it != queue->end(); ++it) {
+    dropped += it->data.size();
+  }
+  queue->erase(queue->begin() + (keep_front ? 1 : 0), queue->end());
+  return dropped;
 }
 
 unsigned int MonitorWebSocketPort(int base_port, unsigned int monitor_id) {
@@ -866,6 +932,7 @@ void MonitorWebSocketServer::run() {
     }
 
     dropStalledHandshakes(&clients, now);
+    finishClosingClients(&clients, std::chrono::steady_clock::now());
     removeClosedClients(&clients);
   }
 
@@ -1028,7 +1095,7 @@ bool MonitorWebSocketServer::handleRead(Client *client) {
     }
   }
 
-  while (!client->recv_buffer.empty()) {
+  while (!client->closing && !client->recv_buffer.empty()) {
     websocket::Frame frame;
     size_t consumed = 0;
     const websocket::DecodeResult result = websocket::DecodeFrame(client->recv_buffer, &frame, &consumed);
@@ -1043,6 +1110,10 @@ bool MonitorWebSocketServer::handleRead(Client *client) {
     if (!handleFrame(client, frame)) {
       return false;
     }
+  }
+  // Whatever a closing client sends after its CLOSE is not acted on.
+  if (client->closing) {
+    client->recv_buffer.clear();
   }
 
   return true;
@@ -1061,8 +1132,11 @@ bool MonitorWebSocketServer::handleHandshake(Client *client) {
   const std::string request = client->recv_buffer.substr(0, request_end + 4);
   client->recv_buffer.erase(0, request_end + 4);
 
+  // The request line is checked here, not only during authentication, so a
+  // POST carrying upgrade headers gets 400 with auth off too.
   std::string client_key;
-  if (!websocket::ExtractHandshakeKey(request, &client_key)) {
+  std::string target;
+  if (!websocket::ParseHandshakeRequest(request, &client_key, &target)) {
     writeImmediate(client, httpResponse("HTTP/1.1 400 Bad Request", "Bad websocket handshake"));
     return false;
   }
@@ -1095,215 +1169,247 @@ bool MonitorWebSocketServer::handleHandshake(Client *client) {
 }
 
 bool MonitorWebSocketServer::handleFrame(Client *client, const websocket::Frame &frame) {
-  if (!frame.fin || (frame.opcode == websocket::Opcode::CONTINUATION)) {
-    Warning("Rejecting fragmented websocket frame for monitor %u", monitor->Id());
+  websocket::Opcode opcode = websocket::Opcode::TEXT;
+  std::string message;
+  switch (client->assembler.Add(frame, &opcode, &message)) {
+  case websocket::MessageAssembler::Result::kIncomplete:
+    return true;
+  case websocket::MessageAssembler::Result::kError:
+    Warning("Rejecting out of sequence or oversized websocket message for monitor %u", monitor->Id());
     return false;
+  case websocket::MessageAssembler::Result::kControl:
+    return handleControlFrame(client, frame);
+  case websocket::MessageAssembler::Result::kMessage:
+    break;
   }
+  // Commands are JSON text; a binary message carries none.
+  if (opcode != websocket::Opcode::TEXT) {
+    return true;
+  }
+  return handleCommand(client, message);
+}
 
+bool MonitorWebSocketServer::handleControlFrame(Client *client, const websocket::Frame &frame) {
   switch (frame.opcode) {
-  case websocket::Opcode::TEXT: {
-    std::string command;
-    std::string request_id;
-    JsonExtractQuotedField(frame.payload, "request_id", &request_id);
-    if (!JsonExtractQuotedField(frame.payload, "command", &command)) {
-      if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Missing command"))) {
-        return false;
-      }
-      return true;
+  case websocket::Opcode::PING:
+    return queueFrame(client, websocket::Opcode::PONG, frame.payload);
+  case websocket::Opcode::CLOSE: {
+    // Queued, not written straight to the socket: a video or image frame may be
+    // part sent, and the reply's bytes would land inside its payload. Output not
+    // yet started is dropped, since the client asked to stop.
+    client->queued_bytes -= websocket::DropUnstartedBuffers(&client->send_queue);
+    // A 1-byte close body is invalid (the code is 2 bytes), so echo none.
+    const std::string reply = (frame.payload.size() == 1) ? std::string() : frame.payload.substr(0, 2);
+    if (!queueFrame(client, websocket::Opcode::CLOSE, reply)) {
+      return false;
     }
+    client->closing = true;
+    client->close_deadline = std::chrono::steady_clock::now() + kCloseDrainTimeout;
+    client->subscribe_status = false;
+    client->subscribe_stream = false;
+    client->subscribe_events = false;
+    freeClientResources(client);
+    return true;
+  }
+  default:
+    return true;
+  }
+}
 
-    if (command == "status") {
-      if (!queueFrame(client, websocket::Opcode::TEXT,
-                      websocket::StatusReplyJson(monitor->GetWebSocketStatusJson(), request_id))) {
-        return false;
-      }
-      return true;
-    }
-
-    if (command == "image") {
-      std::string format;
-      if (!JsonExtractQuotedField(frame.payload, "format", &format)) {
-        format = "jpeg";
-      }
-      monitor->WebSocketSetLastViewed();
-      Monitor::WebSocketPayload payload;
-      if (!monitor->GetWebSocketImagePayload(format, &payload)) {
-        if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unable to fetch image payload"))) {
-          return false;
-        }
-        return true;
-      }
-      if (!sendImagePayload(client, payload, request_id)) {
-        return false;
-      }
-      return true;
-    }
-
-    if (command == "stream") {
-      std::string codec;
-      if (!JsonExtractQuotedField(frame.payload, "codec", &codec)) {
-        codec = "mjpeg";
-      }
-      monitor->WebSocketSetLastViewed();
-
-      Monitor::WebSocketPayload payload;
-      if (codec == "mjpeg") {
-        if (!monitor->GetWebSocketImagePayload("jpeg", &payload)) {
-          if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unable to fetch mjpeg stream payload"))) {
-            return false;
-          }
-          return true;
-        }
-        payload.type = "stream";
-        payload.format = "mjpeg";
-      } else {
-        packetqueue_iterator *it = monitor->CreateWebSocketVideoIterator(codec);
-        if (!it) {
-          if (!queueFrame(client, websocket::Opcode::TEXT, errorJson(passthroughUnavailableMessage(
-                  monitor->WebSocketVideoAvailability(codec), "Unsupported stream codec or payload unavailable")))) {
-            return false;
-          }
-          return true;
-        }
-        const bool ok = monitor->GetNextWebSocketVideoPayload(it, codec, &payload);
-        monitor->FreeWebSocketIterator(it);
-        if (!ok) {
-          if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported stream codec or payload unavailable"))) {
-            return false;
-          }
-          return true;
-        }
-      }
-
-      if (!sendImagePayload(client, payload, request_id)) {
-        return false;
-      }
-      return true;
-    }
-
-    std::string topic;
-    if (!JsonExtractQuotedField(frame.payload, "topic", &topic)) {
-      if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Missing topic"))) {
-        return false;
-      }
-      return true;
-    }
-
-    if (command == "subscribe") {
-      if (topic == "status") {
-        int interval_ms = 1000;
-        if (JsonExtractIntegerField(frame.payload, "interval_ms", &interval_ms)) {
-          interval_ms = std::max(100, std::min(interval_ms, 60000));
-          client->status_interval = Milliseconds(interval_ms);
-        }
-        client->subscribe_status = true;
-        // The first status goes out here with the ack, so record the generation
-        // it reflects and schedule the keepalive a full interval out; the
-        // coalesce floor also starts now so broadcastStatus does not send a
-        // duplicate this same loop iteration (refs #2875).
-        const TimePoint subscribe_now = std::chrono::steady_clock::now();
-        client->status_generation = monitor->GetWebSocketStatusGeneration();
-        client->next_status_at = subscribe_now + client->status_interval;
-        client->status_coalesce_until =
-            subscribe_now + std::min(client->status_interval, kStatusCoalesceFloor);
-        if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, client->status_interval.count())) ||
-            !queueFrame(client, websocket::Opcode::TEXT, monitor->GetWebSocketStatusJson())) {
-          return false;
-        }
-      } else if (topic == "stream") {
-        int interval_ms = 1000;
-        if (JsonExtractIntegerField(frame.payload, "interval_ms", &interval_ms)) {
-          interval_ms = std::max(100, std::min(interval_ms, 60000));
-        }
-        if (!JsonExtractQuotedField(frame.payload, "codec", &client->stream_codec)) {
-          client->stream_codec = "mjpeg";
-        }
-        freeClientResources(client);
-        client->subscribe_stream = true;
-        monitor->WebSocketSetLastViewed();
-        client->next_stream_at = std::chrono::steady_clock::now();
-        if (client->stream_codec == "mjpeg") {
-          client->stream_interval = Milliseconds(interval_ms);
-          client->last_stream_sequence = 0;
-          if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, client->stream_interval.count()))) {
-            return false;
-          }
-
-          Monitor::WebSocketPayload payload;
-          if (monitor->GetWebSocketImagePayload("jpeg", &payload)) {
-            payload.type = "stream";
-            payload.format = "mjpeg";
-            client->last_stream_sequence = payload.sequence;
-            if (!sendImagePayload(client, payload, request_id)) {
-              return false;
-            }
-          }
-          client->next_stream_at = std::chrono::steady_clock::now() + client->stream_interval;
-        } else {
-          client->stream_interval = Milliseconds(0);
-          client->stream_it = monitor->CreateWebSocketVideoIterator(client->stream_codec);
-          if (!client->stream_it) {
-            client->subscribe_stream = false;
-            if (!queueFrame(client, websocket::Opcode::TEXT, errorJson(passthroughUnavailableMessage(
-                    monitor->WebSocketVideoAvailability(client->stream_codec),
-                    "Unsupported stream codec or payload unavailable")))) {
-              return false;
-            }
-            return true;
-          }
-          client->last_stream_sequence = 0;
-          if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {
-            return false;
-          }
-        }
-      } else if (topic == "events") {
-        client->subscribe_events = true;
-        client->events_subscribed_at = std::chrono::steady_clock::now();
-        if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {
-          return false;
-        }
-      } else {
-        if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported topic"))) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    if (command == "unsubscribe") {
-      if (topic == "status") {
-        client->subscribe_status = false;
-      } else if (topic == "stream") {
-        client->subscribe_stream = false;
-        client->last_stream_sequence = 0;
-        freeClientResources(client);
-      } else if (topic == "events") {
-        client->subscribe_events = false;
-      } else {
-        if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported topic"))) {
-          return false;
-        }
-        return true;
-      }
-      if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {
-        return false;
-      }
-      return true;
-    }
-
-    if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported command"))) {
+bool MonitorWebSocketServer::handleCommand(Client *client, const std::string &message) {
+  std::string command;
+  std::string request_id;
+  JsonExtractQuotedField(message, "request_id", &request_id);
+  if (!JsonExtractQuotedField(message, "command", &command)) {
+    if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Missing command"))) {
       return false;
     }
     return true;
   }
-  case websocket::Opcode::PING:
-    return queueFrame(client, websocket::Opcode::PONG, frame.payload);
-  case websocket::Opcode::CLOSE:
-    writeImmediate(client, websocket::EncodeFrame(websocket::Opcode::CLOSE, frame.payload));
-    return false;
-  default:
+
+  if (command == "status") {
+    if (!queueFrame(client, websocket::Opcode::TEXT,
+                    websocket::StatusReplyJson(monitor->GetWebSocketStatusJson(), request_id))) {
+      return false;
+    }
     return true;
   }
+
+  if (command == "image") {
+    std::string format;
+    if (!JsonExtractQuotedField(message, "format", &format)) {
+      format = "jpeg";
+    }
+    monitor->WebSocketSetLastViewed();
+    Monitor::WebSocketPayload payload;
+    if (!monitor->GetWebSocketImagePayload(format, &payload)) {
+      if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unable to fetch image payload"))) {
+        return false;
+      }
+      return true;
+    }
+    if (!sendImagePayload(client, payload, request_id)) {
+      return false;
+    }
+    return true;
+  }
+
+  if (command == "stream") {
+    std::string codec;
+    if (!JsonExtractQuotedField(message, "codec", &codec)) {
+      codec = "mjpeg";
+    }
+    monitor->WebSocketSetLastViewed();
+
+    Monitor::WebSocketPayload payload;
+    if (codec == "mjpeg") {
+      if (!monitor->GetWebSocketImagePayload("jpeg", &payload)) {
+        if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unable to fetch mjpeg stream payload"))) {
+          return false;
+        }
+        return true;
+      }
+      payload.type = "stream";
+      payload.format = "mjpeg";
+    } else {
+      packetqueue_iterator *it = monitor->CreateWebSocketVideoIterator(codec);
+      if (!it) {
+        if (!queueFrame(client, websocket::Opcode::TEXT, errorJson(passthroughUnavailableMessage(
+                monitor->WebSocketVideoAvailability(codec), "Unsupported stream codec or payload unavailable")))) {
+          return false;
+        }
+        return true;
+      }
+      const bool ok = monitor->GetNextWebSocketVideoPayload(it, codec, &payload);
+      monitor->FreeWebSocketIterator(it);
+      if (!ok) {
+        if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported stream codec or payload unavailable"))) {
+          return false;
+        }
+        return true;
+      }
+    }
+
+    if (!sendImagePayload(client, payload, request_id)) {
+      return false;
+    }
+    return true;
+  }
+
+  std::string topic;
+  if (!JsonExtractQuotedField(message, "topic", &topic)) {
+    if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Missing topic"))) {
+      return false;
+    }
+    return true;
+  }
+
+  if (command == "subscribe") {
+    if (topic == "status") {
+      int interval_ms = 1000;
+      if (JsonExtractIntegerField(message, "interval_ms", &interval_ms)) {
+        interval_ms = std::max(100, std::min(interval_ms, 60000));
+        client->status_interval = Milliseconds(interval_ms);
+      }
+      client->subscribe_status = true;
+      // The first status goes out here with the ack, so record the generation
+      // it reflects and schedule the keepalive a full interval out; the
+      // coalesce floor also starts now so broadcastStatus does not send a
+      // duplicate this same loop iteration (refs #2875).
+      const TimePoint subscribe_now = std::chrono::steady_clock::now();
+      client->status_generation = monitor->GetWebSocketStatusGeneration();
+      client->next_status_at = subscribe_now + client->status_interval;
+      client->status_coalesce_until =
+          subscribe_now + std::min(client->status_interval, kStatusCoalesceFloor);
+      if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, client->status_interval.count())) ||
+          !queueFrame(client, websocket::Opcode::TEXT, monitor->GetWebSocketStatusJson())) {
+        return false;
+      }
+    } else if (topic == "stream") {
+      int interval_ms = 1000;
+      if (JsonExtractIntegerField(message, "interval_ms", &interval_ms)) {
+        interval_ms = std::max(100, std::min(interval_ms, 60000));
+      }
+      if (!JsonExtractQuotedField(message, "codec", &client->stream_codec)) {
+        client->stream_codec = "mjpeg";
+      }
+      freeClientResources(client);
+      client->subscribe_stream = true;
+      monitor->WebSocketSetLastViewed();
+      client->next_stream_at = std::chrono::steady_clock::now();
+      if (client->stream_codec == "mjpeg") {
+        client->stream_interval = Milliseconds(interval_ms);
+        client->last_stream_sequence = 0;
+        if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, client->stream_interval.count()))) {
+          return false;
+        }
+
+        Monitor::WebSocketPayload payload;
+        if (monitor->GetWebSocketImagePayload("jpeg", &payload)) {
+          payload.type = "stream";
+          payload.format = "mjpeg";
+          client->last_stream_sequence = payload.sequence;
+          if (!sendImagePayload(client, payload, request_id)) {
+            return false;
+          }
+        }
+        client->next_stream_at = std::chrono::steady_clock::now() + client->stream_interval;
+      } else {
+        client->stream_interval = Milliseconds(0);
+        client->stream_it = monitor->CreateWebSocketVideoIterator(client->stream_codec);
+        if (!client->stream_it) {
+          client->subscribe_stream = false;
+          if (!queueFrame(client, websocket::Opcode::TEXT, errorJson(passthroughUnavailableMessage(
+                  monitor->WebSocketVideoAvailability(client->stream_codec),
+                  "Unsupported stream codec or payload unavailable")))) {
+            return false;
+          }
+          return true;
+        }
+        client->last_stream_sequence = 0;
+        if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {
+          return false;
+        }
+      }
+    } else if (topic == "events") {
+      client->subscribe_events = true;
+      client->events_subscribed_at = std::chrono::steady_clock::now();
+      if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {
+        return false;
+      }
+    } else {
+      if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported topic"))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  if (command == "unsubscribe") {
+    if (topic == "status") {
+      client->subscribe_status = false;
+    } else if (topic == "stream") {
+      client->subscribe_stream = false;
+      client->last_stream_sequence = 0;
+      freeClientResources(client);
+    } else if (topic == "events") {
+      client->subscribe_events = false;
+    } else {
+      if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported topic"))) {
+        return false;
+      }
+      return true;
+    }
+    if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {
+      return false;
+    }
+    return true;
+  }
+
+  if (!queueFrame(client, websocket::Opcode::TEXT, errorJson("Unsupported command"))) {
+    return false;
+  }
+  return true;
 }
 
 void MonitorWebSocketServer::writeImmediate(Client *client, const std::string &payload) {
@@ -1385,6 +1491,14 @@ bool MonitorWebSocketServer::flushWrites(Client *client) {
   }
 
   return true;
+}
+
+void MonitorWebSocketServer::finishClosingClients(std::vector<Client> *clients, TimePoint now) {
+  for (Client &client : *clients) {
+    if ((client.fd >= 0) && client.closing && (client.send_queue.empty() || (now >= client.close_deadline))) {
+      closeClient(&client);
+    }
+  }
 }
 
 void MonitorWebSocketServer::closeClient(Client *client) {

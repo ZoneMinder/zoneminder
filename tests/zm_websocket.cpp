@@ -29,6 +29,7 @@ extern "C" {
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <sys/socket.h>
 #include <thread>
@@ -215,6 +216,140 @@ TEST_CASE("Websocket decoder reports incomplete frames") {
   REQUIRE(
       zm::websocket::DecodeFrame("\x81", &decoded, &consumed) ==
       zm::websocket::DecodeResult::INCOMPLETE);
+}
+
+namespace {
+// A masked client frame with the given first byte (FIN, RSV, opcode) and payload.
+std::string MaskedFrame(uint8_t first, const std::string &payload) {
+  static const char kMask[4] = {0x11, 0x22, 0x33, 0x44};
+  std::string frame;
+  frame.push_back(static_cast<char>(first));
+  frame.push_back(static_cast<char>(0x80 | payload.size()));
+  frame.append(kMask, 4);
+  for (size_t i = 0; i < payload.size(); ++i) {
+    frame.push_back(static_cast<char>(payload[i] ^ kMask[i % 4]));
+  }
+  return frame;
+}
+
+zm::websocket::Frame DataFrame(zm::websocket::Opcode opcode, bool fin, const std::string &payload) {
+  zm::websocket::Frame frame;
+  frame.opcode = opcode;
+  frame.fin = fin;
+  frame.masked = true;
+  frame.payload = payload;
+  return frame;
+}
+}  // namespace
+
+TEST_CASE("Websocket rejects frames with reserved bits set") {
+  zm::websocket::Frame decoded;
+  size_t consumed = 0;
+  // RSV1, RSV2 and RSV3 on a text frame: no extension was negotiated.
+  for (uint8_t rsv : {0x40, 0x20, 0x10}) {
+    REQUIRE(zm::websocket::DecodeFrame(MaskedFrame(0x81 | rsv, "{}"), &decoded, &consumed) ==
+            zm::websocket::DecodeResult::ERROR);
+  }
+  REQUIRE(zm::websocket::DecodeFrame(MaskedFrame(0x81, "{}"), &decoded, &consumed) ==
+          zm::websocket::DecodeResult::OK);
+}
+
+TEST_CASE("Websocket rejects reserved opcodes") {
+  zm::websocket::Frame decoded;
+  size_t consumed = 0;
+  for (uint8_t opcode : {0x3, 0x7, 0xB, 0xF}) {
+    REQUIRE(zm::websocket::DecodeFrame(MaskedFrame(0x80 | opcode, ""), &decoded, &consumed) ==
+            zm::websocket::DecodeResult::ERROR);
+  }
+  for (uint8_t opcode : {0x0, 0x1, 0x2, 0x8, 0x9, 0xA}) {
+    REQUIRE(zm::websocket::DecodeFrame(MaskedFrame(0x80 | opcode, ""), &decoded, &consumed) ==
+            zm::websocket::DecodeResult::OK);
+  }
+}
+
+TEST_CASE("Websocket handshake parse refuses a POST with upgrade headers") {
+  const std::string headers =
+      " /?token=x HTTP/1.1\r\n"
+      "Host: localhost\r\n"
+      "Upgrade: websocket\r\n"
+      "Connection: Upgrade\r\n"
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+      "Sec-WebSocket-Version: 13\r\n\r\n";
+  std::string key;
+  std::string target;
+  REQUIRE_FALSE(zm::websocket::ParseHandshakeRequest("POST" + headers, &key, &target));
+  REQUIRE(zm::websocket::ParseHandshakeRequest("GET" + headers, &key, &target));
+  REQUIRE(key == "dGhlIHNhbXBsZSBub25jZQ==");
+  REQUIRE(target == "/?token=x");
+}
+
+TEST_CASE("Websocket reassembles a fragmented text message") {
+  using zm::websocket::MessageAssembler;
+  using zm::websocket::Opcode;
+  MessageAssembler assembler(1024);
+  Opcode opcode = Opcode::BINARY;
+  std::string message;
+
+  REQUIRE(assembler.Add(DataFrame(Opcode::TEXT, false, "{\"comm"), &opcode, &message) ==
+          MessageAssembler::Result::kIncomplete);
+  // A ping between the fragments is handed back to be answered at once.
+  REQUIRE(assembler.Add(DataFrame(Opcode::PING, true, "p"), &opcode, &message) ==
+          MessageAssembler::Result::kControl);
+  REQUIRE(assembler.Add(DataFrame(Opcode::CONTINUATION, false, "and\":\"st"), &opcode, &message) ==
+          MessageAssembler::Result::kIncomplete);
+  REQUIRE(assembler.Add(DataFrame(Opcode::CONTINUATION, true, "atus\"}"), &opcode, &message) ==
+          MessageAssembler::Result::kMessage);
+  REQUIRE(opcode == Opcode::TEXT);
+  REQUIRE(message == "{\"command\":\"status\"}");
+
+  // An unfragmented message after it goes straight through.
+  REQUIRE(assembler.Add(DataFrame(Opcode::TEXT, true, "{}"), &opcode, &message) ==
+          MessageAssembler::Result::kMessage);
+  REQUIRE(message == "{}");
+}
+
+TEST_CASE("Websocket message assembly refuses frames out of sequence") {
+  using zm::websocket::MessageAssembler;
+  using zm::websocket::Opcode;
+  Opcode opcode;
+  std::string message;
+
+  SECTION("continuation with nothing to continue") {
+    MessageAssembler assembler(1024);
+    REQUIRE(assembler.Add(DataFrame(Opcode::CONTINUATION, true, "x"), &opcode, &message) ==
+            MessageAssembler::Result::kError);
+  }
+  SECTION("a new data frame before the last message finished") {
+    MessageAssembler assembler(1024);
+    REQUIRE(assembler.Add(DataFrame(Opcode::TEXT, false, "a"), &opcode, &message) ==
+            MessageAssembler::Result::kIncomplete);
+    REQUIRE(assembler.Add(DataFrame(Opcode::TEXT, true, "b"), &opcode, &message) ==
+            MessageAssembler::Result::kError);
+  }
+  SECTION("fragments adding up past the limit") {
+    MessageAssembler assembler(8);
+    REQUIRE(assembler.Add(DataFrame(Opcode::TEXT, false, "12345"), &opcode, &message) ==
+            MessageAssembler::Result::kIncomplete);
+    REQUIRE(assembler.Add(DataFrame(Opcode::CONTINUATION, true, "6789"), &opcode, &message) ==
+            MessageAssembler::Result::kError);
+  }
+}
+
+TEST_CASE("Websocket close keeps a part-sent frame and drops output not started") {
+  std::deque<zm::websocket::PendingBuffer> queue;
+  queue.push_back({std::string(100, 'v'), 40});
+  queue.push_back({std::string(30, 's'), 0});
+  queue.push_back({std::string(20, 'i'), 0});
+
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue) == 50);
+  REQUIRE(queue.size() == 1);
+  REQUIRE(queue.front().offset == 40);
+
+  // Nothing part sent: everything goes.
+  queue.front().offset = 0;
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue) == 100);
+  REQUIRE(queue.empty());
+  REQUIRE(zm::websocket::DropUnstartedBuffers(&queue) == 0);
 }
 
 TEST_CASE("Websocket monitor streaming port uses configured base port") {

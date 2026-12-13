@@ -31,6 +31,9 @@ enum class Opcode : uint8_t {
   PONG = 0xA
 };
 
+// Largest client frame or reassembled message accepted.
+constexpr size_t kMaxMessageSize = 1024 * 1024;
+
 struct Frame {
   bool fin = true;
   bool masked = false;
@@ -50,7 +53,43 @@ bool ExtractHandshakeRequestTarget(const std::string &request, std::string *targ
 bool ExtractAuthorizationBearerToken(const std::string &request, std::string *token);
 std::string BuildHandshakeResponse(const std::string &client_key);
 std::string EncodeFrame(Opcode opcode, const std::string &payload, bool fin = true);
+// Fails a frame with RSV bits set (no extension is negotiated) or a reserved
+// opcode, as RFC 6455 5.2 requires, besides malformed and unmasked frames.
 DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consumed);
+// Checks the request line (GET, HTTP/x) and reads Sec-WebSocket-Key. False means
+// the upgrade is refused with 400, whether or not authentication is on.
+bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target);
+
+// Reassembles a data message sent as a TEXT or BINARY frame with FIN clear and
+// CONTINUATION frames after it (RFC 6455 5.4). Control frames may arrive between
+// the fragments and are handed back to be handled at once.
+class MessageAssembler {
+ public:
+  enum class Result {
+    kIncomplete,  // a fragment was kept; wait for the rest
+    kMessage,     // *opcode and *message hold a whole TEXT or BINARY message
+    kControl,     // the frame is a control frame: handle it as it is
+    kError        // out of sequence or too large: fail the connection
+  };
+  explicit MessageAssembler(size_t max_size) : max_size_(max_size) {}
+  Result Add(const Frame &frame, Opcode *opcode, std::string *message);
+
+ private:
+  size_t max_size_;
+  bool in_progress_ = false;
+  Opcode opcode_ = Opcode::TEXT;
+  std::string buffer_;
+};
+
+struct PendingBuffer {
+  std::string data;
+  size_t offset = 0;
+};
+
+// Removes the queued output that has not started going out, keeping a buffer
+// that is part sent so the peer still gets whole frames. Returns the bytes
+// removed. Used before queueing a close reply.
+size_t DropUnstartedBuffers(std::deque<PendingBuffer> *queue);
 // MIN_WEBSOCKET_PORT + monitor id, or 0 when that is not a TCP port (1-65535).
 unsigned int MonitorWebSocketPort(int base_port, unsigned int monitor_id);
 
@@ -113,10 +152,7 @@ class MonitorWebSocketServer {
   bool EnableTLS(const std::string &certificate_path, const std::string &key_path);
 
  private:
-  struct PendingBuffer {
-    std::string data;
-    size_t offset = 0;
-  };
+  using PendingBuffer = websocket::PendingBuffer;
 
   struct Client {
     explicit Client(int p_fd) : fd(p_fd) {}
@@ -161,6 +197,12 @@ class MonitorWebSocketServer {
     uint64_t last_stream_sequence = 0;
     packetqueue_iterator *stream_it = nullptr;
     std::string recv_buffer;
+    websocket::MessageAssembler assembler{websocket::kMaxMessageSize};
+    // Set once the client sent CLOSE and the reply is queued: nothing more is
+    // read or sent, and the connection closes when the reply has drained or at
+    // close_deadline, whichever comes first.
+    bool closing = false;
+    TimePoint close_deadline = {};
     std::deque<PendingBuffer> send_queue;
     size_t queued_bytes = 0;
   };
@@ -186,6 +228,10 @@ class MonitorWebSocketServer {
   void writeImmediate(Client *client, const std::string &payload);
   bool handleHandshake(Client *client);
   bool handleFrame(Client *client, const websocket::Frame &frame);
+  bool handleControlFrame(Client *client, const websocket::Frame &frame);
+  bool handleCommand(Client *client, const std::string &message);
+  // Closes clients whose close reply has drained or whose close deadline passed.
+  void finishClosingClients(std::vector<Client> *clients, TimePoint now);
   bool flushWrites(Client *client);
   void closeClient(Client *client);
   bool sendImagePayload(Client *client, const Monitor::WebSocketPayload &payload, const std::string &request_id);

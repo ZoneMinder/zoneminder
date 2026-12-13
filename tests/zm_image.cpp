@@ -28,12 +28,15 @@ extern "C" {
 #include <jpeglib.h>
 }
 
+#include <algorithm>
+#include <array>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
@@ -841,4 +844,127 @@ TEST_CASE("Image::Blend YUV420P blends only luma", "[image]") {
       REQUIRE(p.data[1][y * p.stride[1] + x] == 0x33);
       REQUIRE(p.data[2][y * p.stride[2] + x] == 0x44);
     }
+}
+
+// A fill box that reaches past the image is cut to the image. It used to write past the end of
+// the row, which with no row padding lands on the start of the next row.
+TEST_CASE("Image::Fill with a box past the right edge stays inside the image", "[image]") {
+  bootstrap_image_config();
+  for (int density : {1, 2}) {
+    Image image(8, 8, 8, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+    REQUIRE(image.LineSize() == 8u);
+    memset(image.Buffer(), 0, image.Size());
+    Box limits(Vector2(2, 2), Vector2(20, 3));
+    if (density == 1) {
+      image.Fill(0xFF, &limits);
+    } else {
+      image.Fill(0xFF, density, &limits);
+    }
+    REQUIRE(*image.Buffer(7, 2) == 0xFF);
+    REQUIRE(*image.Buffer(2, 3) == 0xFF);
+    // Outside the box: the left of rows 3 and 4, and the rows below the box.
+    REQUIRE(*image.Buffer(0, 3) == 0);
+    REQUIRE(*image.Buffer(1, 3) == 0);
+    REQUIRE(*image.Buffer(0, 4) == 0);
+    REQUIRE(*image.Buffer(4, 4) == 0);
+  }
+}
+
+TEST_CASE("Image::Fill with a box wholly outside the image changes nothing", "[image]") {
+  bootstrap_image_config();
+  Image image(8, 8, 8, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+  memset(image.Buffer(), 0, image.Size());
+  Box limits(Vector2(10, 2), Vector2(12, 3));
+  image.Fill(0xFF, &limits);
+  for (unsigned int i = 0; i < image.Size(); i++) {
+    REQUIRE(image.Buffer()[i] == 0);
+  }
+}
+
+TEST_CASE("Image::MaskPrivacy matches a per-pixel reference", "[image][privacy]") {
+  bootstrap_image_config();
+  constexpr Rgb colour = 0x814d2713;
+  struct {
+    AVPixelFormat format;
+    unsigned int bytes_per_pixel;
+    unsigned int chroma_y_divisor;
+    std::array<uint8_t, 4> fill;
+  } formats[] = {
+    {AV_PIX_FMT_GRAY8,    1, 0, {0x13}},
+    {AV_PIX_FMT_RGB24,    3, 0, {0x13, 0x27, 0x4d}},
+    // Both 24-bit formats have historically written the same byte order.
+    {AV_PIX_FMT_BGR24,    3, 0, {0x13, 0x27, 0x4d}},
+    {AV_PIX_FMT_RGBA,     4, 0, {}},  // Native byte order of the Rgb value
+    {AV_PIX_FMT_BGRA,     4, 0, {0x4d, 0x27, 0x13, 0x00}},
+    {AV_PIX_FMT_ARGB,     4, 0, {0x00, 0x13, 0x27, 0x4d}},
+    {AV_PIX_FMT_ABGR,     4, 0, {0x00, 0x4d, 0x27, 0x13}},
+    {AV_PIX_FMT_YUV420P,  1, 2, {0x13}},
+    {AV_PIX_FMT_YUVJ420P, 1, 2, {0x13}},
+    {AV_PIX_FMT_YUV422P,  1, 1, {0x13}},
+    {AV_PIX_FMT_YUVJ422P, 1, 1, {0x13}},
+  };
+
+  for (auto &f : formats) {
+    if (f.format == AV_PIX_FMT_RGBA) {
+      std::memcpy(f.fill.data(), &colour, sizeof(colour));
+    }
+    unsigned int bpp = 0, order = 0;
+    REQUIRE(zm_colours_from_pixformat(f.format, bpp, order));
+    REQUIRE(bpp == f.bytes_per_pixel);
+    for (const auto &[w, h] : {std::pair{1, 1}, std::pair{1, 5}, std::pair{7, 4},
+                              std::pair{8, 5}, std::pair{9, 4}, std::pair{32, 6},
+                              std::pair{33, 7}, std::pair{65, 9}, std::pair{2049, 3}}) {
+      CAPTURE(av_get_pix_fmt_name(f.format), w, h);
+      const int image_size = av_image_get_buffer_size(f.format, w, h, 32);
+      REQUIRE(image_size > 0);
+      const int main_stride = FFALIGN(w * bpp, 32);
+      const int tight_stride = w * bpp;
+      for (int stride : {main_stride, tight_stride}) {
+        CAPTURE(stride);
+        // Leave guard bytes after the image and compare them along with all row padding.
+        std::vector<uint8_t> frame(image_size + 32);
+        std::vector<uint8_t> expected(frame.size());
+        std::vector<uint8_t> mask(w * h);
+        Image image(w, stride, h, bpp, order, frame.data());
+        REQUIRE(image.PixFormat() == f.format);
+        uint8_t *planes[4] = {};
+        int plane_strides[4] = {};
+        REQUIRE(av_image_fill_arrays(planes, plane_strides, expected.data(),
+                                     f.format, w, h, 32) == image_size);
+
+        // Reuse the same mask buffer with different contents.
+        for (int pattern = 0; pattern < 6; ++pattern) {
+          CAPTURE(pattern);
+          for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+              // Pattern 4 exercises all 256 combinations of an eight-pixel block.
+              const bool masked = (pattern == 1 && x == w - 1 && y == h - 1)
+                  || (pattern == 2 && y % 2 && x >= w / 5 && x < 4 * w / 5)
+                  || (pattern == 3 && (x + y) % 2)
+                  || (pattern == 4 && (((x / 8 + y) >> (x % 8)) & 1))
+                  || pattern == 5;
+              const uint8_t values[] = {0x01, 0x80, 0xff};
+              mask[y * w + x] = masked ? values[(x + y) % 3] : 0;
+            }
+          }
+          for (size_t i = 0; i < frame.size(); ++i) {
+            frame[i] = expected[i] = 0x90 + i % 97;
+          }
+          for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+              if (!mask[y * w + x]) continue;
+              std::copy_n(f.fill.begin(), bpp, expected.data() + y * stride + x * bpp);
+              if (f.chroma_y_divisor) {
+                for (int p : {1, 2}) {
+                  planes[p][(y / f.chroma_y_divisor) * plane_strides[p] + x / 2] = 128;
+                }
+              }
+            }
+          }
+          image.MaskPrivacy(mask.data(), colour);
+          REQUIRE(frame == expected);
+        }
+      }
+    }
+  }
 }

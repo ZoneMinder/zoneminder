@@ -2,14 +2,14 @@
 
 #include "zm_ffmpeg.h"
 #include "zm_logger.h"
+#include "zm_signal.h"
+#include "zm_utils.h"
 
 FFmpeg_Input::FFmpeg_Input() :
-  streams(nullptr),
   video_stream_id(-1),
   audio_stream_id(-1),
   input_format_context(nullptr),
-  last_seek_request(-1),
-  hw_device_ctx(nullptr)
+  last_seek_request(-1)
 {
   FFMPEGInit();
 }
@@ -19,6 +19,19 @@ FFmpeg_Input::~FFmpeg_Input() {
     Close();
   }
 }  // end ~FFmpeg_Input()
+
+int FFmpeg_Input::InterruptCallback(void *opaque) {
+  const FFmpeg_Input *input = static_cast<const FFmpeg_Input *>(opaque);
+  if (zm_terminate) return 1;
+  return input->opening and (std::chrono::steady_clock::now() - input->open_start > Seconds(10));
+}
+
+FFmpeg_Decoder *FFmpeg_Input::Decoder(int stream_id) {
+  if (stream_id < 0 or static_cast<size_t>(stream_id) >= streams.size())
+    return nullptr;
+  FFmpeg_Decoder &decoder = streams[stream_id].decoder;
+  return decoder.IsOpen() ? &decoder : nullptr;
+}
 
 /* Takes streams provided from elsewhere.  They might not come from the same source
  * but we will treat them as if they are.  */
@@ -34,12 +47,29 @@ int FFmpeg_Input::Open(
     max_stream_index = video_in_stream->index > audio_in_stream->index ? video_in_stream->index : audio_in_stream->index;
     audio_stream_id = audio_in_stream->index;
   }
-  streams = new stream[max_stream_index+1];
+  streams = std::vector<Stream>(max_stream_index + 1);
   return 1;
 }
 
 int FFmpeg_Input::Open(const char *filepath) {
   int error;
+
+  // Without a callback a network input that accepts the connection and never
+  // answers blocks avformat_open_input() for good, past SIGTERM.
+  struct OpenWindow {
+    bool &flag;
+    ~OpenWindow() { flag = false; }
+  } window{opening};
+  open_start = std::chrono::steady_clock::now();
+  opening = true;
+
+  input_format_context = avformat_alloc_context();
+  if (!input_format_context) {
+    Error("Unable to allocate format context");
+    return AVERROR(ENOMEM);
+  }
+  input_format_context->interrupt_callback.callback = InterruptCallback;
+  input_format_context->interrupt_callback.opaque = this;
 
   /** Open the input file to read from it. */
   error = avformat_open_input(&input_format_context, filepath, nullptr, nullptr);
@@ -65,7 +95,7 @@ int FFmpeg_Input::Open(const char *filepath) {
     return error;
   }
 
-  streams = new stream[input_format_context->nb_streams];
+  streams = std::vector<Stream>(input_format_context->nb_streams);
   Debug(2, "Have %d streams", input_format_context->nb_streams);
 
 
@@ -91,60 +121,12 @@ int FFmpeg_Input::Open(const char *filepath) {
       Warning("Unknown stream type");
     }
 
-    streams[i].frame_count = 0;
-
-    streams[i].context = nullptr;
-    std::list<const CodecData *>codec_data = get_decoder_data(input_format_context->streams[i]->codecpar->codec_id, "auto");
-    for (auto it = codec_data.begin(); it != codec_data.end(); it ++) {
-      const CodecData *chosen_codec_data = *it;
-      Debug(1, "Found codec %s", chosen_codec_data->codec_name);
-
-      streams[i].codec = avcodec_find_decoder_by_name(chosen_codec_data->codec_name);
-
-      streams[i].context = avcodec_alloc_context3(streams[i].codec);
-      avcodec_parameters_to_context(streams[i].context, input_format_context->streams[i]->codecpar);
-
-      if (setup_hwaccel(streams[i].context,
-            chosen_codec_data, hw_device_ctx, "",
-            input_format_context->streams[i]->codecpar->width,
-            input_format_context->streams[i]->codecpar->height
-            )) {
-        Warning("Failed to setup hw_accel");
-        avcodec_free_context(&(streams[i].context));
-        continue;
-      }
-
-      zm_dump_codec(streams[i].context);
-
-      error = avcodec_open2(streams[i].context, streams[i].codec, nullptr);
-      if (error < 0) {
-        Error("Could not open input codec (error '%s')",
-            av_make_error_string(error).c_str());
-
-        avcodec_free_context(&(streams[i].context));
-        streams[i].context = nullptr;
-        continue;
-      }
-      break;
-    } // end foreach codec_data
- 
-    if (!streams[i].context) {
-      Debug(1, "Failed with known codecs, trying harder");
-      streams[i].context = open_fallback_decoder(
-          input_format_context->streams[i]->codecpar, &streams[i].codec);
-    }
-
-    if (!streams[i].context) {
-      //avformat_close_input(&input_format_context);
-      //input_format_context = nullptr;
-      continue;
-    }
-    zm_dump_codec(streams[i].context);
-    if (0 and !(streams[i].context->time_base.num && streams[i].context->time_base.den)) {
-      Debug(1, "Setting to default time base");
-      streams[i].context->time_base.num = 1;
-      streams[i].context->time_base.den = 90000;
-    }
+    // One thread and no hardware decoding, as this class has always decoded
+    FFmpeg_Decoder::Options options;
+    // The path can be a URL with a password in it
+    options.label = mask_authentication(filepath);
+    options.codec_options = "thread_count=1";
+    streams[i].decoder.Open(input_format_context->streams[i]->codecpar, options);
   } // end foreach stream
 
   if (video_stream_id == -1)
@@ -156,15 +138,8 @@ int FFmpeg_Input::Open(const char *filepath) {
 } // end int FFmpeg_Input::Open( const char * filepath )
 
 int FFmpeg_Input::Close( ) {
-  if (streams && input_format_context) {
-    for (unsigned int i = 0; i < input_format_context->nb_streams; i += 1) {
-      //avcodec_close(streams[i].context);
-      avcodec_free_context(&streams[i].context);
-      streams[i].context = nullptr;
-    }
-    delete[] streams;
-    streams = nullptr;
-  }
+  // The decoders go before the input they were opened for
+  streams.clear();
 
   if (input_format_context) {
     avformat_close_input(&input_format_context);
@@ -174,7 +149,8 @@ int FFmpeg_Input::Close( ) {
 } // end int FFmpeg_Input::Close()
 
 AVFrame *FFmpeg_Input::get_frame(int stream_id) {
-  if (!streams[stream_id].context) {
+  FFmpeg_Decoder *decoder = Decoder(stream_id);
+  if (!decoder) {
     Error("No context for stream %d", stream_id);
     return nullptr;
   }
@@ -187,8 +163,6 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id) {
     return nullptr;
   }
 
-  AVCodecContext *context = streams[stream_id].context;
-
   while (!frameComplete) {
 
     frame = av_frame_ptr{av_frame_alloc()};
@@ -198,16 +172,19 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id) {
     }
 
     // Since technically sending a packet can result in multiple frames (or buffered_frames) try receive_frame first.
-    int ret = avcodec_receive_frame(context, frame.get());
-    Debug(1, "Ret from receive_frame ret: %d %s", ret, av_make_error_string(ret).c_str());
-    if (ret == AVERROR(EAGAIN)) {
-      // Perfectly normal
+    int ret = decoder->Receive(frame);
+    Debug(1, "Ret from receive_frame ret: %d %s", ret, ret > 0 ? "frame" : av_make_error_string(ret).c_str());
+    if (ret == 0) {
+      // Perfectly normal: it needs more input
+    } else if (ret == AVERROR_EOF) {
+      Debug(1, "Decoder drained for stream %d", stream_id);
+      return nullptr;
     } else if (ret < 0) {
       Error("Ret from receive_frame ret: %d %s", ret, av_make_error_string(ret).c_str());
       return nullptr;
     } else {
       frameComplete = true;
-      if (is_video_stream(input_format_context->streams[packet->stream_index])) {
+      if (is_video_stream(input_format_context->streams[stream_id])) {
         zm_dump_video_frame(frame.get(), "resulting video frame");
       } else {
         zm_dump_frame(frame.get(), "resulting frame");
@@ -215,11 +192,23 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id) {
       break;
     }
 
+    if (streams[stream_id].drained) {
+      // Already sent the flush packet; nothing more to read.
+      return nullptr;
+    }
+
     ret = av_read_frame(input_format_context, packet.get());
     if (ret < 0) {
+      if (ret == AVERROR_EOF || (input_format_context->pb && input_format_context->pb->eof_reached)) {
+        Info("av_read_frame returned %s, draining decoder.", av_make_error_string(ret).c_str());
+        streams[stream_id].drained = true;
+        ret = decoder->Send(nullptr);
+        if (ret < 0 && ret != AVERROR_EOF) {
+          Debug(1, "Unable to send flush packet %d %s", ret, av_make_error_string(ret).c_str());
+        }
+        continue;
+      }
       if (
-        // Check if EOF.
-        (ret == AVERROR_EOF || (input_format_context->pb && input_format_context->pb->eof_reached)) ||
         // Check for Connection failure.
         (ret == -110)
       ) {
@@ -239,9 +228,9 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id) {
       continue;
     }
 
-    ret = avcodec_send_packet(context, packet.get());
-    if (ret == AVERROR(EAGAIN)) {
-      Debug(2, "Unable to send packet %d %s", ret, av_make_error_string(ret).c_str());
+    ret = decoder->Send(packet.get());
+    if (ret == 0) {
+      Debug(2, "Unable to send packet, the decoder is full");
       continue;
     }
     if (ret < 0) {
@@ -255,6 +244,13 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id) {
 /* at is FPSeconds */
 AVFrame *FFmpeg_Input::get_frame(int stream_id, double at) {
   Debug(1, "Getting frame from stream %d at %f", stream_id, at);
+  // Open() leaves the context null when no decoder opened for the stream; the
+  // seeks below flush it, so stop here as the sequential get_frame() does.
+  FFmpeg_Decoder *decoder = Decoder(stream_id);
+  if (!decoder) {
+    Error("No context for stream %d", stream_id);
+    return nullptr;
+  }
 
   int64_t seek_target = (int64_t)(at * AV_TIME_BASE);
   Debug(1, "Getting frame from stream %d at seektarget: %" PRId64, stream_id, seek_target);
@@ -267,9 +263,15 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id, double at) {
     // Don't have a frame yet, so get a keyframe before the timestamp
     ret = av_seek_frame(input_format_context, stream_id, seek_target, AVSEEK_FLAG_FRAME);
     if (ret < 0) {
+      // No keyframe at or after the target (it is in the last GOP), so use the one before it.
+      ret = av_seek_frame(input_format_context, stream_id, seek_target, AVSEEK_FLAG_FRAME | AVSEEK_FLAG_BACKWARD);
+    }
+    if (ret < 0) {
       Error("Unable to seek in stream");
       return nullptr;
     }
+    decoder->Flush();
+    streams[stream_id].drained = false;
     // Have to grab a frame to update our current frame to know where we are
     get_frame(stream_id);
 
@@ -286,6 +288,8 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id, double at) {
       ret = av_seek_frame(input_format_context, stream_id, seek_target,
                           AVSEEK_FLAG_BACKWARD);
       if (ret >= 0) {
+        decoder->Flush();
+        streams[stream_id].drained = false;
         get_frame(stream_id);
       }
     }
@@ -306,6 +310,8 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id, double at) {
       Error("Unable to seek in stream %d", ret);
       return nullptr;
     }
+    decoder->Flush();
+    streams[stream_id].drained = false;
     // Have to grab a frame to update our current frame to know where we are
     get_frame(stream_id);
     if ( is_video_stream(input_format_context->streams[stream_id]) ) {
@@ -329,10 +335,16 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id, double at) {
   if (frame->pts + seek_threshold < seek_target)
   {
     Debug(1, "Jumping ahead to %" PRId64, seek_target);
-    if (( ret = av_seek_frame(input_format_context, stream_id, seek_target, AVSEEK_FLAG_FRAME) ) < 0) {
+    ret = av_seek_frame(input_format_context, stream_id, seek_target, AVSEEK_FLAG_FRAME);
+    if (ret < 0) {
+      ret = av_seek_frame(input_format_context, stream_id, seek_target, AVSEEK_FLAG_FRAME | AVSEEK_FLAG_BACKWARD);
+    }
+    if (ret < 0) {
       Error("Unable to seek in stream %d", ret);
       return nullptr;
     }
+    decoder->Flush();
+    streams[stream_id].drained = false;
     // Have to grab a frame to update our current frame to know where we are
     get_frame(stream_id);
     zm_dump_frame(frame, "got");
@@ -343,6 +355,8 @@ AVFrame *FFmpeg_Input::get_frame(int stream_id, double at) {
         Error("Unable to seek in stream %d", ret);
         return nullptr;
       }
+      decoder->Flush();
+      streams[stream_id].drained = false;
       get_frame(stream_id);
       zm_dump_frame(frame, "Had to seek backwards");
     }

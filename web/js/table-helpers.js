@@ -27,6 +27,52 @@ var icons = {
   detailClose: 'fa-minus'
 };
 
+// bootstrap-table sorts a column on the raw html of its cells. A cell made by
+// makeLink() starts with <a href="...uid=N">, so clicking a column header such as
+// Username ordered the rows by that id as text instead of by the name shown. This
+// sorter compares what the cell displays. Cells without markup return undefined,
+// which leaves them to the library's own comparison.
+// DOMParser makes an inert document, so no script runs and no image loads. The
+// sorter runs for every comparison, so the text of each value is cached.
+const cellTextCacheLimit = 10000;
+const cellTextCache = new Map();
+let cellTextParser;
+
+function cellText(value) {
+  if (typeof value !== 'string' || value.indexOf('<') === -1) return value;
+  if (typeof DOMParser === 'undefined') return value;
+  let text = cellTextCache.get(value);
+  if (text === undefined) {
+    if (!cellTextParser) cellTextParser = new DOMParser();
+    text = cellTextParser.parseFromString(value, 'text/html').body.textContent
+        .replace(/\u00a0/g, ' ').trim();
+    if (cellTextCache.size >= cellTextCacheLimit) cellTextCache.clear();
+    cellTextCache.set(value, text);
+  }
+  return text;
+}
+
+function isNumericText(value) {
+  return !isNaN(parseFloat(value)) && isFinite(value);
+}
+
+function markupTextSorter(a, b) {
+  const textA = cellText(a);
+  const textB = cellText(b);
+  if (textA === a && textB === b) return undefined;
+  const left = (textA === undefined || textA === null) ? '' : textA;
+  const right = (textB === undefined || textB === null) ? '' : textB;
+  if (isNumericText(left) && isNumericText(right)) {
+    return Math.sign(parseFloat(left) - parseFloat(right));
+  }
+  return String(left).localeCompare(String(right));
+}
+
+if (typeof jQuery !== 'undefined' && jQuery.fn && jQuery.fn.bootstrapTable &&
+    jQuery.fn.bootstrapTable.columnDefaults) {
+  jQuery.fn.bootstrapTable.columnDefaults.sorter = markupTextSorter;
+}
+
 // Tables whose ajax request was skipped because the page was hidden, waiting to
 // be refreshed once it is shown again.
 const tablesPendingVisibility = [];
@@ -87,6 +133,8 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     icons,
+    cellText,
+    markupTextSorter,
     deferTableRequestWhileHidden,
     refreshTablesPendingVisibility,
     tablesPendingVisibility,

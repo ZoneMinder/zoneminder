@@ -16,7 +16,7 @@ class LogsController extends AppController {
 	public $components = array('Paginator', 'RequestHandler');
 	public $paginate = array(
 		'limit' => 100,
-		'order' => array( 'Log.TimeKey' => 'asc' ),
+		'order' => array( 'Log.TimeKey' => 'asc', 'Log.Id' => 'asc' ),
 		'paramType' => 'querystring'
 	);
 
@@ -24,7 +24,7 @@ class LogsController extends AppController {
     parent::beforeFilter();
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -44,6 +44,17 @@ class LogsController extends AppController {
 			$this->Paginator->settings['conditions'] = $this->FilterComponent->buildFilter($this->request->params['named'], array_keys($this->Log->schema()));
 		}
 
+		$this->requireScalarSort();
+		// Logs sharing a sort value are ordered by Id last, or pages repeat or skip rows.
+		// Only a column of the table is taken over; Paginator checks anything else itself.
+		$sort = $this->request->query('sort');
+		if (is_string($sort) and in_array($sort, array_keys($this->Log->schema()), true)) {
+			$direction = $this->request->query('direction');
+			$this->Paginator->settings['order'] = array('Log.'.$sort => (is_string($direction) and strtolower($direction) == 'desc') ? 'desc' : 'asc');
+			if ($sort !== 'Id') $this->Paginator->settings['order']['Log.Id'] = 'asc';
+			// Paginator would replace this order with the bare request sort and lose the Id
+			unset($this->request->query['sort'], $this->request->query['direction']);
+		}
 		$logs = $this->Paginator->paginate('Log');
 		$this->set(compact('logs'));
 	}
@@ -73,7 +84,7 @@ class LogsController extends AppController {
  */
 	public function add() {
     global $user;
-    $canAdd = (!$user) || (($user->System() == 'Edit') || ZM_LOG_INJECT);
+    $canAdd = (!$user) || (($user->canEdit('System')) || ZM_LOG_INJECT);
     if (!$canAdd) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -93,6 +104,7 @@ class LogsController extends AppController {
 				));
 				return;
 			}
+			$this->response->statusCode(400);
 			$this->set(array(
 				'message' => $this->Log->validationErrors ? $this->Log->validationErrors : 'Error',
 				'id' => null,
@@ -110,7 +122,7 @@ class LogsController extends AppController {
  */
 	public function edit($id = null) {
     global $user;
-    $canEdit = (!$user) || ($user->System() == 'Edit');
+    $canEdit = (!$user) || ($user->canEdit('System'));
     if (!$canEdit) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
@@ -128,6 +140,7 @@ class LogsController extends AppController {
 				));
 				return;
 			}
+			$this->response->statusCode(400);
 			$this->set(array(
 				'message' => $this->Log->validationErrors ? $this->Log->validationErrors : 'Error',
 				'_serialize' => array('message')
@@ -146,7 +159,7 @@ class LogsController extends AppController {
  */
 	public function delete($id = null) {
     global $user;
-    $canDelete = (!$user) || ($user->System() == 'Edit');
+    $canDelete = (!$user) || ($user->canEdit('System'));
     if (!$canDelete) {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;

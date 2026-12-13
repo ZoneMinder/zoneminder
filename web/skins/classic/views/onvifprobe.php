@@ -105,6 +105,11 @@ function probeCameras($localIp) {
   return $cameras;
 } // end function probeCameras
 
+// Detected cameras by host, the numbers in an address by value: 192.168.1.9 before 192.168.1.10.
+function compareCameraHosts($a, $b) {
+  return strnatcasecmp(parse_url($a['monitor']['Host'], PHP_URL_HOST) ?: '', parse_url($b['monitor']['Host'], PHP_URL_HOST) ?: '');
+}
+
 function probeProfiles($device_ep, $soapversion, $username, $password) {
   $profiles = array();
   $seen = array();
@@ -131,7 +136,13 @@ function probeProfiles($device_ep, $soapversion, $username, $password) {
           // rawurlencode, not urlencode: a space would become a + that ffmpeg keeps literally.
           // Without credentials there is no userinfo at all: rtsp://:@host is not a valid URL.
           $userinfo = '';
-          if ((string)$username !== '' || (string)$password !== '') {
+          // The camera chose this URI. Only send the credentials to the host that
+          // was probed, over a scheme that uses them, never to another host.
+          $uri_host = parse_url($stream_uri, PHP_URL_HOST);
+          $probe_host = parse_url($device_ep, PHP_URL_HOST);
+          $send_credentials = in_array(strtolower($tokens[1]), array('rtsp://', 'rtsps://', 'http://', 'https://'))
+            && is_string($uri_host) && is_string($probe_host) && strcasecmp($uri_host, $probe_host) == 0;
+          if ($send_credentials && ((string)$username !== '' || (string)$password !== '')) {
             $userinfo = rawurlencode(rawurlencode((string)$username)).':'.rawurlencode(rawurlencode((string)$password)).'@';
           }
           $stream_uri = $tokens[1].$userinfo.$tokens[2];
@@ -199,9 +210,7 @@ if (!isset($_REQUEST['step']) || ($_REQUEST['step'] == '1')) {
   $monitorHosts = array_unique($monitorHosts);
 
   $detcameras = probeCameras('');
-  usort($detcameras, function($a, $b) {
-    return strcasecmp(parse_url($a['monitor']['Host'], PHP_URL_HOST) ?: '', parse_url($b['monitor']['Host'], PHP_URL_HOST) ?: '');
-  });
+  usort($detcameras, 'compareCameraHosts');
   foreach ($detcameras as $camera) {
     $host = parse_url($camera['monitor']['Host'], PHP_URL_HOST);
     $sourceDesc = base64_encode(json_encode($camera['monitor']));
@@ -229,7 +238,7 @@ if (!isset($_REQUEST['step']) || ($_REQUEST['step'] == '1')) {
         <p><label for="interface"><?php echo translate('Interface') ?></label>
 <?php
   $interfaces = get_networks();
-  $default_interface = $interfaces['default'];
+  $default_interface = isset($interfaces['default']) ? $interfaces['default'] : '';
   unset($interfaces['default']);
 
   echo htmlSelect('interface', $interfaces,

@@ -27,26 +27,52 @@ $GLOBALS['dbLogLevel'] = DB_LOG_OFF;
 $GLOBALS['dbConn'] = false;
 require_once('logger.php');
 
-function dbConnect() {
-  global $dbConn;
+// PDO::MYSQL_ATTR_* is deprecated since PHP 8.5 in favour of Pdo\Mysql::ATTR_*, which exists from 8.4.
+function dbMysqlAttr($name) {
+  return defined('Pdo\\Mysql::ATTR_'.$name) ? constant('Pdo\\Mysql::ATTR_'.$name) : constant('PDO::MYSQL_ATTR_'.$name);
+}
 
-  $dsn = ZM_DB_TYPE;
-  if ( ZM_DB_HOST ) {
-    if ( strpos(ZM_DB_HOST, ':') ) {
-      // Host variable may carry a port or socket.
-      list($host, $portOrSocket) = explode(':', ZM_DB_HOST, 2);
+// Build the PDO dsn from the database type, host and name. The host may carry
+// a port or socket, as before. A bracketed IPv6 literal keeps its colons and
+// loses the brackets, because the client library takes the bare address; a
+// bare IPv6 literal (two or more colons) is the host with no port.
+function dbDsn($type, $hostValue, $name) {
+  $dsn = $type;
+  if ( $hostValue ) {
+    $host = $hostValue;
+    $portOrSocket = null;
+    if ( preg_match('/^\[([^\]]+)\](?::(.*))?$/', $host, $matches) ) {
+      $host = $matches[1];
+      $portOrSocket = isset($matches[2]) ? $matches[2] : null;
+    } elseif ( preg_match('#^([^:]+):(/.*)$#', $host, $matches) ) {
+      // A socket path may itself contain colons
+      $host = $matches[1];
+      $portOrSocket = $matches[2];
+    } elseif ( substr_count($host, ':') > 1 ) {
+      // A bare IPv6 literal has no port: every colon is part of the address.
+    } elseif ( ($colon = strpos($host, ':')) !== false ) {
+      $portOrSocket = substr($host, $colon + 1);
+      $host = substr($host, 0, $colon);
+    }
+    if ( $portOrSocket !== null and $portOrSocket !== '' ) {
       if ( ctype_digit($portOrSocket) ) {
         $dsn .= ':host='.$host.';port='.$portOrSocket.';';
       } else {
         $dsn .= ':unix_socket='.$portOrSocket.';';
       }
     } else {
-      $dsn .= ':host='.ZM_DB_HOST.';';
+      $dsn .= ':host='.$host.';';
     }
   } else {
     $dsn .= ':host=localhost;';
   }
-  $dsn .= 'dbname='.ZM_DB_NAME.';charset=utf8mb4';
+  return $dsn.'dbname='.$name.';charset=utf8mb4';
+}
+
+function dbConnect() {
+  global $dbConn;
+
+  $dsn = dbDsn(ZM_DB_TYPE, ZM_DB_HOST, ZM_DB_NAME);
 
   // From PHP 8.1, pdo_mysql returns integers and floats as PHP ints and floats
   // with emulated prepares too, as it does with server-side ones. There, let
@@ -59,13 +85,13 @@ function dbConnect() {
   try {
     $dbOptions = array();
     if ( $emulatePrepares ) {
-      $dbOptions[PDO::MYSQL_ATTR_MULTI_STATEMENTS] = false;
+      $dbOptions[dbMysqlAttr('MULTI_STATEMENTS')] = false;
     }
     if ( defined('ZM_DB_SSL_CA_CERT') and ZM_DB_SSL_CA_CERT ) {
       $dbOptions += array(
-        PDO::MYSQL_ATTR_SSL_CA   => ZM_DB_SSL_CA_CERT,
-        PDO::MYSQL_ATTR_SSL_KEY  => ZM_DB_SSL_CLIENT_KEY,
-        PDO::MYSQL_ATTR_SSL_CERT => ZM_DB_SSL_CLIENT_CERT,
+        dbMysqlAttr('SSL_CA')   => ZM_DB_SSL_CA_CERT,
+        dbMysqlAttr('SSL_KEY')  => ZM_DB_SSL_CLIENT_KEY,
+        dbMysqlAttr('SSL_CERT') => ZM_DB_SSL_CLIENT_CERT,
       );
       // Identity-verify the server certificate when ZM_DB_SSL_VERIFY_SERVER_CERT
       // is set: truthy verifies, false-y (0/false/no/off) allows a self-signed
@@ -76,7 +102,7 @@ function dbConnect() {
       if ( defined('ZM_DB_SSL_VERIFY_SERVER_CERT') ) {
         $verify_value = strtolower(trim((string)ZM_DB_SSL_VERIFY_SERVER_CERT));
         if ( $verify_value !== '' ) {
-          $dbOptions[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] =
+          $dbOptions[dbMysqlAttr('SSL_VERIFY_SERVER_CERT')] =
             !in_array($verify_value, array('0', 'false', 'no', 'off'), true);
         }
       }

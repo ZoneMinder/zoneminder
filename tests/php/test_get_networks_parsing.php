@@ -1,6 +1,6 @@
 <?php
 /*
- * get_networks() must list interfaces whose names contain '-' or '.' (br-1234,
+ * get_networks() and get_subnets() must handle interfaces whose names contain '-' or '.' (br-1234,
  * eth0.100, veth@if5) and must not raise undefined-index warnings for routes
  * whose device is not in the `ip link` list (e.g. lo).
  *
@@ -67,6 +67,14 @@ check('eth0 listed with subnet', isset($i['eth0']) && strpos($i['eth0'], '192.16
 check('br-1234abcd listed with subnet', isset($i['br-1234abcd']) && strpos($i['br-1234abcd'], '172.18.0.0/16') !== false);
 check('eth0.100 listed with subnet', isset($i['eth0.100']) && strpos($i['eth0.100'], '192.168.100.0/24') !== false);
 check('default is eth0', ($i['default'] ?? null) === 'eth0');
+
+// get_subnets() reads the same `ip route` output, so it must take the same names.
+$fn = extract_function(file_get_contents($root.'/web/includes/functions.php'), 'get_subnets');
+check('get_subnets() found', $fn !== null);
+eval(str_replace('exec(', 'fake_exec(', $fn));
+check('subnet of eth0', get_subnets('eth0') === ['192.168.1.0/24']);
+check('subnet of br-1234abcd', get_subnets('br-1234abcd') === ['172.18.0.0/16']);
+check('subnet of eth0.100', get_subnets('eth0.100') === ['192.168.100.0/24']);
 
 echo "\n$tests tests, $failures failures\n";
 exit($failures ? 1 : 0);

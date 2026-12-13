@@ -10,7 +10,6 @@ class Group extends ZM_Object {
       'Name'            => array('type'=>'text','filter_regexp'=>'/[^\w\-\.\(\)\:\/ ]/u', 'default'=>'Group'),
       'ParentId'        =>  null,
       );
-  protected static $monitor_ids_cache = array();
 
   public static function find( $parameters = array(), $options = array() ) {
     return ZM_Object::_find(self::class, $parameters, $options);
@@ -21,19 +20,19 @@ class Group extends ZM_Object {
   }
 
   public function delete() {
-    if ( property_exists($this, 'Id') ) {
-      dbQuery('DELETE FROM `Groups_Monitors` WHERE `GroupId`=?', array($this->{'Id'}));
-      # Children move up to this group's parent, read now as an earlier delete may have moved this group.
-      $row = dbFetchOne('SELECT `ParentId` FROM `Groups` WHERE `Id`=?', NULL, array($this->{'Id'}));
-      dbQuery('UPDATE `Groups` SET `ParentId`=? WHERE `ParentId`=?', array($row ? $row['ParentId'] : null, $this->{'Id'}));
-      dbQuery('DELETE FROM `Groups` WHERE Id=?', array($this->{'Id'}));
-      if ( isset($_COOKIE['zmGroup']) ) {
-        if ( $this->{'Id'} == $_COOKIE['zmGroup'] ) {
-          unset($_COOKIE['zmGroup']);
-          zm_setcookie('zmGroup', '');
-        }
+    if ( !property_exists($this, 'Id') or !$this->{'Id'} ) return false;
+    if ( !dbQuery('DELETE FROM `Groups_Monitors` WHERE `GroupId`=?', array($this->{'Id'})) ) return false;
+    # Children move up to this group's parent, read now as an earlier delete may have moved this group.
+    $row = dbFetchOne('SELECT `ParentId` FROM `Groups` WHERE `Id`=?', NULL, array($this->{'Id'}));
+    if ( !dbQuery('UPDATE `Groups` SET `ParentId`=? WHERE `ParentId`=?', array($row ? $row['ParentId'] : null, $this->{'Id'})) ) return false;
+    if ( !dbQuery('DELETE FROM `Groups` WHERE Id=?', array($this->{'Id'})) ) return false;
+    if ( isset($_COOKIE['zmGroup']) ) {
+      if ( $this->{'Id'} == $_COOKIE['zmGroup'] ) {
+        unset($_COOKIE['zmGroup']);
+        zm_setcookie('zmGroup', '');
       }
     }
+    return true;
   } # end function delete()
 
   public function depth( $new = null ) {
@@ -42,9 +41,17 @@ class Group extends ZM_Object {
     }
     if ( !property_exists($this, 'depth') or ($this->{'depth'} === null) ) {
       $this->{'depth'} = 0;
-      if ( $this->{'ParentId'} != null ) {
-        $Parent = Group::find_one(array('Id'=>$this->{'ParentId'}));
-        $this->{'depth'} += $Parent->depth()+1;
+      $seen = array();
+      $Parent = $this->{'ParentId'} != null ? Group::find_one(array('Id'=>$this->{'ParentId'})) : null;
+      while ( $Parent ) {
+        $parent_id = $Parent->Id();
+        if ( $parent_id === null or isset($seen[$parent_id]) ) {
+          Warning('Detected hierarchy loop in group '.$Parent->Name());
+          break;
+        }
+        $seen[$parent_id] = true;
+        $this->{'depth'}++;
+        $Parent = $Parent->ParentId() != null ? Group::find_one(array('Id'=>$Parent->ParentId())) : null;
       }
     }
     return $this->{'depth'};
@@ -85,16 +92,20 @@ class Group extends ZM_Object {
         return $this->{'MonitorIds'} = [];
       }
 
-      if (!isset($monitor_ids_cache[$this->{'Id'}])) {
-        $monitor_ids_cache[$this->{'Id'}] = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($this->{'Id'}));
-        if (count($this->Children())) {
-          foreach ($this->Children() as $g) {
-            $child_monitor_ids = $g->MonitorIds();
-            $monitor_ids_cache[$this->{'Id'}] = array_values(array_unique(array_merge($monitor_ids_cache[$this->{'Id'}], $child_monitor_ids)));
-          }
+      $monitor_ids = array();
+      $seen = array();
+      $groups = array($this);
+      while (count($groups)) {
+        $group = array_pop($groups);
+        $group_id = $group->Id();
+        if ($group_id === null or isset($seen[$group_id])) continue;
+        $seen[$group_id] = true;
+        $monitor_ids = array_merge($monitor_ids, dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId`=?', 'MonitorId', array($group_id)));
+        foreach ($group->Children() as $child) {
+          $groups[] = $child;
         }
       }
-      $this->{'MonitorIds'} = &$monitor_ids_cache[$this->{'Id'}];
+      $this->{'MonitorIds'} = array_values(array_unique($monitor_ids));
     }
     return $this->{'MonitorIds'};
   }
@@ -141,10 +152,13 @@ class Group extends ZM_Object {
     } # end foreach
 
     # A named function declared here is declared again on every call, which is fatal.
-    $get_options = function($Group) use (&$get_options, &$children) {
+    $seen = array();
+    $get_options = function($Group) use (&$get_options, &$children, &$seen) {
       $options = array($Group->Id() => str_repeat('&nbsp;&nbsp;&nbsp;', $Group->depth()) . $Group->Name());
+      $seen[$Group->Id()] = true;
       if ( isset($children[$Group->Id()]) ) {
         foreach ( $children[$Group->Id()] as $child ) {
+          if ( isset($seen[$child->Id()]) ) continue;
           $options += $get_options($child);
         }
       }
@@ -160,32 +174,37 @@ class Group extends ZM_Object {
     return $group_options;
   } # end function get_dropdown_options
 
+  public static function get_group_ids($group_id) {
+    if ( !$group_id ) return array();
+    $selected = is_array($group_id) ? array_values($group_id) : array($group_id);
+    if ( !count($selected) ) return array();
+    $group_id = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `Id` IN ('.implode(',', array_map(function(){return '?';}, $selected)).')', 'Id', $selected);
+    if ( !$group_id ) return array();
+
+    $all_ids = array_values($group_id);
+    $seen = array_flip($all_ids);
+    $parent_ids = $all_ids;
+    while (count($parent_ids)) {
+      $child_ids = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `ParentId` IN ('.implode(',', array_map(function(){return '?';}, $parent_ids)).')', 'Id', $parent_ids);
+      $parent_ids = array();
+      foreach ($child_ids as $child_id) {
+        if (isset($seen[$child_id])) continue;
+        $seen[$child_id] = true;
+        $all_ids[] = $child_id;
+        $parent_ids[] = $child_id;
+      }
+    }
+    return $all_ids;
+  } # end public static function get_group_ids
+
   public static function get_group_sql($group_id) {
     $groupSql = '';
     if ( $group_id ) {
-      # The selection can outlive its group (the filter cookie after a delete).
-      $selected = is_array($group_id) ? array_values($group_id) : array($group_id);
-      $group_id = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `Id` IN ('.implode(',', array_map(function(){return '?';}, $selected)).')', 'Id', $selected);
-    }
-    if ( $group_id ) {
-      $group_ids = is_array($group_id) ? array_values($group_id) : array($group_id);
-
-      $all_ids = $group_ids;
-      $seen = array_flip($all_ids);
-      $parent_ids = $group_ids;
-      while (count($parent_ids)) {
-        $child_ids = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `ParentId` IN ('.implode(',', array_map(function(){return '?';}, $parent_ids)).')', 'Id', $parent_ids);
-        $parent_ids = array();
-        foreach ($child_ids as $child_id) {
-          if (isset($seen[$child_id])) continue;
-          $seen[$child_id] = true;
-          $all_ids[] = $child_id;
-          $parent_ids[] = $child_id;
-        }
+      $all_ids = self::get_group_ids($group_id);
+      if ( $all_ids ) {
+        $MonitorIds = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId` IN ('.implode(',', array_map(function(){return '?';}, $all_ids)).')', 'MonitorId', $all_ids);
+        $groupSql = " find_in_set( M.Id, '".implode(',', $MonitorIds)."' )";
       }
-
-      $MonitorIds = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId` IN ('.implode(',', array_map(function(){return '?';}, $all_ids)).')', 'MonitorId', $all_ids);
-      $groupSql = " find_in_set( M.Id, '".implode(',', $MonitorIds)."' )";
     }
     return $groupSql;
   } # end public static function get_group_sql( $group_id )
@@ -256,16 +275,17 @@ class Group extends ZM_Object {
         $this->{'Monitors'} = array();
       }
     }
-    if (count($this->Children())) {
-      foreach ($this->Children() as $g)
-        $this->{'Monitors'} += $g->Monitors();
-    }
     return $this->{'Monitors'};
   }
 
-  public function canView($u=null) {
+  public function canView($u=null, $seen=array()) {
     global $user;
     if (!$u) $u = $user;
+    $group_id = $this->Id();
+    if ($group_id !== null) {
+      if (isset($seen[$group_id])) return false;
+      $seen[$group_id] = true;
+    }
     if (!count($this->Monitors()) and !count($this->Children())) {
       return true;
     }
@@ -274,7 +294,7 @@ class Group extends ZM_Object {
       if ($monitor->canView($u)) return true;
     }
     foreach ($this->Children() as $child) {
-      if ($child->canView($u)) return true;
+      if ($child->canView($u, $seen)) return true;
     }
 
 		return false;

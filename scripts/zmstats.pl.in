@@ -37,6 +37,7 @@ sub TermHandler {
   Info('Received TERM, exiting');
   $zm_terminate = 1;
 }
+
 $SIG{TERM} = \&TermHandler;
 $SIG{INT} = \&TermHandler;
 
@@ -56,6 +57,27 @@ $dbh->do('SET SESSION TRANSACTION ISOLATION LEVEL READ UNCOMMITTED');
 
 my $server = new ZoneMinder::Server($Config{ZM_SERVER_ID});
 
+# ZM_STATS_UPDATE_INTERVAL of 0 (the integer option allows it) or a non-number
+# made sleep() return at once and the daemon ran its queries in a busy loop.
+sub statsInterval {
+  my $interval = $Config{ZM_STATS_UPDATE_INTERVAL};
+  return (defined($interval) and looks_like_number($interval) and $interval > 0) ? $interval : 60;
+}
+
+# ZM_COOKIE_LIFETIME of 0 (the integer option allows it) made the Sessions purge
+# delete every session. Like the web interface, use 3600 for anything under 60.
+sub cookie_lifetime {
+  use feature 'state';
+  state $warned = 0;
+  my $lifetime = $Config{ZM_COOKIE_LIFETIME};
+  return $lifetime if defined($lifetime) and looks_like_number($lifetime) and $lifetime >= 60;
+  if (!$warned) {
+    $warned = 1;
+    Warning('ZM_COOKIE_LIFETIME is '.(defined($lifetime) ? $lifetime : 'unset').', less than 60 seconds. Using 3600.');
+  }
+  return 3600;
+}
+
 while (!$zm_terminate) {
   while ( ! ( $dbh and $dbh->ping() ) ) {
     # Without this a TERM while the database is down is never acted on.
@@ -63,7 +85,7 @@ while (!$zm_terminate) {
     Info('Reconnecting to db');
     if ( !($dbh = zmDbConnect()) ) {
       #What we do here is not that important, so just skip this interval
-      sleep($Config{ZM_STATS_UPDATE_INTERVAL});
+      sleep(statsInterval());
     }
   }
   last if $zm_terminate;
@@ -284,15 +306,16 @@ while (!$zm_terminate) {
     } else {
       # Time of record
 
-      # 7 days is invalid.  We need to remove the s
-      if ( $Config{ZM_LOG_DATABASE_LIMIT} =~ /^(.*)s$/ ) {
-        $Config{ZM_LOG_DATABASE_LIMIT} = $1;
+      my $log_interval = logLimitInterval($Config{ZM_LOG_DATABASE_LIMIT});
+      if (!defined $log_interval) {
+        Warning("ZM_LOG_DATABASE_LIMIT '$Config{ZM_LOG_DATABASE_LIMIT}' is not a number of rows or '<n> <unit>', not pruning logs by time");
+      } else {
+        my $rows;
+        do {
+          $rows = zmDbDo('DELETE low_priority FROM `Logs` WHERE `Level` != ? AND `TimeKey` < unix_timestamp(now() - interval '.$log_interval.') LIMIT 100', $audit_level);
+          Debug("Deleted $rows log table entries by time") if $rows;
+        } while ($rows and ($rows == 100) and !$zm_terminate);
       }
-      my $rows;
-      do {
-        $rows = zmDbDo('DELETE low_priority FROM `Logs` WHERE `Level` != ? AND `TimeKey` < unix_timestamp(now() - interval '.$Config{ZM_LOG_DATABASE_LIMIT}.') LIMIT 100', $audit_level);
-        Debug("Deleted $rows log table entries by time") if $rows;
-      } while ($rows and ($rows == 100) and !$zm_terminate);
     }
   } # end if ZM_LOG_DATABASE_LIMIT
 
@@ -316,12 +339,16 @@ while (!$zm_terminate) {
       }
     } else {
       # Time of record
-      $audit_limit =~ s/s$//;
-      my $rows;
-      do {
-        $rows = zmDbDo('DELETE low_priority FROM `Logs` WHERE `Level` = ? AND `TimeKey` < unix_timestamp(now() - interval '.$audit_limit.') LIMIT 100', $audit_level);
-        Debug("Deleted $rows audit log entries by time") if $rows;
-      } while ($rows and ($rows == 100) and !$zm_terminate);
+      my $audit_interval = logLimitInterval($audit_limit);
+      if (!defined $audit_interval) {
+        Warning("ZM_LOG_AUDIT_DATABASE_LIMIT '$audit_limit' is not a number of rows or '<n> <unit>', not pruning audit logs by time");
+      } else {
+        my $rows;
+        do {
+          $rows = zmDbDo('DELETE low_priority FROM `Logs` WHERE `Level` = ? AND `TimeKey` < unix_timestamp(now() - interval '.$audit_interval.') LIMIT 100', $audit_level);
+          Debug("Deleted $rows audit log entries by time") if $rows;
+        } while ($rows and ($rows == 100) and !$zm_terminate);
+      }
     }
   } # end if ZM_LOG_AUDIT_DATABASE_LIMIT
 
@@ -329,12 +356,12 @@ while (!$zm_terminate) {
     my $rows;
     do {
       # Delete any sessions that are more than a week old. Limiting to 100 because mysql sucks
-      $rows = zmDbDo('DELETE FROM Sessions WHERE access < ? LIMIT 100', time - $Config{ZM_COOKIE_LIFETIME});
+      $rows = zmDbDo('DELETE FROM Sessions WHERE access < ? LIMIT 100', time - cookie_lifetime());
       Debug("Deleted $rows sessions") if $rows;
     } while ($rows and ($rows == 100) and !$zm_terminate);
   }
 
-  sleep($Config{ZM_STATS_UPDATE_INTERVAL});
+  sleep(statsInterval());
 } # end while (!$zm_terminate)
 
 Info('Stats Daemon exiting');

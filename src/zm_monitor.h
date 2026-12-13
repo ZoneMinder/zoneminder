@@ -58,7 +58,13 @@ inline void zm_curl_set_timeouts(CURL *curl) {
 
 class Group;
 class MonitorLinkExpression;
+
+// Opens the shared memory map file of a monitor. zmc (create) makes it with
+// mode 0660 regardless of its umask, then puts the umask back so the files it
+// creates later are not world-writable.
+int OpenMonitorMapFile(const char *path, bool create);
 class StreamSocket;
+class SecondaryStream;
 
 #define SIGNAL_CAUSE "Signal"
 #define MOTION_CAUSE "Motion"
@@ -456,7 +462,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 #if HAVE_LIBCURL
    private:
     Monitor *parent;
-    bool alarmed;
+    std::atomic<bool> alarmed;
     bool healthy;
     std::string last_topic;
     std::string last_value;
@@ -476,7 +482,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
     int API_Connect();
     void WaitForMessage();
     int start();
-    bool isAlarmed() const { return alarmed; };
+    bool isAlarmed() const { return alarmed.load(std::memory_order_acquire); };
     bool isHealthy() const { return healthy; };
     void setNotes(Event::StringSet &noteSet) { SetNoteSet(noteSet); };
 #else
@@ -658,6 +664,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   std::string onvif_password;
   std::string onvif_options;
   bool        onvif_event_listener;
+  bool        onvif_event_tags;  // tag events with the objects ONVIF alarms name
   bool        use_Amcrest_API;
 
   std::string     device;
@@ -790,6 +797,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int        last_alarm_count;
   int        pre_alarm_count_ = 0;     // Alarmed frames seen while in PREALARM
   int64_t    last_section_sec_ = -1;   // Timestamp (s) of the previous packet, for CLOSE_TIME
+  std::string alarm_cause_;  // Cause of the alarm in progress, for events reopened mid-alarm
   bool       last_signal;
   // Capture assumes signal on the first packet after connect() cleared it,
   // even when the decoder measures it, so Analyse doesn't see a signal loss
@@ -798,12 +806,14 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int        buffer_count;
   State      state;
   SystemTimePoint start_time;
-  SystemTimePoint last_fps_time;
+  // FPS and status intervals are measured on the steady clock: a wall clock
+  // step (NTP or manual) must not freeze or skew the rate calculation.
+  TimePoint last_fps_time;
   // How often each monitor writes its row of Monitor_Status, and the width of
   // the window the writes are staggered across (see Monitor::connect).
   static constexpr Seconds kStatusUpdateInterval = Seconds(10);
-  SystemTimePoint last_status_time;
-  SystemTimePoint last_analysis_fps_time;
+  TimePoint last_status_time;
+  TimePoint last_analysis_fps_time;
   SystemTimePoint auto_resume_time;
   unsigned int      last_motion_score;
 
@@ -836,6 +846,11 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int audio_stream_id; // will be filled in PrimeCapture
   // Always-on media output; survives camera reconnects, freed in destructor
   std::unique_ptr<StreamSocket> stream_socket;
+  // SecondPath relayed on a socket of its own (zmc only, and only when
+  // SecondPath is set). The relay is declared after its socket so it is
+  // destroyed first; the destructor also stops it explicitly.
+  std::unique_ptr<StreamSocket> secondary_stream_socket;
+  std::unique_ptr<SecondaryStream> secondary_stream;
   // Current capture health for the stream socket snapshot: 0 = healthy, else
   // the last fault event code, with its message. Guarded by stream_event_mutex
   // because health events come from the capture thread while state_changed
@@ -967,6 +982,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   void LoadCamera();
   const std::shared_ptr<Camera> getCamera() { return camera; }
+  static int SanitiseImageBufferCount(int count);
   bool connect();
   bool disconnect();
   inline bool isConnected() const { return mem_ptr != nullptr; }
@@ -1187,6 +1203,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // connect attempt to make startup faults observable. PrimeCapture() calls it
   // too, then adds stream parameters. Producer side only (zmc).
   void StartStreamSocket();
+  void StartSecondaryStream();
   // Emit a capture-fault lifecycle event on the stream socket and update the
   // cached health snapshot. code is one of the kEvent* health codes; a *_failed
   // code sets the snapshot's active fault, a *_restored/_resumed code clears it.
@@ -1197,6 +1214,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   AVCodecContext *GetVideoCodecContext() const { return mVideoCodecContext; };
 
   std::string GetSecondPath() const { return second_path; };
+  int GetStreamReplayBuffer() const { return stream_replay_buffer; }
   std::string GetStreamSocketPath() const { return shared_data ? shared_data->stream_socket_path : ""; };
   std::string GetRTSPStreamName() const { return rtsp_streamname; };
 
@@ -1301,6 +1319,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // True when the section_length boundary lies between two packet timestamps
   // (whole seconds). prev_sec < 0 means there is no previous packet. Pure.
   static bool TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t section_length_sec);
+  // Cause to record when opening an event. Pure.
+  static std::string EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state);
+  // The reference image must be re-seeded when signal returns whenever analysis is on, whatever the recording mode.
+  static bool ReacquireNeedsRefReset(int analysing) { return analysing != ANALYSING_NONE; }
   // Alarm frames counted while in PREALARM. Per monitor: one zmc process can
   // run several monitors, whose analysis threads must not share the count.
   int PreAlarmCount() const { return pre_alarm_count_; }
@@ -1414,6 +1436,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // A future improvement could eliminate mode-specific checks by relying solely
   // on this flag to track the decoder state.
   bool decoder_requires_next_packet = false;
+  // Packets in a row the decoder has rejected; only the first is a Warning.
+  unsigned int decode_send_failures = 0;
 };
 
 #define MOD_ADD( var, delta, limit ) (((var)+(limit)+(delta))%(limit))

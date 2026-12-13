@@ -40,6 +40,7 @@ our %EXPORT_TAGS = (
       acquireExclusiveLock
       lockHolderPid
       startedInteractively
+      logLimitInterval
       ) ]
     );
 push( @{$EXPORT_TAGS{all}}, @{$EXPORT_TAGS{$_}} ) foreach keys %EXPORT_TAGS;
@@ -73,6 +74,16 @@ use Fcntl qw(:flock O_WRONLY O_CREAT);
 # delay is for.
 sub startedInteractively {
   return -t STDIN ? 1 : 0;
+}
+
+# ZM_LOG_DATABASE_LIMIT and ZM_LOG_AUDIT_DATABASE_LIMIT go into an SQL interval,
+# so only "<n> <unit>" is accepted. Returns undef for anything else.
+sub logLimitInterval {
+  my $value = shift;
+  return undef if !defined $value;
+  $value =~ s/^\s+|\s+$//g;
+  return $1.' '.lc($2) if $value =~ /^(\d+)\s*(second|minute|hour|day|week|month|year)s?$/i;
+  return undef;
 }
 
 sub lockHolderPid {
@@ -270,6 +281,34 @@ sub runCommand {
   return $output;
 } # end sub runCommand
 
+# Expand a monitor format the way zmc's Monitor::Substitute does: %N is the
+# monitor name, %Q the trigger show text, %f hundredths of a second, and the
+# rest goes to strftime. Our own codes are replaced before strftime runs.
+sub substituteFormat {
+  my ($format, $name, $showtext, $time) = @_;
+  return '' if !defined $format;
+  $time = time() if !defined $time;
+  $name = '' if !defined $name;
+  $showtext = '' if !defined $showtext;
+  # A percent in the inserted text must reach strftime as a literal percent.
+  # zmc takes the lead character of its own codes from ZM_TIMESTAMP_CODE_CHAR; this
+  # assumes the default, %.
+  $name =~ s/%/%%/g;
+  $showtext =~ s/%/%%/g;
+  my $hundredths = sprintf('%02d', int(($time - int($time)) * 100));
+  $format =~ s/%(.)|%$/
+    !defined $1 ? '%%' :
+    $1 eq '%' ? '%%' :
+    $1 eq 'N' ? $name :
+    $1 eq 'Q' ? $showtext :
+    $1 eq 'f' ? $hundredths :
+    '%'.$1
+  /gex;
+  # The C library strftime, as zmc uses, which keeps conversions it does not know
+  require POSIX;
+  return POSIX::strftime($format, localtime($time));
+} # end sub substituteFormat
+
 sub createEventPath {
   my $event = shift;
   my $eventPath = $event->Path();
@@ -410,8 +449,11 @@ sub createEvent {
   Info( "Created event ".$event->{Id} );
 
   if ( $event->{EndDateTime} ) {
-    $event->{Name} = $event->{monitor}->{EventPrefix}.$event->{Id}
-    if ( $event->{Name} eq 'New Event' );
+    # Events.Name is 64 characters, so the expanded prefix gives way to the Id
+    $event->{Name} = substr(substituteFormat(
+        $event->{monitor}->{EventPrefix}, $event->{monitor}->{Name},
+        undef, $event->{StartDateTime}), 0, 64 - length($event->{Id})).$event->{Id}
+      if ( $event->{Name} eq 'New Event' );
     my $sql = "update Events set Name = ? where Id = ?";
     my $sth = $dbh->prepare_cached( $sql )
       or Fatal( "Can't prepare sql '$sql': ".$dbh->errstr() );
@@ -491,8 +533,10 @@ sub updateEvent {
 
   my $dbh = zmDbConnect();
 
-  $event->{Name} = $event->{monitor}->{EventPrefix}.$event->{Id}
-  if ( $event->{Name} eq 'New Event' );
+  $event->{Name} = substr(substituteFormat(
+      $event->{monitor}->{EventPrefix}, $event->{monitor}->{Name},
+      undef, $event->{StartDateTime}), 0, 64 - length($event->{Id})).$event->{Id}
+    if ( $event->{Name} eq 'New Event' );
 
   my %formats = (
       StartDateTime => 'from_unixtime(?)',
@@ -542,9 +586,11 @@ our $hasJSONAny = 0;
 
 sub _testJSON {
   return if $testedJSON;
+  # import() returns nothing, so count the load not dying
   my $result = eval {
     require JSON::MaybeXS;
     JSON::MaybeXS->import();
+    1;
   };
   $testedJSON = 1;
   $hasJSONAny = 1 if $result;
@@ -565,8 +611,9 @@ sub jsonEncode {
 
   _testJSON();
   if ($hasJSONAny) {
+    # ascii keeps the text valid whether it is sent as bytes or stored as characters
     my $string = eval {
-      JSON::MaybeXS->encode_json($value);
+      JSON::MaybeXS->new(allow_nonref => 1, ascii => 1)->encode($value);
     };
     Error('Unable to encode object to JSON: '.$@) unless $string;
     return $string;
@@ -602,49 +649,14 @@ sub jsonDecode {
   my $value = shift;
 
   _testJSON();
-  if ( $hasJSONAny ) {
-    my $object = eval { JSON::MaybeXS->decode_json($value) };
-    Fatal("Unable to decode JSON string '$value': $@") unless $object;
-    return $object;
-  }
-
-  my $comment = 0;
-  my $unescape = 0;
-  my $out = '';
-  my @chars = split(//, $value);
-  for ( my $i = 0; $i < @chars; $i++ ) {
-    if ( !$comment ) {
-      if ( $chars[$i] eq ':' ) {
-        $out .= '=>';
-      } else {
-        $out .= $chars[$i];         
-      }
-    } elsif ( !$unescape ) {
-      if ( $chars[$i] eq '\\' ) {
-        $unescape = 1;
-      } else {
-        $out .= $chars[$i];
-      }
-    } else {
-      if ( $chars[$i] ne '/' ) {
-        $out .= '\\';
-      }
-      $out .= $chars[$i];
-      $unescape = 0;
-    }
-    if ( $chars[$i] eq '"' ) {
-      $comment = !$comment;
-    }
-  }
-  $out =~ s/=>true/=>1/g;
-  $out =~ s/=>false/=>0/g;
-  $out =~ s/=>null/=>undef/g;
-  $out =~ s/`/'/g;
-  $out =~ s/qx/qq/g;
-  ( $out ) = $out =~ m/^(\{.+\})$/; # Detaint and check it's a valid object syntax
-  my $result = eval $out;
-  Fatal($@) if $@;
-  return $result;
+  # Without JSON::MaybeXS use JSON::PP, in core Perl since 5.14. The old fallback
+  # rewrote the text into Perl and ran it through eval, and Perl's own string
+  # escapes (\c\ eats the backslash that guards an @) let JSON text run code.
+  my $object = $hasJSONAny
+    ? eval { JSON::MaybeXS->new(allow_nonref => 1)->decode($value) }
+    : eval { require JSON::PP; JSON::PP->new->allow_nonref(1)->decode($value) };
+  Fatal("Unable to decode JSON string '$value': $@") unless $object;
+  return $object;
 }
 
 sub jsonLoad {
@@ -765,7 +777,7 @@ sub systemStatus {
 # list is in force: a program being on the list says nothing about what else
 # runs alongside it if the command can chain. Redirection is deliberately not
 # here; it starts no program.
-our @COMMAND_CHAINING = (';', '|', '&', '`', '$(');
+our @COMMAND_CHAINING = (';', '|', '&', '`', '$(', '<(', '>(');
 
 # The program a command invokes: its first word, with any surrounding quotes
 # removed. undef when there is not one. Only the program is matched, so
@@ -806,6 +818,8 @@ sub commandIsAllowed {
   foreach my $chain (@COMMAND_CHAINING) {
     return 0 if index($command, $chain) >= 0;
   }
+  # A newline separates commands in a shell just as a semicolon does.
+  return 0 if $command =~ /[\r\n]/;
 
   my $program = commandProgram($command);
   return 0 if !defined $program;

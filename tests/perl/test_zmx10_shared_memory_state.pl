@@ -50,7 +50,21 @@ sub Fatal { rec('FATAL', @_); exit(1); }
 BEGIN { $INC{'ZoneMinder/Base.pm'} = $INC{'ZoneMinder/Config.pm'} = $INC{'ZoneMinder/Logger.pm'} = 1; }
 package ZoneMinder;
 use strict;
+use Fcntl qw(O_WRONLY O_CREAT :flock);
 require ZoneMinder::Memory;
+sub acquireExclusiveLock {
+  my ($path) = @_;
+  my $fh;
+  if (!sysopen($fh, $path, O_WRONLY|O_CREAT, 0666)) {
+    return (undef, 'error', undef);
+  }
+  chmod(0666, $path);
+  if (!flock($fh, LOCK_EX|LOCK_NB)) {
+    close($fh);
+    return (undef, 'held', undef);
+  }
+  return ($fh, 'ok', $$);
+}
 sub import {
   no strict 'refs';
   my $caller = caller();
@@ -58,6 +72,7 @@ sub import {
   *{$caller.'::'.$_} = \&{'ZoneMinder::Logger::'.$_} for qw(Debug Info Warning Error Fatal);
   *{$caller.'::'.$_} = sub {} for qw(logInit logReinit logSetSignal);
   *{$caller.'::zmDbConnect'} = sub { bless({}, 'StubDbh') };
+  *{$caller.'::acquireExclusiveLock'} = \&acquireExclusiveLock;
   *{$caller.'::'.$_} = \&{'ZoneMinder::Memory::'.$_} for @{$ZoneMinder::Memory::EXPORT_TAGS{all}};
 }
 package StubDbh;

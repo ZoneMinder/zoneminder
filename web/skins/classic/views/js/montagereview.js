@@ -140,12 +140,29 @@ function findEventByTime(arr, time, debug=false) {
   return false;
 } // end function findEventByTime
 
+// Number of entries in events. outputUpdate() tests for an empty map on every
+// playback tick, and Object.keys(events) copies every event id to do it.
+let eventCount = 0;
+
+// getFrame() searches FramesById for every monitor on every playback tick, and
+// Object.keys() copies every FrameId of the event each time, so keep the list
+// until loadFrames() adds a frame.
+const frameKeysCache = new WeakMap();
+function frameKeys(arr) {
+  let keys = frameKeysCache.get(arr);
+  if (!keys) {
+    keys = Object.keys(arr);
+    frameKeysCache.set(arr, keys);
+  }
+  return keys;
+}
+
 function findFrameByTime(arr, time, debug=false) {
   if (!arr) {
     console.warn("No array in findFrameByTime");
     return false;
   }
-  const keys = Object.keys(arr);
+  const keys = frameKeys(arr);
   let start = 0;
   let end = keys.length-1;
 
@@ -697,7 +714,7 @@ function drawGraph() {
   }
 
   /* Maybe this should be done in loadEvents and be per monitor
-  if (events && ( Object.keys(events).length == 0 ) ) {
+  if (events && (eventCount == 0)) {
     ctx.font = "40px Georgia";
     ctx.globalAlpha = 1;
     ctx.fillStyle = "white";
@@ -794,7 +811,7 @@ function redrawScreen() {
 } // end function redrawScreen
 
 function outputUpdate(time) {
-  if (eventStreamsActive && currentSpeed >= 1 && Object.keys(events).length !== 0) {
+  if (eventStreamsActive && currentSpeed >= 1 && eventCount !== 0) {
     // EventStream path — persistent MJPEG streaming for speeds >= 1x.
     // zms handles frame delivery and timing at the correct rate.
     for (let i = 0; i < numMonitors; i++) {
@@ -836,7 +853,7 @@ function outputUpdate(time) {
         writeText(monId, 'No Event');
       }
     }
-  } else if (liveMode == 1 || Object.keys(events).length !== 0) {
+  } else if (liveMode == 1 || eventCount !== 0) {
     // Per-frame loading path — used for speeds < 1x, speed 0, live
     // mode, or when EventStreams are not active.  Each frame is an
     // independent mode=single HTTP request to zms.  This works well
@@ -1039,6 +1056,35 @@ function setSpeed(speed_index) {
   timerFire();
 }
 
+function carryDisplayStateInForm(form) {
+  function setHidden(name, value) {
+    if (!form.elements[name]) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      form.appendChild(input);
+    }
+    form.elements[name].value = value;
+  }
+
+  // Fit, scale, zoom, the playhead and the display interval are changed in
+  // script only, so a form submit has to carry them or the reload starts from
+  // the values the page was rendered with.
+  form.elements['fit'].value = (fitMode == 1) ? '1' : '0';
+  setHidden('scale', currentScale);
+  setHidden('displayinterval', currentDisplayInterval);
+  if (currentTimeSecs > minTimeSecs && currentTimeSecs < maxTimeSecs) {
+    setHidden('current', secs2dbstr(currentTimeSecs));
+  }
+  for (let i = 0; i < numMonitors; i++) {
+    const monId = monitorPtr[i];
+    const zoom = monitorZoomScale[monId];
+    if (zoom < 0.99 || zoom > 1.01) {
+      setHidden('z' + monId, zoom.toFixed(2));
+    }
+  }
+}
+
 function setLive(value) {
   // Stop all EventStreams before switching modes
   if (eventStreamsActive) {
@@ -1056,15 +1102,7 @@ function setLive(value) {
   liveMode = value;
   var form = document.getElementById('montagereview_form');
   form.elements['live'].value = value;
-  // Fit and scale are changed in script only, so carry the current values over
-  form.elements['fit'].value = (fitMode == 1) ? '1' : '0';
-  if (!form.elements['scale']) {
-    const scaleInput = document.createElement('input');
-    scaleInput.type = 'hidden';
-    scaleInput.name = 'scale';
-    form.appendChild(scaleInput);
-  }
-  form.elements['scale'].value = currentScale;
+  carryDisplayStateInForm(form);
   form.submit();
   return false;
 }
@@ -1083,7 +1121,12 @@ function clicknav(minSecs, maxSecs, live) {// we use the current time if we can
   var currentStr = "";
   if ( minSecs > 0 ) {
     if ( maxSecs > now ) {
+      // Slide the whole window back instead of shrinking it, as the timeline
+      // does. Shift the playhead with it so it stays at the same position.
+      var shift = maxSecs - now;
       maxSecs = parseInt(now);
+      minSecs -= shift;
+      currentTimeSecs -= shift;
     }
     maxStr = "&maxTime=" + secs2inputstr(maxSecs);
     minStr = "&minTime=" + secs2inputstr(minSecs);
@@ -1183,6 +1226,35 @@ function click_download() {
       })
       .fail(logAjaxFail);
 } // end function click_download
+
+// Build the filter[Query][terms][n][...] query parameters for a list of terms.
+function filterTermsQueryString(terms) {
+  let query = '';
+  terms.forEach(function(term, index) {
+    const prefix = 'filter[Query][terms][' + index + ']';
+    if (term.cnj) query += '&' + encodeURIComponent(prefix + '[cnj]') + '=' + encodeURIComponent(term.cnj);
+    if (term.obr) query += '&' + encodeURIComponent(prefix + '[obr]') + '=' + encodeURIComponent(term.obr);
+    query += '&' + encodeURIComponent(prefix + '[attr]') + '=' + encodeURIComponent(term.attr);
+    query += '&' + encodeURIComponent(prefix + '[op]') + '=' + encodeURIComponent(term.op);
+    query += '&' + encodeURIComponent(prefix + '[val]') + '=' + encodeURIComponent(term.val);
+    if (term.cbr) query += '&' + encodeURIComponent(prefix + '[cbr]') + '=' + encodeURIComponent(term.cbr);
+  });
+  return query;
+}
+
+// List the events in the window being reviewed, on the monitors shown.
+// DateTime is what this view's filter and Download use: it means the event was
+// running then, so an event already recording when the window opens is kept.
+function click_events() {
+  const terms = [
+    {attr: 'DateTime', op: '>=', val: secs2dbstr(minTimeSecs)},
+    {cnj: 'and', attr: 'DateTime', op: '<=', val: secs2dbstr(maxTimeSecs)},
+  ];
+  const ids = [];
+  for (let i = 0; i < numMonitors; i++) ids.push(monitorPtr[i]);
+  if (ids.length) terms.push({cnj: 'and', attr: 'MonitorId', op: 'IN', val: ids.join(',')});
+  window.location = '?view=events' + filterTermsQueryString(terms);
+}
 
 function click_all_events() {
   clicknav(0, 0, 0);
@@ -1287,7 +1359,8 @@ function changeFilters(e) {
     minTimeSecs = minStartDateTime.valueOf()/1000;
     maxTime = maxStartDateTime.toFormat('yyyy-MM-dd HH:mm:ss');
     maxTimeSecs = maxStartDateTime.valueOf()/1000;
-    rangeTimeSecs = maxTimeSecs - minTimeSecs;
+    // inclusive, as montagereview.js.php emits it; never 0 when min equals max
+    rangeTimeSecs = maxTimeSecs - minTimeSecs + 1;
     // On any change, jump to beginning ? No...
     if (currentTimeSecs < minTimeSecs) {
       // console.log("currentTimeSecs < minTimeSecs setting to ", minTimeSecs, minTime);
@@ -1303,6 +1376,7 @@ function changeFilters(e) {
   for (var key in events) {
     delete events[key];
   }
+  eventCount = 0;
   for (var key in events_for_monitor) {
     events_for_monitor[key] = [];
   }
@@ -1365,9 +1439,13 @@ function loadEventData(e) {
             // Normalize date/time values to YYYY-MM-DD HH:mm:ss for the API URL.
             // Locale formats using / as separator break the URL path.
             if (/Date|Time/.test(apiAttr)) {
-              const m = moment(val);
-              if (m.isValid()) {
-                urlVal = m.format('YYYY-MM-DD HH:mm:ss');
+              // Anything that isn't ISO or SQL (a locale format) is read the way the browser reads it, as
+              // moment did.
+              let dt = DateTime.fromISO(val);
+              if (!dt.isValid) dt = DateTime.fromSQL(val);
+              if (!dt.isValid) dt = DateTime.fromJSDate(new Date(val));
+              if (dt.isValid) {
+                urlVal = dt.toFormat('yyyy-MM-dd HH:mm:ss');
               }
             }
             url += '/'+apiAttr+' '+op.value+':'+encodeURIComponent(urlVal);
@@ -1416,6 +1494,7 @@ function loadEventData(e) {
         // Clearing it restores the open-ended handling the rest of this file
         // already implements for a missing EndTimeSecs.
         if (!ev.EndDateTime) ev.EndTimeSecs = null;
+        if (!(ev.Id in events)) eventCount++;
         event_list[ev.Id] = events[ev.Id] = ev;
 
         if ((!(ev.MonitorId in events_for_monitor)) || !events_for_monitor[ev.MonitorId]) {
@@ -1679,7 +1758,7 @@ function initDatepickerMontageReviewPage() {
 
 function wait_for_events() {
   // Live mode shows the cameras, not events, so it must not wait for any
-  if (liveMode != 1 && Object.keys(events).length === 0) {
+  if (liveMode != 1 && eventCount === 0) {
     if (!wait_for_events_interval) {
       wait_for_events_interval = setInterval(wait_for_events, 1000);
     }
@@ -1775,6 +1854,7 @@ function loadFrames(zm_events) {
 
     let query = '';
     let batch = [];
+    let outstanding = 0; // the caller redraws once, so resolve when every batch is in
     while (ids.length) {
       const id = ids.shift();
       query += '/EventId:'+id;
@@ -1785,6 +1865,7 @@ function loadFrames(zm_events) {
         // and the ajax callbacks run later.
         const batch_ids = batch;
         batch = [];
+        outstanding++;
         $j.ajax(zmAuth.appendTo(url+query+'.json'), {
           timeout: 0,
           success: function(data) {
@@ -1817,6 +1898,7 @@ function loadFrames(zm_events) {
 
                 //if (!zm_event.FramesById) zm_event.FramesById = [];
                 zm_event.FramesById[frame.FrameId] = frame;
+                frameKeysCache.delete(zm_event.FramesById);
                 // maxScore is emitted as 0 by the page, so track it as frames arrive
                 const frameScore = parseInt(frame.Score);
                 if (frameScore > maxScore) maxScore = frameScore;
@@ -1831,7 +1913,7 @@ function loadFrames(zm_events) {
             } else {
               // console.log("No frames in data", data);
             } // end if there are frames
-            resolve();
+            if (--outstanding == 0) resolve();
           },
           error: function(jqXHR) {
             logAjaxFail(jqXHR);

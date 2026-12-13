@@ -52,6 +52,13 @@ sub zmDbConnect { return $dbh; }
 $dbh = bless {}, 'FakeDbh';
 
 my ($subs) = $source =~ /(sub selectQuery.*?)\n1;\n__END__/s;
+# The host parser the script imports from ZoneMinder::Database
+{
+  open(my $db_pm, '<', "$FindBin::Bin/../../scripts/ZoneMinder/lib/ZoneMinder/Database.pm") or die $!;
+  local $/;
+  my ($parser) = <$db_pm> =~ /(sub zmDbHostAndPort \{.*?\n\})/s;
+  eval $parser.';1' or die "eval failed: $@";
+}
 eval $subs.';1' or die "eval failed: $@";
 
 my $dir = tempdir(CLEANUP => 1);
@@ -85,6 +92,23 @@ for my $case (['localhost:/run/mysqld/mysqld.sock', 'zm'], ['dbhost:3307', 'zm']
   } else {
     check('host:port still uses -P', ($buf =~ /-P3307/ ? 'P' : $buf), 'P');
   }
+}
+
+# 2b. IPv6 hosts stay in one piece and reach mysqldump without brackets
+for my $case (
+  ['[2001:db8::5]:3307', '-h2001:db8::5 -P3307'],
+  ['2001:db8::5', '-h2001:db8::5'],
+) {
+  $Config{ZM_DB_HOST} = $case->[0];
+  @ARGV = ();
+  open(my $out, '>', \my $buf);
+  my $old = select($out);
+  exportsql();
+  select($old);
+  check($case->[0].' is passed to mysqldump in one piece',
+    index($buf, $case->[1]) >= 0 ? 'ok' : $buf, 'ok');
+  check($case->[0].' is not split at a colon',
+    $buf =~ /-h\[|-Pdb8|-h2001 / ? 'split' : 'whole', 'whole');
 }
 
 # 3. topreset argument must be all digits

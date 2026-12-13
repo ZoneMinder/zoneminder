@@ -31,6 +31,17 @@ if ( !canEdit('Events') ) {
 
 if ( $action == 'eventdetail' ) {
   global $error_message;
+  // A list in one of the text fields would be written to every selected event as "Array".
+  $newEvent = isset($_REQUEST['newEvent']) ? $_REQUEST['newEvent'] : array();
+  $isText = is_array($newEvent);
+  foreach (array('Name', 'Cause', 'Notes') as $field) {
+    if (isset($newEvent[$field]) and !is_scalar($newEvent[$field])) $isText = false;
+  }
+  if (!$isText) {
+    ZM\Warning('Refusing event detail: the name, cause and notes must be text');
+    $error_message .= 'The event name, cause and notes must be text.<br/>';
+    return;
+  }
   $multiple = count((array)$_REQUEST['markEids']) > 1;
   $failed = array();
   $dbConn->beginTransaction();

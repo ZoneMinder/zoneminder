@@ -81,7 +81,10 @@ struct FakeV4L2 {
   std::vector<std::pair<unsigned, int>> ctrl_sets;
   int queued = 0;
   int fail_input = -1;
+  bool fail_enum_std = false;
+  int last_fd = -1;  // the descriptor the driver was last asked about
   unsigned fmt_width = 64;
+  unsigned bytesused = 128 * 48;
 };
 FakeV4L2 g_fake;
 
@@ -99,6 +102,7 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     errno = ENOTTY;
     return -1;
   }
+  g_fake.last_fd = fd;
 
   switch (static_cast<uint32_t>(request)) {
   case VIDIOC_QUERYCAP: {
@@ -125,6 +129,10 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     g_fake.set_inputs.push_back(*static_cast<int *>(arg));
     return 0;
   case VIDIOC_ENUMSTD:
+    if (g_fake.fail_enum_std) {
+      errno = EIO;
+      return -1;
+    }
     errno = ENOTTY;
     return -1;
   case VIDIOC_ENUM_FMT: {
@@ -165,7 +173,7 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     g_fake.queued--;
     auto *b = static_cast<v4l2_buffer *>(arg);
     b->index = 0;
-    b->bytesused = 128 * 48;
+    b->bytesused = g_fake.bytesused;
     return 0;
   }
   case VIDIOC_STREAMON:
@@ -274,6 +282,82 @@ TEST_CASE("LocalCamera: Capture requeues the buffer when it fails after dequeue"
   LocalCamera::channel_count = 0;
 }
 
+TEST_CASE("LocalCamera: a JPEG frame that does not decode is dropped", "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+  auto camera = std::make_unique<LocalCamera>(
+                  &monitor, "/dev/zero", 0, V4L2_STD_UNKNOWN, false, 1, "v4l2",
+                  64, 48, ZM_COLOUR_RGB24, V4L2_PIX_FMT_MJPEG, -1, -1, -1, -1, true, false);
+  REQUIRE(camera->conversion_type == 3);
+  REQUIRE(camera->Initialise() == 0);
+  REQUIRE(camera->PrimeCapture() == 1);
+  const int queued_after_prime = g_fake.queued;
+
+  // The fake driver's buffer is all zero bytes, which is not a JPEG.
+  auto bad = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(bad) == 0);
+  REQUIRE(g_fake.queued == queued_after_prime);
+
+  // The next frame is a good JPEG, so the camera is still usable.
+  Image source(64, 48, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  source.Fill(0x00406080);
+  std::vector<JOCTET> jpeg(1 << 16);
+  size_t jpeg_size = 0;
+  REQUIRE(source.EncodeJpeg(jpeg.data(), &jpeg_size, 75));
+  REQUIRE(jpeg_size > 0);
+  REQUIRE(jpeg_size <= 128 * 48);
+  memcpy(LocalCamera::v4l2_data.buffers[0].start, jpeg.data(), jpeg_size);
+  g_fake.bytesused = jpeg_size;
+
+  auto good = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(good) == 1);
+  REQUIRE(good->image->Width() == 64);
+  REQUIRE(good->image->Height() == 48);
+
+  camera->Close();
+  camera.reset();
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}
+
+TEST_CASE("LocalCamera: a second camera on the same channel converts the shared capture", "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+  auto camera = MakeLocalCamera(&monitor, 0);
+  auto shared = MakeLocalCamera(&monitor, 0);
+  REQUIRE(camera->channel_prime);
+  REQUIRE_FALSE(shared->channel_prime);
+  REQUIRE(camera->conversion_type == 1);
+  REQUIRE(camera->Initialise() == 0);
+  REQUIRE(camera->PrimeCapture() == 1);
+
+  auto packet = std::make_shared<ZMPacket>();
+  auto shared_packet = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(packet) == 1);
+  REQUIRE(shared->Capture(shared_packet) == 1);
+  REQUIRE(shared_packet->image != nullptr);
+
+  camera->Close();
+  shared.reset();
+  camera.reset();
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}
+
+TEST_CASE("LocalCamera: a destroyed camera is not kept as last_camera", "[local_camera]") {
+  // The next camera's constructor reads last_camera, so it must not dangle.
+  FakeGuard fake;
+  TestMonitor monitor;
+  auto camera = MakeLocalCamera(&monitor, 1);
+  REQUIRE(LocalCamera::last_camera == camera.get());
+  camera.reset();
+  REQUIRE(LocalCamera::last_camera == nullptr);
+}
+
 TEST_CASE("LocalCamera: control values below -1 are applied", "[local_camera]") {
   FakeGuard fake;
   TestMonitor monitor;
@@ -323,6 +407,22 @@ TEST_CASE("LocalCamera::GetCurrentSettings lists formats separated by slash", "[
   REQUIRE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, false));
   std::string text(out);
   REQUIRE(text.find("F:0x56595559/0x47504a4d|") != std::string::npos);
+}
+
+TEST_CASE("LocalCamera::GetCurrentSettings closes the device when a query fails", "[local_camera]") {
+  FakeGuard fake;
+  g_fake.fail_enum_std = true;
+  static char out[0x10000];
+
+  REQUIRE_FALSE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, true));
+
+  // The device was opened and is closed again, and the static does not keep its number
+  const int fd = g_fake.last_fd;
+  REQUIRE(fd >= 0);
+  errno = 0;
+  REQUIRE(fcntl(fd, F_GETFD) == -1);
+  REQUIRE(errno == EBADF);
+  REQUIRE(LocalCamera::vid_fd == -1);
 }
 
 TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts", "[local_camera]") {

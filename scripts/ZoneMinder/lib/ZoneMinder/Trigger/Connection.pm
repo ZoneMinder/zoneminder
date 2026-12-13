@@ -45,6 +45,9 @@ use Time::HiRes;
 
 our $AUTOLOAD;
 
+# Longest unfinished message kept while waiting for its newline
+use constant MAX_PARTIAL => 4096;
+
 sub new
 {
     my $class = shift;
@@ -85,6 +88,7 @@ sub accept
 {
     my $self = shift;
     my $new_channel = $self->{channel}->accept();
+    return( undef ) if !$new_channel;
     return( $self->_spawn( $new_channel ) );
 }
 
@@ -152,6 +156,11 @@ sub getMessages
         # Message not finished yet, keep it for the next read
         $self->{partial} = pop( @messages );
         $self->{partial_time} = Time::HiRes::time();
+        if ( length($self->{partial}) > MAX_PARTIAL )
+        {
+            Warning( "Dropping ".length($self->{partial})." bytes without a newline from connection ".$self->{name} );
+            delete( $self->{partial} );
+        }
     }
     return( \@messages );
 }

@@ -27,6 +27,7 @@
 #include <libavutil/pixdesc.h>
 
 #include <algorithm>
+#include <cstring>
 #include <fcntl.h>
 #include <mutex>
 #include <sys/stat.h>
@@ -1189,6 +1190,32 @@ void Image::Assign(const Image &image) {
   }
 }
 
+// Brings a box's corners inside the image. A box wholly outside it gives lo > hi, so the
+// fill loops do not run.
+static void LimitsInImage(const Box *limits, unsigned int width, unsigned int height,
+                          unsigned int &lo_x, unsigned int &lo_y, unsigned int &hi_x, unsigned int &hi_y) {
+  if (!limits) {
+    lo_x = 0;
+    lo_y = 0;
+    hi_x = width - 1;
+    hi_y = height - 1;
+    return;
+  }
+  const int max_x = static_cast<int>(width) - 1;
+  const int max_y = static_cast<int>(height) - 1;
+  if (limits->Hi().x_ < 0 || limits->Hi().y_ < 0 || limits->Lo().x_ > max_x || limits->Lo().y_ > max_y) {
+    lo_x = 1;
+    lo_y = 1;
+    hi_x = 0;
+    hi_y = 0;
+    return;
+  }
+  lo_x = std::max(0, limits->Lo().x_);
+  lo_y = std::max(0, limits->Lo().y_);
+  hi_x = std::min(limits->Hi().x_, max_x);
+  hi_y = std::min(limits->Hi().y_, max_y);
+}
+
 Image *Image::BuildHighlight(
   Rgb colour,
   unsigned int p_colours,
@@ -1212,10 +1239,8 @@ Image *Image::BuildHighlight(
   /* Set image to all black */
   high_image->Clear();
 
-  unsigned int lo_x = limits ? limits->Lo().x_ : 0;
-  unsigned int lo_y = limits ? limits->Lo().y_ : 0;
-  unsigned int hi_x = limits ? limits->Hi().x_ : width - 1;
-  unsigned int hi_y = limits ? limits->Hi().y_ : height - 1;
+  unsigned int lo_x, lo_y, hi_x, hi_y;
+  LimitsInImage(limits, width, height, lo_x, lo_y, hi_x, hi_y);
 
   // Source (this) is GRAY8 with src_linesize per row. The destination Image
   // has its own (possibly different) row stride; use that for high_buff
@@ -2826,22 +2851,36 @@ void Image::MaskPrivacy( const unsigned char *p_bitmask, const Rgb pixel_colour 
   const uint8_t pixel_bw_col = pixel_colour & 0xff;
   const Rgb pixel_rgb_col = rgb_convert(pixel_colour,subpixelorder);
 
-  unsigned int i = 0;
+  // Skip trailing blocks whose mask bytes are all zero.
+  auto mask_end = [](const uint8_t *top, const uint8_t *bottom, unsigned int end) {
+    const uint64_t zero = 0;
+    while (end >= sizeof(zero)
+           && std::memcmp(top + end - sizeof(zero), &zero, sizeof(zero)) == 0
+           && (!bottom || std::memcmp(bottom + end - sizeof(zero), &zero, sizeof(zero)) == 0)) {
+      end -= sizeof(zero);
+    }
+    return end;
+  };
+
+  const unsigned int pixel_stride = colours;
+  size_t i = 0;
 
   for ( unsigned int y = 0; y < height; y++ ) {
+    const unsigned int mask_width = mask_end(p_bitmask + i, nullptr, width);
+    const size_t mask_limit = i + mask_width;
     // Re-base the row pointer each iteration: with FFALIGN'd linesize there
     // may be per-row padding between width*colours and linesize, and a
     // monotonically-incremented ptr would walk into that padding (and
     // misaddress subsequent rows).
     unsigned char *ptr = buffer + y * linesize;
     if ( zm_bytes_per_pixel(imagePixFormat) == 1 ) {
-      for ( unsigned int x = 0; x < width; x++, ptr++ ) {
+      for (; i < mask_limit; ptr++ ) {
         if ( p_bitmask[i] )
           *ptr = pixel_bw_col;
         i++;
       }
     } else if ( zm_is_rgb24(imagePixFormat) ) {
-      for ( unsigned int x = 0; x < width; x++, ptr += colours ) {
+      for (; i < mask_limit; ptr += pixel_stride ) {
         if ( p_bitmask[i] ) {
           RED_PTR_RGBA(ptr) = pixel_r_col;
           GREEN_PTR_RGBA(ptr) = pixel_g_col;
@@ -2850,7 +2889,7 @@ void Image::MaskPrivacy( const unsigned char *p_bitmask, const Rgb pixel_colour 
         i++;
       }
     } else if ( zm_is_rgb32(imagePixFormat) ) {
-      for ( unsigned int x = 0; x < width; x++, ptr += colours ) {
+      for (; i < mask_limit; ptr += pixel_stride ) {
         Rgb *temp_ptr = (Rgb*)ptr;
         if ( p_bitmask[i] )
           *temp_ptr = pixel_rgb_col;
@@ -2860,6 +2899,7 @@ void Image::MaskPrivacy( const unsigned char *p_bitmask, const Rgb pixel_colour 
       Panic("MaskPrivacy called with unexpected colours: %d", colours);
       return;
     }
+    i += width - mask_width;
   } // end foreach y
 
   // Planar YUV formats: the loop above masked only the Y plane, leaving the
@@ -2887,23 +2927,23 @@ void Image::MaskPrivacy( const unsigned char *p_bitmask, const Rgb pixel_colour 
     // along the right/bottom edge with original colour bleeding through
     // the privacy mask.
     const unsigned int c_height = planar_420 ? (height + 1) / 2 : height;
-    const unsigned int c_width = (width + 1) / 2;
     const int u_stride = plane_linesizes[1];
     const int v_stride = plane_linesizes[2];
     uint8_t *u_plane = plane_ptrs[1];
     uint8_t *v_plane = plane_ptrs[2];
 
     for (unsigned int cy = 0; cy < c_height; cy++) {
+      const uint8_t *top = p_bitmask + (planar_420 ? cy * 2 : cy) * width;
+      const uint8_t *bottom = planar_420 && cy * 2 + 1 < height ? top + width : nullptr;
+      const unsigned int c_width = (mask_end(top, bottom, width) + 1) / 2;
       for (unsigned int cx = 0; cx < c_width; cx++) {
         const unsigned int y_x0 = cx * 2;
         const unsigned int y_x1 = y_x0 + 1;
-        const unsigned int y_top = planar_420 ? cy * 2 : cy;
-        const unsigned int y_bot = planar_420 ? y_top + 1 : y_top;
-        bool mask_hit = p_bitmask[y_top * width + y_x0]
-                     || (y_x1 < width && p_bitmask[y_top * width + y_x1]);
-        if (planar_420 && !mask_hit && y_bot < height) {
-          mask_hit = p_bitmask[y_bot * width + y_x0]
-                  || (y_x1 < width && p_bitmask[y_bot * width + y_x1]);
+        bool mask_hit = top[y_x0]
+                     || (y_x1 < width && top[y_x1]);
+        if (!mask_hit && bottom) {
+          mask_hit = bottom[y_x0]
+                  || (y_x1 < width && bottom[y_x1]);
         }
         if (mask_hit) {
           u_plane[cy * u_stride + cx] = 128;
@@ -3261,10 +3301,8 @@ void Image::Fill( Rgb colour, const Box *limits ) {
   /* Convert the colour's RGBA subpixel order into the image's subpixel order */
   colour = rgb_convert(colour,subpixelorder);
 
-  unsigned int lo_x = limits ? limits->Lo().x_ : 0;
-  unsigned int lo_y = limits ? limits->Lo().y_ : 0;
-  unsigned int hi_x = limits ? limits->Hi().x_ : width - 1;
-  unsigned int hi_y = limits ? limits->Hi().y_ : height - 1;
+  unsigned int lo_x, lo_y, hi_x, hi_y;
+  LimitsInImage(limits, width, height, lo_x, lo_y, hi_x, hi_y);
   // Use linesize as the row stride so non-32-aligned widths don't write
   // into padding bytes or shift subsequent rows.
   if ( zm_bytes_per_pixel(imagePixFormat) == 1 ) {
@@ -3308,10 +3346,8 @@ void Image::Fill( Rgb colour, int density, const Box *limits ) {
   /* Convert the colour's RGBA subpixel order into the image's subpixel order */
   colour = rgb_convert(colour, subpixelorder);
 
-  unsigned int lo_x = limits ? limits->Lo().x_ : 0;
-  unsigned int lo_y = limits ? limits->Lo().y_ : 0;
-  unsigned int hi_x = limits ? limits->Hi().x_ : width - 1;
-  unsigned int hi_y = limits ? limits->Hi().y_ : height - 1;
+  unsigned int lo_x, lo_y, hi_x, hi_y;
+  LimitsInImage(limits, width, height, lo_x, lo_y, hi_x, hi_y);
   // Use linesize as the row stride so non-32-aligned widths don't write
   // into padding bytes or shift subsequent rows.
   if ( zm_bytes_per_pixel(imagePixFormat) == 1 ) {
@@ -3447,8 +3483,11 @@ void Image::Fill(Rgb colour, int density, const Polygon &polygon) {
   std::vector<PolygonFill::Edge> global_edges;
   global_edges.reserve(n_coords);
   for (size_t j = 0, i = n_coords - 1; j < n_coords; i = j++) {
-    const Vector2 &p1 = polygon.GetVertices()[i];
-    const Vector2 &p2 = polygon.GetVertices()[j];
+    // Keep the vertices inside the image, as Outline does.
+    const Vector2 p1(zm::clamp(polygon.GetVertices()[i].x_, 0, static_cast<int>(width) - 1),
+                     zm::clamp(polygon.GetVertices()[i].y_, 0, static_cast<int>(height) - 1));
+    const Vector2 p2(zm::clamp(polygon.GetVertices()[j].x_, 0, static_cast<int>(width) - 1),
+                     zm::clamp(polygon.GetVertices()[j].y_, 0, static_cast<int>(height) - 1));
 
     // Do not add horizontal edges to the global edge table.
     if (p1.y_ == p2.y_)

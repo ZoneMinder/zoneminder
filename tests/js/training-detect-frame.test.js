@@ -36,7 +36,7 @@ function editorOn(frame) {
   Object.assign(e, {
     hasDetectScript: true, currentFrameId: frame, eventId: 1, monitorId: 2,
     annotations: [], dirty: false, translations: {},
-    _setStatus() {}, _pushUndo() {}, _updateSidebar() {}, _render() {},
+    _setStatus() {}, _pushUndo() {}, _updateSidebar() {}, _render() {}, _clipToImage() {},
   });
   return e;
 }

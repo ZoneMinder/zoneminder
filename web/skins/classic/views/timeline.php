@@ -129,12 +129,26 @@ $chart = array(
 
 $monitors = array();
 
+// The monitors the user may view go in the join condition, not the WHERE: the
+// request filter's SQL is appended to the WHERE, and its own terms (an "or",
+// a closing bracket) could step around a restriction placed there.
+$monJoinSql = '';
+if ( count($user->unviewableMonitorIds()) ) {
+  // IN () is a syntax error, so a user who can view no monitor matches nothing
+  $viewableMonitorIds = $user->viewableMonitorIds();
+  $monJoinSql = ' AND M.Id IN (' . (count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0') . ')';
+}
+
 # The as E, and joining with Monitors is required for the filterSQL filters.
 $rangeSql = 'SELECT
   min(E.StartDateTime) AS MinTime,
-  max(IFNULL(E.EndDateTime, NOW())) AS MaxTime
+  max(CASE
+    WHEN E.EndDateTime IS NOT NULL THEN E.EndDateTime
+    WHEN E.Length > 0 THEN DATE_ADD(E.StartDateTime, INTERVAL FLOOR(E.Length) SECOND)
+    ELSE E.StartDateTime
+  END) AS MaxTime
 FROM Events AS E
-INNER JOIN Monitors AS M ON (E.MonitorId = M.Id)
+INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.')
 LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
 LEFT JOIN Tags AS T ON T.Id = ET.TagId
 WHERE NOT isnull(E.StartDateTime)';
@@ -142,27 +156,18 @@ WHERE NOT isnull(E.StartDateTime)';
 $eventsSql = 'SELECT
   E.*, GROUP_CONCAT(T.Name SEPARATOR ", ") AS Tags
 FROM Events AS E
-INNER JOIN Monitors AS M ON (E.MonitorId = M.Id)
+INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.')
 LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
 LEFT JOIN Tags AS T ON T.Id = ET.TagId
 WHERE NOT isnull(StartDateTime)';
 
 $eventIdsSql = 'SELECT E.Id FROM Events AS E
-INNER JOIN Monitors AS M ON (E.MonitorId = M.Id)
+INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.')
 LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
 LEFT JOIN Tags AS T ON T.Id = ET.TagId
 WHERE NOT isnull(StartDateTime)';
 
 $eventsValues = array();
-
-if ( count($user->unviewableMonitorIds()) ) {
-  // IN () is a syntax error, so a user who can view no monitor matches nothing
-  $viewableMonitorIds = $user->viewableMonitorIds();
-  $monFilterSql = ' AND E.MonitorId IN (' . (count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0') . ')';
-  $rangeSql .= $monFilterSql;
-  $eventsSql .= $monFilterSql;
-  $eventIdsSql .= $monFilterSql;
-}
 
 if ( isset($_REQUEST['range']) ) $range = validHtmlStr($_REQUEST['range']);
 if ( isset($_REQUEST['minTime']) && validTimelineTime($_REQUEST['minTime']) ) $minTime = validHtmlStr($_REQUEST['minTime']);
@@ -177,6 +182,13 @@ if ( isset($range) and validInt($range) ) {
     $maxTimeT = $midTimeT+$halfRange;
     if ( !($range%1) ) {
       $maxTimeT--;
+    }
+    // The window cannot extend into the future: slide it back so a pan or zoom keeps its length.
+    if ( $maxTimeT > time() ) {
+      $shiftT = $maxTimeT - time();
+      $minTimeT -= $shiftT;
+      $maxTimeT -= $shiftT;
+      $midTimeT -= $shiftT;
     }
     $minTime = date(STRF_FMT_DATETIME_DB, $minTimeT);
     $maxTime = date(STRF_FMT_DATETIME_DB, $maxTimeT);
@@ -352,10 +364,15 @@ while ($event = $events_result->fetch(PDO::FETCH_ASSOC)) {
   if ( $startIndex < 0 )
     $startIndex = 0;
 
-  if ( isset($event['EndDateTime']) )
+  // A NULL EndDateTime is not "now": the recorded end is StartDateTime + Length
+  // when Length is known, matching the range query above and the API.
+  if ( isset($event['EndDateTime']) ) {
     $endTimeT = strtotime($event['EndDateTime']);
-  else
-    $endTimeT = time();
+  } else if ( isset($event['Length']) and (float)$event['Length'] > 0 ) {
+    $endTimeT = $startTimeT + (int)floor((float)$event['Length']);
+  } else {
+    $endTimeT = $startTimeT;
+  }
   $endIndex = $rawEndIndex = (int)(($endTimeT - $chart['data']['x']['lo']) / $chart['data']['x']['density']);
 
   if ( $endIndex >= $chart['graph']['width'] )
@@ -530,6 +547,7 @@ for ( $i = 0; $i < $chart['graph']['width']; $i++ ) {
 $graphHeight = $chart['graph']['height'];
 
 if ( $mode == 'overlay' ) {
+  $minActivityHeight = 30;
   $minEventBarHeight = 10;
   $maxEventBarHeight = 40;
 
@@ -537,6 +555,10 @@ if ( $mode == 'overlay' ) {
     $chart['graph']['eventBarHeight'] = $minEventBarHeight;
     while ( ($chart['graph']['eventsHeight'] = (($chart['graph']['eventBarHeight'] * count($monitors)) + (count($monitors)-1))) < $maxEventBarHeight ) {
       $chart['graph']['eventBarHeight']++;
+    }
+    if ( $chart['graph']['eventsHeight'] > ($graphHeight - $minActivityHeight) ) {
+      $chart['graph']['eventBarHeight'] = max(1, (int)floor(($graphHeight - $minActivityHeight - (count($monitors)-1)) / count($monitors)));
+      $chart['graph']['eventsHeight'] = (($chart['graph']['eventBarHeight'] * count($monitors)) + (count($monitors)-1));
     }
   } else {
     $chart['graph']['eventBarHeight'] = $maxEventBarHeight;

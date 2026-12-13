@@ -34,7 +34,7 @@ function test(name, fn) {
 
 function load() {
   const calls = [];
-  const chain = {modal: () => chain, chosen: () => chain, remove: () => chain};
+  const chain = {modal: () => chain, chosen: () => chain, remove: () => chain, submit: () => chain};
   const $j = () => chain;
   $j.getJSON = () => ({
     done(fn) {

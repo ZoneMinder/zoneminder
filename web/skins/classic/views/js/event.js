@@ -1725,8 +1725,12 @@ function switchToZmsPlayer() {
   // A reverse rate drives the native player from intervalRewind; with vid gone each
   // tick would throw, and zms controls never stop that timer.
   stopRewind();
-  // zms starts at 1x whatever rate the native player had.
+  // Start zms at 1x. Its URL carries the rate PHP rendered the page with (from
+  // the request or the zmEventRate cookie), which the native player may have
+  // moved away from since; set the URL, the control and the cookie alike.
+  zmPlayerData.zmsImgSrc = EventStream.withZmsRate(zmPlayerData.zmsImgSrc, 100);
   $j('select[name="rate"]').val(100);
+  setCookie('zmEventRate', 100);
   vid = null;
   EventStream.buildZmsImg(zmPlayerData, eventData);
   $j('#streamQualityControl').show();

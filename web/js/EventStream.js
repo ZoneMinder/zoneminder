@@ -727,6 +727,20 @@ EventStream.buildMp4Player = function(playerData, eventData, onUnplayable) {
   return player;
 };
 
+// The zms URL with its rate= set to rate (100 is 1x), or added when it has none.
+// Only that parameter is touched; the others, the auth hash among them, keep
+// their encoding.
+EventStream.withZmsRate = function(src, rate) {
+  var value = 'rate=' + parseInt(rate, 10);
+  if (/([?&])rate=[^&#]*/.test(src)) {
+    return src.replace(/([?&])rate=[^&#]*/, '$1' + value);
+  }
+  var hash = src.indexOf('#');
+  var base = hash < 0 ? src : src.substring(0, hash);
+  var tail = hash < 0 ? '' : src.substring(hash);
+  return base + (base.indexOf('?') < 0 ? '?' : '&') + value + tail;
+};
+
 // Build the legacy zms <img id="evtStream"> into #zoompan, reproducing what
 // getImageStreamHTML() emits server-side so every #evtStream reference in
 // event.js keeps working. Stage 1 keeps this <img> path; a later stage migrates

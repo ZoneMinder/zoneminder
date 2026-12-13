@@ -514,5 +514,20 @@ test('zms readiness is reported once, even when the placeholder is already gone'
   cleanup();
 });
 
+test('withZmsRate sets only the rate parameter', () => {
+  const src = 'https://h/zm/cgi-bin/nph-zms?source=event&mode=jpeg&event=5&frame=1&scale=100&rate=200' +
+      '&maxfps=30&replay=gapless&auth=a%2Bb';
+  const out = EventStream.withZmsRate(src, 100);
+  assert.strictEqual(out, src.replace('rate=200', 'rate=100'));
+  assert.ok(out.indexOf('auth=a%2Bb') > 0, 'other parameters keep their encoding');
+  assert.strictEqual(EventStream.withZmsRate('/zm/cgi-bin/nph-zms?event=5&rate=-50', 100),
+      '/zm/cgi-bin/nph-zms?event=5&rate=100');
+  assert.strictEqual(EventStream.withZmsRate('/zm/cgi-bin/nph-zms?event=5', 100),
+      '/zm/cgi-bin/nph-zms?event=5&rate=100');
+  assert.strictEqual(EventStream.withZmsRate('/zm/cgi-bin/nph-zms', 100), '/zm/cgi-bin/nph-zms?rate=100');
+  // framerate= is a different parameter.
+  assert.strictEqual(EventStream.withZmsRate('/z?framerate=5&rate=400', 100), '/z?framerate=5&rate=100');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -18,6 +18,7 @@ set(TEST_SOURCES
   zm_crypt.cpp
   zm_font.cpp
   zm_image_annotate.cpp
+  zm_image_encodejpeg.cpp
   zm_poly.cpp
   zm_rtp_source.cpp
   zm_rtsp_auth.cpp

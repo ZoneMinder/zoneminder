@@ -284,7 +284,7 @@ bool StreamBase::sendTextFrame(const char *frame_text) {
     static unsigned char buffer[ZM_MAX_IMAGE_SIZE];
     int n_bytes = 0;
 
-    image.EncodeJpeg(buffer, &n_bytes);
+    image.EncodeJpeg(buffer, sizeof(buffer), &n_bytes);
 
     if (type == STREAM_JPEG) {
       if (0 > fputs("--" BOUNDARY "\r\n", stdout)) {

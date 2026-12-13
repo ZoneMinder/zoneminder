@@ -795,7 +795,7 @@ bool EventStream::sendFrame(int delta_us) {
 
       switch ( type ) {
         case STREAM_JPEG :
-          send_image->EncodeJpeg(img_buffer, &img_buffer_size);
+          send_image->EncodeJpeg(img_buffer, temp_img_buffer_size, &img_buffer_size);
           fputs("Content-Type: image/jpeg\r\n", stdout);
           break;
         case STREAM_ZIP :

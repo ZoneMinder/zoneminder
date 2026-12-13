@@ -30,7 +30,7 @@ class User extends ZM_Object {
   protected $MaxBandwidth = '';
   protected $TokenMinExpiry = 0;
   protected $APIEnabled = 1;
-  protected $HomeView = 'console';
+  protected $HomeView = '';
   protected $RoleId = null;
 
 
@@ -69,6 +69,13 @@ class User extends ZM_Object {
 
   public static function find_one( $parameters = array(), $options = array() ) {
     return ZM_Object::_find_one(self::class, $parameters, $options);
+  }
+
+  // Login compares usernames with LOWER() when ZM_CASE_INSENSITIVE_USERNAMES is on, so a
+  // duplicate check that compared the column exactly would let "Admin" join an existing "admin".
+  public static function find_one_by_username_case_insensitive( $username ) {
+    $row = dbFetchOne('SELECT * FROM Users WHERE LOWER(Username)=LOWER(?)', NULL, array($username));
+    return $row ? new self($row) : null;
   }
 
   public function Name($new=null) {

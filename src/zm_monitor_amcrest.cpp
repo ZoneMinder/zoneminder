@@ -151,7 +151,7 @@ int Monitor::AmcrestAPI::start() {
   // path() would percent-encode a ? into the path, so the query is set on its own.
   full_url.path("/cgi-bin/eventManager.cgi");
   full_url.set_query({{"action", "attach"}, {"heartbeat", "5"}, {"codes", "[All]"}});
-  Debug(1, "AMCREST url is %s", full_url.str().c_str());
+  Debug(1, "AMCREST url is %s", url_for_log(full_url.str()).c_str());
   Amcrest_handle = curl_easy_init();
   if (!Amcrest_handle) {
     Warning("Handle is null!");
@@ -198,7 +198,7 @@ int Monitor::AmcrestAPI::start() {
     healthy = false;
     Warning("AMCREST Response: %s", response.c_str());
     Warning("AMCREST Seeing %i streams, and error of %i, url: %s",
-            running_handles, curl_error, full_url.str().c_str());
+            running_handles, curl_error, url_for_log(full_url.str()).c_str());
     long response_code;
     curl_easy_getinfo(Amcrest_handle, CURLINFO_OS_ERRNO, &response_code);
     Warning("AMCREST Response code: %lu", response_code);
@@ -240,13 +240,13 @@ void Monitor::AmcrestAPI::WaitForMessage() {
     } else if (command.find("action=Start") != std::string::npos) {
       // Event Start
       Debug(1, "AMCREST Triggered on with %s", command.c_str());
-      if (!alarmed) {
+      if (!alarmed.load(std::memory_order_acquire)) {
         Debug(1, "AMCREST Triggered Event");
-        alarmed = true;
+        alarmed.store(true, std::memory_order_release);
       }
     } else if (command.find("action=Stop") != std::string::npos) {
       Debug(1, "AMCREST Triggered off");
-      alarmed = false;
+      alarmed.store(false, std::memory_order_release);
     } else {
       Debug(1, "AMCREST unhandled message: %s", command.c_str());
     }

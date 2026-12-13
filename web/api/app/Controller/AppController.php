@@ -30,6 +30,8 @@ App::uses('CrudControllerTrait', 'Crud.Lib');
  * @package           app.Controller
  * @link              https://book.cakephp.org/2.0/en/controllers.html#the-app-controller
  */
+// Cake and the controllers set components such as $this->FilterComponent as properties; PHP 8.2 deprecates that.
+#[\AllowDynamicProperties]
 class AppController extends Controller {
   use CrudControllerTrait;
 
@@ -115,6 +117,9 @@ class AppController extends Controller {
               zm_session_persist();
             }
             $_SESSION['username'] = $user->Username();
+            // Remember the password hash so a password change ends this session,
+            // as it does for the web login (userFromSession()).
+            if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
             // No password in the session: zmu gets a token (zmuCredentials()).
             generateAuthHash(ZM_AUTH_HASH_IPS);
           }
@@ -176,6 +181,16 @@ class AppController extends Controller {
 
   } # end function beforeFilter()
 
+  # The Url of an s3fs storage area holds the access key and secret: keep them for users who can edit System.
+  protected function hideStorageSecrets($row) {
+    global $user;
+    if (!is_array($row) or empty($row['Url'])) return $row;
+    if (!$user or $user->canEdit('System')) return $row;
+    require_once __DIR__ .'/../../../includes/log_redact.php';
+    $row['Url'] = ZM\removeUserinfo($row['Url']);
+    return $row;
+  }
+
   # Model::save() takes the record id from a primary key in the data it is given, so an
   # edit authorized for the id in the URL could otherwise write to whichever id the request
   # body names. Drop any primary key from the request data and pin the model to $id.
@@ -198,6 +213,34 @@ class AppController extends Controller {
     return array($field => count($ids) ? $ids : array(0));
   }
 
+  # Monitor columns that hold, or can hold, camera credentials.
+  protected function monitorCredentialColumns() {
+    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress', 'ControlDevice');
+  }
+
+  # Camera credentials are for users who can edit the monitor.
+  protected function hideCredentials($row, $zm_monitor) {
+    if ($zm_monitor->canEdit()) return $row;
+    if (!function_exists('ZM\\removeUserinfo')) require_once __DIR__ .'/../../../includes/log_redact.php';
+    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
+      if (isset($row[$field])) $row[$field] = '';
+    }
+    foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {
+      if (empty($row[$field])) continue;
+      # removeUserinfo() knows passwords with a raw /, ? or #; the second pass
+      # takes a user name without a password and no scheme.
+      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUserinfo($row[$field]));
+    }
+    return $row;
+  }
+
+  # hideCredentials() for a Monitor row read through an association.
+  protected function hideRowCredentials($row) {
+    if (!is_array($row) or !isset($row['Id'])) return $row;
+    require_once __DIR__ .'/../../../includes/Monitor.php';
+    return $this->hideCredentials($row, new ZM\Monitor($row));
+  }
+
   # A field from the request data, or null, read the way Model::set() will save it: from
   # Model[field] when the request has a non-empty Model entry, otherwise from the bare field.
   # Reading Model[field] whenever Model was an array let {"Monitor":[],"EventEndCommand":"x"}
@@ -208,6 +251,16 @@ class AppController extends Controller {
       $data = is_array($data[$alias]) ? $data[$alias] : array();
     }
     return isset($data[$field]) ? $data[$field] : null;
+  }
+
+  # The password sent with the request, from pass or password in the query or the body.
+  # A password of "0" is a password: only a missing or empty one is not.
+  protected function requestPassword() {
+    foreach (array(array('query', 'pass'), array('data', 'pass'), array('query', 'password'), array('data', 'password')) as $source) {
+      $value = $this->request->{$source[0]}($source[1]);
+      if (is_string($value) && $value !== '') return $value;
+    }
+    return null;
   }
 
   # Throw unless the user may view monitor $monitorId.
@@ -240,7 +293,9 @@ class AppController extends Controller {
   # else $assoc, and replaces all links with it. $alias[EventIds]-style fields are not saved
   # (add() copies them to $assoc first). The entry is rewritten to the plain list returned, so a
   # row given as a join record, which save() would store as given, can only link the id checked.
-  protected function requestAssociatedIds($alias, $assoc) {
+  # An entry that is no id, such as a name, is skipped; with $refuseNonIds it is a 400 instead, so
+  # an edit does not answer Saved after replacing every link with an empty list.
+  protected function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) {
     if (!isset($this->request->data[$assoc])) return null;
     $rows = $this->request->data[$assoc];
     if (!is_array($rows)) {
@@ -248,11 +303,21 @@ class AppController extends Controller {
       return null;
     }
     if (isset($rows[$assoc])) $rows = $rows[$assoc];
-    $key = $this->{$alias}->hasAndBelongsToMany[$assoc]['associationForeignKey'];
+    $habtm = $this->{$alias}->hasAndBelongsToMany[$assoc];
+    $key = $habtm['associationForeignKey'];
+    $foreignKey = isset($habtm['foreignKey']) ? $habtm['foreignKey'] : null;
     $ids = array();
     foreach ((array)$rows as $row) {
-      if (is_array($row)) $row = isset($row[$key]) ? $row[$key] : null;
+      if (is_array($row)) {
+        # A record read back from the API is the associated record itself (Id), not a join row.
+        if (isset($row[$key])) $row = $row[$key];
+        else if (isset($row['Id']) && !isset($row[$foreignKey])) $row = $row['Id'];
+        else $row = null;
+      }
       if (is_numeric($row)) $ids[] = intval($row);
+      else if ($refuseNonIds and is_scalar($row) and $row !== '') {
+        throw new BadRequestException(__('%s must be a list of ids', $assoc));
+      }
     }
     $this->request->data[$assoc] = array($assoc => $ids);
     return $ids;
@@ -286,6 +351,20 @@ class AppController extends Controller {
     }
   }
 
+  # Throw unless the user may edit every event in $eventIds, which includes its monitor.
+  protected function requireEventsEdit($eventIds) {
+    require_once __DIR__ .'/../../../includes/Event.php';
+    foreach (array_unique($eventIds) as $eventId) {
+      $event = new ZM\Event($eventId);
+      if (!$event->Id()) {
+        throw new NotFoundException(__('Invalid event'));
+      }
+      if (!$event->canEdit()) {
+        throw new UnauthorizedException(__('Insufficient Privileges'));
+      }
+    }
+  }
+
   # Drop the events on monitors the user may not view from a row's contained Event list.
   protected function filterContainedEvents($row, $key = 'Event') {
     $condition = $this->viewableMonitorCondition('MonitorId');
@@ -295,5 +374,17 @@ class AppController extends Controller {
       return isset($event['MonitorId']) and in_array($event['MonitorId'], $allowed);
     }));
     return $row;
+  }
+
+  # Paginator uses sort as an array key and lowercases direction, so a list for either, from the
+  # query string or a named parameter, is a TypeError.
+  protected function requireScalarSort() {
+    foreach (array($this->request->params['named'], $this->request->query) as $params) {
+      foreach (array('sort', 'direction') as $key) {
+        if (isset($params[$key]) and !is_string($params[$key])) {
+          throw new BadRequestException($key.' must be a single value');
+        }
+      }
+    }
   }
 }

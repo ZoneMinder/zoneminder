@@ -28,6 +28,7 @@ function frameSeconds() {
   return (isFinite(spf) && spf > 0) ? Math.round(spf*1000000)/1000000 : 1/25;
 }
 var intervalRewind;
+var gapCountdownTimer = null; // countdown to the next event after a gap
 var revSpeed = .5;
 var cueFrames = null; //make cueFrames available even if we don't send another ajax query
 var cueSeries = null; //parsed levels for the cue graph, rebuilt whenever it is rendered
@@ -50,6 +51,7 @@ let pageMonitorId = null;
 // null while they are not hidden for that reason.
 let zonesShownBeforeHiding = null;
 var realEventHeight = 0;
+var prevStateStarted = null;
 
 var PrevCoordinatFrame = {x: null, y: null};
 var coordinateMouse = {
@@ -63,6 +65,8 @@ var currentScale = 100; // Temporarily, because need to put things in order with
 
 $j(document).on("keydown", "", function(e) {
   e = e || window.event;
+  // The image viewer (GLightbox) handles its own keys while it is open.
+  if (isLightboxOpen()) return;
   if (!$j(".tag-input").is(":focus")) {
     // Keys typed into a field, or used to pick from a select, are that
     // control's own and must not drive the player or the page.
@@ -77,6 +81,12 @@ $j(document).on("keydown", "", function(e) {
           $j("#eventDetailSaveBtn").click();
         }
       } else if (e.key === "Escape") {
+        // Modals emitted with data-keyboard="false", such as the event edit
+        // modal, refuse keyboard dismissal. Escape here must not override
+        // that and throw away what was typed.
+        const modal = (e.target && e.target.closest && e.target.closest('.modal')) ||
+          (document.querySelector && document.querySelector('.modal.show'));
+        if (modal && modal.getAttribute('data-keyboard') === 'false') return;
         $j(".modal").modal('hide');
       } else {
         console.log('Modal is visible: key not implemented: ', e.key, '  keyCode: ', e.keyCode);
@@ -152,7 +162,7 @@ function vjsReplay() {
           streamNext(true);
           return;
         }
-        const endTime = Date.parse(eventData.EndDateTime);
+        const endTime = Date.parse(String(eventData.EndDateTime).replace(' ', 'T'));
         if (isNaN(endTime)) {
           console.error('Got no date from ', eventData);
           streamNext(true);
@@ -168,10 +178,11 @@ function vjsReplay() {
           overLaid.append('<p class="vjsMessage" style="height: '+overLaid.height()+'px; line-height: '+overLaid.height()+'px;"></p>');
           const gapEnd = Date.now() + (nextStartTime - endTime);
           const messageP = $j('.vjsMessage');
-          const x = setInterval(function() {
+          clearInterval(gapCountdownTimer);
+          gapCountdownTimer = setInterval(function() {
             const remainder = gapEnd - Date.now();
             if ( remainder <= 0 ) {
-              clearInterval(x);
+              clearInterval(gapCountdownTimer);
               streamNext(true);
               return;
             }
@@ -206,12 +217,13 @@ function setAlarmCues(data) {
 }
 
 function renderAlarmCues(containerEl) {
-  const event_length = (!cueFrames.length || (eventData.Length > cueFrames[cueFrames.length - 1].Delta)) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
+  // Length and Delta are decimal columns, sent as text: compare them as numbers.
+  const event_length = (!cueFrames.length || (parseFloat(eventData.Length) > parseFloat(cueFrames[cueFrames.length - 1].Delta))) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
   const width = containerEl.width();
 
   const label_count = 10;
   const label_seconds = parseFloat(event_length / label_count);
-  const date = new Date(eventData.StartDateTime);
+  const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   const labels = [];
   for (let i = 0; i < label_count; i += 1) {
     labels.push({t: i * label_seconds, text: date.toLocaleTimeString()});
@@ -510,7 +522,7 @@ function getCmdResponse(respObj, respText) {
     streamPlay();
   }
   $j('#progressValue').html(secsToTime(parseInt(streamStatus.progress)));
-  var clockTime = new Date(eventData.StartDateTime);
+  var clockTime = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   clockTime.setTime(clockTime.getTime() + (streamStatus.progress * 1000));
   $j('#currentTimeValue').html(clockTime.toLocaleTimeString());
   //$j('#zoomValue').html(streamStatus.zoom);
@@ -522,8 +534,8 @@ function getCmdResponse(respObj, respText) {
   //  setButtonState('zoomOutBtn', 'inactive');
   //}
 
-  if (currentScale && (streamStatus.scale !== undefined) && (streamStatus.scale != currentScale + deltaScale())) {
-    console.log("Stream not scaled, re-applying, current: ", currentScale + deltaScale(), " stream: ", streamStatus.scale);
+  if (currentScale && (streamStatus.scale !== undefined) && (streamStatus.scale != zmsScale(currentScale))) {
+    console.log("Stream not scaled, re-applying, current: ", zmsScale(currentScale), " stream: ", streamStatus.scale);
     streamScale(currentScale);
   }
   const fps = document.getElementById('fpsValue');
@@ -535,9 +547,7 @@ function getCmdResponse(respObj, respText) {
     updateProgressBar();
   }
 
-  if (zmAuth.update(streamStatus)) {
-    console.log("Changed auth to " + zmAuth.hash);
-  }
+  zmAuth.update(streamStatus);
 } // end function getCmdResponse( respObj, respText )
 
 function pauseClicked() {
@@ -553,6 +563,7 @@ function pauseClicked() {
 }
 
 function streamPause() {
+  if (!isLightboxOpen()) prevStateStarted = 'paused';
   $j('#modeValue').html('Paused');
 
   $j('#pauseBtn').hide();
@@ -599,6 +610,7 @@ function vjsPlay() { //catches if we change mode programatically
 }
 
 function streamPlay() {
+  if (!isLightboxOpen()) prevStateStarted = 'played';
   $j('#pauseBtn').show();
   $j('#playBtn').hide();
   setButtonState('pauseBtn', 'inactive');
@@ -786,6 +798,7 @@ function streamNext(action) {
     return;
   }
 
+  clearInterval(gapCountdownTimer);
   $j(".vjsMessage").remove();//This shouldn't happen
   if (nextEventId == 0) { //handles deleting last event.
     pauseClicked();
@@ -914,10 +927,15 @@ function streamZoomOut() {
 }
 */
 
-function streamScale(scale) {
+// The scale zms is asked for: the stream quality applied, and never over 100%.
+function zmsScale(scale) {
   scale += deltaScale();
+  return (scale>100) ? 100 : scale;
+}
+
+function streamScale(scale) {
   if (document.getElementById('evtStream')) {
-    streamReq({command: CMD_SCALE, scale: (scale>100) ? 100 : scale});
+    streamReq({command: CMD_SCALE, scale: zmsScale(scale)});
   }
 }
 
@@ -1017,7 +1035,7 @@ function getEventResponse(respObj, respText) {
     addVideoTimingTrack(vid, LabelFormat, eventData.MonitorName, eventData.Length, eventData.StartDateTime);
     CurEventDefVideoPath = null;
     $j('#modeValue').html('Replay');
-    $j('#rate').val('100');
+    $j('select[name="rate"]').val('100');
     //vjsPanZoom('zoomOut');
   } else {
     zmsEventChanged(previousEvent);
@@ -1086,8 +1104,8 @@ function getNearEventsResponse(respObj, respText) {
   }
   prevEventId = parseInt(respObj.nearevents.PrevEventId);
   nextEventId = parseInt(respObj.nearevents.NextEventId);
-  prevEventStartTime = Date.parse(respObj.nearevents.PrevEventStartTime);
-  nextEventStartTime = Date.parse(respObj.nearevents.NextEventStartTime);
+  prevEventStartTime = Date.parse(String(respObj.nearevents.PrevEventStartTime).replace(' ', 'T'));
+  nextEventStartTime = Date.parse(String(respObj.nearevents.NextEventStartTime).replace(' ', 'T'));
   PrevEventDefVideoPath = respObj.nearevents.PrevEventDefVideoPath;
   NextEventDefVideoPath = respObj.nearevents.NextEventDefVideoPath;
 
@@ -1234,16 +1252,17 @@ function updateProgressBar() {
     if (videoDuration && isFinite(videoDuration) && videoDuration > parseFloat(eventData.Length)) {
       eventData.Length = videoDuration;
     }
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (currentTime * 1000));
   } else {
     if (!streamStatus) return;
     var currentTime = streamStatus.progress;
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (streamStatus.progress*1000));
   }
   const progressBox = $j("#progressBox");
-  let curWidth = (currentTime / parseFloat(eventData.Length)) * 100;
+  const eventLength = parseFloat(eventData.Length);
+  let curWidth = (eventLength > 0) ? (currentTime / eventLength) * 100 : 0;
   if (curWidth > 100) curWidth = 100;
 
   progressBox.css('width', curWidth + '%');
@@ -1305,7 +1324,7 @@ function progressBarNav() {
     if (x<0) x=0;
     const seekTime = (x / $j('#progressBar').width()) * parseFloat(eventData.Length);
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
     console.log("mouseovered at ", x, seekTime, date.toLocaleTimeString(), "from pageX", e.pageX, "offsetleft", $j(this).offset().left );
 
@@ -1330,7 +1349,7 @@ function progressBarNav() {
 
     const indicator = document.getElementById('indicator');
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
 
     indicator.innerHTML = indicatorText(date, seekTime);
@@ -1581,6 +1600,11 @@ function getStat() {
         break;
       case 'DiskSpace':
         // The page prints a formatted size; the status request answers with bytes.
+        // A new event has no size yet, so leave the cell empty rather than "null on <storage>".
+        if (eventData[key] == null) {
+          tdString = '';
+          break;
+        }
         tdString = escapeHTML(/^\d+$/.test(String(eventData[key])) ? human_filesize(parseInt(eventData[key])) : eventData[key]) + ' on ' + escapeHTML(eventData['Storage']);
         break;
       case 'Path':
@@ -1598,9 +1622,11 @@ function getStat() {
         break;
       case 'Length':
         if (eventData[key]) {
-          const date = new Date(0); // Have to init it fresh.  setSeconds seems to add time, not set it.
-          date.setSeconds(eventData[key]);
-          tdString = date.toISOString().substr(11, 8);
+          // Not a Date: its time of day wraps at 24 hours, and events can run longer.
+          const totalSecs = Math.floor(eventData[key]) || 0;
+          tdString = String(Math.floor(totalSecs / 3600)).padStart(2, '0') + ':' +
+              String(Math.floor((totalSecs % 3600) / 60)).padStart(2, '0') + ':' +
+              String(totalSecs % 60).padStart(2, '0');
         }
         break;
       default:
@@ -1768,7 +1794,7 @@ function initPage() {
       }
     }
   } // end if videojs or mjpeg stream
-  $j('#currentTimeValue').html(new Date(eventData.StartDateTime).toLocaleTimeString());
+  $j('#currentTimeValue').html(new Date(String(eventData.StartDateTime).replace(' ', 'T')).toLocaleTimeString());
   nearEventsQuery(eventData.Id);
   initialAlarmCues(eventData.Id); //call ajax+renderAlarmCues
   document.querySelectorAll('select[name="rate"]').forEach(function(el) {
@@ -1781,6 +1807,9 @@ function initPage() {
     console.log('changescale');
     changeScale();
   }
+  // Now that the player has its size, put back the zoom remembered for this
+  // monitor.
+  restoreEventZoom();
   console.log('changeStreamQality');
   changeStreamQuality();
 
@@ -2126,7 +2155,27 @@ function initPage() {
 
   const toggleZonesButton = document.getElementById('toggleZonesButton');
   if (toggleZonesButton) toggleZonesButton.addEventListener('click', toggleZones);
+
+  if (window.lightbox) {
+    bindLightboxEvents(window.lightbox);
+  } else {
+    document.addEventListener('zm:lightboxReady', (event) => {
+      bindLightboxEvents(event.detail);
+    }, {once: true});
+  }
 } // end initPage
+
+function bindLightboxEvents(lightbox) {
+  lightbox.on('open', () => {
+    // Viewer opened.
+    if (prevStateStarted == 'played') pauseClicked();
+  });
+
+  lightbox.on('close', () => {
+    // Viewer closed.
+    if (prevStateStarted == 'played') playClicked();
+  });
+}
 
 function addOrCreateTag(tagValue, buttonPressed = null) {
   const tagNames = availableTags.map((t) => t.Name.toLowerCase());
@@ -2186,7 +2235,7 @@ function formatTag(tag) {
   tagElement.append($j('<span>', {class: 'tag-text', text: tagName}));
   // Removing a tag needs Events edit; don't offer it to users who can't.
   if (canEdit.Events) tagElement.append($j('<span>', {class: 'tag-remove', text: '\u00D7'}));
-  $j('.tag-dropdown').before(tagElement);
+  $j('#tags').append(tagElement);
 }
 
 function addTag(tag, buttonPressed = null) {
@@ -2327,10 +2376,32 @@ function fullscreenClicked() {
   }
 }
 
+// The PanZoom zoom level is remembered per monitor, like the video scale, so
+// reviewing the same detail across a camera's events does not mean zooming in
+// again on every event. Only the scale is kept, never the pan position.
+// Panning fires panzoomchange too, so only write the cookie when the level changes.
+let storedEventZoom = null;
+function storeEventZoom(scale) {
+  const value = scale.toFixed(1);
+  if (value === storedEventZoom) return;
+  storedEventZoom = value;
+  setCookie('zmEventZoom' + domMonitorId(), value);
+}
+
+function restoreEventZoom() {
+  if (typeof panZoomEnabled === 'undefined' || !panZoomEnabled) return;
+  const stored = parseFloat(getCookie('zmEventZoom' + domMonitorId()));
+  if (!(stored > 1)) return;
+  const panZoom = zmPanZoom.panZoom && zmPanZoom.panZoom[domMonitorId()];
+  if (panZoom) panZoom.zoom(stored, {animate: false});
+}
+
 // Keeps the Zoom readout on the PanZoom scale, including for video.js events
-// where no zms status arrives to refresh it.
+// where no zms status arrives to refresh it. Every zoom path (buttons, wheel,
+// pinch) ends in a panzoomchange, so this is also where the level is stored.
 function panZoomEventPanzoomchange(event) {
   $j('#zoomValue').html(event.detail.scale.toFixed(1));
+  storeEventZoom(event.detail.scale);
 }
 
 function panZoomIn(el) {

@@ -264,6 +264,10 @@ void zm_sws_set_ranges(struct SwsContext *ctx,
                        enum AVPixelFormat original_src_fmt,
                        enum AVPixelFormat original_dst_fmt);
 
+// Sets rtsp_transport from a monitor's Method ("rtpRtsp" -> tcp, ...) when url
+// is RTSP. Returns false for an unknown method; other URLs are left alone.
+bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::string &method);
+
 bool is_video_stream(const AVStream *);
 bool is_audio_stream(const AVStream *);
 bool is_video_context(const AVCodec *);
@@ -381,6 +385,23 @@ std::vector<enum AVHWDeviceType> hwaccel_candidate_types(const std::string &hwac
 // decoder could be opened at all.
 AVCodecContext *open_video_decoder(
     AVStream *stream,
+    const std::string &decoder_name,
+    const std::string &hwaccel_name,
+    const std::string &hwaccel_device,
+    const std::string &options,
+    const std::string &label,
+    AVPixelFormat &hw_pix_fmt,
+    AVBufferRef *&hw_device_ctx);
+
+// The same, for a caller that has codec parameters and no AVStream, such as a
+// sink on a relay. framerate goes on the context as given. pkt_timebase is the
+// time base of the packets that will be sent, and is set when it is not 0.
+//
+// FFmpeg_Decoder wraps this and owns what it returns; prefer that.
+AVCodecContext *open_video_decoder(
+    const AVCodecParameters *codecpar,
+    AVRational framerate,
+    AVRational pkt_timebase,
     const std::string &decoder_name,
     const std::string &hwaccel_name,
     const std::string &hwaccel_device,

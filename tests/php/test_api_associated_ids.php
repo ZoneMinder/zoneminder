@@ -66,8 +66,8 @@ eval('class AssocHarness { public $request; public $Group; public $Snapshot; pub
 function harness(array $data) {
   $h = new AssocHarness();
   $h->request = (object)array('data' => $data);
-  $h->Group = (object)array('hasAndBelongsToMany' => array('Monitor' => array('associationForeignKey' => 'MonitorId')));
-  $h->Snapshot = (object)array('hasAndBelongsToMany' => array('Event' => array('associationForeignKey' => 'EventId')));
+  $h->Group = (object)array('hasAndBelongsToMany' => array('Monitor' => array('foreignKey' => 'GroupId', 'associationForeignKey' => 'MonitorId')));
+  $h->Snapshot = (object)array('hasAndBelongsToMany' => array('Event' => array('foreignKey' => 'SnapshotId', 'associationForeignKey' => 'EventId')));
   return $h;
 }
 
@@ -93,7 +93,12 @@ check('a string leaves the links alone and is dropped',
 check('a join record links only its MonitorId',
   ids(array('Monitor' => array(array('Id' => 100000, 'MonitorId' => 4, 'GroupId' => 9))))[1],
   array('Monitor' => array('Monitor' => array(4))));
-check('a record without MonitorId links nothing', ids(array('Monitor' => array(array('Id' => 7))))[0], array());
+check('a monitor record read back from the API links its Id', ids(array('Monitor' => array(array('Id' => 7, 'Name' => 'Front'))))[0], array(7));
+check('a monitor row with its nested join row links the monitor Id', ids(array('Monitor' => array(array('Id' => 7, 'Name' => 'Front', 'Groups_Monitors' => array('Id' => 100, 'GroupId' => 9, 'MonitorId' => 7)))))[0], array(7));
+check('a record with both keys links its MonitorId', ids(array('Monitor' => array(array('Id' => 7, 'MonitorId' => 8))))[0], array(8));
+check('a join record without MonitorId links nothing', ids(array('Monitor' => array(array('Id' => 7, 'GroupId' => 9))))[0], array());
+check('a record without Id or MonitorId links nothing', ids(array('Monitor' => array(array('Name' => 'Front'))))[0], array());
+check('an event record read back from the API links its Id', ids(array('Event' => array(array('Id' => 3, 'MonitorId' => 1))), 'Snapshot', 'Event')[0], array(3));
 check('events for a snapshot', ids(array('Snapshot' => array('EventIds' => '1'), 'Event' => array(2)), 'Snapshot', 'Event')[0], array(2));
 
 // An edit may link only events the user may view, and keeps the links to events they may not.

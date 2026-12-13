@@ -36,18 +36,20 @@ if (!empty($_REQUEST['id']) and !$report->Id()) {
 
 if (!$report->Id() and !canEdit('Events')) {
   ZM\Warning('You do not have permission to create a report');
-  $redirect = '?view=reports';
+  $error_message .= 'You do not have permission to create a report.<br/>';
   return;
 }
 
 if ($report->Id() and !$report->canEdit()) {
   ZM\Warning('You do not have permission to edit report '.$report->Id());
-  $redirect = '?view=reports';
+  $error_message .= 'You do not have permission to edit this report.<br/>';
   return;
 }
 
 if ($action == 'save') {
   $posted = isset($_REQUEST['Report']) && is_array($_REQUEST['Report']) ? $_REQUEST['Report'] : array();
+  // The row written is the one named by the request's id, which was checked above
+  unset($posted['Id']);
   if (isset($posted['Name'])) {
     $posted['Name'] = is_string($posted['Name']) ? trim($posted['Name']) : '';
     if ($posted['Name'] === '') {

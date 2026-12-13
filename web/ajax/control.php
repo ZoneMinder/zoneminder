@@ -2,6 +2,9 @@
 require_once('includes/control_functions.php');
 require_once('includes/Monitor.php');
 
+if ( !defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL )
+  ajaxError('Control is disabled');
+
 // Monitor control actions, require a monitor id and control view permissions for that monitor
 if ( empty($_REQUEST['id']) )
   ajaxError('No monitor id supplied');

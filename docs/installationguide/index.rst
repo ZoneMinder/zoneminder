@@ -16,4 +16,5 @@ Contents:
    macos
    windows_wsl
    multiserver
+   go2rtc
    dedicateddrive

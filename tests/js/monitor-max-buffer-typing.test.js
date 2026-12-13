@@ -54,9 +54,27 @@ test('committing a maximum below PreEventCount lowers PreEventCount', () => {
   assert.strictEqual(pre.value, '4');
 });
 
-test('raising PreEventCount past the maximum raises the maximum', () => {
+test('typing a larger PreEventCount does not raise the maximum', () => {
+  max.value = '500'; pre.value = '100';
+  for (const v of ['1', '10', '100', '1000']) {
+    pre.value = v;
+    ctx.fn.call(pre, {type: 'input'});
+  }
+  assert.strictEqual(max.value, '500');
+});
+
+test('correcting a typed PreEventCount back leaves the maximum alone', () => {
+  max.value = '500'; pre.value = '100';
+  for (const v of ['1', '10', '100', '1000', '100', '10', '100']) {
+    pre.value = v;
+    ctx.fn.call(pre, {type: 'input'});
+  }
+  assert.strictEqual(max.value, '500');
+});
+
+test('committing a PreEventCount past the maximum raises the maximum', () => {
   max.value = '20'; pre.value = '30';
-  ctx.fn.call(pre, {type: 'input'});
+  ctx.fn.call(pre, {type: 'change'});
   assert.strictEqual(max.value, '30');
 });
 

@@ -107,6 +107,8 @@ sub sendCmd {
     $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->cookie_jar( {} );
     $self->{ua}->credentials($$self{address}, $$self{realm}, $$self{username}, $$self{password});
+    # The new agent verifies certificates again; let get() turn that off once more if it has to.
+    $self->{ssl_verify_disabled} = 0;
 
     # Try again
     $res = $self->get($cmd);
@@ -752,7 +754,7 @@ sub check_firmware {
   my %result = %{$latest_firmware{$model}};
   $result{current_version} = $self->getVersion();
   $result{update_available} = (defined($result{current_version})
-      and $result{current_version} lt $result{latest_version}) ? 1 : 0;
+      and $self->firmware_older($result{current_version}, $result{latest_version})) ? 1 : 0;
   return %result;
 }
 

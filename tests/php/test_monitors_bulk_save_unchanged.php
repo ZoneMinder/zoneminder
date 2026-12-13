@@ -15,6 +15,8 @@ namespace ZM {
     static $calls = array();
     private $id;
     function __construct($id) { $this->id = $id; }
+    function Id() { return $this->id; }
+    function Deleted() { return false; }
     function Type() { return 'Ffmpeg'; }
     function Capturing() { return 'Always'; }
     function commandFieldChangesNotAllowed($v) { return array(); }
@@ -26,6 +28,7 @@ namespace ZM {
     function save($v) { self::$calls[] = "save $this->id"; return true; }
     function get_last_error() { return ''; }
     function zmcControl($m) { self::$calls[] = "zmc $m $this->id"; }
+    function Controllable() { return false; }
     function zmtrackControl($m) { self::$calls[] = "zmtrack $m $this->id"; }
   }
 }

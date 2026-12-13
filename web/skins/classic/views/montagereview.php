@@ -73,11 +73,13 @@ if ($preference) {
   foreach (explode(',', $preference->Value()) as $id) {
     if (isset($monitors_by_id[$id])) {
       $sorted_monitors[] = $monitors_by_id[$id];
+      unset($monitors_by_id[$id]);
     } else {
       ZM\Debug("Ordered monitor not found in monitorsById $id");
     }
   }
-  if (count($sorted_monitors)) $displayMonitors = $sorted_monitors;
+  // A monitor the saved order does not list (added since) goes after the listed ones.
+  if (count($sorted_monitors)) $displayMonitors = array_merge($sorted_monitors, array_values($monitors_by_id));
 }
 
 $liveMode = 0; // default to live
@@ -89,11 +91,24 @@ if ( isset($_REQUEST['live']) && ($_REQUEST['live'] != '0') )
 
 // The default (nothing at all specified) is for 1 hour so we do not read the whole database
 
+// A real date and time: not unparsable (false, which would put a window around 1970) and not an
+// impossible day such as 31 February, which strtotime() rolls into the next month.
+$validRequestTime = function($time) {
+  if (!is_string($time) or strtotime($time) === false) return false;
+  $parsed = date_parse($time);
+  return $parsed and !$parsed['error_count'] and !$parsed['warning_count'];
+};
+
+// A rejected bound counts as not given, both for the window below and for the
+// filter terms built from the request.
+foreach (array('minTime', 'maxTime') as $bound) {
+  if (isset($_REQUEST[$bound]) and !$validRequestTime($_REQUEST[$bound])) unset($_REQUEST[$bound]);
+}
+
 if (isset($_REQUEST['current'])) {
   $defaultCurrentTime = validHtmlStr($_REQUEST['current']);
   $defaultCurrentTimeSecs = strtotime($defaultCurrentTime);
-  // An unparsable time is false, which would put the window around 1970
-  if ($defaultCurrentTimeSecs === false) unset($defaultCurrentTimeSecs);
+  if (!$validRequestTime($_REQUEST['current'])) unset($defaultCurrentTimeSecs);
 }
 
 // Range precedence: deprecated minTime/maxTime URL params (kept for old bookmarks)
@@ -261,8 +276,9 @@ if ( count($selected_monitor_ids) ) {
 }
 
 $fitMode = 1;
-if (isset($_REQUEST['fit']))
-  $fitMode = validCardinal($_REQUEST['fit']);
+$fit = isset($_REQUEST['fit']) ? validCardinal($_REQUEST['fit']) : '';
+if ($fit !== '')
+  $fitMode = $fit;
 
 if (isset($_REQUEST['scale'])) {
   $defaultScale = (float)validNum($_REQUEST['scale']);
@@ -290,8 +306,10 @@ for ( $i = 0; $i < count($speeds); $i++ ) {
 }
 
 $initialDisplayInterval = 100;
-if (isset($_REQUEST['displayinterval']))
-  $initialDisplayInterval = validCardinal($_REQUEST['displayinterval']);
+// The page adapts its interval in tenths of a millisecond and sends it back as it is
+$displayInterval = isset($_REQUEST['displayinterval']) ? validNum($_REQUEST['displayinterval']) : '';
+if (is_numeric($displayInterval) and $displayInterval >= 0)
+  $initialDisplayInterval = (float)$displayInterval;
 
 $minTimeSecs = $maxTimeSecs = 0;
 if (isset($minTime) && isset($maxTime)) {
@@ -442,6 +460,7 @@ if (count($filter->terms())) {
     }
   } else if (count($displayMonitors) != 0) {
 ?>
+          <button type="button" id="eventsButton" data-on-click="click_events"><?php echo translate('Events') ?></button>
           <button type="button" id="downloadVideo" data-on-click="click_download"><?php echo translate('Download Video') ?></button>
 <?php } // end if !live ?>
 <button type="button" id="collapse" data-flip-control-object="#timelinediv" data-flip-control-run-after-func="drawGraph" title="<?php echo translate('Toggle timeline visibility');?>"> <!-- OR run redrawScreen? -->

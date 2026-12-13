@@ -280,6 +280,7 @@ function keyHandler(modalVisible) {
   const calls = [];
   globals.prevEvent = () => calls.push('prev');
   globals.nextEvent = () => calls.push('next');
+  globals.isLightboxOpen = () => false;
   // load() ran event.js before the handler could be wired to the spies above;
   // $j(document).on was recorded in log.on.
   return {handler: log.on.find((o) => o.ev === 'keydown').fn, calls, sel};
@@ -366,6 +367,19 @@ test('a forward rate is applied to the player', () => {
   globals.applyInitialRate();
   assert.deepStrictEqual(rates, [2]);
   assert.deepStrictEqual(log.vals, []);
+});
+
+// --- rate select follows a native video switch ------------------------------
+
+test('switching to another event\'s native video resets the rate select to 1x', () => {
+  const {globals, log} = load();
+  globals.vid = {src: () => {}};
+  globals.CurEventDefVideoPath = 'index.php?mode=mp4&eid=11';
+  globals.initialAlarmCues = () => {};
+  globals.addVideoTimingTrack = () => {};
+  eventResponse(globals, {Id: 10, Archived: false}, {Id: 11, Archived: false});
+  assert.deepStrictEqual(log.vals, ['100'],
+      'the rate select did not follow the new video');
 });
 
 console.log(passed + ' passed, ' + failed + ' failed');

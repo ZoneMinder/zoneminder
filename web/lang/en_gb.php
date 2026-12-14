@@ -974,6 +974,7 @@ $SLANG = array(
     'ZoneArea'              => 'Zone Area',
     'ZoneFilterSize'        => 'Filter Width/Height (pixels)',
     'ZoneMinderLog'         => 'ZoneMinder Log',
+    'ZoneMinderPlus'        => 'ZoneMinder+',
     'ZoneMinMaxAlarmArea'   => 'Min/Max Alarmed Area',
     'ZoneMinMaxBlobArea'    => 'Min/Max Blob Area',
     'ZoneMinMaxBlobs'       => 'Min/Max Blobs',

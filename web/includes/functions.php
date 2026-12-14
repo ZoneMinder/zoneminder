@@ -2726,6 +2726,8 @@ if (!function_exists('mb_lcfirst')) { // Available in PHP >= 8.4
 
 function findVideoEventFile ($Event, $ext="*") {
   $dir = $Event->Path();
+  # Path() is '' when the event's path can't be built; every lookup below would be in /.
+  if ($dir === '') return '';
   $eventDefaultVideo = to_string($Event->DefaultVideo());
   $path = '';
   if ($eventDefaultVideo !== '' &&

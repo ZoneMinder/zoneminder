@@ -711,11 +711,12 @@ int64_t steady_now_us() {
 }
 }  // namespace
 
-bool av_log_should_print(AvLogRepeat &state, const std::string &message,
+bool av_log_should_print(AvLogRepeat &state, const std::string &message, int level,
                          int64_t now_us, int64_t interval_us,
                          uint64_t *suppressed_out) {
   for (AvLogRepeat::Entry &entry : state.recent) {
-    if (entry.message != message) continue;
+    if ((entry.level != level) || (entry.message != message)) continue;
+    entry.last_seen_us = now_us;
     if (now_us - entry.last_logged_us < interval_us) {
       entry.suppressed++;
       return false;
@@ -726,15 +727,17 @@ bool av_log_should_print(AvLogRepeat &state, const std::string &message,
     return true;
   }
 
-  // Not seen before. Evict the least recently printed if the table is full.
+  // Not seen before. Evict the entry seen longest ago if the table is full. Not
+  // the one printed longest ago: a message being suppressed is printed only once
+  // an interval however often it comes, so it would go first and lose its count.
   if (state.recent.size() >= kAvLogRepeatTracked) {
     size_t oldest = 0;
     for (size_t i = 1; i < state.recent.size(); i++) {
-      if (state.recent[i].last_logged_us < state.recent[oldest].last_logged_us) oldest = i;
+      if (state.recent[i].last_seen_us < state.recent[oldest].last_seen_us) oldest = i;
     }
     state.recent.erase(state.recent.begin() + oldest);
   }
-  state.recent.push_back({message, now_us, 0});
+  state.recent.push_back({message, level, now_us, now_us, 0});
   if (suppressed_out) *suppressed_out = 0;
   return true;
 }
@@ -799,7 +802,7 @@ void log_libav_callback(void *ptr, int level, const char *fmt, va_list vargs) {
         bool print;
         {
           std::lock_guard<std::mutex> lock(repeat_mutex);
-          print = av_log_should_print(repeat, logString, steady_now_us(),
+          print = av_log_should_print(repeat, logString, log_level, steady_now_us(),
                                       kAvLogRepeatIntervalUs, &suppressed);
         }
         if (!print) return;

@@ -28,7 +28,7 @@ TEST_CASE("av_log_should_print", "[ffmpeg]") {
   uint64_t suppressed = 0;
 
   SECTION("the first message of its kind prints") {
-    REQUIRE(av_log_should_print(state, "SEI type 764 truncated", 1000, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "SEI type 764 truncated", Logger::WARNING, 1000, kMinute, &suppressed));
     REQUIRE(suppressed == 0);
   }
 
@@ -36,17 +36,17 @@ TEST_CASE("av_log_should_print", "[ffmpeg]") {
   // per frame at AV_LOG_ERROR, which ZM maps to Warning, which is a database
   // row each time.
   SECTION("repeats inside the interval are counted, not printed") {
-    REQUIRE(av_log_should_print(state, "SEI truncated", 0, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "SEI truncated", Logger::WARNING, 0, kMinute, &suppressed));
     for (int i = 1; i <= 500; i++) {
-      REQUIRE_FALSE(av_log_should_print(state, "SEI truncated", i * 1000, kMinute, &suppressed));
+      REQUIRE_FALSE(av_log_should_print(state, "SEI truncated", Logger::WARNING, i * 1000, kMinute, &suppressed));
     }
-    REQUIRE(av_log_should_print(state, "SEI truncated", kMinute, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "SEI truncated", Logger::WARNING, kMinute, kMinute, &suppressed));
     REQUIRE(suppressed == 500);
   }
 
   SECTION("a different message prints immediately rather than waiting") {
-    REQUIRE(av_log_should_print(state, "first", 0, kMinute, &suppressed));
-    REQUIRE(av_log_should_print(state, "second", 1000, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "first", Logger::WARNING, 0, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "second", Logger::WARNING, 1000, kMinute, &suppressed));
   }
 
   // The failure the first version shipped with. The camera's SEI complaints
@@ -54,37 +54,65 @@ TEST_CASE("av_log_should_print", "[ffmpeg]") {
   // and a scheme that only remembers the previous message suppresses nothing.
   SECTION("messages that alternate are each limited on their own") {
     const char *distinct[] = {"size 66", "size 50", "size 34"};
-    for (const char *m : distinct) REQUIRE(av_log_should_print(state, m, 0, kMinute, &suppressed));
+    for (const char *m : distinct) REQUIRE(av_log_should_print(state, m, Logger::WARNING, 0, kMinute, &suppressed));
 
     // Now the real traffic, which repeats some of them within a round.
     const char *cycle[] = {"size 66", "size 66", "size 50", "size 50", "size 34"};
     // Still inside the interval: every one of them is now known.
     for (int round = 1; round < 200; round++) {
       for (const char *m : cycle) {
-        REQUIRE_FALSE(av_log_should_print(state, m, round * 1000, kMinute, &suppressed));
+        REQUIRE_FALSE(av_log_should_print(state, m, Logger::WARNING, round * 1000, kMinute, &suppressed));
       }
     }
 
     // Each reports its own count: 199 rounds, and "size 66" appears twice a round.
-    REQUIRE(av_log_should_print(state, "size 66", kMinute, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "size 66", Logger::WARNING, kMinute, kMinute, &suppressed));
     REQUIRE(suppressed == 2 * 199);
-    REQUIRE(av_log_should_print(state, "size 34", kMinute, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "size 34", Logger::WARNING, kMinute, kMinute, &suppressed));
     REQUIRE(suppressed == 199);
   }
 
   SECTION("an endlessly varying source costs a bounded amount") {
     for (int i = 0; i < 10 * static_cast<int>(kAvLogRepeatTracked); i++) {
-      REQUIRE(av_log_should_print(state, "msg " + std::to_string(i), i, kMinute, &suppressed));
+      REQUIRE(av_log_should_print(state, "msg " + std::to_string(i), Logger::WARNING, i, kMinute, &suppressed));
     }
     REQUIRE(state.recent.size() == kAvLogRepeatTracked);
   }
 
+  // An ffmpeg AV_LOG_WARNING maps to INFO and AV_LOG_ERROR to WARNING. With the
+  // database at WARNING and the file at INFO, keyed by text alone the INFO copy
+  // (file only) would hold back the WARNING one, which never reached the database.
+  SECTION("the same text at another level is limited on its own") {
+    REQUIRE(av_log_should_print(state, "x", Logger::INFO, 0, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "x", Logger::WARNING, 1000, kMinute, &suppressed));
+    REQUIRE_FALSE(av_log_should_print(state, "x", Logger::WARNING, 2000, kMinute, &suppressed));
+    REQUIRE_FALSE(av_log_should_print(state, "x", Logger::INFO, 3000, kMinute, &suppressed));
+  }
+
+  // Evicting the entry printed longest ago picked the message being suppressed,
+  // since it is printed once an interval however often it comes. It printed again
+  // inside its interval and the count it held was lost.
+  SECTION("a message still repeating is not evicted by a run of others") {
+    REQUIRE(av_log_should_print(state, "hot", Logger::WARNING, 0, kMinute, &suppressed));
+    int64_t now = 0;
+    for (int i = 0; i < static_cast<int>(kAvLogRepeatTracked); i++) {
+      now += 1000;
+      REQUIRE_FALSE(av_log_should_print(state, "hot", Logger::WARNING, now, kMinute, &suppressed));
+      now += 1000;
+      REQUIRE(av_log_should_print(state, "other " + std::to_string(i), Logger::WARNING, now, kMinute, &suppressed));
+    }
+    now += 1000;
+    REQUIRE_FALSE(av_log_should_print(state, "hot", Logger::WARNING, now, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "hot", Logger::WARNING, kMinute, kMinute, &suppressed));
+    REQUIRE(suppressed == kAvLogRepeatTracked + 1);
+  }
+
   SECTION("the count resets once reported, so it is per interval not cumulative") {
-    REQUIRE(av_log_should_print(state, "x", 0, kMinute, &suppressed));
-    REQUIRE_FALSE(av_log_should_print(state, "x", 1, kMinute, &suppressed));
-    REQUIRE(av_log_should_print(state, "x", kMinute, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "x", Logger::WARNING, 0, kMinute, &suppressed));
+    REQUIRE_FALSE(av_log_should_print(state, "x", Logger::WARNING, 1, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "x", Logger::WARNING, kMinute, kMinute, &suppressed));
     REQUIRE(suppressed == 1);
-    REQUIRE(av_log_should_print(state, "x", 2 * kMinute, kMinute, &suppressed));
+    REQUIRE(av_log_should_print(state, "x", Logger::WARNING, 2 * kMinute, kMinute, &suppressed));
     REQUIRE(suppressed == 0);
   }
 }

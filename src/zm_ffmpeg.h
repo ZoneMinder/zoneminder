@@ -105,7 +105,10 @@ extern "C" {
 struct AvLogRepeat {
   struct Entry {
     std::string message;
+    int level = 0;
     int64_t last_logged_us = 0;
+    // Updated on every occurrence, printed or not; eviction goes by this.
+    int64_t last_seen_us = 0;
     uint64_t suppressed = 0;
   };
   // Each distinct message is tracked separately, not just the previous one. A
@@ -113,9 +116,10 @@ struct AvLogRepeat {
   // alternates between three SEI sizes -- and remembering only the last message
   // suppresses none of them, because every message differs from the one before.
   //
-  // Bounded, and the oldest entry is evicted when full, so a source that emits
-  // endlessly varying text costs a fixed amount and simply stops being limited
-  // rather than growing without end.
+  // Bounded, and the entry seen longest ago is evicted when full, so a source
+  // that emits endlessly varying text costs a fixed amount and simply stops
+  // being limited rather than growing without end, while a message that keeps
+  // repeating stays tracked.
   std::vector<Entry> recent;
 };
 
@@ -124,7 +128,9 @@ constexpr size_t kAvLogRepeatTracked = 32;
 
 // Whether to print this message now. suppressed_out receives how many messages
 // were dropped since the last print, so the caller can say so.
-bool av_log_should_print(AvLogRepeat &state, const std::string &message,
+// level is the ZoneMinder level the message is logged at: the same text at
+// another level is tracked separately, since it can go to other sinks.
+bool av_log_should_print(AvLogRepeat &state, const std::string &message, int level,
                          int64_t now_us, int64_t interval_us,
                          uint64_t *suppressed_out);
 

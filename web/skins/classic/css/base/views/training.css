@@ -298,6 +298,35 @@
   font-weight: 600;
 }
 
+/* Upload to ZoneMinder+ in the sidebar */
+.cloud-upload {
+  padding: 6px 10px;
+  border-top: var(--training-border);
+  background: var(--training-bg-light);
+  font-size: var(--training-font-sm);
+}
+
+.cloud-upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.cloud-upload-share {
+  font-weight: normal;
+  margin: 0;
+}
+
+.cloud-upload-status {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cloud-upload-status.error {
+  color: #dc3545;
+}
+
 .annotation-stats .training-guidance {
   margin-top: 6px;
   padding: 6px 8px;

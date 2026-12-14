@@ -76,6 +76,20 @@ getBodyTopHTML();
               </ul>
               <div id="annotationStats" class="annotation-stats">
               </div>
+<?php
+// Uploading uses the ZoneMinder+ key, which only those who may change the options use.
+if (canEdit('System') && defined('ZM_CLOUD_API_KEY') && trim(ZM_CLOUD_API_KEY) !== '') {
+?>
+              <div id="cloudUpload" class="cloud-upload">
+                <button id="cloudUploadToggle" class="btn btn-normal btn-sm" type="button" title="<?php echo translate('CloudUploadHint') ?>"><i class="fa fa-cloud-upload"></i> <?php echo translate('CloudUploadTitle') ?></button>
+                <div id="cloudUploadForm" class="cloud-upload-form" style="display:none">
+                  <input type="text" id="cloudUploadName" class="form-control form-control-sm" maxlength="100" placeholder="<?php echo translate('CloudUploadName') ?>"/>
+                  <label class="cloud-upload-share"><input type="checkbox" id="cloudUploadShare"/> <?php echo translate('CloudUploadShare') ?></label>
+                  <button id="cloudUploadStart" class="btn btn-primary btn-sm" type="button"><?php echo translate('CloudUploadStart') ?></button>
+                </div>
+                <div id="cloudUploadStatus" class="cloud-upload-status"></div>
+              </div>
+<?php } ?>
             </div>
             <div id="annotationStatus" class="annotation-status"></div>
           </div>

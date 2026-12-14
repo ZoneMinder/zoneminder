@@ -30,6 +30,16 @@ const trainingTranslations = <?php
   echo json_encode($t);
 ?>;
 
+const cloudUploadStrings = <?php
+  $cloudUploadKeys = [
+    'CloudUploadDone', 'CloudUploadFailed', 'CloudUploadPreparing',
+    'CloudUploadProgress', 'CloudUploadSkipped',
+  ];
+  $t = [];
+  foreach ($cloudUploadKeys as $k) $t[$k] = translate($k);
+  echo json_encode($t);
+?>;
+
 <?php if ($Event->Id()) { ?>
 $j(document).ready(function initTrainingView() {
   if (typeof AnnotationEditor === 'undefined') return;
@@ -124,6 +134,8 @@ $j(document).ready(function initTrainingView() {
   $j('#annotationBrowseFramesBtn').on('click', function() {
     annotationEditor.browseFrames();
   });
+
+  initCloudUpload();
 
   // Back button dirty-check
   $j('#backToEventBtn').on('click', function(e) {

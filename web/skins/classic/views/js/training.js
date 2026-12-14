@@ -2654,3 +2654,74 @@ AnnotationEditor.prototype._getNormalizedRect = function(x1, y1, x2, y2) {
   };
 };
 
+
+/**
+ * POST to ajax/cloud.php. Resolves with the response, or rejects with a message
+ * for the user.
+ */
+function cloudUploadRequest(params) {
+  return new Promise((resolve, reject) => {
+    $j.ajax({url: thisUrl + '?request=cloud', method: 'POST', data: params, dataType: 'json'})
+        .done((data) => {
+          if (data && data.result === 'Ok') {
+            resolve(data);
+          } else {
+            reject((data && typeof data.message === 'string' && data.message) || cloudUploadStrings.CloudUploadFailed);
+          }
+        })
+        .fail(() => reject(cloudUploadStrings.CloudUploadFailed));
+  });
+}
+
+/**
+ * Upload to ZoneMinder+ in the training sidebar: sends the dataset's manifest,
+ * then each image the cloud does not have yet, one at a time. Messages are set
+ * as text, never as HTML.
+ */
+function initCloudUpload() {
+  const toggle = document.getElementById('cloudUploadToggle');
+  if (!toggle) return;
+  const form = document.getElementById('cloudUploadForm');
+  const startButton = document.getElementById('cloudUploadStart');
+  const nameInput = document.getElementById('cloudUploadName');
+  const shareInput = document.getElementById('cloudUploadShare');
+  const status = document.getElementById('cloudUploadStatus');
+  const format = (template, ...values) => values.reduce((text, value) => text.replace('%d', String(value)), template);
+  const setStatus = (text, isError) => {
+    status.textContent = text;
+    status.classList.toggle('error', Boolean(isError));
+  };
+
+  toggle.addEventListener('click', () => {
+    form.style.display = form.style.display === 'none' ? '' : 'none';
+  });
+
+  startButton.addEventListener('click', async () => {
+    startButton.disabled = true;
+    toggle.disabled = true;
+    setStatus(cloudUploadStrings.CloudUploadPreparing, false);
+    try {
+      const started = await cloudUploadRequest({
+        action: 'upload_start',
+        name: nameInput.value,
+        share: shareInput.checked ? '1' : '0',
+      });
+      const missing = Array.isArray(started.missing) ? started.missing : [];
+      const datasetId = String(started.dataset.id);
+      let sent = 0;
+      for (const image of missing) {
+        setStatus(format(cloudUploadStrings.CloudUploadProgress, sent + 1, missing.length), false);
+        await cloudUploadRequest({action: 'upload_image', dataset_id: datasetId, sha256: image.sha256, name: image.name});
+        sent++;
+      }
+      let done = format(cloudUploadStrings.CloudUploadDone, started.images, sent);
+      if (started.skipped) done += ' ' + format(cloudUploadStrings.CloudUploadSkipped, started.skipped);
+      setStatus(done, false);
+    } catch (message) {
+      setStatus(typeof message === 'string' ? message : cloudUploadStrings.CloudUploadFailed, true);
+    } finally {
+      startButton.disabled = false;
+      toggle.disabled = false;
+    }
+  });
+}

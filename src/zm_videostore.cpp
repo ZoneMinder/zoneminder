@@ -1795,6 +1795,9 @@ int VideoStore::write_packet(AVPacket *pkt, AVStream *stream) {
       Error("Error writing packet to %s: %s. The output looks unusable, so the "
             "remaining packets of this event are dropped rather than risk a muxer abort.",
             filename.c_str(), av_make_error_string(ret).c_str());
+      // Output is gone; skip the keyframe fragment flush below, which would only
+      // re-latch and log the same failure a second time.
+      return ret;
     } else {
       // The muxer rejected this one packet on its own merits (its timestamps,
       // say) but stays usable, so drop just this packet and keep writing the

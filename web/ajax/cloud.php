@@ -301,6 +301,9 @@ function buildCloudManifest($dir, $name, $share) {
     if (count($images) > CLOUD_MAX_IMAGES) return sprintf(translate('CloudUploadTooMany'), CLOUD_MAX_IMAGES);
   }
   if (!count($images)) return translate('CloudUploadNoData');
+  // Deleting a sample renumbers the classes and rewrites the label files, so
+  // boxes read across such a change could carry the wrong class names.
+  if (cloudTrainingClassNames($dir) !== $classes) return translate('CloudUploadDataChanged');
 
   $manifest = [
     'format' => 'zmplus-dataset',

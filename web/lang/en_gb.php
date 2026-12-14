@@ -349,6 +349,7 @@ $SLANG = array(
     'CloudUnreachable'      => 'Could not reach ZoneMinder+',
     'CloudUploadAllMonitors' => 'Uploading the training data needs access to every monitor, as it holds frames from all of them',
     'CloudUploadBadRequest' => 'That is not an image of this upload',
+    'CloudUploadDataChanged' => 'The training data changed while the upload was being prepared. Start the upload again',
     'CloudUploadDone'       => 'Uploaded %d images to ZoneMinder+, %d of them new.',
     'CloudUploadFailed'     => 'The upload to ZoneMinder+ failed',
     'CloudUploadHint'       => 'Send the saved annotations to ZoneMinder+ for training custom models',

@@ -495,6 +495,19 @@ bool Logger::throttle(const char *file, int line, int key, Microseconds interval
   return true;
 }
 
+// The message can hold bytes that are not UTF-8 (text from a camera, or a line cut in the middle of
+// a character by the log buffer), and the database refuses those, which loses the row.
+std::string LogRowSql(time_t sec, int64 usec, const std::string &component, unsigned int server_id,
+                      int pid, int level, const char *code, const std::string &message,
+                      const char *file, int line) {
+  return stringtf("INSERT INTO `Logs` "
+                  "( `TimeKey`, `Component`, `ServerId`, `Pid`, `Level`, `Code`, `Message`, `File`, `Line` )"
+                  " VALUES "
+                  "( %jd.%06" PRIi64 ", '%s', %d, %d, %d, '%s', '%s', '%s', %d )",
+                  static_cast<intmax_t>(sec), usec, component.c_str(), server_id, pid, level, code,
+                  zmDbEscapeString(Utf8Sanitize(message)).c_str(), file, line);
+}
+
 void Logger::logPrint(bool hex, const char *filepath, int line, int level, const char *fstring, ...) {
   if (level > mEffectiveLevel) return;
   if (level < AUDIT || level > DEBUG9)
@@ -612,15 +625,8 @@ void Logger::logPrint(bool hex, const char *filepath, int line, int level, const
 
   if (level <= mDatabaseLevel and !smDatabaseLogPaused) {
     if (zmDbConnected) {
-      std::string escapedString = zmDbEscapeString({syslogStart, syslogEnd});
-
-      std::string sql_string = stringtf(
-                                 "INSERT INTO `Logs` "
-                                 "( `TimeKey`, `Component`, `ServerId`, `Pid`, `Level`, `Code`, `Message`, `File`, `Line` )"
-                                 " VALUES "
-                                 "( %jd.%06" PRIi64 ", '%s', %d, %d, %d, '%s', '%s', '%s', %d )",
-                                 static_cast<intmax_t>(now_sec), static_cast<int64>(now_frac.count()), mId.c_str(), staticConfig.SERVER_ID, tid, level, classString,
-                                 escapedString.c_str(), file, line);
+      std::string sql_string = LogRowSql(now_sec, static_cast<int64>(now_frac.count()), mId, staticConfig.SERVER_ID,
+                                         tid, level, classString, {syslogStart, syslogEnd}, file, line);
       dbQueue.push(std::move(sql_string), true, level == FATAL or level == PANIC);
     }
   }  // end if level <= mDatabaseLevel

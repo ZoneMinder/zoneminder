@@ -19,38 +19,53 @@ if (!empty($_REQUEST['task'])) {
 }
 
 // Handle legacy action-based requests
+$action = (isset($_REQUEST['action']) && is_scalar($_REQUEST['action'])) ? $_REQUEST['action'] : '';
 if ( canEdit('Monitors') ) {
-  switch ( $_REQUEST['action'] ) {
+  switch ( $action ) {
   case 'sort' :
   {
-    saveMonitorSequence($_POST['monitor_ids']);
+    if ( ! saveMonitorSequence($_POST['monitor_ids']) )
+      ajaxError('Unable to save the monitor order: '.dbLastError());
     return;
   } // end case sort
   default:
-    ZM\Warning('unknown action '.$_REQUEST['action']);
+    ZM\Warning('unknown action '.$action);
   }
 } else {
   ZM\Warning('Cannot edit monitors');
 }
 
-ajaxError('Unrecognised action '.$_REQUEST['action'].' or insufficient permissions for user ' . $user->Username());
+ajaxError('Unrecognised action '.validHtmlStr($action).' or insufficient permissions for user '.validHtmlStr($user->Username()));
 
 //
 // FUNCTION DEFINITIONS
 //
 
 function saveMonitorSequence($monitor_ids) {
+  if ( !is_array($monitor_ids) ) {
+    \ZM\Warning('The monitor order is not a list of monitor ids');
+    return false;
+  }
   # Two concurrent sorts could generate odd sorting... so lock the table.
   # LOCK TABLES commits any open transaction, so there is none to commit here.
   $dbConn = zmDbConn();
   $dbConn->exec('LOCK TABLES Monitors WRITE');
+  $ok = true;
   try {
     $ids = array();
     for ( $i = 0; $i < count($monitor_ids); $i += 1 ) {
       $monitor_id = $monitor_ids[$i];
+      if ( !is_scalar($monitor_id) ) {
+        \ZM\Warning('Ignoring a monitor id that is not a value');
+        continue;
+      }
       $monitor_id = preg_replace('/^monitor_id-/', '', $monitor_id);
       if ( ( !$monitor_id ) or ! ( is_integer($monitor_id) or ctype_digit($monitor_id) ) ) {
         \ZM\Warning('Got '.$monitor_id.' from '.$monitor_ids[$i]);
+        continue;
+      }
+      if ( !editableMonitor($monitor_id) ) {
+        \ZM\Warning('Not allowed to edit monitor '.$monitor_id.', skipping it in the sort');
         continue;
       }
       $ids[] = $monitor_id;
@@ -63,12 +78,16 @@ function saveMonitorSequence($monitor_ids) {
         $sequences = range($first, $first + count($ids) - 1);
       }
       foreach ( $ids as $i => $monitor_id ) {
-        dbQuery('UPDATE Monitors SET Sequence=? WHERE Id=?', array($sequences[$i], $monitor_id));
+        if ( ! dbQuery('UPDATE Monitors SET Sequence=? WHERE Id=?', array($sequences[$i], $monitor_id)) ) {
+          $ok = false;
+          break;
+        }
       }
     }
   } finally {
     $dbConn->exec('UNLOCK TABLES');
   }
+  return $ok;
 }
 
 // The legacy Function column is skipped: nothing maintains it any more.
@@ -110,6 +129,18 @@ function monitorSortValue($monitor, $sort, $ServersById, $StorageById) {
   }
   if (isset($monitor[$sort])) return $monitor[$sort];
   return preg_match('/(Events|Count|Sequence)$/', $sort) ? 0 : '';
+}
+
+// Compare two sort values. Source holds host and port strings, where a plain
+// strcasecmp puts 192.168.1.10 before 192.168.1.9, so read embedded numbers.
+function compareMonitorSortValues($aVal, $bVal, $sort) {
+  if ($sort == 'Source') {
+    return strnatcasecmp((string)$aVal, (string)$bVal);
+  }
+  if (is_numeric($aVal) && is_numeric($bVal)) {
+    return $aVal <=> $bVal;
+  }
+  return strcasecmp($aVal, $bVal);
 }
 
 // A monitor with no events has NULL, or no Event_Summaries row at all.
@@ -288,15 +319,11 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order) {
+  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
-    if (is_numeric($aVal) && is_numeric($bVal)) {
-      $result = $aVal <=> $bVal;
-    } else {
-      $result = strcasecmp($aVal, $bVal);
-    }
+    $result = compareMonitorSortValues($aVal, $bVal, $sort);
     
     return $order == 'ASC' ? $result : -$result;
   });
@@ -521,7 +548,7 @@ function queryRequest() {
       $options = array(
         'width'  => ZM_WEB_LIST_THUMB_WIDTH,
         'height' => ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH * $ratio_factor,
-        'scale'  => $Monitor->ViewWidth() ? intval(100 * ZM_WEB_LIST_THUMB_WIDTH / $Monitor->ViewWidth()) : 100,
+        'scale'  => $Monitor->ViewWidth() ? max(1, (int)round(100 * ZM_WEB_LIST_THUMB_WIDTH / $Monitor->ViewWidth())) : 100,
         'mode'   => 'single',
       );
 
@@ -546,10 +573,11 @@ function queryRequest() {
       $go2rtcAttr = '';
       $liveStreamAttr = '';
 
-      // Debug info for troubleshooting
+      // Debug info for troubleshooting. The stream servers' URLs go to every console
+      // viewer, so never with the user:password@ an admin may have put in them.
       $debugInfo = 'Analysing='.$monitor['Analysing'].',Decoding='.$monitor['Decoding'].
         ',Go2RTC='.$Monitor->Go2RTCEnabled().
-        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM_GO2RTC_PATH : 'undefined');
+        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM\removeUserinfo(ZM_GO2RTC_PATH) : 'undefined');
       $debugAttr = ' data-debug="'.htmlspecialchars($debugInfo).'"';
 
       // STILL THUMBNAIL: When not analysing/decoding, use the most recent event thumbnail
@@ -580,19 +608,19 @@ function queryRequest() {
       // Priority: go2rtc > rtsp2web > janus > event replay > ZM native stream
       if ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) {
         $liveStreamAttr = ' data-stream-type="go2rtc"'.
-          ' data-go2rtc-src="'.htmlspecialchars(ZM_GO2RTC_PATH).'"'.
+          ' data-go2rtc-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
-        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM_GO2RTC_PATH).'" go2rtc_mid="'.$monitor['Id'].'"';
+        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'" go2rtc_mid="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="go2rtc"';
       } else if ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) {
         $liveStreamAttr = ' data-stream-type="rtsp2web"'.
-          ' data-rtsp2web-src="'.htmlspecialchars(ZM_RTSP2WEB_PATH).'"'.
+          ' data-rtsp2web-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_RTSP2WEB_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="rtsp2web"';
       } else if ($Monitor->JanusEnabled()) {
-        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM_JANUS_PATH : '';
+        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM\removeUserinfo(ZM_JANUS_PATH) : '';
         $liveStreamAttr = ' data-stream-type="janus"'.
           ' data-janus-src="'.htmlspecialchars($janusPath).'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
@@ -666,19 +694,33 @@ function queryRequest() {
     $data['footer'][$period.'Events'] = $footer_totals['event_totals'][$period]['events'];
     $data['footer'][$period.'EventDiskSpace'] = human_filesize($footer_totals['event_totals'][$period]['diskspace']);
 
-    // Generate filter querystring for footer (include monitor filter if monitors are filtered)
-    $filter = $eventCountsFooter[$period]['filter'];
-    if (count($all_filtered_monitors) > 0) {
-      $filter = addFilterTerm(
-        $filter,
-        count($filter['Query']['terms']),
-        array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => implode(',', array_column($all_filtered_monitors, 'Id')))
-      );
-    }
-    parseFilter($filter);
-    $data['footer'][$period.'FilterQuery'] = $filter['querystring'];
+    $data['footer'][$period.'FilterQuery'] = consoleFooterFilterQuery($eventCountsFooter[$period]['filter'], $all_filtered_monitors);
   }
   
+  return $data;
+}
+
+// The querystring a footer event total links to: the period's filter limited to the monitors
+// the console is listing. With none listed the term would have no value and drop out, and the
+// link would show every event, so it names monitor 0, which no event has.
+function consoleFooterFilterQuery($filter, $monitors) {
+  $filter = addFilterTerm(
+    $filter,
+    count($filter['Query']['terms']),
+    array('cnj' => 'and', 'attr' => 'Monitor', 'op' => 'IN', 'val' => count($monitors) ? implode(',', array_column($monitors, 'Id')) : '0')
+  );
+  parseFilter($filter);
+  return $filter['querystring'];
+}
+
+// Remove camera credentials from an exported monitor for users who cannot edit it.
+function exportStripCredentials(array $data) {
+  unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password'], $data['ControlDevice']);
+  foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
+    if (isset($data[$field])) {
+      $data[$field] = ZM\removeUserinfo($data[$field]);
+    }
+  }
   return $data;
 }
 
@@ -750,6 +792,10 @@ function exportMonitorsJSON() {
         unset($zone_data[$field]);
       }
       $monitor_data['Zones'][] = $zone_data;
+    }
+
+    if (!editableMonitor($db_row['Id'])) {
+      $monitor_data = exportStripCredentials($monitor_data);
     }
 
     $export['monitors'][] = $monitor_data;

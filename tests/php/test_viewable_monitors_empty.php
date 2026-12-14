@@ -111,8 +111,9 @@ check('monitorLimitSql unchanged with viewable monitors',
 $views = array(
   'timeline.php' => array(
     'needle' => 'if ( count($user->unviewableMonitorIds()) )',
-    'vars' => array('rangeSql' => 'R', 'eventsSql' => 'E', 'eventIdsSql' => 'I'),
-    'keys' => array('rangeSql', 'eventsSql', 'eventIdsSql'),
+    // the restriction goes in the Monitors join condition of all three queries
+    'vars' => array(),
+    'keys' => array('monJoinSql'),
     'old' => '/IN\s*\(\s*[\'"]\s*\.\s*implode\(\s*[\'"],\s*[\'"],\s*\$user->viewableMonitorIds\(\)/',
   ),
   'montagereview.php' => array(
@@ -170,7 +171,7 @@ foreach ($views as $name => $spec) {
     $fullVars = run_block($block, new StubUser(array(1, 2), array(3)), $spec['vars']);
     if ($name === 'timeline.php') {
       check('timeline.php filter unchanged with viewable monitors',
-        $fullVars['monFilterSql'] === ' AND E.MonitorId IN (1,2)', $fullVars['monFilterSql']);
+        $fullVars['monJoinSql'] === ' AND M.Id IN (1,2)', $fullVars['monJoinSql']);
     } else {
       $got = $fullVars['eventsSql'];
       check('montagereview.php filter unchanged with viewable monitors',

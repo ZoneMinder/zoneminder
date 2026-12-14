@@ -29,7 +29,7 @@ function test(name, fn) {
 }
 
 function loadReports() {
-  const state = {tableCalls: [], ajaxFails: [], alerts: [], done: null, fail: null};
+  const state = {tableCalls: [], ajaxFails: [], alerts: [], done: null, fail: null, logins: 0};
 
   function chainable() {
     const obj = {
@@ -66,6 +66,10 @@ function loadReports() {
     console: {log() {}, warn() {}, error() {}, debug() {}},
     thisUrl: '/zm/index.php',
     logAjaxFail: (...args) => state.ajaxFails.push(args),
+    authFailureAction: (status) => (status === 401 || status === 403) ? 'login' : 'ignore',
+    goToLogin: () => {
+      state.logins++;
+    },
     alert: (message) => state.alerts.push(message),
     deferTableRequestWhileHidden: () => false,
     document: {getElementById: () => null},
@@ -104,6 +108,23 @@ test('a failed request stops the loading indicator without refreshing', () => {
   assert.ok(!state.tableCalls.includes('refresh'),
       'refresh re-runs the failing request, so it retries for ever');
   assert.strictEqual(state.ajaxFails.length, 1);
+  assert.strictEqual(state.logins, 0, 'a 500 is not an auth failure');
+});
+test('a 401 sends the user to login', () => {
+  const {sandbox, state} = loadReports();
+  sandbox.ajaxRequest({data: {}});
+  state.tableCalls.length = 0;
+  state.fail({status: 401, statusText: 'Unauthorized'});
+  assert.strictEqual(state.logins, 1, 'a dead session must redirect to login');
+  assert.strictEqual(state.ajaxFails.length, 0, 'the stale table is replaced by login');
+  assert.ok(!state.tableCalls.includes('hideLoading'), 'goToLogin owns the page from here');
+});
+test('a 403 sends the user to login', () => {
+  const {sandbox, state} = loadReports();
+  sandbox.ajaxRequest({data: {}});
+  state.fail({status: 403, statusText: 'Forbidden'});
+  assert.strictEqual(state.logins, 1, 'an expired auth hash also needs a login');
+  assert.strictEqual(state.ajaxFails.length, 0);
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -20,7 +20,7 @@ class ZonePresetsController extends AppController {
   public function beforeFilter() {
     parent::beforeFilter();
     global $user;
-    if ($user and !in_array($this->request->action, array('index', 'view')) and ($user->System() != 'Edit')) {
+    if ($user and !in_array($this->request->action, array('index', 'view')) and (!$user->canEdit('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
   }
@@ -81,6 +81,7 @@ class ZonePresetsController extends AppController {
         ));
         return;
       }
+      $this->response->statusCode(400);
       $this->set(array(
         'message' => $this->ZonePreset->validationErrors ? $this->ZonePreset->validationErrors : 'Error',
         'id' => null,
@@ -109,6 +110,7 @@ class ZonePresetsController extends AppController {
         ));
         return;
       }
+      $this->response->statusCode(400);
       $this->set(array(
         'message' => $this->ZonePreset->validationErrors ? $this->ZonePreset->validationErrors : 'Error',
         '_serialize' => array('message')

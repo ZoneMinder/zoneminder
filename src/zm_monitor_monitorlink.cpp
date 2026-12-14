@@ -134,7 +134,7 @@ bool Monitor::MonitorLink::connect() {
       return false;
     }
 #else // ZM_MEM_MAPPED
-    shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, 0700);
+    shm_id = shmget((config.shm_key&0xffff0000)|id, mem_size, 0660);
     if (shm_id < 0) {
       Debug(3, "Can't shmget link memory: %s", strerror(errno));
       connected = false;

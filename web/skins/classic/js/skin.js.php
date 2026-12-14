@@ -144,6 +144,11 @@ stateStrings[STATE_PREALARM] = "<?php echo translate('Prealarm') ?>";
 stateStrings[STATE_ALARM] = "<?php echo translate('Alarm') ?>";
 stateStrings[STATE_ALERT] = "<?php echo translate('Alert') ?>";
 
+const AUDIO_MOTION_MODULE_URL = <?php
+  $f = getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js');
+  echo json_encode($f !== false ? cache_bust($f) : null, JSON_UNESCAPED_SLASHES);
+?>;
+
 <?php
 global $user;
 if ($user) {
@@ -159,7 +164,12 @@ if ($user) {
       } else if (isset($c['Type']) and $c['Type'] == 'integer' and $c['Value'] != '') {
         echo 'const '. $name . ' = '.$c['Value'].';'.PHP_EOL;
       } else {
-        echo 'const '. $name . ' = '.json_encode($c['Value']).';'.PHP_EOL;
+        // An option that holds a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry
+        // user:password@ for the server side (zmc); every logged-in user gets this file,
+        // whatever their permissions, so the browser gets the URL without it.
+        $value = $c['Value'];
+        if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value)) $value = ZM\removeUserinfo($value);
+        echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
       }
     }
   }

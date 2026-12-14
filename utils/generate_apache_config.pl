@@ -42,7 +42,14 @@ if ( $$opts{protocol} eq 'https' ) {
 }
 
 
-foreach my $port ( $$opts{min_port} .. $$opts{max_port} ) {
+# Extra ports are optional, but a range needs both ends.
+my @extra_ports;
+my ( $min_port, $max_port ) = map { $_ // '' } @$opts{qw(min_port max_port)};
+if ( $min_port ne '' or $max_port ne '' ) {
+  die "min_port and max_port must be given together" if $min_port eq '' or $max_port eq '';
+  @extra_ports = ( $min_port .. $max_port );
+}
+foreach my $port ( @extra_ports ) {
   $Listen .= "Listen $port $$opts{protocol}\n";
   $VirtualHostPorts .= " *:$port";
 }
@@ -103,14 +110,14 @@ Alias /zm /usr/share/zoneminder/www
 <Directory "/usr/share/zoneminder/www/api">
   RewriteEngine on
   RewriteRule ^\$ app/webroot/ [L]
-  RewriteRule (.*) app/webroot/$1 [L]
+  RewriteRule (.*) app/webroot/\$1 [L]
   RewriteBase /zm/api
 </Directory>
 
 <Directory "/usr/share/zoneminder/www/api/app">
   RewriteEngine on
   RewriteRule ^\$ webroot/ [L]
-  RewriteRule (.*) webroot/$1 [L]
+  RewriteRule (.*) webroot/\$1 [L]
   RewriteBase /zm/api
 </Directory>
 

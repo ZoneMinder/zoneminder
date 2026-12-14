@@ -60,7 +60,11 @@ inline void zm_strncpy(char *dst, const char *src, size_t size, ssize_t n = -1) 
 std::string escape_json_string(std::string input);
 std::string remove_newlines(std::string input);
 std::string Trim(const std::string &str, const std::string &char_set);
+// Replaces every byte that is not part of a well formed UTF-8 sequence with '?'
+std::string Utf8Sanitize(const std::string &str);
 inline std::string TrimSpaces(const std::string &str) { return Trim(str, " \t"); }
+// The first max_chars UTF-8 characters of str, never splitting one.
+std::string Utf8Truncate(const std::string &str, size_t max_chars);
 std::string ReplaceAll(std::string str, const std::string &old_value, const std::string &new_value);
 inline std::string ShellEscape(const std::string &str) {
   std::string result = "'";
@@ -195,6 +199,24 @@ std::string url_for_log(const std::string &url);
 // url_for_log() and the value of any Authorization or Proxy-Authorization
 // header (Basic carries user:password, only base64-encoded) replaced.
 std::string request_for_log(const std::string &request);
+// A monitor's Options string as it may be logged: the values of headers,
+// cookies and http_proxy (which carry credentials) and any entry mentioning
+// authorization are replaced with "<not logged>".
+std::string options_for_log(const std::string &options);
+
+// A monitor path for a Reolink camera that speaks only the vendor's Baichuan
+// protocol (TCP 9000) and has no RTSP or ONVIF:
+//   neolink://[user[:pass]@]host[:port][/main|/sub|/extern][?channel=N]
+// zmneolink.pl runs a neolink for each such monitor, which serves the camera
+// as RTSP on 127.0.0.1:helper_port (ZM_NEOLINK_PORT plus the monitor's Id).
+// NeolinkHelperUrl() gives that RTSP url,
+// or "" when url is not a valid neolink:// path or helper_port is not a port.
+// The camera name in it must match camera_name() in ZoneMinder::Neolink.
+bool IsNeolinkUrl(const std::string &url);
+std::string NeolinkHelperUrl(const std::string &url, int helper_port);
+// Whether path is a regular file this process may execute: neolink is
+// optional, and used only when it is installed at ZM_PATH_NEOLINK.
+bool IsExecutableFile(const std::string &path);
 
 std::string UriEncode(const std::string &value);
 // url with user:pass@ inserted after its scheme://, as stored (not encoded: a
@@ -206,12 +228,19 @@ std::string UrlWithCredentials(const std::string &url, const std::string &user, 
 std::string Go2RTCApiEndpoint(std::string path);
 std::string UriDecode(const std::string &encoded);
 
+// Parses a whole decimal number in [0, max]. Anything else returns false and leaves result untouched.
+bool ParseUint(const char *value, unsigned int max, unsigned int &result);
+
 class QueryParameter {
  public:
   explicit QueryParameter(std::string name) : name_(std::move(name)) {}
 
   const std::string &name() const { return name_; }
-  const std::string &firstValue() const { return values_[0]; }
+  // A parameter given without a value ("?token=") has no values: answer with an empty string.
+  const std::string &firstValue() const {
+    static const std::string empty;
+    return values_.empty() ? empty : values_[0];
+  }
 
   const std::vector<std::string> &values() const { return values_; }
   size_t size() const { return values_.size(); }

@@ -19,7 +19,7 @@ class RolesController extends AppController {
 
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->System() != 'None');
+    $canView = (!$user) || ($user->canView('System'));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -35,15 +35,18 @@ class RolesController extends AppController {
     $this->Role->recursive = 0;
 
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
+    $this->requireScalarSort();
     $roles = $this->Paginator->paginate('Role');
 
+    # The list is paged, 20 to a page, so say so as the users and logs lists do.
     $this->set(array(
       'roles' => $roles,
-      '_serialize' => array('roles')
+      'pagination' => $this->request->params['paging']['Role'],
+      '_serialize' => array('roles', 'pagination')
     ));
   }
 
@@ -58,7 +61,7 @@ class RolesController extends AppController {
     $this->Role->recursive = 1;
 
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -84,30 +87,28 @@ class RolesController extends AppController {
   public function add() {
     if ($this->request->is('post')) {
       global $user;
-      if ($user and ($user->System() != 'Edit')) {
+      if ($user and (!$user->canEdit('System'))) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
       }
 
       $this->pinRequestId($this->Role, null);
       $this->Role->create();
+      $id = null;
       if ($this->Role->save($this->request->data)) {
         $message = 'Saved';
+        $id = $this->Role->id;
       } else {
-        $message = 'Error';
-        // if there is a validation message, use it
-        if (!$this->Role->validates()) {
-          $message = $this->Role->validationErrors;
-        }
+        $message = $this->Role->validationErrors ? $this->Role->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
       throw new BadRequestException(__('POST required'));
     }
     $this->set(array(
-      'role'        => $this->Role,
       'message'     => $message,
-      '_serialize'  => array('message')
+      'id'          => $id,
+      '_serialize'  => array('message', 'id')
     ));
   }
 
@@ -119,10 +120,11 @@ class RolesController extends AppController {
  * @return void
  */
   public function edit($id = null) {
+    $this->request->allowMethod('post', 'put');
     $this->Role->id = $id;
 
     global $user;
-    if ($user and ($user->System() != 'Edit')) {
+    if ($user and (!$user->canEdit('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
@@ -137,10 +139,7 @@ class RolesController extends AppController {
       if ($this->Role->save($this->request->data)) {
         $message = 'Saved';
       } else {
-        $message = 'Error';
-        if (!$this->Role->validates()) {
-          $message = $this->Role->validationErrors;
-        }
+        $message = $this->Role->validationErrors ? $this->Role->validationErrors : 'Error';
         $this->response->statusCode(400);
       }
     } else {
@@ -164,7 +163,7 @@ class RolesController extends AppController {
     $this->Role->id = $id;
 
     global $user;
-    if ($user and ($user->System() != 'Edit')) {
+    if ($user and (!$user->canEdit('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }

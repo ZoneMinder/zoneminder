@@ -21,10 +21,14 @@ function getDateScale($scales, $range, $minLines, $maxLines) {
 	return $scale;
 }
 
-// A time from the request, or null when strtotime() cannot parse it, so a garbage
-// value is ignored instead of becoming 1970.
+// A time from the request, or null when it is not a real date or time (including
+// an impossible day strtotime() would roll into the next month), so a garbage
+// value is ignored instead of becoming 1970 or a different day.
 function validTimelineTime($time) {
-	return (is_string($time) && strtotime($time) !== false) ? $time : null;
+	if ( !is_string($time) || strtotime($time) === false ) return null;
+	$parsed = date_parse($time);
+	if ( !$parsed || $parsed['error_count'] || $parsed['warning_count'] ) return null;
+	return $time;
 }
 
 function getYScale($range, $minLines, $maxLines) {

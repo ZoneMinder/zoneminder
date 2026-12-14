@@ -42,16 +42,31 @@ if ((!defined('ZM_OPT_USE_API')) or ZM_OPT_USE_API != '1') {
 <?php
   function revokeAllTokens() {
     $minTokenTime = time();
-    dbQuery('UPDATE `Users` SET `TokenMinExpiry`=?', array($minTokenTime));
+    if (dbQuery('UPDATE `Users` SET `TokenMinExpiry`=?', array($minTokenTime)) === null) {
+      $error = dbLastError();
+      ZM\Error('Error revoking API tokens: '.$error);
+      echo '<span class="errorText">Error revoking API tokens: '.validHtmlStr($error).'</span>';
+      return;
+    }
     echo '<span class="timedSuccessBox">'.translate('AllTokensRevoked').'</span>';
   }
 
   function updateSelected() {
+    $failed = false;
+    $error = '';
     if (isset($_REQUEST['tokenUids'])) {
       $minTime = time();
       foreach ($_REQUEST['tokenUids'] as $markUid) {
-        dbQuery('UPDATE `Users` SET `TokenMinExpiry`=? WHERE `Id`=?', array($minTime, $markUid));
+        if (dbQuery('UPDATE `Users` SET `TokenMinExpiry`=? WHERE `Id`=?', array($minTime, $markUid)) === null) {
+          $failed = true;
+          $error = dbLastError();
+          ZM\Error('Error revoking API token for user '.$markUid.': '.$error);
+        }
       }
+    }
+    if ($failed) {
+      echo '<span class="errorText">Error revoking API tokens: '.validHtmlStr($error).'</span>';
+      return;
     }
     echo '<span class="timedSuccessBox">'.translate('Updated').'</span>';
   }

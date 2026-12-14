@@ -256,7 +256,7 @@ function probeAmcrest($ip, $username='', $password='') {
 }
 
 function wget($method, $url, $username, $password) {
-  exec('wget --keep-session-cookies -O - '.escapeshellarg($url), $output, $result_code);
+  exec('wget --keep-session-cookies --timeout=10 --tries=1 -O - '.escapeshellarg($url), $output, $result_code);
   return implode("\n", $output);
 }
 
@@ -275,6 +275,8 @@ function curl($method, $url, $username, $password) {
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
     curl_setopt($ch, CURLOPT_HEADER, 1);
     curl_setopt($ch, CURLOPT_COOKIESESSION, true);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 10);
 
     $res = curl_exec($ch);
     
@@ -288,7 +290,6 @@ function curl($method, $url, $username, $password) {
           $errno == CURLE_SSL_CACERT_BADFILE || $errno == CURLE_SSL_CERTPROBLEM ||
           $errno == 51 || strpos($error, 'SSL') !== false) {
         ZM\Warning('SSL certificate verification failed for '.ZM\urlForLog($url)." ($error), retrying without verification");
-        curl_close($ch);
         
         // Retry without SSL verification
         $ch = curl_init();
@@ -301,7 +302,9 @@ function curl($method, $url, $username, $password) {
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
         curl_setopt($ch, CURLOPT_HEADER, 1);
         curl_setopt($ch, CURLOPT_COOKIESESSION, true);
-        
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+
         $res = curl_exec($ch);
       }
     }
@@ -310,7 +313,6 @@ function curl($method, $url, $username, $password) {
     $status = curl_getinfo($ch);
     ZM\Debug(print_r($status, true));
     $headerSize = curl_getinfo( $ch , CURLINFO_HEADER_SIZE );
-    curl_close($ch);
     $headerStr = substr( $res , 0 , $headerSize );
     $bodyStr = substr( $res , $headerSize );
     return $bodyStr;
@@ -749,12 +751,13 @@ function probeVivotek($ip, $username, $password) {
     $camera['monitor']['Name'] = $settings['system_hostname'];
   }
 
-  if (!empty($settings['network_rtsp_port'])) {
-    $camera['monitor']['Port'] = $settings['network_rtsp_port'];
+  $port = 554;
+  if (!empty($settings['network_rtsp_port']) && ctype_digit($settings['network_rtsp_port'])) {
+    $port = $settings['network_rtsp_port'];
   }
   foreach (['0', '1', '2'] as $i) {
     if (!empty($settings['network_rtsp_s'.$i.'_accessname'])) {
-      $camera['monitor']['Path'] = 'rtsp://'.$authority.'/'.$settings['network_rtsp_s'.$i.'_accessname'];
+      $camera['monitor']['Path'] = 'rtsp://'.$authority.':'.$port.'/'.$settings['network_rtsp_s'.$i.'_accessname'];
       if (!empty($settings['videoin_c0_s'.$i.'_resolution'])) {
         $res = explode('x', $settings['videoin_c0_s'.$i.'_resolution']);
         $camera['monitor']['Width'] = $res[0];

@@ -31,6 +31,10 @@ require ZoneMinder::Control;
 
 our @ISA = qw(ZoneMinder::Control);
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
+
 our %CamParams = ();
 
 # ==========================================================================
@@ -53,7 +57,7 @@ sub open {
   $self->loadMonitor();
 
   use LWP::UserAgent;
-  $self->{ua} = LWP::UserAgent->new;
+  $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
   $self->{ua}->agent('ZoneMinder Control Agent/'.ZoneMinder::Base::ZM_VERSION);
 
   $self->{state} = 'open';
@@ -193,7 +197,7 @@ sub moveDiagonal {
   my ($self, $vcmd, $vstop, $hcmd, $hstop) = @_;
   $self->sendCmd( "decoder_control.cgi?command=$vcmd" );
   $self->sendCmd( "decoder_control.cgi?command=$hcmd" );
-  $self->{stop_command} = $hstop;
+  $self->{stop_command} = [$vstop, $hstop];
   my $timeout = $self->{Monitor}->{AutoStopTimeout};
   $self->autoStop( $vstop, $timeout );
   $self->sendCmd( "decoder_control.cgi?command=$hstop" ) if $timeout;
@@ -240,8 +244,9 @@ sub moveStop
 {
   my $self = shift;
   Debug( "Move Stop" );
-  my $cmd = "decoder_control.cgi?command=" . ($self->{stop_command} || 1);
-  $self->sendCmd( $cmd );
+  my $stop = $self->{stop_command};
+  my @stops = ref($stop) eq 'ARRAY' ? @$stop : (defined $stop && length $stop ? $stop : 1);
+  foreach my $s (@stops) { $self->sendCmd( "decoder_control.cgi?command=$s" ); }
 }
 
 #Zoom Stop

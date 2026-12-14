@@ -37,22 +37,29 @@ function logFingerprint($value) {
 // redactQueryString(), so the auth relay (auth=, token=, pass=) is not logged
 // but the other parameters still are.
 function urlForLog($url) {
-  $url = (string)$url;
+  // The userinfo goes first: a password with a raw ? in it would be split there
+  $url = removeUserinfo($url);
   $query_at = strpos($url, '?');
   $query = '';
   if ($query_at !== false) {
     $query = redactQueryString(substr($url, $query_at));
     $url = substr($url, 0, $query_at);
   }
-  return removeUserinfo($url).$query;
+  return $url.$query;
 }
 
 // $value without the user:password@ of a URL (scheme://user:pw@host/...) or
 // of a host spec such as a ControlAddress (user:pw@host:port). Up to the last
 // @ before the path: older installs have camera passwords with a raw @ in
 // them, which cameras and ffmpeg accept.
+//
+// A password can also hold a raw /, ? or # (S3 secrets often hold a /). That
+// is assumed when there is no @ before the first of them and user:... is not
+// host:port, and the userinfo then runs to the following @.
 function removeUserinfo($value) {
-  $value = preg_replace('#([a-z][a-z0-9+.-]*://)[^/?\#\s]*@#i', '$1', (string)$value);
+  $value = preg_replace('#([a-z][a-z0-9+.-]*://)[^/?\#\s:@\[\]]*:(?!\d{1,5}[/?\#])[^/?\#\s@]*[/?\#][^\s@]*@(?:[^\s/?\#]*@)?(?=[a-z0-9\[])#i', '$1', (string)$value);
+  $value = preg_replace('#([a-z][a-z0-9+.-]*://)[^/?\#\s]*@#i', '$1', $value);
+  $value = preg_replace('#^[^\s/?\#:@\[\]]+:(?!//)(?!\d{1,5}[/?\#])[^/?\#\s@]+[/?\#][^\s@]*@(?:[^\s/?\#]*@)?(?=[a-z0-9\[])#i', '', $value);
   return preg_replace('#^[^\s/:@]+:[^\s/?\#]*@(?=[a-z0-9\[])#i', '', $value);
 }
 

@@ -29,11 +29,16 @@ function check($name, $ok, $sql) {
 }
 
 foreach (array('StartDateTime', 'EndDateTime', 'DateTime', 'StartDate', 'Date', 'EndDate', 'StartTime', 'Time') as $attr) {
-  foreach (array('garbage', '2026-13-45') as $bad) {
+  // strtotime() normalises an impossible day (2026-02-30 becomes 2026-03-02),
+  // so these must be rejected like garbage rather than silently changing the range.
+  foreach (array('garbage', '2026-13-45', '2026-02-30', '2026-02-30 10:00:00', '2026-04-31') as $bad) {
     $sql = (new FilterTerm(null, array('attr'=>$attr, 'op'=>'>=', 'val'=>$bad), 0))->sql();
     check("$attr >= '$bad' matches nothing", strpos($sql, '1=0') !== false && strpos($sql, '1970') === false, $sql);
   }
 }
+
+$sql = (new FilterTerm(null, array('attr'=>'StartDate', 'op'=>'=', 'val'=>'2026-02-30'), 0))->sql();
+check('Date = 2026-02-30 does not filter on 2026-03-02', strpos($sql, '2026-03-02') === false, $sql);
 
 $sql = (new FilterTerm(null, array('attr'=>'StartDateTime', 'op'=>'>=', 'val'=>'garbage', 'cnj'=>'and', 'obr'=>1, 'cbr'=>1), 1))->sql();
 check('brackets stay balanced', substr_count($sql, '(') === substr_count($sql, ')') && strpos($sql, 'and') !== false, $sql);

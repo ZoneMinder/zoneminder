@@ -207,9 +207,9 @@ sub loadConfigFromDB {
     }
     if ( defined($value) ) {
       if ( $option->{type} == $ZoneMinder::ConfigData::types{boolean} ) {
-        # Booleans are 1/0 in the table and in ConfigData; coerce rather than
-        # take the column verbatim so an empty or absent value lands on '0'.
-        $option->{value} = $value ? '1' : '0';
+        # Booleans are 1/0 in the table and in ConfigData, but older rows can
+        # hold a word. booleanValue() reads no/false/off as false.
+        $option->{value} = ZoneMinder::ConfigData::booleanValue($value);
       } else {
         $option->{value} = $value;
       }

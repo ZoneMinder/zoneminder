@@ -1,7 +1,7 @@
 <?php
 //
 // This is simplified version of the logic from ajax/events.php
-// For efficiency, sorting and and pagination functionality have been excluded
+// For efficiency, sorting and pagination functionality have been excluded
 //
 
 $message = '';
@@ -101,6 +101,10 @@ if ($rows) {
     $row['Cause'] = validHtmlStr($row['Cause']);
     $row['Tags'] = validHtmlStr($row['Tags']);
     $row['Notes'] = $row['Notes'] ? nl2br(htmlspecialchars($row['Notes'])) : '';
+    // Frames, AlarmFrames and MaxScore are NULL until zmc first flushes a new event; show 0, not "null"
+    foreach (array('Frames', 'AlarmFrames', 'MaxScore') as $counter) {
+      if ($row[$counter] === null) $row[$counter] = 0;
+    }
     // Not gmdate(): its time of day wraps at 24 hours, and events can run longer.
     $length = intval($row['Length']);
     $row['Length'] = sprintf('%02d:%02d:%02d', intdiv($length, 3600), intdiv($length, 60) % 60, $length % 60);

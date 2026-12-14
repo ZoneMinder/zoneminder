@@ -22,6 +22,7 @@
                 <th class="colScheme"><?php echo translate('StorageScheme') ?></th>
                 <th class="colServer"><?php echo translate('Server') ?></th>
                 <th class="colDiskSpace"><?php echo translate('DiskSpace') ?></th>
+                <th class="colFree"><?php echo translate('Free') ?></th>
                 <th class="colEvents"><?php echo translate('Events') ?></th>
                 <th class="colMark"><?php echo translate('Mark') ?></th>
               </tr>
@@ -36,6 +37,9 @@
     }
 
     $str_opt = 'class="storageCol" data-sid="'.$Storage->Id().'"';
+    // DiskSpace and Free come from this web server's filesystem, so only
+    // measure areas owned by this server or not assigned to any server.
+    $storage_is_local = (!defined('ZM_SERVER_ID') or !ZM_SERVER_ID or !$Storage->ServerId() or ($Storage->ServerId() == ZM_SERVER_ID));
   ?>
               <tr>
                 <td class="colId"><?php echo makeLink('#', validHtmlStr($Storage->Id()), $canEdit, $str_opt) ?></td>
@@ -45,15 +49,23 @@
                 <td class="colScheme"><?php echo makeLink('#', validHtmlStr($Storage->Scheme()), $canEdit, $str_opt) ?></td>
                 <td class="colServer"><?php echo makeLink('#', validHtmlStr($Storage->Server()->Name()), $canEdit, $str_opt) ?></td>
                 <td class="colDiskSpace"><?php
-    if ($Storage->disk_total_space()) {
-      echo intval(100*$Storage->disk_used_space()/$Storage->disk_total_space()).'% ';
+    if ($storage_is_local) {
+      if ($Storage->disk_total_space()) {
+        echo intval(100*$Storage->disk_used_space()/$Storage->disk_total_space()).'% ';
+      }
+      echo human_filesize($Storage->disk_used_space()) . ' of ' . human_filesize($Storage->disk_total_space());
     }
-    echo human_filesize($Storage->disk_used_space()) . ' of ' . human_filesize($Storage->disk_total_space()) ?></td>
+?></td>
+                <td class="colFree"><?php
+    if ($storage_is_local and $Storage->disk_total_space()) {
+      echo human_filesize(max(0, $Storage->disk_total_space() - $Storage->disk_used_space()));
+    }
+?></td>
                 <td class="ColEvents"><?php echo makeLink('?view=events'.$filter->querystring(), $Storage->EventCount().' using '.human_filesize($Storage->event_disk_space() ? $Storage->event_disk_space() : 0) ); ?></td>
                 <td class="colMark"><input type="checkbox" name="markIds[]" value="<?php echo $Storage->Id() ?>" data-on-click-this="configureDeleteButton"
 <?php
-    echo ($Storage->EventCount() or $Storage->MonitorCount() or !$canEdit) ? ' disabled="disabled"' : '';
-    echo $Storage->EventCount() ? ' title="Can\'t delete as long as there are events stored here."' : ($Storage->MonitorCount() ? ' title="Can\'t delete as long as monitors use this storage."' : '');
+    echo ($Storage->EventCount() or $Storage->SecondaryEventCount() or $Storage->MonitorCount() or $Storage->FilterCount() or !$canEdit) ? ' disabled="disabled"' : '';
+    echo $Storage->EventCount() ? ' title="Can\'t delete as long as there are events stored here."' : ($Storage->SecondaryEventCount() ? ' title="Can\'t delete as long as events are copied here."' : ($Storage->MonitorCount() ? ' title="Can\'t delete as long as monitors use this storage."' : ($Storage->FilterCount() ? ' title="Can\'t delete as long as filters use this storage."' : '')));
 ?>
                 /></td>
               </tr>

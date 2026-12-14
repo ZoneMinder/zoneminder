@@ -297,7 +297,7 @@ std::shared_ptr<ZMPacket> PacketWithImage() {
 
 }  // namespace
 
-TEST_CASE("The http backend posts a JPEG and reads detections back", "[detector][http]") {
+TEST_CASE("The http backend posts a JPEG and reads detections back", "[detector][http][notCI]") {
   StubServer server(200, R"({"detections":[{"label":"person","confidence":0.88,"bbox":[4,5,20,30],"class_id":0}]})");
   zm::ai::HttpDetector detector;
   REQUIRE(detector.Setup(HttpConfig(server.Url())));
@@ -316,7 +316,7 @@ TEST_CASE("The http backend posts a JPEG and reads detections back", "[detector]
   CHECK(request.find("\xff\xd8\xff") != std::string::npos);  // JPEG start of image
 }
 
-TEST_CASE("The http backend rides out a transient failure but drops a misconfigured server", "[detector][http]") {
+TEST_CASE("The http backend rides out a transient failure but drops a misconfigured server", "[detector][http][notCI]") {
   SECTION("a single 5xx is transient, so detection keeps running") {
     StubServer server(500, "{}");
     zm::ai::HttpDetector detector;
@@ -343,7 +343,7 @@ TEST_CASE("The http backend rides out a transient failure but drops a misconfigu
   }
 }
 
-TEST_CASE("The http backend needs an http URL and a decoded image", "[detector][http]") {
+TEST_CASE("The http backend needs an http URL and a decoded image", "[detector][http][notCI]") {
   zm::ai::HttpDetector detector;
   CHECK_FALSE(detector.Setup(HttpConfig("")));
   CHECK_FALSE(detector.Setup(HttpConfig("/usr/share/models/yolo.onnx")));

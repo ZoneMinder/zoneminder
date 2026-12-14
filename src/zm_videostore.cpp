@@ -1914,8 +1914,11 @@ void VideoStore::finalize() {
       int flush_rc = write_frame_(oc, nullptr);
       if (flush_rc < 0 || (oc->pb && oc->pb->error < 0)) {
         finalize_write_failed = true;
+        // The flush can return 0 with the I/O error left on the output context;
+        // report that error rather than "Success".
+        const int flush_error = (flush_rc < 0) ? flush_rc : oc->pb->error;
         Error("Final interleaved flush failed for %s: %s. Skipping the trailer to "
-              "avoid a muxer abort.", filename.c_str(), av_make_error_string(flush_rc).c_str());
+              "avoid a muxer abort.", filename.c_str(), av_make_error_string(flush_error).c_str());
         break;
       }
 

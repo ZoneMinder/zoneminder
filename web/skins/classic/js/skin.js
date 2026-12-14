@@ -3142,13 +3142,14 @@ function resetSelectElement(el) {
 
 function getMonitorStream(mid) { // RENAME to getStream(), but it is already in montage.js, so merge!!!
   let monitorStream_ = null;
-  if (currentView == 'watch') {
+  if (typeof monitors !== 'undefined' && Array.isArray(monitors)) {
+    // Multi-stream and zone setup pages using a `monitors` array (e.g., montage, zones, zone)
+    monitorStream_ = monitors.find((o) => parseInt(o['id'], 10) === parseInt(mid, 10)) || null;
+  } else if (typeof monitorStream !== 'undefined' && monitorStream) {
+    // Single-stream live view pages using a single `monitorStream` instance (e.g., watch)
     monitorStream_ = monitorStream;
-  } else if (currentView == 'montage' || currentView == 'zones' || currentView == 'zone') {
-    monitorStream_ = monitors.find((o) => {
-      return parseInt(o["id"]) === mid;
-    });
-  } else if (currentView == 'event') {
+  } else {
+    // Recorded event playback pages using a DOM player container instead of MonitorStream (e.g., event)
     monitorStream_ = document.querySelector('[id ^= "videoFeedStream"]');
   }
   return monitorStream_;

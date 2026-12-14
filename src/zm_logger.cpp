@@ -712,6 +712,11 @@ void logReload(const char *name, const Logger::Options &options) {
 }
 
 void logTerm() {
+  // A Fatal() while this thread creates the Logger (initialise() failing
+  // sigaction) lands here holding instance_mutex, with initialise() still
+  // running on the instance. Locking again would deadlock and deleting it would
+  // pull it out from under initialise(); the caller is about to exit anyway.
+  if (instance_held_here) return;
   std::lock_guard<std::mutex> lock(instance_mutex);
   instance_held_here = Logger::smInstance.exchange(nullptr);
   delete instance_held_here;

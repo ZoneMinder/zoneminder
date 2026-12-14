@@ -1098,6 +1098,9 @@ bool EventStream::send_buffer(uint8_t* buffer, int size) {
     Debug(1, "Unable to send raw frame %ld: %s", curr_frame_id, strerror(errno));
     return false;
   }
+  // fwrite of 0 bytes returns 0, so an empty part (a JPEG that did not fit)
+  // would read as a failed write and end playback.
+  if (size <= 0) return true;
   int rc = fwrite(buffer, size, 1, stdout);
 
   if ( 1 != rc ) {

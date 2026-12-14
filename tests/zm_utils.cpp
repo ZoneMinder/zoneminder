@@ -801,15 +801,19 @@ TEST_CASE("PinToCaptureCpuSet is a no-op when the capture CPU is unknown") {
   const int saved = our_cpu;
   our_cpu = -1;
   std::thread t([] {});
-  REQUIRE(PinToCaptureCpuSet(t) == false);
+  // Collect the result and join before asserting: a failing REQUIRE while t is
+  // still joinable would unwind into std::terminate.
+  const bool pinned = PinToCaptureCpuSet(t);
   t.join();
   our_cpu = saved;
+  REQUIRE(pinned == false);
 }
 #else
 TEST_CASE("PinToCaptureCpuSet reports failure where it is unsupported") {
   std::thread t([] {});
-  REQUIRE(PinToCaptureCpuSet(t) == false);
+  const bool pinned = PinToCaptureCpuSet(t);
   t.join();
+  REQUIRE(pinned == false);
 }
 #endif
 

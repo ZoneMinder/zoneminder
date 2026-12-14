@@ -30,6 +30,7 @@
 #include <fcntl.h> /* Definition of AT_* constants */
 #include <unistd.h>
 #include <fstream>
+#include <mutex>
 #include <regex>
 #include <sstream>
 #include <sys/stat.h>
@@ -109,14 +110,28 @@ std::string read_first_line(const std::string &path) {
 // exploit and pinning would only serialize the threads onto one core.
 std::vector<int> capture_cpu_set_list() {
   if (our_cpu < 0) return {};
+  // our_cpu is set once at startup and never changes afterwards, but this runs
+  // on hot paths (the Event constructor pins the event thread), so compute the
+  // cache-set CPU list once per capture CPU and reuse it instead of re-reading
+  // the sysfs cache files on every call.
+  static std::mutex cache_mutex;
+  static int cached_cpu = -1;
+  static std::vector<int> cached_set;
+  std::lock_guard<std::mutex> lock(cache_mutex);
+  if (cached_cpu == our_cpu) return cached_set;
+
   std::string shared;
   for (int index = 0; index < 16; index++) {
     const std::string v = read_first_line(stringtf(
         "/sys/devices/system/cpu/cpu%d/cache/index%d/shared_cpu_list", our_cpu, index));
-    if (v.empty()) break;  // no higher cache level
-    shared = v;            // keep the last (highest) level seen
+    // Keep the highest readable level (usually L3). Don't stop at the first
+    // unreadable index: a transiently missing intermediate entry would otherwise
+    // cut the scan short and pin to a narrower set than the real last-level cache.
+    if (!v.empty()) shared = v;
   }
-  return cpu_set_for_pinning(parse_cpu_list(shared));
+  cached_set = cpu_set_for_pinning(parse_cpu_list(shared));
+  cached_cpu = our_cpu;
+  return cached_set;
 }
 
 bool pin_to_capture_cpu_set(pthread_t handle) {

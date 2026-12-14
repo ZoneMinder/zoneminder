@@ -245,15 +245,22 @@ function downloadEvents(
         $eventFileList .= 'file \''.(isset($generatedVideos[$event->Id()]) ? $filePath : $event->Path().'/'.$fileName).'\''.PHP_EOL;
 
         if ($useTimestampTrack and $offsetKnown) {
+          $startSecs = $event->StartDateTimeSecs();
           $duration = $fileDuration;
           if ($duration <= 0) {
             # No Duration in the container; fall back to what the database says.
             $duration = (float)$event->Length();
-            if ($duration <= 0 and $endSecs) $duration = $endSecs - $event->StartDateTimeSecs();
+            if ($duration <= 0 and $endSecs and $startSecs) $duration = $endSecs - $startSecs;
             ZM\Debug('No container duration for event '.$event->Id().', using '.$duration.'s for its timestamp cues');
           }
           if ($duration > 0) {
-            $vttCues .= vttCuesForEvent($event->StartDateTimeSecs(), $duration, $concatOffset);
+            if ($startSecs) {
+              $vttCues .= vttCuesForEvent($startSecs, $duration, $concatOffset);
+            } else {
+              # Labels counted from no start time would read as 1970. Its footage
+              # still takes its place in the merged file, so the later cues move on.
+              ZM\Warning('Event '.$event->Id().' has no start time, so its footage gets no timestamp cues');
+            }
             $concatOffset += $duration;
           } else {
             ZM\Warning('Event '.$event->Id().' has no usable duration, so the timestamp track of '

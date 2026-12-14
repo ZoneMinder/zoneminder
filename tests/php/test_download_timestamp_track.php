@@ -10,6 +10,8 @@
 //     one when ffprobe has none), not the event's DB Length
 //  4. a file whose duration is unknown ends its group's cues, since the later
 //     files start at an unknown point in the merged video
+//  5. an event with no start time gets no cues (they would read as 1970) but
+//     its duration still moves the later events' cues along
 //
 // With the option off the merge is a plain stream copy (checked through
 // exportTimestampTrackOptions('') here; test_download_events.php runs
@@ -80,7 +82,7 @@ namespace {
   }
 
   $root = sys_get_temp_dir().'/zm_dl_vtt_'.getmypid();
-  foreach (['bin', 'exports', 'ev1', 'ev2', 'ev3', 'ev5', 'ev6', 'ev7'] as $d) mkdir("$root/$d", 0700, true);
+  foreach (['bin', 'exports', 'ev1', 'ev2', 'ev3', 'ev5', 'ev6', 'ev7', 'ev8', 'ev9'] as $d) mkdir("$root/$d", 0700, true);
 
   // ffmpeg: a -hide_banner probe prints the stream and centisecond duration
   // stored in the fake video file ("codec WxH duration [precise]"); a merge logs
@@ -200,6 +202,21 @@ SH
     @file_get_contents("$root/run2.vtt"),
     "WEBVTT\n\n".
     "00:00:00.000 --> 00:00:01.000\n2026-01-02 10:00:00+00:00\n\n");
+
+  // 5. ev8 has a video and a duration but no StartDateTime. It sorts first;
+  // its second of footage gets no cues, and ev9's start one second in.
+  file_put_contents("$root/ev8/8-video.mp4", "h264 320x240 00:00:01.00 1.000\n");
+  file_put_contents("$root/ev9/9-video.mp4", "h264 320x240 00:00:01.00 1.000\n");
+  ZM\Event::$fixtures = [
+    8 => ['Id'=>8, 'Path'=>"$root/ev8", 'Video'=>'8-video.mp4', 'Length'=>1, 'Start'=>''],
+    9 => ['Id'=>9, 'Path'=>"$root/ev9", 'Video'=>'9-video.mp4', 'Length'=>1, 'Start'=>'2026-01-03 10:00:00', 'End'=>'2026-01-03 10:00:01'],
+  ];
+  $r = downloadEvents([8, 9], 'Export3', 'zip', false);
+  check('export with an event lacking a start time succeeds', $r, '?view=download&type=zip&file=u0_Export3.zip');
+  check('no 1970 cues; the next event starts after the unlabelled footage',
+    @file_get_contents("$root/run3.vtt"),
+    "WEBVTT\n\n".
+    "00:00:01.000 --> 00:00:02.000\n2026-01-03 10:00:00+00:00\n\n");
 
   deletePath($root);
   echo "\n$tests tests, $failures failures\n";

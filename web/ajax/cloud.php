@@ -24,6 +24,8 @@ const CLOUD_IMAGE_NAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/';
 const CLOUD_CLASS_PATTERN = '/^[\p{L}\p{M}0-9_-]{1,64}$/u';
 const CLOUD_DATASET_NAME_MAX = 100;
 const CLOUD_MAX_IMAGES = 20000;
+// Largest manifest the cloud reads.
+const CLOUD_MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 
 /**
  * A ZoneMinder+ base address without its trailing slash, or null when it is not an
@@ -293,7 +295,7 @@ function buildCloudManifest($dir, $name, $share) {
       'height' => $size[1],
       'annotations' => $annotations,
     ];
-    if (preg_match('/^event_(\d+)_frame_(alarm|snapshot|[1-9]\d{0,8})$/', $stem, $m)) {
+    if (preg_match('/^event_([1-9]\d{0,17})_frame_(alarm|snapshot|[1-9]\d{0,8})$/', $stem, $m)) {
       $image['source'] = ['event_id' => intval($m[1]), 'frame' => $m[2]];
     }
     $images[] = $image;
@@ -322,7 +324,9 @@ function buildCloudManifest($dir, $name, $share) {
  */
 function cloudDatasetName($requested) {
   // preg_replace with /u gives null for text that is not UTF-8.
-  $name = is_string($requested) ? trim((string)preg_replace('/\s+/u', ' ', $requested)) : '';
+  $name = is_string($requested) ? (string)preg_replace('/\s+/u', ' ', $requested) : '';
+  // The cloud refuses control characters.
+  $name = trim((string)preg_replace('/[\x{0}-\x{1f}\x{7f}-\x{9f}]/u', '', $name));
   if ($name === '') $name = 'ZoneMinder '.gethostname().' '.date('Y-m-d');
   preg_match('/^.{0,'.CLOUD_DATASET_NAME_MAX.'}/us', $name, $m);
   return trim($m[0]);
@@ -339,6 +343,7 @@ function startCloudUpload($base, $key, $name, $share) {
 
   $manifest = json_encode($built['manifest'], JSON_UNESCAPED_SLASHES);
   if ($manifest === false) return translate('CloudUploadNoData');
+  if (strlen($manifest) > CLOUD_MAX_MANIFEST_BYTES) return sprintf(translate('CloudUploadTooMany'), CLOUD_MAX_IMAGES);
   list($code, $body, $error) = cloudPostMultipart($base.'/api/v1/datasets.json', $key, [],
     ['manifest' => ['manifest.json', 'application/json', $manifest]]);
   $data = json_decode($body, true);
@@ -370,8 +375,8 @@ function startCloudUpload($base, $key, $name, $share) {
 /**
  * Sends one training image to a dataset upload_start made. The image is read
  * from the training directory by name and must still hash to $sha256. Returns
- * ['remaining' => images still to send, 'status' => dataset status] or an error
- * message.
+ * ['complete' => whether the cloud has every image of the dataset, 'status' =>
+ * dataset status] or an error message.
  */
 function sendCloudImage($base, $key, $datasetId, $sha256, $name) {
   if (!is_string($datasetId) || !ctype_digit($datasetId) || strlen($datasetId) > 9
@@ -386,11 +391,11 @@ function sendCloudImage($base, $key, $datasetId, $sha256, $name) {
   list($code, $body, $error) = cloudPostMultipart($base.'/api/v1/dataset_image.json', $key,
     ['dataset_id' => $datasetId, 'sha256' => $sha256], ['image' => [$name, 'image/jpeg', $bytes]]);
   $data = json_decode($body, true);
-  if ($code != 200 || !is_array($data) || empty($data['success']) || !isset($data['remaining'])) {
+  if ($code != 200 || !is_array($data) || empty($data['success']) || !isset($data['complete'])) {
     return cloudErrorMessage($code, $body, $error);
   }
   return [
-    'remaining' => intval($data['remaining']),
+    'complete' => $data['complete'] === true,
     'status' => isset($data['status']) && is_string($data['status']) ? $data['status'] : '',
   ];
 }

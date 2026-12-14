@@ -85,6 +85,7 @@ namespace {
   sample('my image', "0 0.5 0.5 0.1 0.1\n");                      // name the cloud refuses
   sample('event_6_frame_8', "0 0.5 0.5 0.1 0.1\n", null);         // no image
   sample('event_7_frame_9', "0 0.5 0.5 0.1 0.1\n", 'png');        // not a JPEG
+  sample('event_1234567890123456789_frame_3', '');               // event id past what the cloud takes
 
   // The fake cloud. control.json says how it answers.
   $log = $work.'/requests.log';
@@ -109,7 +110,7 @@ namespace {
       $missing[] = str_repeat("e", 64);
       echo json_encode(["success" => true, "dataset" => ["id" => 42, "name" => $manifest["name"], "status" => "uploading"], "missing" => $missing]);
     } else {
-      echo json_encode(["success" => true, "remaining" => 1, "status" => "uploading"]);
+      echo json_encode(["success" => true, "complete" => false, "status" => "uploading"]);
     }
   ');
   function control($mode) { file_put_contents($GLOBALS['work'].'/control.json', json_encode(['mode' => $mode])); }
@@ -177,19 +178,22 @@ namespace {
   check('not shared unless asked', $manifest['share_for_curation'], false);
   check('manifest says which ZoneMinder', $manifest['source'], ['zoneminder_version' => '1.39.99']);
   $names = array_column($manifest['images'], 'name');
-  check('only images the cloud can take are listed', $names, ['event_1_frame_alarm.jpg', 'event_2_frame_10.jpg', 'imported.jpg']);
-  $first = $manifest['images'][0];
+  check('only images the cloud can take are listed', $names,
+    ['event_1234567890123456789_frame_3.jpg', 'event_1_frame_alarm.jpg', 'event_2_frame_10.jpg', 'imported.jpg']);
+  check('an event id past what the cloud takes is sent without a source', isset($manifest['images'][0]['source']), false);
+  $first = $manifest['images'][1];
   check('an image has its sha256', $first['sha256'], $shas['event_1_frame_alarm']);
   check('and its size', [$first['width'], $first['height']], [1, 1]);
   check('boxes name their class', array_column($first['annotations'], 'class'), ['person', 'car']);
   check('boxes keep their YOLO values', $first['annotations'][0]['bbox'], [0.5, 0.5, 0.2, 0.4]);
   check('an event frame says where it came from', $first['source'], ['event_id' => 1, 'frame' => 'alarm']);
-  check('a background image has no boxes', $manifest['images'][1]['annotations'], []);
-  check('an image not from an event has no source', isset($manifest['images'][2]['source']), false);
+  check('a background image has no boxes', $manifest['images'][2]['annotations'], []);
+  check('an image not from an event has no source', isset($manifest['images'][3]['source']), false);
   check('the answer has the dataset', $d['dataset'], ['id' => 42, 'name' => 'Driveway', 'status' => 'uploading']);
-  check('the answer counts the images', $d['images'], 3);
+  check('the answer counts the images', $d['images'], 4);
   check('the answer counts the skipped images', $d['skipped'], 6);
   check('the images still to send, named, without any this server did not offer', $d['missing'], [
+    ['sha256' => $shas['event_1_frame_alarm'], 'name' => 'event_1_frame_alarm.jpg'],
     ['sha256' => $shas['event_2_frame_10'], 'name' => 'event_2_frame_10.jpg'],
     ['sha256' => $shas['imported'], 'name' => 'imported.jpg'],
   ]);
@@ -206,6 +210,11 @@ namespace {
   check('share must be 1 to share', $manifest['share_for_curation'], false);
   check('spaces in the name are collapsed', substr($manifest['name'], 0, 10), 'Yard cams ');
   check('the name is cut to 100 characters, not bytes', preg_match_all('/./us', $manifest['name']), 100);
+
+  list($r, $d) = req($root, ['request' => ['action' => 'upload_start', 'name' => "Yard\0\x1b[31mcams\u{9b}"]]);
+  requests();
+  $manifest = json_decode(file_get_contents($work.'/received/manifest.json'), true);
+  check('control characters are removed from the name', $manifest['name'], 'Yard[31mcams');
 
   list($r, $d) = req($root, ['request' => ['action' => 'upload_start', 'name' => "bad \xff name"]]);
   requests();
@@ -228,7 +237,7 @@ namespace {
   $image = ['action' => 'upload_image', 'dataset_id' => '42', 'sha256' => $shas['imported'], 'name' => 'imported.jpg'];
   list($r, $d) = req($root, ['request' => $image]);
   check('upload_image succeeds', $r, 'ok');
-  check('and says how many are left', $d, ['remaining' => 1, 'status' => 'uploading']);
+  check('and says whether the dataset is complete', $d, ['complete' => false, 'status' => 'uploading']);
   $sent = requests();
   check('to the dataset image endpoint', $sent[0]['uri'], '/api/v1/dataset_image.json');
   check('with the key', $sent[0]['auth'], 'Bearer '.$key);

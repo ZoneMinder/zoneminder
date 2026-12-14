@@ -430,6 +430,4 @@ export class _AudioMotionAnalyzer extends HTMLElement {
   };
 } // END CLASS
 
-if (checkAudioMotionEnabled() && (currentView == 'watch' || currentView == 'montage' || currentView == 'event')) {
-  customElements.define('audio-motion', _AudioMotionAnalyzer);
-}
+if (checkAudioMotionEnabled()) customElements.define('audio-motion', _AudioMotionAnalyzer);

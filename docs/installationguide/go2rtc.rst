@@ -9,11 +9,10 @@ protect it unless the web server asks ZoneMinder first, which this page sets up.
 ZoneMinder never sends the ``user:password@`` part of ``ZM_GO2RTC_PATH`` to the browser. zmc uses
 those credentials to register streams; the browser gets the URL without them.
 
-go2rtc's API can also rewrite go2rtc's configuration and restart it. A configured ``exec:`` source
-runs a command as the user go2rtc runs as, so anyone who reaches the full API can run commands on
-the server (go2rtc's README, "Security"). Requests from ``127.0.0.1`` skip go2rtc's password unless
-``local_auth`` is set, and a reverse proxy on the same host is ``127.0.0.1``. Set go2rtc up as below
-before putting it behind the web server.
+go2rtc's API is also an administrative interface to go2rtc itself, so only ZoneMinder should be able
+to reach all of it (go2rtc's README, "Security"). Requests from ``127.0.0.1`` skip go2rtc's password
+unless ``local_auth`` is set, and a reverse proxy on the same host is ``127.0.0.1``. Set go2rtc up as
+below before putting it behind the web server.
 
 .. note::
 
@@ -87,7 +86,7 @@ keep nothing of your own there. Put durable settings in the second, ``/etc/zm/go
      username: "zmgo2rtc"
      password: "<a long random password>"
      local_auth: true           # ask for the password from 127.0.0.1 too
-     # The paths ZoneMinder uses; leaves out /api/config and /api/restart.
+     # The paths ZoneMinder uses; go2rtc answers 404 for the rest.
      allow_paths: [/api, /api/streams, /api/ws, /api/webrtc, /api/frame.jpeg]
 
    rtsp:

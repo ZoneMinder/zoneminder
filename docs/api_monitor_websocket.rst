@@ -144,16 +144,23 @@ Authentication
 If ``OPT_USE_AUTH`` is disabled, websocket clients may connect without
 credentials.
 
-If ``OPT_USE_AUTH`` is enabled, the websocket handshake is authenticated before
-the connection is upgraded. The authenticated user must have live stream view
-permission and monitor access for the target monitor.
+If ``OPT_USE_AUTH`` is enabled, a client authenticates in one of two ways: with
+credentials in the upgrade request, or with an ``auth`` command once the
+websocket is open. Either way the user must have live stream view permission and
+monitor access for the target monitor.
 
-Supported authentication inputs mirror the existing ZoneMinder streaming paths:
+Credentials in the upgrade request
+""""""""""""""""""""""""""""""""""
+
+The upgrade request may carry, as for the existing ZoneMinder streaming paths:
 
 * ``?token=<jwt>`` or ``?jwt_token=<jwt>`` in the websocket URL
 * ``Authorization: Bearer <jwt>`` in the HTTP upgrade request
 * ``?auth=<hash>&username=<name>`` when auth-hash relay is in use
 * ``?username=<name>&password=<password>`` when direct credentials are allowed
+
+Credentials that are given but wrong are refused with ``401`` (``403`` when the
+user may not view the monitor), and the connection is not upgraded.
 
 Unlike ``zms``, the listener does not accept a bare ``?username=<name>`` when
 ``AUTH_RELAY`` is ``none``: it is reached directly rather than through the web
@@ -171,6 +178,66 @@ or:
 ::
 
    wss://your-server:31005/?auth=<hash>&username=alice
+
+A browser cannot add a header to a websocket upgrade, and a token in the URL can
+end up in proxy logs and browser history, so a client may instead upgrade with
+no credentials and send them in an ``auth`` command.
+
+The ``auth`` command
+""""""""""""""""""""
+
+An upgrade request without credentials is accepted, but until the client
+authenticates, every command other than ``auth`` gets
+``{"type":"error","message":"Authentication required"}``. The client has 30
+seconds to send ``auth``; after that the server sends the same error and closes
+the connection with status ``1008``.
+
+The command takes the same credentials as the upgrade request, as one of:
+
+::
+
+   {"command":"auth","token":"<jwt>","request_id":"optional-id"}
+   {"command":"auth","auth":"<hash>","username":"alice"}
+   {"command":"auth","username":"alice","password":"<password>"}
+
+On success:
+
+::
+
+   {"type":"auth","request_id":"optional-id","status":"ok","expires_in":7200}
+
+``expires_in`` is in seconds: ``AUTH_HASH_TTL`` hours (2 when unset). Before it
+runs out the client must send ``auth`` again, which starts a new period. Five
+minutes before the end the server sends a reminder:
+
+::
+
+   {"type":"auth","status":"expiring","expires_in":300}
+
+If no new ``auth`` arrives in time, the server sends
+``{"type":"error","message":"Authentication expired"}`` and closes the
+connection with status ``1008``.
+
+Credentials that are wrong, or a user who may not view the monitor, get
+``{"type":"auth","status":"denied"}`` or ``{"type":"auth","status":"forbidden"}``,
+and the connection is closed with status ``1008``: there is one attempt per
+connection, as with credentials in the upgrade request.
+
+Credentials in the upgrade request last for the connection, so a client that
+used them never has to send ``auth``. It may, and then has to renew it as above.
+
+With ``OPT_USE_AUTH`` disabled, ``auth`` is answered with ``"status":"ok"`` and
+``"expires_in":0``, and nothing has to be renewed.
+
+Access recheck
+""""""""""""""
+
+A connection lasts beyond the login that opened it, so, as in ``zm-api``, the
+server checks the user again every 60 seconds. Once the user has been disabled,
+has had their tokens revoked (a password change or ``Revoke all tokens`` on the
+API options), or can no longer view the monitor, the server sends
+``{"type":"error","message":"Access to this stream has ended"}`` and closes the
+connection with status ``1008``. This applies however the client authenticated.
 
 Commands
 ^^^^^^^^

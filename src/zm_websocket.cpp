@@ -168,83 +168,85 @@ bool validateStreamAccess(User *user, unsigned int monitor_id) {
   return true;
 }
 
-User *authenticateWebSocketRequest(const std::string &request, unsigned int monitor_id,
-                                   const std::string &peer_addr, int *http_status) {
+// The id of the user credentials name, if they may view monitor_id; else 0
+// with *http_status 401 (bad credentials) or 403 (no access to this monitor).
+int authenticateWebSocketCredentials(const zm::websocket::Credentials &credentials, unsigned int monitor_id,
+                                     const std::string &peer_addr, const std::string &forwarded_for,
+                                     int *http_status) {
   *http_status = 401;
-  if (!config.opt_use_auth) {
-    return nullptr;
-  }
-
-  std::string target;
-  if (!zm::websocket::ExtractHandshakeRequestTarget(request, &target)) {
-    *http_status = 400;
-    return nullptr;
-  }
-
   User *user = nullptr;
-  std::string token;
-  if (zm::websocket::ExtractAuthorizationBearerToken(request, &token)) {
-    user = zmLoadTokenUser(token, false);
+  if (credentials.token_given) {
+    user = zmLoadTokenUser(credentials.token, false);
   } else {
-    const size_t query_pos = target.find('?');
-    std::string query_string;
-    if (query_pos != std::string::npos) {
-      query_string = target.substr(query_pos + 1);
+    // Deliberately no AUTH_RELAY=none shortcut here. zms and zmu accept a bare
+    // username under that relay mode because the web server has already
+    // authenticated the request before proxying to them. This listener is a
+    // plain socket on its own port with nothing in front of it, so the
+    // assumption that makes the shortcut safe does not hold, and honouring it
+    // would let anyone who can reach the port name any account they like.
+    if (!credentials.auth_hash.empty()) {
+      // zmc has no CGI REMOTE_ADDR, so pass the peer address accept() gave
+      // us (and any X-Forwarded-For from the handshake, resolved against the
+      // trusted proxies) for an IP-bound hash to validate against (refs #2875).
+      user = zmLoadAuthUser(credentials.auth_hash, credentials.username, config.auth_hash_ips, peer_addr,
+                            forwarded_for);
     }
-
-    std::istringstream request_stream(query_string);
-    QueryString query(request_stream);
-
-    if (query.has("jwt_token")) {
-      user = zmLoadTokenUser(query.get("jwt_token")->firstValue(), false);
-    } else if (query.has("token")) {
-      user = zmLoadTokenUser(query.get("token")->firstValue(), false);
-    } else {
-      // Deliberately no AUTH_RELAY=none shortcut here. zms and zmu accept a bare
-      // username under that relay mode because the web server has already
-      // authenticated the request before proxying to them. This listener is a
-      // plain socket on its own port with nothing in front of it, so the
-      // assumption that makes the shortcut safe does not hold, and honouring it
-      // would let anyone who can reach the port name any account they like.
-      if (query.has("auth")) {
-        const std::string auth_hash = query.get("auth")->firstValue();
-        const std::string username = query.has("username") ? query.get("username")->firstValue() : "";
-        if (!auth_hash.empty()) {
-          // zmc has no CGI REMOTE_ADDR, so pass the peer address accept() gave
-          // us (and any X-Forwarded-For from the handshake, resolved against the
-          // trusted proxies) for an IP-bound hash to validate against (refs #2875).
-          std::string forwarded_for;
-          ExtractHeaderValue(request, "x-forwarded-for", &forwarded_for);
-          user = zmLoadAuthUser(auth_hash, username, config.auth_hash_ips, peer_addr, forwarded_for);
-        }
-      }
-
-      if ((!user) && query.has("username") && query.has("password")) {
-        const std::string username = query.get("username")->firstValue();
-        const std::string password = query.get("password")->firstValue();
-        // The password must be non-empty and actually verified. zmLoadUser
-        // returns the user for an empty password whenever AUTH_RELAY is none,
-        // which is the same relayed-trust assumption, so an empty one would be
-        // a bypass rather than a failed login.
-        if (checkUser(username) && !password.empty()) {
-          user = zmLoadUser(username, password);
-        }
-      }
+    // The password must be non-empty and actually verified. zmLoadUser
+    // returns the user for an empty password whenever AUTH_RELAY is none,
+    // which is the same relayed-trust assumption, so an empty one would be
+    // a bypass rather than a failed login.
+    if (!user && checkUser(credentials.username) && !credentials.password.empty()) {
+      user = zmLoadUser(credentials.username, credentials.password);
     }
   }
 
   if (!user) {
-    return nullptr;
+    return 0;
   }
-
   if (!validateStreamAccess(user, monitor_id)) {
     delete user;
     *http_status = 403;
-    return nullptr;
+    return 0;
   }
+  const int user_id = user->Id();
+  delete user;
+  return user_id;
+}
 
-  *http_status = 101;
-  return user;
+// Whether user_id, authenticated at since (unix seconds), may still view
+// monitor_id: still enabled, no token revocation since (a password change or
+// "revoke all tokens" raises TokenMinExpiry), and still has stream view and
+// this monitor. A failed query counts as no, as in zm-api.
+bool websocketViewerAllowed(int user_id, int64_t since, unsigned int monitor_id) {
+  std::unique_ptr<User> user(User::find(user_id));
+  if (!user) {
+    return false;
+  }
+  MYSQL_RES *result = zmDbFetch(stringtf("SELECT `TokenMinExpiry` FROM `Users` WHERE `Id` = %d", user_id));
+  if (!result) {
+    return false;
+  }
+  MYSQL_ROW row = mysql_fetch_row(result);
+  const int64_t min_issued_at = (row && row[0]) ? strtoll(row[0], nullptr, 10) : 0;
+  mysql_free_result(result);
+  if (min_issued_at > since) {
+    return false;
+  }
+  return validateStreamAccess(user.get(), monitor_id);
+}
+
+std::string authOkJson(const std::string &request_id, int64_t expires_in) {
+  return stringtf("{\"type\":\"auth\",\"request_id\":\"%s\",\"status\":\"ok\",\"expires_in\":%" PRId64 "}",
+                  escape_json_string(request_id).c_str(), expires_in);
+}
+
+std::string authFailedJson(const std::string &request_id, int http_status) {
+  return stringtf("{\"type\":\"auth\",\"request_id\":\"%s\",\"status\":\"%s\"}",
+                  escape_json_string(request_id).c_str(), (http_status == 403) ? "forbidden" : "denied");
+}
+
+std::string authExpiringJson(int64_t expires_in) {
+  return stringtf("{\"type\":\"auth\",\"status\":\"expiring\",\"expires_in\":%" PRId64 "}", expires_in);
 }
 
 }  // namespace
@@ -435,6 +437,67 @@ size_t JpegBufferSize(unsigned int width, unsigned int height) {
   const size_t padded_height = (static_cast<size_t>(height) + 15) / 16 * 16;
   const size_t worst = padded_width * padded_height * 6 + 64 * 1024;
   return std::max(worst, static_cast<size_t>(ZM_MAX_IMAGE_SIZE));
+}
+
+Credentials HandshakeCredentials(const std::string &request, const std::string &target) {
+  Credentials credentials;
+  if (ExtractAuthorizationBearerToken(request, &credentials.token)) {
+    credentials.supplied = credentials.token_given = true;
+    return credentials;
+  }
+
+  const size_t query_pos = target.find('?');
+  if (query_pos == std::string::npos) {
+    return credentials;
+  }
+  std::istringstream request_stream(target.substr(query_pos + 1));
+  QueryString query(request_stream);
+  for (const char *name : {"jwt_token", "token"}) {
+    if (query.has(name)) {
+      credentials.supplied = credentials.token_given = true;
+      credentials.token = query.get(name)->firstValue();
+      return credentials;
+    }
+  }
+  if (query.has("auth")) {
+    credentials.supplied = true;
+    credentials.auth_hash = query.get("auth")->firstValue();
+  }
+  if (query.has("username")) {
+    credentials.supplied = true;
+    credentials.username = query.get("username")->firstValue();
+  }
+  if (query.has("password")) {
+    credentials.supplied = true;
+    credentials.password = query.get("password")->firstValue();
+  }
+  return credentials;
+}
+
+Credentials AuthCommandCredentials(const std::string &message) {
+  Credentials credentials;
+  if (JsonExtractQuotedField(message, "token", &credentials.token)) {
+    credentials.supplied = credentials.token_given = true;
+    return credentials;
+  }
+  const bool has_auth = JsonExtractQuotedField(message, "auth", &credentials.auth_hash);
+  const bool has_username = JsonExtractQuotedField(message, "username", &credentials.username);
+  const bool has_password = JsonExtractQuotedField(message, "password", &credentials.password);
+  credentials.supplied = has_auth || has_username || has_password;
+  return credentials;
+}
+
+Seconds AuthLifetime(int ttl_hours) {
+  return std::chrono::duration_cast<Seconds>(Hours((ttl_hours > 0) ? ttl_hours : 2));
+}
+
+std::string ClosePayload(uint16_t code, const std::string &reason) {
+  std::string payload;
+  payload.push_back(static_cast<char>(code >> 8));
+  payload.push_back(static_cast<char>(code & 0xff));
+  // A control frame's payload is at most 125 bytes.
+  payload.append(reason, 0, 123);
+  return payload;
 }
 
 HandshakeScan ScanHandshakeRequest(const std::string &buffer, size_t max_size, size_t *request_size) {
@@ -824,6 +887,13 @@ MonitorWebSocketServer::MonitorWebSocketServer(Monitor *p_monitor) :
   monitor(p_monitor),
   port(0),
   running(false) {
+  authenticate_ = [this](const websocket::Credentials &credentials, const std::string &peer_addr,
+                         const std::string &forwarded_for, int *http_status) {
+    return authenticateWebSocketCredentials(credentials, monitor->Id(), peer_addr, forwarded_for, http_status);
+  };
+  viewer_allowed_ = [this](int user_id, int64_t since) {
+    return websocketViewerAllowed(user_id, since, monitor->Id());
+  };
 }
 
 MonitorWebSocketServer::~MonitorWebSocketServer() {
@@ -943,6 +1013,7 @@ void MonitorWebSocketServer::run() {
     }
 
     const TimePoint now = std::chrono::steady_clock::now();
+    enforceAuthentication(&clients, now);
     broadcastStatus(&clients, now);
     broadcastStreams(&clients, now);
     broadcastEvents(&clients);
@@ -1195,28 +1266,129 @@ bool MonitorWebSocketServer::handleHandshake(Client *client) {
   // Authentication reads the auth options and user rows; hold off a config
   // reload in zmc until it is done.
   std::shared_lock<std::shared_mutex> config_lock(websocket::ConfigReloadMutex());
+  const TimePoint now = std::chrono::steady_clock::now();
   if (config.opt_use_auth) {
-    int http_status = 401;
-    User *user = authenticateWebSocketRequest(request, monitor->Id(), client->peer_addr, &http_status);
-    if (!user) {
-      if (http_status == 403) {
-        writeImmediate(client, httpResponse("HTTP/1.1 403 Forbidden", "Forbidden"));
-      } else if (http_status == 400) {
-        writeImmediate(client, httpResponse("HTTP/1.1 400 Bad Request", "Malformed HTTP request line"));
-      } else {
-        writeImmediate(client, httpResponse("HTTP/1.1 401 Unauthorized", "Authentication required"));
+    ExtractHeaderValue(request, "x-forwarded-for", &client->forwarded_for);
+    const websocket::Credentials credentials = websocket::HandshakeCredentials(request, target);
+    if (credentials.supplied) {
+      int http_status = 401;
+      const int user_id = authenticate_(credentials, client->peer_addr, client->forwarded_for, &http_status);
+      if (!user_id) {
+        if (http_status == 403) {
+          writeImmediate(client, httpResponse("HTTP/1.1 403 Forbidden", "Forbidden"));
+        } else {
+          writeImmediate(client, httpResponse("HTTP/1.1 401 Unauthorized", "Authentication required"));
+        }
+        return false;
       }
-      return false;
+      authenticateClient(client, user_id, false, now);
+    } else {
+      // A browser can't add a header to the upgrade request, so the client may
+      // upgrade without credentials and send an "auth" command, within the
+      // same time a handshake is allowed.
+      client->auth_deadline = now + kHandshakeTimeout;
     }
-    delete user;
+  } else {
+    client->authenticated = true;
   }
   config_lock.unlock();
 
   queueRaw(client, websocket::BuildHandshakeResponse(client_key));
   client->handshake_complete = true;
-  client->next_status_at = std::chrono::steady_clock::now();
-  client->next_stream_at = std::chrono::steady_clock::now();
+  client->next_status_at = now;
+  client->next_stream_at = now;
   return true;
+}
+
+void MonitorWebSocketServer::authenticateClient(Client *client, int user_id, bool in_band, TimePoint now) {
+  client->authenticated = true;
+  client->user_id = user_id;
+  client->auth_since = std::chrono::duration_cast<Seconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+  client->next_access_check = now + websocket::kAccessRecheck;
+  client->auth_deadline = in_band ? (now + websocket::AuthLifetime(config.auth_hash_ttl)) : TimePoint();
+  client->auth_notice_sent = false;
+}
+
+bool MonitorWebSocketServer::handleAuth(Client *client, const std::string &message, const std::string &request_id) {
+  if (!config.opt_use_auth) {
+    return queueFrame(client, websocket::Opcode::TEXT, authOkJson(request_id, 0));
+  }
+
+  std::shared_lock<std::shared_mutex> config_lock(websocket::ConfigReloadMutex());
+  const websocket::Credentials credentials = websocket::AuthCommandCredentials(message);
+  int http_status = 401;
+  const int user_id =
+    credentials.supplied ? authenticate_(credentials, client->peer_addr, client->forwarded_for, &http_status) : 0;
+  if (!user_id) {
+    Warning("Websocket authentication failed for monitor %u from %s", monitor->Id(), client->peer_addr.c_str());
+    // One attempt per connection, as with credentials in the upgrade request.
+    return queueFrame(client, websocket::Opcode::TEXT, authFailedJson(request_id, http_status)) &&
+           startClose(client, websocket::ClosePayload(websocket::kClosePolicyViolation, "Authentication failed"));
+  }
+  authenticateClient(client, user_id, true, std::chrono::steady_clock::now());
+  const Seconds lifetime = websocket::AuthLifetime(config.auth_hash_ttl);
+  return queueFrame(client, websocket::Opcode::TEXT, authOkJson(request_id, lifetime.count()));
+}
+
+bool MonitorWebSocketServer::startClose(Client *client, const std::string &payload) {
+  if (!queueFrame(client, websocket::Opcode::CLOSE, payload)) {
+    return false;
+  }
+  client->closing = true;
+  client->close_deadline = std::chrono::steady_clock::now() + kCloseDrainTimeout;
+  client->subscribe_status = false;
+  client->subscribe_stream = false;
+  client->subscribe_events = false;
+  freeClientResources(client);
+  return true;
+}
+
+void MonitorWebSocketServer::enforceAuthentication(std::vector<Client> *clients, TimePoint now) {
+  for (Client &client : *clients) {
+    if ((client.fd < 0) || !client.handshake_complete || client.closing) {
+      continue;
+    }
+
+    if (client.auth_deadline != TimePoint()) {
+      if (now >= client.auth_deadline) {
+        const char *reason = client.authenticated ? "Authentication expired" : "Authentication required";
+        Debug(1, "Closing websocket client for monitor %u: %s", monitor->Id(), reason);
+        if (!queueFrame(&client, websocket::Opcode::TEXT, errorJson(reason)) ||
+            !startClose(&client, websocket::ClosePayload(websocket::kClosePolicyViolation, reason))) {
+          closeClient(&client);
+        }
+        continue;
+      }
+      const Seconds remaining = std::chrono::duration_cast<Seconds>(client.auth_deadline - now);
+      if (client.authenticated && !client.auth_notice_sent && (remaining <= websocket::kAuthRenewNotice)) {
+        client.auth_notice_sent = true;
+        if (!queueFrame(&client, websocket::Opcode::TEXT, authExpiringJson(remaining.count()))) {
+          closeClient(&client);
+          continue;
+        }
+      }
+    }
+
+    // The session outlives the login that opened it: as in zm-api, check the
+    // user again, and end the session once they are disabled, have their
+    // tokens revoked or lose this monitor.
+    if (client.authenticated && client.user_id && (now >= client.next_access_check)) {
+      client.next_access_check = now + websocket::kAccessRecheck;
+      bool allowed;
+      {
+        std::shared_lock<std::shared_mutex> config_lock(websocket::ConfigReloadMutex());
+        allowed = viewer_allowed_(client.user_id, client.auth_since);
+      }
+      if (!allowed) {
+        Info("Ending websocket session of user %d on monitor %u: access has ended", client.user_id, monitor->Id());
+        if (!queueFrame(&client, websocket::Opcode::TEXT, errorJson("Access to this stream has ended")) ||
+            !startClose(&client, websocket::ClosePayload(websocket::kClosePolicyViolation, "Access ended"))) {
+          closeClient(&client);
+        }
+      }
+    }
+  }
 }
 
 bool MonitorWebSocketServer::handleFrame(Client *client, const websocket::Frame &frame) {
@@ -1251,16 +1423,7 @@ bool MonitorWebSocketServer::handleControlFrame(Client *client, const websocket:
     client->queued_bytes -= websocket::DropUnstartedBuffers(&client->send_queue, client->tls_write_in_flight);
     // A 1-byte close body is invalid (the code is 2 bytes), so echo none.
     const std::string reply = (frame.payload.size() == 1) ? std::string() : frame.payload.substr(0, 2);
-    if (!queueFrame(client, websocket::Opcode::CLOSE, reply)) {
-      return false;
-    }
-    client->closing = true;
-    client->close_deadline = std::chrono::steady_clock::now() + kCloseDrainTimeout;
-    client->subscribe_status = false;
-    client->subscribe_stream = false;
-    client->subscribe_events = false;
-    freeClientResources(client);
-    return true;
+    return startClose(client, reply);
   }
   default:
     return true;
@@ -1276,6 +1439,13 @@ bool MonitorWebSocketServer::handleCommand(Client *client, const std::string &me
       return false;
     }
     return true;
+  }
+
+  if (command == "auth") {
+    return handleAuth(client, message, request_id);
+  }
+  if (!client->authenticated) {
+    return queueFrame(client, websocket::Opcode::TEXT, errorJson("Authentication required"));
   }
 
   if (command == "status") {

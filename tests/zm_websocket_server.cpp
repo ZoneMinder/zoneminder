@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fcntl.h>
+#include <functional>
 #include <string>
 #include <sys/socket.h>
 #include <thread>
@@ -45,6 +46,24 @@ class MonitorWebSocketServerTestPeer {
   }
   static void BroadcastStreams(MonitorWebSocketServer *server, std::vector<Client> *clients) {
     server->broadcastStreams(clients, std::chrono::steady_clock::now());
+  }
+  static void EnforceAuthentication(MonitorWebSocketServer *server, std::vector<Client> *clients,
+                                    TimePoint now) {
+    server->enforceAuthentication(clients, now);
+  }
+  // Accepts credentials whose token, auth hash or password is "good" as user
+  // 42, refuses "forbidden" with 403, and anything else with 401.
+  static void FakeCredentials(MonitorWebSocketServer *server) {
+    server->authenticate_ = [](const websocket::Credentials &c, const std::string &, const std::string &,
+                               int *http_status) {
+      const std::string presented = c.token_given ? c.token : (!c.auth_hash.empty() ? c.auth_hash : c.password);
+      if (presented == "good") return 42;
+      *http_status = (presented == "forbidden") ? 403 : 401;
+      return 0;
+    };
+  }
+  static void SetViewerAllowed(MonitorWebSocketServer *server, std::function<bool(int, int64_t)> check) {
+    server->viewer_allowed_ = std::move(check);
   }
 };
 }  // namespace zm
@@ -272,4 +291,249 @@ TEST_CASE("Websocket server closes a status or MJPEG subscriber past the hard ba
   over.client.fd = -1;  // closed by the server
   REQUIRE(clients[1].fd == draining.client.fd);
   REQUIRE(clients[1].send_queue.size() == 1);
+}
+
+TEST_CASE("Websocket credentials come from the upgrade request") {
+  using zm::websocket::HandshakeCredentials;
+  const std::string plain = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+  const std::string bearer = "GET / HTTP/1.1\r\nAuthorization: Bearer abc\r\n\r\n";
+
+  auto c = HandshakeCredentials(bearer, "/?username=u&password=p");
+  REQUIRE((c.supplied && c.token_given && c.token == "abc"));
+
+  c = HandshakeCredentials(plain, "/?jwt_token=j&token=t");
+  REQUIRE((c.token_given && c.token == "j"));
+  c = HandshakeCredentials(plain, "/?token=t");
+  REQUIRE((c.token_given && c.token == "t"));
+  // Present but empty still has to be good: it is not "no credentials".
+  c = HandshakeCredentials(plain, "/?token=");
+  REQUIRE((c.supplied && c.token_given && c.token.empty()));
+
+  c = HandshakeCredentials(plain, "/?auth=h&username=u");
+  REQUIRE((c.supplied && !c.token_given && c.auth_hash == "h" && c.username == "u" && c.password.empty()));
+  c = HandshakeCredentials(plain, "/?username=u&password=p");
+  REQUIRE((c.supplied && c.username == "u" && c.password == "p"));
+
+  REQUIRE_FALSE(HandshakeCredentials(plain, "/").supplied);
+  REQUIRE_FALSE(HandshakeCredentials(plain, "/?monitor=1").supplied);
+}
+
+TEST_CASE("Websocket credentials come from an auth command") {
+  using zm::websocket::AuthCommandCredentials;
+  auto c = AuthCommandCredentials(R"({"command":"auth","token":"abc","password":"p"})");
+  REQUIRE((c.supplied && c.token_given && c.token == "abc" && c.password.empty()));
+  c = AuthCommandCredentials(R"({"command":"auth","auth":"h","username":"u"})");
+  REQUIRE((c.supplied && !c.token_given && c.auth_hash == "h" && c.username == "u"));
+  c = AuthCommandCredentials(R"({"command":"auth","username":"u","password":"a\"b\\c"})");
+  REQUIRE((c.supplied && c.username == "u" && c.password == "a\"b\\c"));
+  REQUIRE_FALSE(AuthCommandCredentials(R"({"command":"auth"})").supplied);
+}
+
+TEST_CASE("Websocket auth lifetime is ZM_AUTH_HASH_TTL hours") {
+  using zm::websocket::AuthLifetime;
+  REQUIRE(AuthLifetime(3) == Seconds(3 * 3600));
+  REQUIRE(AuthLifetime(0) == Seconds(2 * 3600));
+  REQUIRE(AuthLifetime(-1) == Seconds(2 * 3600));
+}
+
+TEST_CASE("Websocket close payload carries the code and a reason that fits a control frame") {
+  using zm::websocket::ClosePayload;
+  REQUIRE(ClosePayload(1008, "x") == std::string("\x03\xf0x", 3));
+  REQUIRE(ClosePayload(1008, std::string(300, 'r')).size() == 125);
+}
+
+namespace {
+const char kUpgrade[] =
+    "Host: localhost\r\n"
+    "Upgrade: websocket\r\n"
+    "Connection: Upgrade\r\n"
+    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+    "Sec-WebSocket-Version: 13\r\n"
+    "\r\n";
+
+// Sets OPT_USE_AUTH and ZM_AUTH_HASH_TTL for one test.
+struct AuthConfig {
+  bool saved_auth = config.opt_use_auth;
+  int saved_ttl = config.auth_hash_ttl;
+  AuthConfig(bool use_auth, int ttl) {
+    config.opt_use_auth = use_auth;
+    config.auth_hash_ttl = ttl;
+  }
+  ~AuthConfig() {
+    config.opt_use_auth = saved_auth;
+    config.auth_hash_ttl = saved_ttl;
+  }
+};
+
+bool QueuedClose(const Peer::Client &client, const std::string &reason) {
+  const std::string expected = std::string("\x88", 1) + static_cast<char>(2 + reason.size()) +
+                               zm::websocket::ClosePayload(1008, reason);
+  return !client.send_queue.empty() && (client.send_queue.back().data == expected);
+}
+}  // namespace
+
+TEST_CASE("Websocket server takes an auth command after an upgrade without credentials") {
+  AuthConfig auth(true, 3);
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Peer::FakeCredentials(&server);
+  Connection conn;
+  conn.client.recv_buffer = std::string("GET / HTTP/1.1\r\n") + kUpgrade +
+                            ClientFrame(0x81, R"({"command":"status"})");
+
+  REQUIRE(Peer::HandleRead(&server, &conn.client));
+  REQUIRE(conn.client.handshake_complete);
+  REQUIRE_FALSE(conn.client.authenticated);
+  REQUIRE(conn.client.auth_deadline != TimePoint());
+  REQUIRE(conn.client.send_queue.size() == 2);
+  REQUIRE(conn.client.send_queue[0].data.rfind("HTTP/1.1 101", 0) == 0);
+  // Nothing but auth is answered yet, and the client may still send it.
+  REQUIRE(QueuedTextContains(conn.client, 1, "Authentication required"));
+  REQUIRE_FALSE(conn.client.closing);
+
+  SECTION("good credentials") {
+    conn.client.recv_buffer = ClientFrame(0x81, R"({"command":"auth","token":"good","request_id":"r1"})");
+    REQUIRE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE(conn.client.authenticated);
+    REQUIRE(conn.client.user_id == 42);
+    REQUIRE(QueuedTextContains(conn.client, 2,
+                               R"({"type":"auth","request_id":"r1","status":"ok","expires_in":10800})"));
+    const auto lifetime = conn.client.auth_deadline - std::chrono::steady_clock::now();
+    REQUIRE(lifetime > Seconds(10790));
+    REQUIRE(lifetime <= Seconds(10800));
+    REQUIRE_FALSE(conn.client.closing);
+  }
+  SECTION("bad credentials close the connection") {
+    conn.client.recv_buffer = ClientFrame(0x81, R"({"command":"auth","username":"u","password":"bad"})");
+    REQUIRE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE_FALSE(conn.client.authenticated);
+    REQUIRE(QueuedTextContains(conn.client, 2, R"("status":"denied")"));
+    REQUIRE(QueuedClose(conn.client, "Authentication failed"));
+    REQUIRE(conn.client.closing);
+  }
+  SECTION("no monitor access closes the connection") {
+    conn.client.recv_buffer = ClientFrame(0x81, R"({"command":"auth","token":"forbidden"})");
+    REQUIRE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE(QueuedTextContains(conn.client, 2, R"("status":"forbidden")"));
+    REQUIRE(conn.client.closing);
+  }
+}
+
+TEST_CASE("Websocket server authenticates credentials in the upgrade request for the connection") {
+  AuthConfig auth(true, 3);
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Peer::FakeCredentials(&server);
+  Connection conn;
+
+  SECTION("good") {
+    conn.client.recv_buffer = std::string("GET /?token=good HTTP/1.1\r\n") + kUpgrade;
+    REQUIRE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE(conn.client.authenticated);
+    REQUIRE(conn.client.user_id == 42);
+    // No re-auth is due; the access recheck still applies.
+    REQUIRE(conn.client.auth_deadline == TimePoint());
+    REQUIRE(conn.client.next_access_check != TimePoint());
+  }
+  SECTION("bad credentials are refused, not treated as none") {
+    conn.client.recv_buffer = std::string("GET /?token= HTTP/1.1\r\n") + kUpgrade;
+    REQUIRE_FALSE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE_FALSE(conn.client.handshake_complete);
+  }
+}
+
+TEST_CASE("Websocket server answers commands without auth when OPT_USE_AUTH is off") {
+  AuthConfig auth(false, 3);
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.recv_buffer = std::string("GET / HTTP/1.1\r\n") + kUpgrade +
+                            ClientFrame(0x81, R"({"command":"auth","request_id":"r"})");
+  REQUIRE(Peer::HandleRead(&server, &conn.client));
+  REQUIRE(conn.client.authenticated);
+  REQUIRE(QueuedTextContains(conn.client, 1, R"({"type":"auth","request_id":"r","status":"ok","expires_in":0})"));
+}
+
+TEST_CASE("Websocket server enforces the auth deadline") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  std::vector<Peer::Client> clients;
+  clients.emplace_back(conn.client.fd);
+  Peer::Client &client = clients.back();
+  client.handshake_complete = true;
+  const auto now = std::chrono::steady_clock::now();
+
+  SECTION("no auth command in time") {
+    client.auth_deadline = now - Seconds(1);
+    Peer::EnforceAuthentication(&server, &clients, now);
+    REQUIRE(QueuedTextContains(client, 0, "Authentication required"));
+    REQUIRE(QueuedClose(client, "Authentication required"));
+    REQUIRE(client.closing);
+  }
+  SECTION("an auth command's authentication about to expire") {
+    client.authenticated = true;
+    client.auth_deadline = now + Seconds(240);
+    Peer::EnforceAuthentication(&server, &clients, now);
+    REQUIRE(client.send_queue.size() == 1);
+    REQUIRE(QueuedTextContains(client, 0, R"({"type":"auth","status":"expiring","expires_in":240})"));
+    // Said once.
+    Peer::EnforceAuthentication(&server, &clients, now + Seconds(1));
+    REQUIRE(client.send_queue.size() == 1);
+    REQUIRE_FALSE(client.closing);
+  }
+  SECTION("not yet near expiry") {
+    client.authenticated = true;
+    client.auth_deadline = now + Seconds(3600);
+    Peer::EnforceAuthentication(&server, &clients, now);
+    REQUIRE(client.send_queue.empty());
+  }
+  SECTION("expired") {
+    client.authenticated = true;
+    client.auth_deadline = now;
+    Peer::EnforceAuthentication(&server, &clients, now);
+    REQUIRE(QueuedClose(client, "Authentication expired"));
+    REQUIRE(client.closing);
+  }
+  conn.client.fd = clients[0].fd;  // the server may have closed it
+}
+
+TEST_CASE("Websocket server rechecks a session's user every minute") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  std::vector<Peer::Client> clients;
+  clients.emplace_back(conn.client.fd);
+  Peer::Client &client = clients.back();
+  client.handshake_complete = true;
+  client.authenticated = true;
+  client.user_id = 42;
+  client.auth_since = 1000;
+  const auto now = std::chrono::steady_clock::now();
+  client.next_access_check = now + Seconds(1);
+
+  int checks = 0;
+  bool allowed = true;
+  Peer::SetViewerAllowed(&server, [&](int user_id, int64_t since) {
+    ++checks;
+    REQUIRE(user_id == 42);
+    REQUIRE(since == 1000);
+    return allowed;
+  });
+
+  Peer::EnforceAuthentication(&server, &clients, now);
+  REQUIRE(checks == 0);
+
+  Peer::EnforceAuthentication(&server, &clients, now + Seconds(1));
+  REQUIRE(checks == 1);
+  REQUIRE(client.send_queue.empty());
+  REQUIRE(client.next_access_check == now + Seconds(61));
+
+  allowed = false;
+  Peer::EnforceAuthentication(&server, &clients, now + Seconds(61));
+  REQUIRE(checks == 2);
+  REQUIRE(QueuedTextContains(client, 0, "Access to this stream has ended"));
+  REQUIRE(QueuedClose(client, "Access ended"));
+  REQUIRE(client.closing);
+  REQUIRE_FALSE(client.subscribe_stream);
 }

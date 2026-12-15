@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <shared_mutex>
 #include <string>
@@ -66,6 +67,37 @@ DecodeResult DecodeFrame(std::string_view buffer, Frame *frame, size_t *consumed
 // Checks the request line (GET, HTTP/x) and reads Sec-WebSocket-Key. False means
 // the upgrade is refused with 400, whether or not authentication is on.
 bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target);
+
+// Credentials a client presents in the upgrade request or an "auth" command.
+struct Credentials {
+  // Any credential was given, even an empty one; then it has to be good.
+  bool supplied = false;
+  // A JWT was given (Bearer, token or jwt_token); nothing else is then tried.
+  bool token_given = false;
+  std::string token;
+  std::string auth_hash;
+  std::string username;
+  std::string password;
+};
+// From the upgrade request: an Authorization Bearer token, or the query
+// string's jwt_token, token, auth (with username) or username and password.
+Credentials HandshakeCredentials(const std::string &request, const std::string &target);
+// From {"command":"auth",...}: its token, auth (with username), or username
+// and password members.
+Credentials AuthCommandCredentials(const std::string &message);
+// How long an "auth" command's authentication lasts: ZM_AUTH_HASH_TTL hours,
+// or 2 when that is not a positive number, as for auth hashes.
+Seconds AuthLifetime(int ttl_hours);
+// The body of a CLOSE frame: the status code, big endian, then the reason.
+std::string ClosePayload(uint16_t code, const std::string &reason);
+// RFC 6455 7.4.1: the message broke the server's policy.
+constexpr uint16_t kClosePolicyViolation = 1008;
+// How often a session's user is checked again: still enabled, tokens not
+// revoked, and still allowed to view the monitor. zm-api uses the same.
+constexpr Seconds kAccessRecheck = Seconds(60);
+// How long before an "auth" command's authentication expires the client is
+// told to send another.
+constexpr Seconds kAuthRenewNotice = Seconds(300);
 
 enum class HandshakeScan {
   kIncomplete,
@@ -226,6 +258,22 @@ class MonitorWebSocketServer {
     std::string stream_codec = "mjpeg";
     uint64_t last_stream_sequence = 0;
     packetqueue_iterator *stream_it = nullptr;
+    // X-Forwarded-For from the upgrade request, for an IP-bound auth hash sent
+    // in an "auth" command later.
+    std::string forwarded_for;
+    // With OPT_USE_AUTH, nothing but "auth" is answered until the upgrade or an
+    // "auth" command presented good credentials. Always set without it.
+    bool authenticated = false;
+    // Who authenticated, and when (unix seconds): rechecked every
+    // kAccessRecheck, and tokens revoked after auth_since end the session.
+    int user_id = 0;
+    int64_t auth_since = 0;
+    TimePoint next_access_check = {};
+    // When an "auth" command is due: the deadline for the first one, when the
+    // upgrade carried no credentials, or the end of an "auth" command's
+    // authentication. Zero when none is needed.
+    TimePoint auth_deadline = {};
+    bool auth_notice_sent = false;
     std::string recv_buffer;
     // handleRead() stopped after its pass limit with input left to read. The
     // next loop polls without waiting and reads again: TLS may hold decrypted
@@ -243,6 +291,13 @@ class MonitorWebSocketServer {
 
   Monitor *monitor;
   int port;
+  // Checks credentials for this monitor: the user's id, or 0 with
+  // *http_status set to 401 or 403. Tests, which have no database, replace it.
+  std::function<int(const websocket::Credentials &credentials, const std::string &peer_addr,
+                    const std::string &forwarded_for, int *http_status)> authenticate_;
+  // Whether user_id, authenticated at since, may still view this monitor.
+  // Tests replace it.
+  std::function<bool(int user_id, int64_t since)> viewer_allowed_;
   std::unique_ptr<zm::tls::ServerContext> tls_context;
   std::atomic<bool> running;
   TcpInetServer server;
@@ -267,6 +322,16 @@ class MonitorWebSocketServer {
   bool handleFrame(Client *client, const websocket::Frame &frame);
   bool handleControlFrame(Client *client, const websocket::Frame &frame);
   bool handleCommand(Client *client, const std::string &message);
+  bool handleAuth(Client *client, const std::string &message, const std::string &request_id);
+  // Records a successful authentication. An "auth" command's lasts
+  // AuthLifetime(); the upgrade's lasts the connection, subject to the recheck.
+  void authenticateClient(Client *client, int user_id, bool in_band, TimePoint now);
+  // Queues a CLOSE with payload and stops the client: no more input is acted
+  // on, and it is closed once the queue drains or at close_deadline.
+  bool startClose(Client *client, const std::string &payload);
+  // Closes clients whose "auth" is overdue, warns those whose authentication
+  // is about to expire, and rechecks each session's user every kAccessRecheck.
+  void enforceAuthentication(std::vector<Client> *clients, TimePoint now);
   // Closes clients whose close reply has drained or whose close deadline passed.
   void finishClosingClients(std::vector<Client> *clients, TimePoint now);
   bool flushWrites(Client *client);

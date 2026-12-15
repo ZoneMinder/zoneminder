@@ -341,7 +341,7 @@ std::string EncodeFrame(Opcode opcode, const std::string &payload, bool fin) {
   return frame;
 }
 
-DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consumed) {
+DecodeResult DecodeFrame(std::string_view buffer, Frame *frame, size_t *consumed) {
   if (buffer.size() < 2) {
     return DecodeResult::INCOMPLETE;
   }
@@ -1138,10 +1138,15 @@ bool MonitorWebSocketServer::handleRead(Client *client) {
 }
 
 bool MonitorWebSocketServer::decodeFrames(Client *client) {
-  while (!client->closing && !client->recv_buffer.empty()) {
+  // Decoded from an offset, with the consumed bytes erased once at the end:
+  // erasing each frame shifts the rest of the buffer, which made a buffer of
+  // many small frames quadratic to decode.
+  size_t offset = 0;
+  while (!client->closing && (offset < client->recv_buffer.size())) {
     websocket::Frame frame;
     size_t consumed = 0;
-    const websocket::DecodeResult result = websocket::DecodeFrame(client->recv_buffer, &frame, &consumed);
+    const websocket::DecodeResult result =
+      websocket::DecodeFrame(std::string_view(client->recv_buffer).substr(offset), &frame, &consumed);
     if (result == websocket::DecodeResult::INCOMPLETE) {
       break;
     }
@@ -1149,7 +1154,7 @@ bool MonitorWebSocketServer::decodeFrames(Client *client) {
       return false;
     }
 
-    client->recv_buffer.erase(0, consumed);
+    offset += consumed;
     if (!handleFrame(client, frame)) {
       return false;
     }
@@ -1157,6 +1162,8 @@ bool MonitorWebSocketServer::decodeFrames(Client *client) {
   // Whatever a closing client sends after its CLOSE is not acted on.
   if (client->closing) {
     client->recv_buffer.clear();
+  } else {
+    client->recv_buffer.erase(0, offset);
   }
 
   return true;
@@ -1606,6 +1613,23 @@ bool MonitorWebSocketServer::queueFrame(Client *client, websocket::Opcode opcode
   return queueRaw(client, websocket::EncodeFrame(opcode, payload));  // moved: temporary binds to by-value param
 }
 
+bool MonitorWebSocketServer::periodicSendAllowed(Client *client) {
+  switch (websocket::DecideSend(client->queued_bytes, websocket::SendKind::kPeriodic)) {
+  case websocket::SendAction::kQueue:
+    return true;
+  case websocket::SendAction::kDefer:
+    return false;
+  case websocket::SendAction::kClose:
+    break;
+  }
+  // A response can take the backlog past the hard limit; a client that has
+  // stopped reading would otherwise keep its slot and buffer forever.
+  Warning("Closing websocket client for monitor %u: %zu bytes are waiting to be sent (limit %zu)",
+          monitor->Id(), client->queued_bytes, websocket::kSendQueueHardLimit);
+  closeClient(client);
+  return false;
+}
+
 void MonitorWebSocketServer::broadcastStatus(std::vector<Client> *clients, TimePoint now) {
   const uint64_t generation = monitor->GetWebSocketStatusGeneration();
   std::string status;  // built on demand, reused across clients
@@ -1625,7 +1649,7 @@ void MonitorWebSocketServer::broadcastStatus(std::vector<Client> *clients, TimeP
     }
     // Still sending something large (a raw frame): send the then-current
     // status once it has drained.
-    if (websocket::DecideSend(client.queued_bytes, websocket::SendKind::kPeriodic) != websocket::SendAction::kQueue) {
+    if (!periodicSendAllowed(&client)) {
       continue;
     }
     if (status.empty()) {
@@ -1653,7 +1677,7 @@ void MonitorWebSocketServer::broadcastStreams(std::vector<Client> *clients, Time
         continue;
       }
       // Skip this frame while earlier output drains; the next one is newer.
-      if (websocket::DecideSend(client.queued_bytes, websocket::SendKind::kPeriodic) != websocket::SendAction::kQueue) {
+      if (!periodicSendAllowed(&client)) {
         continue;
       }
 

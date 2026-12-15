@@ -21,6 +21,7 @@
 #include "zm_monitor.h"
 #include "zm_websocket.h"
 
+#include <chrono>
 #include <cstdint>
 #include <fcntl.h>
 #include <string>
@@ -38,6 +39,12 @@ class MonitorWebSocketServerTestPeer {
   static bool HandleRead(MonitorWebSocketServer *server, Client *client) { return server->handleRead(client); }
   static void FlushQueued(MonitorWebSocketServer *server, std::vector<Client> *clients) {
     server->flushQueued(clients);
+  }
+  static void BroadcastStatus(MonitorWebSocketServer *server, std::vector<Client> *clients) {
+    server->broadcastStatus(clients, std::chrono::steady_clock::now());
+  }
+  static void BroadcastStreams(MonitorWebSocketServer *server, std::vector<Client> *clients) {
+    server->broadcastStreams(clients, std::chrono::steady_clock::now());
   }
 };
 }  // namespace zm
@@ -207,4 +214,62 @@ TEST_CASE("Websocket server closes a client whose queued write fails") {
 
   REQUIRE(clients[0].fd == -1);
   REQUIRE(clients[0].send_queue.empty());
+}
+
+TEST_CASE("Websocket server decodes a buffer of many small frames and keeps a partial one") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.handshake_complete = true;
+  const std::string ping = ClientFrame(0x89, "p");
+  const size_t kPings = 5000;
+  for (size_t i = 0; i < kPings; ++i) {
+    conn.client.recv_buffer += ping;
+  }
+  conn.client.recv_buffer += ping.substr(0, 3);
+
+  REQUIRE(Peer::HandleRead(&server, &conn.client));
+  REQUIRE(conn.client.send_queue.size() == kPings);
+  REQUIRE(conn.client.send_queue.back().data == std::string("\x8a\x01p", 3));
+  REQUIRE(conn.client.recv_buffer == ping.substr(0, 3));
+}
+
+namespace {
+// A connected, subscribed client whose backlog is queued_bytes.
+void AddBackloggedClient(std::vector<Peer::Client> *clients, int fd, size_t queued_bytes) {
+  clients->emplace_back(fd);
+  Peer::Client &client = clients->back();
+  client.handshake_complete = true;
+  client.send_queue.push_back({std::string(16, 'x'), 0});
+  client.queued_bytes = queued_bytes;
+}
+}  // namespace
+
+TEST_CASE("Websocket server closes a status or MJPEG subscriber past the hard backlog limit") {
+  using zm::websocket::kSendQueueHardLimit;
+  using zm::websocket::kSendQueueSoftLimit;
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection over;
+  Connection draining;
+  std::vector<Peer::Client> clients;
+
+  SECTION("status") {
+    AddBackloggedClient(&clients, over.client.fd, kSendQueueHardLimit);
+    AddBackloggedClient(&clients, draining.client.fd, kSendQueueSoftLimit);
+    for (Peer::Client &client : clients) client.subscribe_status = true;
+    Peer::BroadcastStatus(&server, &clients);
+  }
+  SECTION("mjpeg") {
+    AddBackloggedClient(&clients, over.client.fd, kSendQueueHardLimit);
+    AddBackloggedClient(&clients, draining.client.fd, kSendQueueSoftLimit);
+    for (Peer::Client &client : clients) client.subscribe_stream = true;
+    Peer::BroadcastStreams(&server, &clients);
+  }
+
+  // Past the hard limit: closed. Between the limits: kept, with nothing more queued.
+  REQUIRE(clients[0].fd == -1);
+  over.client.fd = -1;  // closed by the server
+  REQUIRE(clients[1].fd == draining.client.fd);
+  REQUIRE(clients[1].send_queue.size() == 1);
 }

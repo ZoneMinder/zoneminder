@@ -16,6 +16,7 @@
 #include <memory>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -61,7 +62,7 @@ std::string BuildHandshakeResponse(const std::string &client_key);
 std::string EncodeFrame(Opcode opcode, const std::string &payload, bool fin = true);
 // Fails a frame with RSV bits set (no extension is negotiated) or a reserved
 // opcode, as RFC 6455 5.2 requires, besides malformed and unmasked frames.
-DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consumed);
+DecodeResult DecodeFrame(std::string_view buffer, Frame *frame, size_t *consumed);
 // Checks the request line (GET, HTTP/x) and reads Sec-WebSocket-Key. False means
 // the upgrade is refused with 400, whether or not authentication is on.
 bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target);
@@ -276,6 +277,9 @@ class MonitorWebSocketServer {
   void freeClientResources(Client *client);
   bool queueRaw(Client *client, std::string payload);
   bool queueFrame(Client *client, websocket::Opcode opcode, const std::string &payload);
+  // For a status or MJPEG update: true to send now, false to skip it while
+  // output drains. Closes the client when its backlog is past the hard limit.
+  bool periodicSendAllowed(Client *client);
   void broadcastStatus(std::vector<Client> *clients, TimePoint now);
   void broadcastStreams(std::vector<Client> *clients, TimePoint now);
   void broadcastEvents(std::vector<Client> *clients);

@@ -21,6 +21,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sstream>
+#include <string_view>
 #include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
@@ -35,6 +36,9 @@ using zm::websocket::kMaxMessageSize;
 static constexpr Milliseconds kCloseDrainTimeout = Milliseconds(2000);
 static constexpr size_t kMaxClientsPerMonitor = 32;
 static constexpr int kPollTimeoutMs = 100;
+// Read-and-decode passes handleRead() makes for one client per loop, each of up
+// to kMaxRecvBuffer bytes, so a client that keeps sending can't hold up others.
+static constexpr int kReadPassesPerLoop = 4;
 // Shortest gap between change-driven status pushes to one client, so rapid
 // state flapping cannot flood it. A client's keepalive interval shorter than
 // this caps the floor instead (refs #2875).
@@ -431,6 +435,15 @@ size_t JpegBufferSize(unsigned int width, unsigned int height) {
   const size_t padded_height = (static_cast<size_t>(height) + 15) / 16 * 16;
   const size_t worst = padded_width * padded_height * 6 + 64 * 1024;
   return std::max(worst, static_cast<size_t>(ZM_MAX_IMAGE_SIZE));
+}
+
+HandshakeScan ScanHandshakeRequest(const std::string &buffer, size_t max_size, size_t *request_size) {
+  const size_t end = std::string_view(buffer).substr(0, max_size).find("\r\n\r\n");
+  if (end != std::string_view::npos) {
+    *request_size = end + 4;
+    return HandshakeScan::kComplete;
+  }
+  return (buffer.size() >= max_size) ? HandshakeScan::kTooLarge : HandshakeScan::kIncomplete;
 }
 
 bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target) {
@@ -868,7 +881,9 @@ void MonitorWebSocketServer::run() {
     pollfds.reserve(clients.size() + 1);
     pollfds.push_back({server.getReadDesc(), POLLIN, 0});
 
+    bool read_pending = false;
     for (const Client &client : clients) {
+      read_pending = read_pending || client.read_pending;
       // Always ready to read inbound frames and commands. Add POLLOUT only for
       // a direction that actually needs to write: an inbound TLS op waiting to
       // write, or a queued write that is not itself waiting for readability (if
@@ -884,7 +899,7 @@ void MonitorWebSocketServer::run() {
       pollfds.push_back({client.fd, events, 0});
     }
 
-    int poll_result = poll(pollfds.data(), pollfds.size(), kPollTimeoutMs);
+    int poll_result = poll(pollfds.data(), pollfds.size(), read_pending ? 0 : kPollTimeoutMs);
     if (poll_result < 0) {
       if (errno == EINTR) {
         continue;
@@ -911,7 +926,7 @@ void MonitorWebSocketServer::run() {
       // Drive the inbound side (handshake, then read) when readable, or when an
       // inbound TLS op that was waiting to write finally can: handleRead
       // re-attempts whichever operation stalled.
-      if ((revents & POLLIN) || ((revents & POLLOUT) && client.tls_in_wants_write)) {
+      if ((revents & POLLIN) || client.read_pending || ((revents & POLLOUT) && client.tls_in_wants_write)) {
         if (!handleRead(&client)) {
           closeClient(&client);
           continue;
@@ -932,11 +947,7 @@ void MonitorWebSocketServer::run() {
     broadcastStreams(&clients, now);
     broadcastEvents(&clients);
 
-    for (Client &client : clients) {
-      if (client.fd >= 0 && !client.send_queue.empty()) {
-        flushWrites(&client);
-      }
-    }
+    flushQueued(&clients);
 
     dropStalledHandshakes(&clients, now);
     finishClosingClients(&clients, std::chrono::steady_clock::now());
@@ -1012,15 +1023,21 @@ bool MonitorWebSocketServer::handleTlsHandshake(Client *client, bool *done) {
   }
 }
 
-bool MonitorWebSocketServer::readAvailable(Client *client, bool *closed) {
+bool MonitorWebSocketServer::readAvailable(Client *client, bool *closed, bool *more) {
   char buffer[4096];
   *closed = false;
+  *more = false;
 
   while (true) {
+    if (client->recv_buffer.size() >= websocket::kMaxRecvBuffer) {
+      *more = true;
+      break;
+    }
+    const size_t want = std::min(sizeof(buffer), websocket::kMaxRecvBuffer - client->recv_buffer.size());
     size_t bytes_read = 0;
 
     if (client->tls) {
-      const zm::tls::Result result = client->tls->Read(buffer, sizeof(buffer), &bytes_read);
+      const zm::tls::Result result = client->tls->Read(buffer, want, &bytes_read);
       if (result == zm::tls::Result::kWantRead) {
         client->tls_in_wants_write = false;
         break;
@@ -1039,7 +1056,7 @@ bool MonitorWebSocketServer::readAvailable(Client *client, bool *closed) {
       }
       client->tls_in_wants_write = false;
     } else {
-      const ssize_t raw = ::recv(client->fd, buffer, sizeof(buffer), 0);
+      const ssize_t raw = ::recv(client->fd, buffer, want, 0);
       if (raw == 0) {
         *closed = true;
         return true;
@@ -1059,11 +1076,6 @@ bool MonitorWebSocketServer::readAvailable(Client *client, bool *closed) {
     }
 
     client->recv_buffer.append(buffer, bytes_read);
-    // One frame of the largest payload DecodeFrame() accepts, header included.
-    if (client->recv_buffer.size() > kMaxMessageSize + websocket::kMaxFrameHeaderSize) {
-      Warning("Closing websocket client for monitor %u due to oversized message", monitor->Id());
-      return false;
-    }
   }
 
   return true;
@@ -1081,28 +1093,51 @@ bool MonitorWebSocketServer::handleRead(Client *client) {
     }
   }
 
-  bool closed = false;
-  if (!readAvailable(client, &closed)) {
-    return false;
-  }
-  if (closed) {
-    return false;
-  }
-
-  if (!client->handshake_complete) {
-    if (!handleHandshake(client)) {
+  client->read_pending = false;
+  // Each pass reads up to kMaxRecvBuffer bytes and decodes the frames in them,
+  // so several frames sent at once are handled however large they are together.
+  for (int pass = 0; pass < kReadPassesPerLoop; ++pass) {
+    bool closed = false;
+    bool more = false;
+    if (!readAvailable(client, &closed, &more)) {
       return false;
     }
-    // handleHandshake keeps any bytes the client pipelined after the request.
-    // If the handshake is now complete, fall through to decode those frames in
-    // this same call; a client that sent its first frame in the same segment
-    // and then waits for our reply would otherwise stall until more data
-    // arrives (which it will not).
+    if (closed) {
+      return false;
+    }
+
     if (!client->handshake_complete) {
+      if (!handleHandshake(client)) {
+        return false;
+      }
+      // handleHandshake keeps any bytes the client pipelined after the request.
+      // If the handshake is now complete, fall through to decode those frames in
+      // this same call; a client that sent its first frame in the same segment
+      // and then waits for our reply would otherwise stall until more data
+      // arrives (which it will not).
+      if (!client->handshake_complete) {
+        return true;
+      }
+    }
+
+    if (!decodeFrames(client)) {
+      return false;
+    }
+    if (!more) {
       return true;
     }
+    // What is left after decoding is part of one frame, and a frame DecodeFrame()
+    // accepts fits in kMaxRecvBuffer, so a full buffer here can't be valid.
+    if (client->recv_buffer.size() >= websocket::kMaxRecvBuffer) {
+      Warning("Closing websocket client for monitor %u due to oversized message", monitor->Id());
+      return false;
+    }
   }
+  client->read_pending = true;
+  return true;
+}
 
+bool MonitorWebSocketServer::decodeFrames(Client *client) {
   while (!client->closing && !client->recv_buffer.empty()) {
     websocket::Frame frame;
     size_t consumed = 0;
@@ -1128,17 +1163,18 @@ bool MonitorWebSocketServer::handleRead(Client *client) {
 }
 
 bool MonitorWebSocketServer::handleHandshake(Client *client) {
-  if (client->recv_buffer.size() > kMaxHandshakeSize) {
-    return false;
-  }
-
-  const size_t request_end = client->recv_buffer.find("\r\n\r\n");
-  if (request_end == std::string::npos) {
+  size_t request_size = 0;
+  switch (websocket::ScanHandshakeRequest(client->recv_buffer, kMaxHandshakeSize, &request_size)) {
+  case websocket::HandshakeScan::kIncomplete:
     return true;
+  case websocket::HandshakeScan::kTooLarge:
+    return false;
+  case websocket::HandshakeScan::kComplete:
+    break;
   }
 
-  const std::string request = client->recv_buffer.substr(0, request_end + 4);
-  client->recv_buffer.erase(0, request_end + 4);
+  const std::string request = client->recv_buffer.substr(0, request_size);
+  client->recv_buffer.erase(0, request_size);
 
   // The request line is checked here, not only during authentication, so a
   // POST carrying upgrade headers gets 400 with auth off too.
@@ -1504,6 +1540,14 @@ bool MonitorWebSocketServer::flushWrites(Client *client) {
   }
 
   return true;
+}
+
+void MonitorWebSocketServer::flushQueued(std::vector<Client> *clients) {
+  for (Client &client : *clients) {
+    if ((client.fd >= 0) && !client.send_queue.empty() && !flushWrites(&client)) {
+      closeClient(&client);
+    }
+  }
 }
 
 void MonitorWebSocketServer::finishClosingClients(std::vector<Client> *clients, TimePoint now) {

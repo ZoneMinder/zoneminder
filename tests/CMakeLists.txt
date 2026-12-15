@@ -117,6 +117,7 @@ set(TEST_SOURCES
   zm_websocket.cpp
   zm_websocket_image.cpp
   zm_websocket_peer_addr.cpp
+  zm_websocket_server.cpp
   zm_websocket_status.cpp
   zm_websocket_stream_info.cpp
   zm_videostore_write.cpp

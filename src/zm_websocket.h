@@ -35,6 +35,10 @@ enum class Opcode : uint8_t {
 constexpr size_t kMaxMessageSize = 1024 * 1024;
 // Largest client frame header: 2 bytes, an 8-byte length and a 4-byte mask.
 constexpr size_t kMaxFrameHeaderSize = 14;
+// Bytes read from a client before the frames in them are decoded: one frame of
+// the largest payload DecodeFrame() accepts. A client may send several frames
+// at once, so reading stops here and resumes after decoding.
+constexpr size_t kMaxRecvBuffer = kMaxMessageSize + kMaxFrameHeaderSize;
 
 struct Frame {
   bool fin = true;
@@ -61,6 +65,16 @@ DecodeResult DecodeFrame(const std::string &buffer, Frame *frame, size_t *consum
 // Checks the request line (GET, HTTP/x) and reads Sec-WebSocket-Key. False means
 // the upgrade is refused with 400, whether or not authentication is on.
 bool ParseHandshakeRequest(const std::string &request, std::string *client_key, std::string *target);
+
+enum class HandshakeScan {
+  kIncomplete,
+  kComplete,
+  kTooLarge
+};
+// Looks for the end of the HTTP upgrade request in the first max_size bytes of
+// what a client sent; frames it sent straight after the request may follow.
+// On kComplete, *request_size is the length of the request, blank line included.
+HandshakeScan ScanHandshakeRequest(const std::string &buffer, size_t max_size, size_t *request_size);
 
 // Reassembles a data message sent as a TEXT or BINARY frame with FIN clear and
 // CONTINUATION frames after it (RFC 6455 5.4). Control frames may arrive between
@@ -148,6 +162,8 @@ std::string PeerAddressString(const sockaddr_storage &addr, socklen_t addr_len);
 }  // namespace websocket
 
 class MonitorWebSocketServer {
+  friend class MonitorWebSocketServerTestPeer;
+
  public:
   explicit MonitorWebSocketServer(Monitor *monitor);
   ~MonitorWebSocketServer();
@@ -210,6 +226,10 @@ class MonitorWebSocketServer {
     uint64_t last_stream_sequence = 0;
     packetqueue_iterator *stream_it = nullptr;
     std::string recv_buffer;
+    // handleRead() stopped after its pass limit with input left to read. The
+    // next loop polls without waiting and reads again: TLS may hold decrypted
+    // bytes that poll() cannot report.
+    bool read_pending = false;
     websocket::MessageAssembler assembler{websocket::kMaxMessageSize};
     // Set once the client sent CLOSE and the reply is queued: nothing more is
     // read or sent, and the connection closes when the reply has drained or at
@@ -233,9 +253,12 @@ class MonitorWebSocketServer {
   // Drives the TLS handshake. Returns false if the client should be dropped.
   // Sets *done when the session is ready for application data.
   bool handleTlsHandshake(Client *client, bool *done);
-  // Reads through TLS or the raw socket as appropriate. *closed is set when the
-  // peer went away.
-  bool readAvailable(Client *client, bool *closed);
+  // Reads through TLS or the raw socket as appropriate, until there is nothing
+  // more or recv_buffer holds kMaxRecvBuffer bytes; *more is set in the second
+  // case. *closed is set when the peer went away.
+  bool readAvailable(Client *client, bool *closed, bool *more);
+  // Decodes and handles the complete frames in recv_buffer.
+  bool decodeFrames(Client *client);
   // Writes a short payload immediately, through TLS when the client has it.
   // Only for responses on connections that are about to be closed.
   void writeImmediate(Client *client, const std::string &payload);
@@ -246,6 +269,8 @@ class MonitorWebSocketServer {
   // Closes clients whose close reply has drained or whose close deadline passed.
   void finishClosingClients(std::vector<Client> *clients, TimePoint now);
   bool flushWrites(Client *client);
+  // Writes what the broadcasts queued, closing a client whose write fails.
+  void flushQueued(std::vector<Client> *clients);
   void closeClient(Client *client);
   bool sendImagePayload(Client *client, const Monitor::WebSocketPayload &payload, const std::string &request_id);
   void freeClientResources(Client *client);

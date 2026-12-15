@@ -1,0 +1,210 @@
+/*
+ * This file is part of the ZoneMinder Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "zm_catch2.h"
+
+#include "zm_config.h"
+#include "zm_monitor.h"
+#include "zm_websocket.h"
+
+#include <cstdint>
+#include <fcntl.h>
+#include <string>
+#include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+// Reaches the server's per-client read and write paths without a listening
+// socket, monitor daemon or TLS: the client's fd is one end of a socketpair.
+namespace zm {
+class MonitorWebSocketServerTestPeer {
+ public:
+  using Client = MonitorWebSocketServer::Client;
+  static bool HandleRead(MonitorWebSocketServer *server, Client *client) { return server->handleRead(client); }
+  static void FlushQueued(MonitorWebSocketServer *server, std::vector<Client> *clients) {
+    server->flushQueued(clients);
+  }
+};
+}  // namespace zm
+
+namespace {
+using Peer = zm::MonitorWebSocketServerTestPeer;
+using zm::MonitorWebSocketServer;
+using zm::websocket::kMaxMessageSize;
+using zm::websocket::kMaxRecvBuffer;
+
+// A masked client frame of any length: first byte (FIN, opcode), then payload.
+std::string ClientFrame(uint8_t first, const std::string &payload) {
+  static const char kMask[4] = {0x11, 0x22, 0x33, 0x44};
+  std::string frame;
+  frame.push_back(static_cast<char>(first));
+  if (payload.size() < 126) {
+    frame.push_back(static_cast<char>(0x80 | payload.size()));
+  } else if (payload.size() <= 0xffff) {
+    frame.push_back(static_cast<char>(0x80 | 126));
+    frame.push_back(static_cast<char>(payload.size() >> 8));
+    frame.push_back(static_cast<char>(payload.size() & 0xff));
+  } else {
+    frame.push_back(static_cast<char>(0x80 | 127));
+    for (int shift = 56; shift >= 0; shift -= 8) {
+      frame.push_back(static_cast<char>((static_cast<uint64_t>(payload.size()) >> shift) & 0xff));
+    }
+  }
+  frame.append(kMask, 4);
+  for (size_t i = 0; i < payload.size(); ++i) {
+    frame.push_back(static_cast<char>(payload[i] ^ kMask[i % 4]));
+  }
+  return frame;
+}
+
+// One connected client: fds[0] is the server's non-blocking end, fds[1] the peer's.
+struct Connection {
+  int fds[2] = {-1, -1};
+  Peer::Client client{-1};
+
+  Connection() {
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    REQUIRE(fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK) == 0);
+    client.fd = fds[0];
+  }
+  ~Connection() {
+    if (client.fd >= 0) close(client.fd);
+    if (fds[1] >= 0) close(fds[1]);
+  }
+  void PeerSend(const std::string &data) const {
+    REQUIRE(::write(fds[1], data.data(), data.size()) == static_cast<ssize_t>(data.size()));
+  }
+};
+
+bool QueuedTextContains(const Peer::Client &client, size_t index, const std::string &text) {
+  if (index >= client.send_queue.size()) return false;
+  const std::string &data = client.send_queue[index].data;
+  return !data.empty() && (static_cast<uint8_t>(data[0]) == 0x81) && (data.find(text) != std::string::npos);
+}
+}  // namespace
+
+TEST_CASE("Websocket handshake request is found ahead of pipelined frames") {
+  using zm::websocket::HandshakeScan;
+  using zm::websocket::ScanHandshakeRequest;
+  const std::string request = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+  size_t size = 0;
+
+  REQUIRE(ScanHandshakeRequest("GET / HTTP/1.1\r\nHost:", 16384, &size) == HandshakeScan::kIncomplete);
+  REQUIRE(ScanHandshakeRequest(request, 16384, &size) == HandshakeScan::kComplete);
+  REQUIRE(size == request.size());
+
+  // Frames sent with the request may take the buffer past the limit.
+  REQUIRE(ScanHandshakeRequest(request + std::string(20000, 'x'), 16384, &size) == HandshakeScan::kComplete);
+  REQUIRE(size == request.size());
+
+  // The request itself must end within the limit.
+  REQUIRE(ScanHandshakeRequest(std::string(16384, 'x'), 16384, &size) == HandshakeScan::kTooLarge);
+  REQUIRE(ScanHandshakeRequest(std::string(16380, 'x') + "\r\n\r\n", 16384, &size) == HandshakeScan::kComplete);
+  REQUIRE(ScanHandshakeRequest(std::string(16381, 'x') + "\r\n\r\n", 16384, &size) == HandshakeScan::kTooLarge);
+}
+
+TEST_CASE("Websocket server handles a largest-size frame with a ping sent after it") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.handshake_complete = true;
+  // A previous read stopped with one full frame buffered; the ping is still in the socket.
+  conn.client.recv_buffer = ClientFrame(0x81, std::string(kMaxMessageSize, 'x'));
+  REQUIRE(conn.client.recv_buffer.size() == kMaxRecvBuffer);
+  conn.PeerSend(ClientFrame(0x89, "hi"));
+
+  REQUIRE(Peer::HandleRead(&server, &conn.client));
+  REQUIRE(conn.client.recv_buffer.empty());
+  REQUIRE(conn.client.send_queue.size() == 2);
+  REQUIRE(QueuedTextContains(conn.client, 0, "Missing command"));
+  REQUIRE(conn.client.send_queue[1].data == std::string("\x8a\x02hi", 4));
+}
+
+TEST_CASE("Websocket server reassembles a largest-size message sent in fragments") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.handshake_complete = true;
+  // Two fragments carry exactly kMaxMessageSize bytes, but with both headers
+  // they are more than one frame's worth of input.
+  conn.client.recv_buffer = ClientFrame(0x01, std::string(kMaxMessageSize - 16, 'x'));
+  conn.PeerSend(ClientFrame(0x80, std::string(16, 'y')));
+
+  REQUIRE(Peer::HandleRead(&server, &conn.client));
+  REQUIRE(conn.client.recv_buffer.empty());
+  REQUIRE(conn.client.send_queue.size() == 1);
+  REQUIRE(QueuedTextContains(conn.client, 0, "Missing command"));
+}
+
+TEST_CASE("Websocket server rejects a frame larger than the message limit") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.handshake_complete = true;
+  // A masked TEXT header with a 64-bit length of kMaxMessageSize + 1.
+  conn.PeerSend(std::string("\x81\xff\x00\x00\x00\x00\x00\x10\x00\x01", 10));
+  REQUIRE_FALSE(Peer::HandleRead(&server, &conn.client));
+}
+
+TEST_CASE("Websocket server upgrades a request sent together with large frames") {
+  const bool saved_auth = config.opt_use_auth;
+  config.opt_use_auth = false;
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.recv_buffer =
+      "GET / HTTP/1.1\r\n"
+      "Host: localhost\r\n"
+      "Upgrade: websocket\r\n"
+      "Connection: Upgrade\r\n"
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+      "Sec-WebSocket-Version: 13\r\n"
+      "\r\n" +
+      ClientFrame(0x81, std::string(20000, 'x'));
+
+  const bool ok = Peer::HandleRead(&server, &conn.client);
+  config.opt_use_auth = saved_auth;
+  REQUIRE(ok);
+  REQUIRE(conn.client.handshake_complete);
+  REQUIRE(conn.client.send_queue.size() == 2);
+  REQUIRE(conn.client.send_queue[0].data.rfind("HTTP/1.1 101", 0) == 0);
+  REQUIRE(QueuedTextContains(conn.client, 1, "Missing command"));
+}
+
+TEST_CASE("Websocket server closes a client whose queued write fails") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  int fds[2];
+  REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+  close(fds[1]);
+  std::vector<Peer::Client> clients;
+  clients.emplace_back(fds[0]);
+  clients[0].handshake_complete = true;
+  clients[0].send_queue.push_back({"abc", 0});
+  clients[0].queued_bytes = 3;
+
+  // The server thread blocks SIGPIPE; do the same here without touching the test runner's mask.
+  std::thread worker([&] {
+    zm::websocket::BlockSigpipeInThisThread();
+    Peer::FlushQueued(&server, &clients);
+  });
+  worker.join();
+
+  REQUIRE(clients[0].fd == -1);
+  REQUIRE(clients[0].send_queue.empty());
+}

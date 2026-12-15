@@ -27,6 +27,7 @@ set(TEST_SOURCES
   zm_event_hardlink.cpp
   zm_event_score.cpp
   zm_font.cpp
+  zm_go2rtc_check.cpp
   zm_image_annotate.cpp
   zm_monitor_shm.cpp
   zm_monitor_shared_value.cpp

@@ -34,6 +34,9 @@ const cloudUploadStrings = <?php
   $cloudUploadKeys = [
     'CloudUploadDone', 'CloudUploadFailed', 'CloudUploadPreparing',
     'CloudUploadProgress', 'CloudUploadSkipped',
+    'CloudJobCancel', 'CloudJobCancelled', 'CloudJobFailed', 'CloudJobQueued', 'CloudJobRunning',
+    'CloudJobRunningEpoch', 'CloudJobStopping', 'CloudJobSucceeded', 'CloudModelInstall', 'CloudModelInstalled',
+    'CloudModelInstalledIn', 'CloudModelsFailed', 'CloudModelsNoDatasets', 'CloudModelsNoJobs', 'CloudTrainQueued',
   ];
   $t = [];
   foreach ($cloudUploadKeys as $k) $t[$k] = translate($k);
@@ -136,6 +139,7 @@ $j(document).ready(function initTrainingView() {
   });
 
   initCloudUpload();
+  initCloudModels();
 
   // Back button dirty-check
   $j('#backToEventBtn').on('click', function(e) {

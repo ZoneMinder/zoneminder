@@ -2945,6 +2945,20 @@ our @options = (
     category    => 'cloud',
   },
   {
+    name        => 'ZM_CLOUD_MODEL_DIR',
+    default     => '/var/lib/zmeventnotification/models',
+    description => 'Directory ZoneMinder+ models are installed in',
+    help        => q`
+      Models trained on ZoneMinder+ are installed here from the
+      training view, each in its own directory named zmplus_ and the
+      training job's number. pyzm, which zm_detect and the event
+      notification server use, finds models in the subdirectories of
+      this directory. The web server must be able to write to it.
+      `,
+    type        => $types{abs_path},
+    category    => 'cloud',
+  },
+  {
     name        => 'ZM_UPDATE_CHECK_PROXY',
     default     => '',
     description => 'Proxy url if required to access zoneminder.com',

@@ -327,6 +327,30 @@
   color: #dc3545;
 }
 
+.cloud-job-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.cloud-job {
+  padding: 4px 0;
+  border-bottom: var(--training-border);
+  overflow-wrap: anywhere;
+}
+
+.cloud-job-title {
+  font-weight: bold;
+}
+
+.cloud-job-installed {
+  color: #28a745;
+}
+
+.cloud-job .btn {
+  margin-top: 2px;
+}
+
 .annotation-stats .training-guidance {
   margin-top: 6px;
   padding: 6px 8px;

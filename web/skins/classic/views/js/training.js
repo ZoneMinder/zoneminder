@@ -2725,3 +2725,161 @@ function initCloudUpload() {
     }
   });
 }
+
+/**
+ * ZoneMinder+ models in the training sidebar: train a model on a dataset this
+ * account uploaded, follow the training jobs, cancel them, and install finished
+ * models where pyzm finds them. Everything from the cloud is set as text, never
+ * as HTML. While a job is queued or running and the panel is open, the list
+ * refreshes every 30 seconds.
+ */
+function initCloudModels() {
+  const toggle = document.getElementById('cloudModelsToggle');
+  if (!toggle) return;
+  const strings = cloudUploadStrings;
+  const panel = document.getElementById('cloudModelsPanel');
+  const form = document.getElementById('cloudTrainForm');
+  const datasetSelect = document.getElementById('cloudTrainDataset');
+  const baseModelSelect = document.getElementById('cloudTrainBaseModel');
+  const epochsInput = document.getElementById('cloudTrainEpochs');
+  const trainButton = document.getElementById('cloudTrainStart');
+  const status = document.getElementById('cloudModelsStatus');
+  const list = document.getElementById('cloudJobList');
+  const refreshButton = document.getElementById('cloudModelsRefresh');
+  const format = (template, ...values) => values.reduce((text, value) => text.replace(/%[ds]/, String(value)), template);
+  let refreshTimer = null;
+
+  const setStatus = (text, isError) => {
+    status.textContent = text;
+    status.classList.toggle('error', Boolean(isError));
+  };
+  const makeElement = (tag, className, text) => {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  };
+  const makeOption = (value, text) => {
+    const option = makeElement('option', '', text);
+    option.value = String(value);
+    return option;
+  };
+  const isActive = (job) => job.status === 'queued' || job.status === 'running';
+
+  const jobState = (job) => {
+    switch (job.status) {
+      case 'queued':
+        return strings.CloudJobQueued;
+      case 'running':
+        if (job.stopping) return strings.CloudJobStopping;
+        return job.epoch === null ? strings.CloudJobRunning : format(strings.CloudJobRunningEpoch, job.epoch, job.epochs);
+      case 'succeeded':
+        return strings.CloudJobSucceeded + (typeof job.map50 === 'number' ? `, mAP50 ${job.map50.toFixed(3)}` : '');
+      case 'failed':
+        return strings.CloudJobFailed + (job.error ? `: ${job.error}` : '');
+      default:
+        return strings.CloudJobCancelled;
+    }
+  };
+
+  // Runs a change, keeping its button disabled meanwhile. Answers the cloud's
+  // reply, or null after showing why it failed.
+  const change = async (params, button) => {
+    button.disabled = true;
+    setStatus('', false);
+    try {
+      return await cloudUploadRequest(params);
+    } catch (message) {
+      setStatus(typeof message === 'string' ? message : strings.CloudModelsFailed, true);
+      return null;
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  const renderJobs = (jobs) => {
+    list.replaceChildren();
+    if (!jobs.length) {
+      list.append(makeElement('li', 'cloud-job', strings.CloudModelsNoJobs));
+      return;
+    }
+    for (const job of jobs) {
+      const item = makeElement('li', 'cloud-job');
+      item.append(
+          makeElement('div', 'cloud-job-title', `${job.id}: ${job.dataset_name} (${job.base_model})`),
+          makeElement('div', 'cloud-job-state', jobState(job)));
+      if (job.model && job.installed) {
+        item.append(makeElement('div', 'cloud-job-installed', strings.CloudModelInstalled));
+      } else if (job.model) {
+        const install = makeElement('button', 'btn btn-success btn-sm', strings.CloudModelInstall);
+        install.type = 'button';
+        install.addEventListener('click', async () => {
+          const result = await change({action: 'install', id: String(job.id)}, install);
+          if (!result) return;
+          setStatus(format(strings.CloudModelInstalledIn, result.path), false);
+          load();
+        });
+        item.append(install);
+      } else if (isActive(job) && !job.stopping) {
+        const cancel = makeElement('button', 'btn btn-normal btn-sm', strings.CloudJobCancel);
+        cancel.type = 'button';
+        cancel.addEventListener('click', async () => {
+          if (await change({action: 'cancel', id: String(job.id)}, cancel)) load();
+        });
+        item.append(cancel);
+      }
+      list.append(item);
+    }
+  };
+
+  const load = async () => {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+    refreshButton.disabled = true;
+    try {
+      const data = await cloudUploadRequest({action: 'models'});
+      const datasets = Array.isArray(data.datasets) ? data.datasets : [];
+      const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+      const chosen = datasetSelect.value;
+      datasetSelect.replaceChildren(...datasets.map((d) => makeOption(d.id, `${d.name} (${d.image_count})`)));
+      if (datasets.some((d) => String(d.id) === chosen)) datasetSelect.value = chosen;
+      if (!baseModelSelect.options.length && Array.isArray(data.base_models)) {
+        baseModelSelect.replaceChildren(...data.base_models.map((m) => makeOption(m, m)));
+        baseModelSelect.value = data.base_models.includes('yolo11s') ? 'yolo11s' : data.base_models[0];
+      }
+      form.style.display = datasets.length ? '' : 'none';
+      if (!datasets.length) {
+        setStatus(data.datasets_error || strings.CloudModelsNoDatasets, Boolean(data.datasets_error));
+      }
+      renderJobs(jobs);
+      if (jobs.some(isActive) && panel.style.display !== 'none') refreshTimer = setTimeout(load, 30000);
+    } catch (message) {
+      setStatus(typeof message === 'string' ? message : strings.CloudModelsFailed, true);
+    } finally {
+      refreshButton.disabled = false;
+    }
+  };
+
+  toggle.addEventListener('click', () => {
+    const opening = panel.style.display === 'none';
+    panel.style.display = opening ? '' : 'none';
+    if (opening) {
+      load();
+    } else {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+  });
+  refreshButton.addEventListener('click', load);
+  trainButton.addEventListener('click', async () => {
+    const result = await change({
+      action: 'train',
+      dataset_id: datasetSelect.value,
+      base_model: baseModelSelect.value,
+      epochs: epochsInput.value,
+    }, trainButton);
+    if (!result) return;
+    setStatus(format(strings.CloudTrainQueued, result.job.id), false);
+    load();
+  });
+}

@@ -35,6 +35,10 @@ class Go2RTCMonitor : public Monitor {
     path = "rtsp://192.168.1.10/stream?channel=1&subtype=0";
     device_class = "Camera";
   }
+  void SetPaths(const std::string &first, const std::string &second) {
+    path = first;
+    second_path = second;
+  }
   void Create() { manager.reset(new Go2RTCManager(this)); }
   void Destroy() { manager.reset(); }
   int Add() { return manager->add_to_Go2RTC(); }
@@ -76,6 +80,38 @@ TEST_CASE("Go2RTCManager: a registered stream whose URL has an & is found again"
 
   INFO("PUT requests with name=7&: " << server.Count("PUT", "/api/streams?name=7&"));
   REQUIRE(server.Count("PUT", "/api/streams?name=7&") == 1);
+}
+
+// A monitor's Path and SecondPath are settings; go2rtc acts on a source's kind,
+// so only camera URLs may reach it.
+TEST_CASE("Go2RTCManager: a SecondPath that is not a camera URL is not registered", "[Go2RTC]") {
+  FakeHttpServer server([](const FakeHttpServer::Request &) { return std::string("{}"); });
+  g_endpoint = server.Url();
+  config.go2rtc_path = g_endpoint.c_str();
+
+  Go2RTCMonitor monitor;
+  monitor.SetPaths("rtsp://192.168.1.10/stream", "ffmpeg:virtual?video=testsrc#video=h264#raw=-f#raw=mpegts#raw=/tmp/x.ts");
+  monitor.Create();
+  if (monitor.Check() == 0) monitor.Add();
+  monitor.Destroy();
+
+  REQUIRE(server.Count("PUT", "/api/streams?name=7_CameraDirectPrimary&") == 1);
+  REQUIRE(server.Count("PUT", "/api/streams?name=7_CameraDirectSecondary&") == 0);
+}
+
+TEST_CASE("Go2RTCManager: a Path that is not a camera URL registers nothing", "[Go2RTC]") {
+  FakeHttpServer server([](const FakeHttpServer::Request &) { return std::string("{}"); });
+  g_endpoint = server.Url();
+  config.go2rtc_path = g_endpoint.c_str();
+
+  Go2RTCMonitor monitor;
+  monitor.SetPaths("exec:/bin/true", "rtsp://192.168.1.10/sub");
+  monitor.Create();
+  if (monitor.Check() == 0) monitor.Add();
+  monitor.Destroy();
+
+  REQUIRE(server.Count("PUT", "/api/streams?name=7&") == 0);
+  REQUIRE(server.Count("PUT", "/api/streams?name=7_") == 0);
 }
 
 #endif  // HAVE_LIBCURL

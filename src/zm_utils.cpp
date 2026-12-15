@@ -492,6 +492,18 @@ std::string Go2RTCApiEndpoint(std::string path) {
   return path;
 }
 
+bool Go2RTCSourceAllowed(const std::string &url) {
+  static const char *const schemes[] = {"rtsp://", "rtsps://", "rtmp://", "rtmps://", "http://", "https://"};
+  for (const char *scheme : schemes) {
+    const size_t len = strlen(scheme);
+    if (url.size() <= len) continue;
+    size_t i = 0;
+    while (i < len && std::tolower(static_cast<unsigned char>(url[i])) == scheme[i]) i++;
+    if (i == len) return true;
+  }
+  return false;
+}
+
 std::string UriEncode(const std::string &value) {
   const char *src = value.c_str();
   std::string retbuf;

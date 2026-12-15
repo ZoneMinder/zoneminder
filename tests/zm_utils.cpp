@@ -752,6 +752,29 @@ TEST_CASE("cpu_set_for_pinning") {
   REQUIRE(cpu_set_for_pinning({}).empty());
 }
 
+TEST_CASE("capture_pin_cpus intersects the cache set with the allowed mask") {
+  // The whole cache set is allowed: pin to all of it.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {0, 1, 2, 3, 4, 5}) ==
+          std::vector<int>({0, 1, 2, 3}));
+  // An administrator restricted the thread to a subset (taskset / systemd
+  // CPUAffinity=): pin only to the intersection, never widening past it.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {2, 3}) == std::vector<int>({2, 3}));
+  // Only the CPUs that are both in the cache set and allowed survive, in cache
+  // order.
+  REQUIRE(capture_pin_cpus({4, 5, 6, 7}, {0, 4, 6, 8}) ==
+          std::vector<int>({4, 6}));
+
+  // No-ops: the result must be empty, not a widened or single-CPU mask.
+  // The restriction leaves only one eligible CPU -- nothing shared to exploit.
+  REQUIRE(capture_pin_cpus({0, 1}, {1, 5}).empty());
+  // The restriction is disjoint from the cache set.
+  REQUIRE(capture_pin_cpus({0, 1}, {4, 5}).empty());
+  // Nothing shared to begin with.
+  REQUIRE(capture_pin_cpus({}, {0, 1, 2, 3}).empty());
+  // No allowed CPUs at all.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {}).empty());
+}
+
 // RecordCaptureCpu() records the calling thread's CPU in our_cpu, and
 // PinToCaptureCpuSet() pins a thread to the set of CPUs sharing that CPU's
 // last-level cache, so a monitor's workers stay cache-local to capture.

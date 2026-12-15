@@ -78,6 +78,20 @@ std::vector<int> cpu_set_for_pinning(const std::vector<int> &shared_set) {
   return {};
 }
 
+std::vector<int> capture_pin_cpus(const std::vector<int> &cache_cpus,
+                                  const std::vector<int> &allowed_cpus) {
+  std::vector<int> result;
+  for (int c : cache_cpus) {
+    bool allowed = false;
+    for (int a : allowed_cpus) if (a == c) { allowed = true; break; }
+    if (allowed) result.push_back(c);
+  }
+  // Fewer than two usable CPUs leaves no shared set worth exploiting (and pinning
+  // to one core would only serialize the threads), so report a no-op.
+  if (result.size() < 2) return {};
+  return result;
+}
+
 // sched_getcpu, cpu_set_t and pthread_setaffinity_np are GNU extensions. On
 // other platforms the threads are simply left wherever the scheduler puts them.
 #if defined(__linux__)
@@ -136,32 +150,36 @@ std::vector<int> capture_cpu_set_list() {
 
 bool pin_to_capture_cpu_set(pthread_t handle) {
   if (our_cpu < 0) return false;  // unknown capture CPU: do nothing, quietly
-  const std::vector<int> cpus = capture_cpu_set_list();
+
+  // The thread's current affinity bounds where we may pin it, so pinning never
+  // widens an administrator's restriction (taskset, systemd CPUAffinity=) onto
+  // CPUs reserved for other workloads. If the query fails -- a fixed-size
+  // cpu_set_t can return EINVAL on systems with more than CPU_SETSIZE CPUs -- we
+  // cannot know the current mask, so leave the thread where it is rather than
+  // risk widening it.
+  cpu_set_t current;
+  CPU_ZERO(&current);
+  if (pthread_getaffinity_np(handle, sizeof(current), &current) != 0) {
+    Debug(1, "pthread_getaffinity_np failed; leaving thread affinity unchanged");
+    return false;
+  }
+  std::vector<int> allowed;
+  for (int c = 0; c < CPU_SETSIZE; c++) if (CPU_ISSET(c, &current)) allowed.push_back(c);
+
+  const std::vector<int> cpus = capture_pin_cpus(capture_cpu_set_list(), allowed);
+  if (cpus.size() < 2) return false;  // nothing shared left worth pinning to
+
   cpu_set_t cpuset;
   CPU_ZERO(&cpuset);
   for (int c : cpus) if (c >= 0 && c < CPU_SETSIZE) CPU_SET(c, &cpuset);
-  if (CPU_COUNT(&cpuset) == 0) return false;
-
-  // Intersect with the thread's current affinity so pinning never widens it past
-  // an administrator's restriction (taskset, systemd CPUAffinity=): keep the
-  // thread cache-local within the CPUs it is already allowed, rather than moving
-  // it onto CPUs reserved for other workloads.
-  cpu_set_t current;
-  CPU_ZERO(&current);
-  if (pthread_getaffinity_np(handle, sizeof(current), &current) == 0) {
-    CPU_AND(&cpuset, &cpuset, &current);
-  }
-  // With fewer than two usable CPUs left there is no shared set to exploit, so
-  // leave the thread where it already is rather than pin it to a single core.
-  if (CPU_COUNT(&cpuset) < 2) return false;
 
   const int rc = pthread_setaffinity_np(handle, sizeof(cpu_set_t), &cpuset);
   if (rc != 0) {
     Error("Error calling pthread_setaffinity_np: %d", rc);
     return false;
   }
-  Debug(1, "Pinned thread to %d CPUs sharing CPU %d's last-level cache",
-        CPU_COUNT(&cpuset), our_cpu);
+  Debug(1, "Pinned thread to %zu CPUs sharing CPU %d's last-level cache",
+        cpus.size(), our_cpu);
   return true;
 }
 }  // namespace

@@ -149,6 +149,14 @@ std::vector<int> parse_cpu_list(const std::string &list);
 // pin". Pure and exposed for testing. (On e.g. AmpereOne, where every cache
 // level is per-core, this makes CPU affinity a correct no-op.)
 std::vector<int> cpu_set_for_pinning(const std::vector<int> &shared_set);
+// The CPUs to pin to: the cache-sharing set intersected with the CPUs the thread
+// is already allowed to run on, so pinning never widens an administrator's
+// restriction (taskset, systemd CPUAffinity=) onto CPUs reserved for other
+// workloads. Returns empty (do not pin) when fewer than two CPUs remain, since a
+// single core offers no shared cache to exploit and would only serialize the
+// threads. Pure and exposed for testing.
+std::vector<int> capture_pin_cpus(const std::vector<int> &cache_cpus,
+                                  const std::vector<int> &allowed_cpus);
 // Pin thread to the set of CPUs that share the capture CPU's last-level cache,
 // so a monitor's worker threads stay cache-local to capture without being
 // capped on a single core. No-op returning false when the capture CPU is

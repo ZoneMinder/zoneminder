@@ -54,8 +54,12 @@ function makeElement(id) {
     },
     noUiSlider: {
       enabled: true,
-      enable() { this.enabled = true; },
-      disable() { this.enabled = false; },
+      enable() {
+        this.enabled = true;
+      },
+      disable() {
+        this.enabled = false;
+      },
     },
   };
 }
@@ -71,7 +75,7 @@ function loadSkin() {
     createElement: () => makeElement(''),
   };
   const $j = function() {
-    return {on() {}, ready() {}, click() {}, length: 0};
+    return {on() {}, ready() {}, click() {}, ajaxSuccess() {}, length: 0};
   };
   $j.ajax = () => ({done() {}, fail() {}, always() {}});
   $j.ajaxSetup = () => {};

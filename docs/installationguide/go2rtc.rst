@@ -154,6 +154,8 @@ web directory differ between distributions).
        proxy_set_header Authorization "Basic <base64 of user:password>";
        proxy_pass http://127.0.0.1:1984/api/ws;
        proxy_http_version 1.1;
+       # The browser's Host: go2rtc answers 403 when Origin and Host differ.
+       proxy_set_header Host $http_host;
        proxy_set_header Upgrade $http_upgrade;
        proxy_set_header Connection "upgrade";
        proxy_read_timeout 3600s;
@@ -188,6 +190,10 @@ web directory differ between distributions).
 
 Browsers never receive go2rtc's password, so the ``Authorization`` line is what lets an allowed
 browser through. zmc's own requests to ``/go2rtc/`` carry the password from ``GO2RTC_PATH``.
+
+go2rtc only accepts a websocket whose ``Origin`` matches the ``Host`` it was asked for, which also
+keeps other sites' pages from opening one in a logged-in user's browser. The ``Host`` line passes
+the browser's ``Host`` on; leave ``api.origin`` unset in ``go2rtc.yaml``.
 
 Where zmc's requests come from
 ------------------------------
@@ -263,6 +269,8 @@ In the ``<VirtualHost>`` that serves ZoneMinder:
        Require valid-user
        # go2rtc's own password, sent once ZoneMinder said yes.
        RequestHeader set Authorization "Basic <base64 of user:password>"
+       # The browser's Host: go2rtc answers 403 when Origin and Host differ.
+       ProxyPreserveHost On
        RewriteEngine On
        RewriteRule ^ "ws://127.0.0.1:1984/api/ws" [P]
    </LocationMatch>

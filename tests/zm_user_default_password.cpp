@@ -33,6 +33,16 @@ TEST_CASE("isDefaultPassword") {
   REQUIRE_FALSE(isDefaultPassword(std::string("admin\0x", 7)));
 }
 
+// A WebSocket handshake URL-decodes the password, so "admin%00x" arrives as
+// "admin\0x": verifyPassword() saw "admin" while isDefaultPassword() saw the
+// whole string and let it through. zmLoadUser() refuses it first.
+TEST_CASE("hasEmbeddedNul") {
+  REQUIRE(hasEmbeddedNul(std::string("admin\0x", 7)));
+  REQUIRE(hasEmbeddedNul(std::string("\0", 1)));
+  REQUIRE_FALSE(hasEmbeddedNul("admin"));
+  REQUIRE_FALSE(hasEmbeddedNul(""));
+}
+
 // zms and zmu take the auth hash the web side hands out, so they must refuse
 // the secret the web side refuses.
 TEST_CASE("isUsableAuthHashSecret") {
@@ -50,6 +60,12 @@ TEST_CASE("zmLoadAuthUser refuses an unusable secret before looking anything up"
   REQUIRE(zmLoadAuthUser("0123456789abcdef0123456789abcdef", "admin", false) == nullptr);
   config.auth_hash_secret = "...Change me to something unique...";
   REQUIRE(zmLoadAuthUser("0123456789abcdef0123456789abcdef", "admin", false) == nullptr);
+
+  // The WebSocket handshake passes the socket peer instead of the CGI environment.
+  config.auth_hash_secret = "";
+  REQUIRE(zmLoadAuthUser("0123456789abcdef0123456789abcdef", "admin", true, "192.0.2.1", "") == nullptr);
+  config.auth_hash_secret = "...Change me to something unique...";
+  REQUIRE(zmLoadAuthUser("0123456789abcdef0123456789abcdef", "admin", true, "192.0.2.1", "") == nullptr);
 
   config.auth_hash_secret = saved;
 }

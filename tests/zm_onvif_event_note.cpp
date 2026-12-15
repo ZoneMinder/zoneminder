@@ -19,6 +19,9 @@
 
 #ifdef WITH_GSOAP
 #include <memory>
+// Standard headers first: with GCC 15, std::any seen under the access hack
+// below redeclares its managers with different access and fails to compile.
+#include <any>
 
 #define private public
 #define protected public

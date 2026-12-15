@@ -21,6 +21,7 @@
 
 #include "zm_camera.h"
 #include "zm_db.h"
+#include "zm_detector.h"
 #include "zm_event_tag.h"
 #include "zm_frame.h"
 #include "zm_logger.h"
@@ -556,16 +557,18 @@ void Event::AddPacket_(const std::shared_ptr<ZMPacket>packet) {
   if ((packet->codec_type == AVMEDIA_TYPE_VIDEO) or packet->image) {
     AddFrame(packet);
   }
-#if HAS_NLOHMANN_JSON
-  if (packet->detections.size()) {
+#if ZM_HAS_NLOHMANN_JSON
+  if (!packet->detections.empty()) {
     std::string sql = stringtf("INSERT INTO Event_Data (EventId,MonitorId,FrameId,Timestamp,Data) VALUES (%" PRId64 ", %d, %d, NOW(), '%s')", id, monitor->Id(), frames.load(), zmDbEscapeString(packet->detections.dump()).c_str());
     dbQueue.push(std::move(sql));
 
-    for (auto it = packet->detections.begin(); it != packet->detections.end(); ++it) {
-      auto detection = *it;
-      Debug(1, "detection %s", detection.dump().c_str());
-      AddTag(detection["class"].get<std::string>(), packet->timestamp);
-    }  // end foreach detection
+    // Link the event once to each detected class. DetectionLabels pulls the
+    // distinct class names out of the stored document and skips malformed
+    // entries, which an inference backend can emit; AddTag then dedups and
+    // creates the tag as needed.
+    for (const std::string &label : zm::ai::DetectionLabels(packet->detections)) {
+      AddTag(label, packet->timestamp);
+    }
   } else {
     Debug(3, "Detections is empty.");
   } // end if detections

@@ -132,18 +132,20 @@ tests.push(test('MonitorStream-like object in an unlisted view resolves element 
   elements.set('volumeSlider', makeElement('volumeSlider'));
 
   let getElementCalled = false;
-  let handledTrackDetail = null;
+  let dispatchedEvent = null;
+  const audioTrack = {kind: 'audio'};
+  const videoTrack = {kind: 'video'};
   const stream = {
     active: true,
-    getAudioTracks: () => [{kind: 'audio'}],
-    getVideoTracks: () => [{kind: 'video'}],
-    getTracks: () => [],
+    getAudioTracks: () => [audioTrack],
+    getVideoTracks: () => [videoTrack],
+    getTracks: () => [audioTrack, videoTrack],
   };
   const video = {captureStream: async () => stream};
 
   // Expose ONLY getElement() (no querySelector) to verify the branch does not require querySelector
   const feed = {
-    id: 12,
+    id: 'liveStream12',
     playbackSessionId: 1,
     started: true,
     activePlayer: 'zms',
@@ -151,10 +153,10 @@ tests.push(test('MonitorStream-like object in an unlisted view resolves element 
       getElementCalled = true;
       return video;
     },
-    volumeControlsHandler: (e) => {
-      handledTrackDetail = e.detail;
+    volumeControlsHandler() {},
+    dispatchEvent(evt) {
+      dispatchedEvent = evt;
     },
-    dispatchEvent() {},
   };
 
   sandbox.monitors = [feed];
@@ -164,8 +166,9 @@ tests.push(test('MonitorStream-like object in an unlisted view resolves element 
   await vm.runInContext('getTracksFromStream(videoFeedStream)', sandbox);
 
   assert.strictEqual(getElementCalled, true, 'expected getElement() to be called on MonitorStream-like object');
-  assert.ok(handledTrackDetail && handledTrackDetail.tracks.audio === true, 'expected audio track to be detected');
-  assert.strictEqual(elements.get('volumeControls').classList.contains('disabled'), false);
+  assert.strictEqual(feed.audioTrack, audioTrack, 'expected audioTrack to be assigned on feed');
+  assert.strictEqual(feed.videoTrack, videoTrack, 'expected videoTrack to be assigned on feed');
+  assert.ok(dispatchedEvent && dispatchedEvent.detail.status === 'success', 'expected tracksReceived success event');
 }));
 
 tests.push(test('DOM wrapper exposing only querySelector resolves <video> without relying on currentView == event', async () => {
@@ -176,11 +179,13 @@ tests.push(test('DOM wrapper exposing only querySelector resolves <video> withou
 
   let queriedSelector = null;
   let dispatchedEvent = null;
+  const audioTrack = {kind: 'audio'};
+  const videoTrack = {kind: 'video'};
   const stream = {
     active: true,
-    getAudioTracks: () => [{kind: 'audio'}],
-    getVideoTracks: () => [{kind: 'video'}],
-    getTracks: () => [],
+    getAudioTracks: () => [audioTrack],
+    getVideoTracks: () => [videoTrack],
+    getTracks: () => [audioTrack, videoTrack],
   };
   const video = {captureStream: async () => stream};
 
@@ -191,7 +196,7 @@ tests.push(test('DOM wrapper exposing only querySelector resolves <video> withou
       queriedSelector = selector;
       return selector === 'video' ? video : null;
     },
-    dispatchEvent: (evt) => {
+    dispatchEvent(evt) {
       dispatchedEvent = evt;
     },
   };
@@ -204,8 +209,9 @@ tests.push(test('DOM wrapper exposing only querySelector resolves <video> withou
   await vm.runInContext('getTracksFromStream(videoFeedStream)', sandbox);
 
   assert.strictEqual(queriedSelector, 'video', 'expected querySelector("video") fallback on DOM wrapper');
-  assert.ok(dispatchedEvent && dispatchedEvent.detail.tracks.audio === true, 'expected custom event with audio track');
-  assert.strictEqual(elements.get('volumeControls').classList.contains('disabled'), false);
+  assert.strictEqual(domWrapper.audioTrack, audioTrack, 'expected audioTrack to be assigned on DOM wrapper');
+  assert.strictEqual(domWrapper.videoTrack, videoTrack, 'expected videoTrack to be assigned on DOM wrapper');
+  assert.ok(dispatchedEvent && dispatchedEvent.detail.status === 'success', 'expected tracksReceived success event');
 }));
 
 Promise.all(tests).then(() => {

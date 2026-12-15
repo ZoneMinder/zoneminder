@@ -41,7 +41,7 @@ function loadSkin(domFallbackEl = null) {
     createElement: () => ({classList: {add() {}, remove() {}, contains: () => false}}),
   };
   const $j = function() {
-    return {on() {}, ready() {}, click() {}, length: 0};
+    return {on() {}, ready() {}, click() {}, ajaxSuccess() {}, length: 0};
   };
   $j.ajax = () => ({done() {}, fail() {}, always() {}});
   $j.ajaxSetup = () => {};

@@ -60,6 +60,7 @@ function loadSkin(domFallbackEl = null) {
     addEventListener() {},
     removeEventListener() {},
     dispatchEvent() {},
+    Array,
     URL,
     Date,
     Promise,

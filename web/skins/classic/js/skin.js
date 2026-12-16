@@ -2909,6 +2909,36 @@ function handleClickGeneral(evt) {
       datepicker.style.setProperty('z-index', '1000000', 'important'); //Now "datepicker" will always be displayed on top of other blocks.
     }
   }
+
+  const controlMuteEl = (target.id && target.id.startsWith('controlMute'))
+    ? target
+    : target.closest('[id ^= "controlMute"]');
+  if (controlMuteEl) {
+    let mid = stringToNumber(controlMuteEl.id);
+    if (isNaN(mid)) { // Global mute control (e.g., on Montage / multi-stream pages)
+      // You can't call it with MODE='switch' here, as some monitors may have the volume on, while others may have the volume off. You need to get the current state of the MUTED icon!!!
+      const setStateMuted = (controlMuteEl.textContent.trim() == 'volume_off') ? 'off' : 'on';
+      controlMute(null, setStateMuted);
+      document.querySelectorAll('[id ^= "controlMute"]').forEach(function(el) {
+        // Let's specify the button state for each monitor on the page.
+        mid = stringToNumber(el.id);
+        if (isNaN(mid)) return; // Skip the global control
+        const currentMonitor = getMonitorStream(mid);
+        if (currentMonitor && typeof currentMonitor.controlMute === 'function') {
+          currentMonitor.controlMute(setStateMuted);
+        } else {
+          controlMute(mid, setStateMuted);
+        }
+      });
+    } else {
+      const currentMonitor = getMonitorStream(mid);
+      if (currentMonitor && typeof currentMonitor.controlMute === 'function') {
+        currentMonitor.controlMute('switch');
+      } else {
+        controlMute(mid, 'switch');
+      }
+    }
+  }
 }
 
 /* Handle any action on the touch screen */
@@ -3306,35 +3336,6 @@ function initPageGeneral() {
     //event.returnValue = '';
   }
   window.addEventListener('beforeunload', addListenerGlobalBeforeunload);
-
-  document.querySelectorAll('[id ^= "controlMute"]').forEach(function(el) {
-    el.addEventListener("click", function clickControlMute(event) {
-      let mid = (stringToNumber(event.target.id));
-      if (isNaN(mid)) { // For example, a common one on the Montage page
-        // You can't call it with MODE='switch' here, as some monitors may have the volume on, while others may have the volume off. You need to get the current state of the MUTED icon!!!
-        const setStateMuted = (event.target.textContent == "volume_off") ? 'off' : 'on';
-        controlMute(null, setStateMuted);
-        document.querySelectorAll('[id ^= "controlMute"]').forEach(function(el) {
-          // Let's specify the button state for each monitor on the page.
-          mid = (stringToNumber(el.id));
-          if (isNaN(mid)) return; // For all monitors
-          const currentMonitor = monitors.find((o) => {
-            return parseInt(o["id"]) === mid;
-          });
-          currentMonitor.controlMute(setStateMuted);
-        });
-      } else {
-        if (currentView == 'watch') {
-          monitorStream.controlMute('switch');
-        } else if (currentView == 'montage' || currentView == 'event') {
-          const currentMonitor = monitors.find((o) => {
-            return parseInt(o["id"]) === mid;
-          });
-          currentMonitor.controlMute('switch');
-        }
-      }
-    });
-  });
 
   // Opens images in a zoomable GLightbox viewer.
   // GLightbox inserts data-title as HTML. Use only trusted, fixed titles;

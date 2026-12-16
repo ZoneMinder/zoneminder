@@ -378,7 +378,8 @@ bool MonitorStream::sendFrame(Image *image, const timeval &timestamp) {
 
     switch ( type ) {
       case STREAM_JPEG :
-        send_image->EncodeJpeg(img_buffer, &img_buffer_size);
+        if (!send_image->EncodeJpeg(img_buffer, sizeof(temp_img_buffer), &img_buffer_size))
+          Debug(1, "Frame does not fit in %zu bytes as a JPEG, sending an empty part", static_cast<size_t>(sizeof(temp_img_buffer)));
         fputs("Content-Type: image/jpeg\r\n", stdout);
         break;
       case STREAM_RAW :
@@ -405,7 +406,9 @@ bool MonitorStream::sendFrame(Image *image, const timeval &timestamp) {
         ( 0 > fprintf(stdout, "Content-Length: %d\r\nX-Timestamp: %d.%06d\r\n\r\n",
                       img_buffer_size, (int)timestamp.tv_sec, (int)timestamp.tv_usec) )
         ||
-        (fwrite(img_buffer, img_buffer_size, 1, stdout) != 1)
+        // fwrite of 0 bytes returns 0, so an empty part (a JPEG that did not fit)
+        // would read as a failed write and end the stream.
+        (img_buffer_size && fwrite(img_buffer, img_buffer_size, 1, stdout) != 1)
        ) {
       // If the pipe was closed, we will get signalled SIGPIPE to exit, which will set zm_terminate
       Debug(1, "Unable to send stream frame: %s, zm_terminate: %d", strerror(errno), zm_terminate);
@@ -841,7 +844,10 @@ void MonitorStream::SingleImage(int scale) {
     snap_image = &scaled_image;
   }
 
-  snap_image->EncodeJpeg(img_buffer, &img_buffer_size);
+  if ( !snap_image->EncodeJpeg(img_buffer, sizeof(img_buffer), &img_buffer_size) ) {
+    sendTextFrame("Image too large at this scale");
+    return;
+  }
 
   fprintf(stdout,
       "Content-Length: %d\r\n"

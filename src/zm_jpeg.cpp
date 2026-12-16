@@ -81,7 +81,9 @@ typedef struct {
   struct jpeg_destination_mgr pub; /* public fields */
 
   JOCTET *outbuffer;    /* target buffer */
+  size_t outbuffer_capacity; /* bytes the target buffer holds */
   int   *outbuffer_size;
+  bool  overflowed;  /* the image did not fit; the rest was dropped */
   JOCTET *buffer;    /* start of buffer */
 } mem_destination_mgr;
 
@@ -104,6 +106,7 @@ static void init_destination (j_compress_ptr cinfo) {
   dest->pub.free_in_buffer = OUTPUT_BUF_SIZE;
 
   *(dest->outbuffer_size) = 0;
+  dest->overflowed = false;
 }
 
 /*
@@ -129,11 +132,24 @@ static void init_destination (j_compress_ptr cinfo) {
  * write it out when emptying the buffer externally.
  */
 
+/*
+ * Append count bytes of the working buffer to the target buffer. Nothing is
+ * copied once the image no longer fits: the encode is marked overflowed and
+ * finishes without writing past the end (see zm_jpeg_mem_dest_overflowed).
+ */
+static void append_output(mem_dest_ptr dest, size_t count) {
+  if (dest->overflowed or count > dest->outbuffer_capacity - static_cast<size_t>(*(dest->outbuffer_size))) {
+    dest->overflowed = true;
+    return;
+  }
+  memcpy(dest->outbuffer+*(dest->outbuffer_size), dest->buffer, count);
+  *(dest->outbuffer_size) += count;
+}
+
 static boolean empty_output_buffer(j_compress_ptr cinfo) {
   mem_dest_ptr dest = (mem_dest_ptr) cinfo->dest;
 
-  memcpy(dest->outbuffer+*(dest->outbuffer_size), dest->buffer, OUTPUT_BUF_SIZE);
-  *(dest->outbuffer_size) += OUTPUT_BUF_SIZE;
+  append_output(dest, OUTPUT_BUF_SIZE);
 
   dest->pub.next_output_byte = dest->buffer;
   dest->pub.free_in_buffer = OUTPUT_BUF_SIZE;
@@ -155,8 +171,7 @@ static void term_destination(j_compress_ptr cinfo) {
   size_t datacount = OUTPUT_BUF_SIZE - dest->pub.free_in_buffer;
 
   if ( datacount > 0 ) {
-    memcpy(dest->outbuffer+*(dest->outbuffer_size), dest->buffer, datacount);
-    *(dest->outbuffer_size) += datacount;
+    append_output(dest, datacount);
   }
 }
 
@@ -167,7 +182,7 @@ static void term_destination(j_compress_ptr cinfo) {
  * for closing it after finishing compression.
  */
 
-void zm_jpeg_mem_dest(j_compress_ptr cinfo, JOCTET *outbuffer, int *outbuffer_size) {
+void zm_jpeg_mem_dest(j_compress_ptr cinfo, JOCTET *outbuffer, size_t outbuffer_capacity, int *outbuffer_size) {
   mem_dest_ptr dest;
 
   /* The destination object is made permanent so that multiple JPEG images
@@ -187,7 +202,13 @@ void zm_jpeg_mem_dest(j_compress_ptr cinfo, JOCTET *outbuffer, int *outbuffer_si
   dest->pub.empty_output_buffer = empty_output_buffer;
   dest->pub.term_destination = term_destination;
   dest->outbuffer = outbuffer;
+  dest->outbuffer_capacity = outbuffer_capacity;
   dest->outbuffer_size = outbuffer_size;
+  dest->overflowed = false;
+}
+
+bool zm_jpeg_mem_dest_overflowed(j_compress_ptr cinfo) {
+  return ((mem_dest_ptr) cinfo->dest)->overflowed;
 }
 
 /* Expanded data source object for memory input */

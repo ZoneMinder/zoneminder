@@ -137,6 +137,7 @@ function run_view($view, $request, $eventOver = array(), $files = array(), $opts
   foreach ($files as $name => $content) {
     file_put_contents($dir.'/'.$name, $content === true ? file_get_contents($srcJpg) : $content);
   }
+  if (isset($opts['touch'])) foreach ($opts['touch'] as $name => $when) touch($dir.'/'.$name, $when);
   @unlink($ffmpegLog);
   $event = array_merge(array(
     'Id' => 5, 'Path' => $dir, 'SaveJPEGs' => 0, 'DefaultVideo' => '',
@@ -247,6 +248,29 @@ foreach (array('snapshot', 'alarm') as $fid) {
   $exp = strtotime((string)header_of($r, 'Expires'));
   check("$fid of a finished event: Expires matches max-age", $exp !== false && abs($exp - (time() + 86400)) < 120, (string)header_of($r, 'Expires'));
 }
+
+echo "image.php cached thumbnail with only a width\n";
+// The source is a truncated jpeg: its header gives the size but it cannot be
+// decoded, so a fresh cache hit must be served without decoding the source.
+$frames = array('frames' => array(array('EventId' => 5, 'FrameId' => 3, 'Delta' => 0.3)));
+$headerOnly = substr(file_get_contents($srcJpg), 0, 300);
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(),
+  array('00003-capture.jpg' => $headerOnly, '00003-capture-32x24.jpg' => 'CACHED-THUMBNAIL'),
+  array_merge($frames, array('touch' => array('00003-capture.jpg' => time() - 100, '00003-capture-32x24.jpg' => time()))));
+check('fresh cached thumbnail is served without decoding the source', $r['body'] === 'CACHED-THUMBNAIL', 'status='.$r['status'].' len='.strlen($r['body']));
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'height' => 24), array(),
+  array('00003-capture.jpg' => $headerOnly, '00003-capture-32x24.jpg' => 'CACHED-THUMBNAIL'),
+  array_merge($frames, array('touch' => array('00003-capture.jpg' => time() - 100, '00003-capture-32x24.jpg' => time()))));
+check('same with only a height', $r['body'] === 'CACHED-THUMBNAIL', 'status='.$r['status']);
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(),
+  array('00003-capture.jpg' => true, '00003-capture-32x24.jpg' => 'STALE-THUMBNAIL'),
+  array_merge($frames, array('touch' => array('00003-capture.jpg' => time(), '00003-capture-32x24.jpg' => time() - 100))));
+$size = @getimagesizefromstring($r['body']);
+check('stale cache is regenerated at 32x24', $size && $size[0] == 32 && $size[1] == 24);
+check('stale cache file is rewritten', @getimagesize($r['dir'].'/00003-capture-32x24.jpg') !== false);
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), array('00003-capture.jpg' => true), $frames);
+$size = @getimagesizefromstring($r['body']);
+check('absent cache is created at 32x24', $size && $size[0] == 32 && $size[1] == 24 && file_exists($r['dir'].'/00003-capture-32x24.jpg'));
 
 echo "\n$passed passed, $failed failed\n";
 proc_terminate($server);

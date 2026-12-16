@@ -285,6 +285,13 @@ int main(int argc, char *argv[]) {
   // If any monitor this process serves asked for CPU affinity, pin this capture
   // thread to the capture CPU's cache set, so the worker threads it spawns --
   // pinned to the same set -- stay cache-local to it.
+  //
+  // A single zmc serves more than one monitor only for legacy V4L2 capture cards
+  // sharing one device. The capture thread's affinity -- and the affinity its
+  // worker threads inherit -- is process-wide, so mixing opted-in and opted-out
+  // monitors on such a device is not supported: opted-out monitors' workers would
+  // inherit the restriction. Set CPUAffinity the same for all monitors sharing a
+  // capture device (and the pairing is unlikely in practice).
   for (const std::shared_ptr<Monitor> &monitor : monitors) {
     if (monitor->CPUAffinity()) {
       PinSelfToCaptureCpuSet();
@@ -560,6 +567,11 @@ int main(int argc, char *argv[]) {
       for (std::shared_ptr<Monitor> &monitor : monitors) {
         monitor->Reload();
       }
+      // Capture CPU affinity is deliberately not re-evaluated here. It is applied
+      // once at startup (above), and changing a monitor's CPUAffinity restarts its
+      // zmc -- the web UI stops and starts the daemon on any monitor edit -- which
+      // re-runs that startup pin. A bare SIGHUP reload leaves the existing pinning
+      // in place rather than trying to restore a pre-pin mask it never recorded.
       // The dbQueue and stream socket threads are still running and logging.
       logReload(log_id_string);
     }  // end if zm_reload

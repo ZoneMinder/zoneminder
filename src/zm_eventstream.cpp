@@ -975,7 +975,7 @@ bool EventStream::sendFrame(Microseconds delta_us) {
       switch ( type ) {
       case STREAM_SINGLE :
       case STREAM_JPEG :
-        send_image->EncodeJpeg(img_buffer, &img_buffer_size);
+        send_image->EncodeJpeg(img_buffer, temp_img_buffer_size, &img_buffer_size);
         fputs("Content-Type: image/jpeg\r\n", stdout);
         break;
       case STREAM_ZIP :
@@ -1314,6 +1314,9 @@ bool EventStream::send_buffer(uint8_t* buffer, int size) {
     Debug(1, "Unable to send raw frame %d: %s", curr_frame_id, strerror(errno));
     return false;
   }
+  // fwrite of 0 bytes returns 0, so an empty part (a JPEG that did not fit)
+  // would read as a failed write and end playback.
+  if (size <= 0) return true;
   int rc = fwrite(buffer, size, 1, stdout);
 
   if ( 1 != rc ) {

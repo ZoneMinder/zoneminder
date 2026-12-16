@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_image.h"
 #include "zm_monitorstream.h"
 
 #include "zm_config.h"
@@ -147,4 +148,25 @@ TEST_CASE("MonitorStream sends stored JPEGs as multipart parts", "[Stream]") {
                            std::to_string(jpeg.size()) + "\r\n";
   REQUIRE(out.compare(0, head.size(), head) == 0);
   REQUIRE(out.find(jpeg) != std::string::npos);
+}
+
+TEST_CASE("MonitorStream sends a frame whose JPEG does not fit as an empty part", "[Stream]") {
+  // The send buffer is sized to the raw image, and an 8x8 frame's JPEG headers
+  // alone are larger. EncodeJpeg then reports 0 bytes, and fwrite of 0 bytes
+  // returns 0, which sendFrame took for a dropped connection: the live stream
+  // ended at the first such frame instead of skipping it.
+  EnsureConfig();
+  config.timestamp_on_capture = true;
+  Image frame(8, 8, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  frame.Clear();
+
+  TestMonitorStream stream;
+  stream.setStreamType(StreamBase::STREAM_JPEG);
+  bool sent = false;
+  const std::string out = CaptureStdout([&] {
+    sent = stream.sendFrame(&frame, SystemTimePoint(Seconds(1700000000)));
+  });
+
+  REQUIRE(sent);
+  CHECK(out.find("Content-Length: 0\r\n") != std::string::npos);
 }

@@ -60,6 +60,7 @@ set(TEST_SOURCES
   zm_zone_stride.cpp
   zm_zone_highlight.cpp
   zm_image_linesize.cpp
+  zm_image_encodejpeg.cpp
   zm_image_readjpeg.cpp
   zm_logger_reload.cpp
   zm_zone_blobs.cpp)

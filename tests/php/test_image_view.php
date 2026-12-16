@@ -272,6 +272,20 @@ $r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), ar
 $size = @getimagesizefromstring($r['body']);
 check('absent cache is created at 32x24', $size && $size[0] == 32 && $size[1] == 24 && file_exists($r['dir'].'/00003-capture-32x24.jpg'));
 
+echo "image.php source whose header gives a zero height\n";
+// getimagesize() reads the size from the SOF marker without decoding, so a
+// corrupt file can report a zero height that the decode would have refused.
+$zeroHeight = file_get_contents($srcJpg);
+$sof = strpos($zeroHeight, "\xFF\xC0");
+$zeroHeight[$sof + 5] = "\0";
+$zeroHeight[$sof + 6] = "\0";
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), array('00003-capture.jpg' => $zeroHeight), $frames);
+$size = @getimagesizefromstring($r['body']);
+check('with only a width, the error image is sent at 32x240', $size && $size[0] == 32 && $size[1] == 240, 'status='.$r['status'].' len='.strlen($r['body']));
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'height' => 24), array(), array('00003-capture.jpg' => $zeroHeight), $frames);
+$size = @getimagesizefromstring($r['body']);
+check('with only a height, the error image is sent at 320x24', $size && $size[0] == 320 && $size[1] == 24, 'status='.$r['status'].' len='.strlen($r['body']));
+
 echo "\n$passed passed, $failed failed\n";
 proc_terminate($server);
 exec('rm -rf '.escapeshellarg($tmp));

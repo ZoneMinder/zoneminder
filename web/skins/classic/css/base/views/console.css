@@ -166,8 +166,25 @@ body.sticky #monitorList thead {
 .rightButtons {
   margin-left: auto;
 }
+/* bootstrap-table wraps the toolbar in a left float (.bs-bars); full width keeps
+   the table's search and column controls together on the line below the buttons. */
+#monitorList .fixed-table-toolbar .bs-bars {
+  width: 100%;
+}
+
+/* One line above the buttons. Each status wraps as a whole, never mid-entry. */
 .statusBreakdown {
-  margin-right: auto;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.5em;
+  min-height: 1.5em;
+}
+.statusBreakdown .status {
+  white-space: nowrap;
+}
+.statusBreakdown .status label {
+  margin: 0 0.3em 0 0;
+  font-weight: bold;
 }
 
 @media screen and (max-width:1280px) {

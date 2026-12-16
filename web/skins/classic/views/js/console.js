@@ -79,6 +79,25 @@ function updateFooter(footer) {
 }
 
 // Called by bootstrap-table to retrieve monitor data
+// Fill the status line above the buttons: a count per status, with its share of
+// the monitors the filters select. Redrawn only when it changes.
+function updateStatusBreakdown(statusCounts) {
+  const line = $j('.statusBreakdown');
+  if (!line.length || !Array.isArray(statusCounts)) return;
+  const total = statusCounts.reduce(function(sum, s) {
+    return sum + s.count;
+  }, 0);
+  const spans = statusCounts.map(function(s) {
+    const pct = total ? Math.round(1000 * s.count / total) / 10 : 0;
+    return $j('<span class="status"></span>').attr('data-status', s.status).append(
+        $j('<label></label>').text(s.label),
+        $j('<span class="count"></span>').text(s.count),
+        $j('<span class="percent text-muted"></span>').text(' (' + pct + '%)'));
+  });
+  const html = $j('<div></div>').append(spans).html();
+  if (line.html() != html) line.html(html);
+}
+
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
   if (ajax) ajax.abort();
@@ -176,6 +195,7 @@ function ajaxRequest(params) {
       if (data.footer) {
         updateFooter(data.footer);
       }
+      updateStatusBreakdown(data.statusCounts);
     },
     error: function(jqXHR) {
       // An aborted request is superseded by a newer one; that newer request

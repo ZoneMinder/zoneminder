@@ -3633,9 +3633,11 @@ async function getTracksFromStream(videoFeedStream) {
   const playbackSessionId = videoFeedStream.playbackSessionId;
 
   let el = null;
-  if (currentView == 'watch' || currentView == 'montage' || currentView == 'zones' || currentView == 'zone') {
-    el = (-1 !== videoFeedStream.activePlayer.indexOf('go2rtc')) ? document.querySelector('[id ^= "liveStream'+videoFeedStream.id+'"] video') : videoFeedStream.getElement();
-  } else if (currentView == 'event') {
+  if (typeof videoFeedStream.getElement === 'function') {
+    el = (-1 !== videoFeedStream.activePlayer.indexOf('go2rtc'))
+      ? document.querySelector('[id ^= "liveStream' + videoFeedStream.id + '"] video')
+      : videoFeedStream.getElement();
+  } else if (typeof videoFeedStream.querySelector === 'function') {
     el = videoFeedStream.querySelector('video');
   }
   videoFeedStream.mediaStream = videoFeedStream.audioTrack = videoFeedStream.videoTrack = null;

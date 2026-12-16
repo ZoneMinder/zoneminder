@@ -59,6 +59,8 @@ function loadSkin() {
     removeEventListener() {},
     dispatchEvent() {},
     Array,
+    String,
+    Number,
     URL,
     Date,
     Promise,

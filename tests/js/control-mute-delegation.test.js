@@ -50,7 +50,9 @@ function loadSkin() {
     document,
     $j,
     $: $j,
-    currentView: 'unrecognized_view',
+    currentView: 'montage',
+    monitors: undefined,
+    monitorStream: undefined,
     setInterval: () => 0,
     clearInterval() {},
     setTimeout: () => 0,
@@ -96,7 +98,6 @@ test('delegates per-monitor controlMute click in an unlisted view', () => {
     },
   };
   sandbox.monitors = [mon];
-  sandbox.currentView = 'workspace_custom';
   sandbox.handleClickGeneral({target: {id: 'controlMute5', classList: {contains: () => false}, closest: () => null}});
   assert.strictEqual(mon.mode, 'switch');
 });
@@ -138,6 +139,7 @@ test('falls back to global controlMute() when stream has no controlMute method',
   elements.set('liveStream10', streamEl);
   sandbox.monitors = undefined;
   sandbox.monitorStream = undefined;
+  sandbox.currentView = 'unrecognized_view';
   sandbox.handleClickGeneral({target: {id: 'controlMute10', classList: {contains: () => false}, closest: () => null}});
   assert.strictEqual(streamEl.muted, true);
 });

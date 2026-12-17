@@ -330,7 +330,9 @@ int main(int argc, char *argv[]) {
       monitor->StartSecondaryStream();
 
       bool connection_failed = false;
-      while (!monitor->connect() and !zm_terminate) {
+      // Each wait below also ends on SIGHUP, so a reload reaches the listener
+      // and the config while the camera stays down.
+      while (!zm_terminate and !zm_reload and !monitor->connect()) {
         Warning("Couldn't connect to monitor %d", monitor->Id());
         if (!connection_failed) {
           monitor->SendStreamHealthEvent(zm::stream_socket::kEventConnectionFailed,
@@ -343,7 +345,7 @@ int main(int argc, char *argv[]) {
         monitor->SetHeartbeatTime(std::chrono::system_clock::now());
         sleep(1);
       }
-      if (zm_terminate) break;
+      if (zm_terminate or zm_reload) break;
       if (connection_failed) {
         monitor->SendStreamHealthEvent(zm::stream_socket::kEventConnectionRestored,
                                        "Capture source connection restored");
@@ -356,16 +358,16 @@ int main(int argc, char *argv[]) {
       if (monitor->StartupDelay() > 0) {
         Debug(1, "Doing startup sleep for %ds", monitor->StartupDelay());
         // Keep the heartbeat fresh, or zmwatch restarts us for being stuck.
-        for (int i = 0; i < monitor->StartupDelay() and !zm_terminate; i++) {
+        for (int i = 0; i < monitor->StartupDelay() and !zm_terminate and !zm_reload; i++) {
           monitor->SetHeartbeatTime(std::chrono::system_clock::now());
           std::this_thread::sleep_for(Seconds(1));
         }
       }
-      if (zm_terminate) break;
+      if (zm_terminate or zm_reload) break;
 
       Seconds sleep_time = Seconds(0);
       bool priming_failed = false;
-      while ((monitor->PrimeCapture() <= 0) and !zm_terminate) {
+      while (!zm_terminate and !zm_reload and (monitor->PrimeCapture() <= 0)) {
         if (prime_capture_log_count % 60 == 0) {
           logPrintf(Logger::ERROR + monitor->Importance(), "Failed to prime capture of initial monitor");
         } else {
@@ -387,10 +389,10 @@ int main(int argc, char *argv[]) {
 
         // Keep the heartbeat fresh and stay responsive to SIGTERM while waiting.
         InterruptibleSleep(std::chrono::duration_cast<std::chrono::milliseconds>(sleep_time),
-                           []() { return zm_terminate.load(); },
+                           []() { return zm_terminate.load() or zm_reload.load(); },
                            [&monitor]() { monitor->SetHeartbeatTime(std::chrono::system_clock::now()); });
       }
-      if (zm_terminate) break;
+      if (zm_terminate or zm_reload) break;
       monitor->ResetFPSBaseline();
       if (priming_failed) {
         monitor->SendStreamHealthEvent(zm::stream_socket::kEventPrimeCaptureRestored,
@@ -411,9 +413,9 @@ int main(int argc, char *argv[]) {
       zmDbDo(sql);
     }  // end foreach monitor
 
-    // No break on zm_terminate here: the capture loop below doesn't run then,
-    // and the Close()/disconnect() loop after it must, or the monitors started
-    // so far keep their threads and are never freed (their zones hold them).
+    // No break on zm_terminate or zm_reload here: the capture loop below doesn't
+    // run then, and the Close()/disconnect() loop after it must, or the monitors
+    // started so far keep their threads and are never freed (their zones hold them).
 
     TimePoint connect_time = std::chrono::steady_clock::now();
     int failed_monitor_id = monitors[0]->Id();
@@ -421,7 +423,7 @@ int main(int argc, char *argv[]) {
     std::vector<TimePoint> last_capture_times(monitors.size());
     std::vector<CapturePacer> capture_pacers(monitors.size());
 
-    while (!zm_terminate) {
+    while (!zm_terminate and !zm_reload) {
       for (size_t i = 0; i < monitors.size(); i++) {
         monitors[i]->CheckAction();
 

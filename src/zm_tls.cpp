@@ -287,6 +287,13 @@ Session::Session(ServerContext &context, int fd) : impl(new Impl), handshake_don
     return;
   }
   SSL_set_accept_state(impl->ssl);
+  // SSL_write() otherwise reports nothing until the whole buffer is sent, so a
+  // large frame going out slowly showed no progress, and the websocket server
+  // closes a client whose output makes none for 30 s. GnuTLS sends one record
+  // per call and reports it already. The retry after a WANT_WRITE passes
+  // pending data from an offset that only moves on success, but allow a moved
+  // buffer as well.
+  SSL_set_mode(impl->ssl, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 }
 
 Session::~Session() = default;

@@ -17,13 +17,22 @@
 
 #include "zm_catch2.h"
 
+#include "zm_config.h"
 #include "zm_tls.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
 #include <string>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
+
+#if defined(HAVE_LIBOPENSSL) && !defined(HAVE_LIBGNUTLS)
+#include <openssl/ssl.h>
+#endif
 
 namespace {
 
@@ -141,3 +150,56 @@ TEST_CASE("TLS server context starts invalid") {
   zm::tls::ServerContext context;
   REQUIRE_FALSE(context.Valid());
 }
+
+#if defined(HAVE_LIBOPENSSL) && !defined(HAVE_LIBGNUTLS)
+// The websocket server closes a client whose output makes no progress for
+// 30 s, so a write must report what it sent even when the rest has to wait.
+TEST_CASE("TLS write reports a partial write to a peer that is not reading") {
+  if (!opensslToolAvailable()) {
+    WARN("openssl tool not available, skipping certificate generation");
+    return;
+  }
+  TempCerts certs;
+  REQUIRE(certs.valid());
+  REQUIRE(certs.generate("cert.pem", "key.pem"));
+  zm::tls::ServerContext context;
+  REQUIRE(context.Load(certs.path("cert.pem"), certs.path("key.pem")));
+
+  int fds[2];
+  REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+  REQUIRE(fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK) == 0);
+
+  SSL_CTX *client_ctx = SSL_CTX_new(TLS_client_method());
+  REQUIRE(client_ctx);
+  SSL *client = SSL_new(client_ctx);
+  SSL_set_fd(client, fds[1]);
+  int connect_rc = 0;
+  std::thread peer([&]() { connect_rc = SSL_connect(client); });
+
+  {
+    zm::tls::Session session(context, fds[0]);
+    zm::tls::Result result = zm::tls::Result::kWantRead;
+    for (int i = 0; i < 200 && !session.HandshakeComplete(); i++) {
+      result = session.Handshake();
+      if (result == zm::tls::Result::kError || result == zm::tls::Result::kClosed) break;
+      struct pollfd pfd = {fds[0], static_cast<short>(result == zm::tls::Result::kWantWrite ? POLLOUT : POLLIN), 0};
+      poll(&pfd, 1, 100);
+    }
+    peer.join();
+    REQUIRE(connect_rc == 1);
+    REQUIRE(session.HandshakeComplete());
+
+    // Far more than the socket buffers hold; the peer reads nothing.
+    const std::string data(4 * 1024 * 1024, 'x');
+    size_t written = 0;
+    REQUIRE(session.Write(data.data(), data.size(), &written) == zm::tls::Result::kOk);
+    REQUIRE(written > 0);
+    REQUIRE(written < data.size());
+  }
+
+  SSL_free(client);
+  SSL_CTX_free(client_ctx);
+  close(fds[0]);
+  close(fds[1]);
+}
+#endif

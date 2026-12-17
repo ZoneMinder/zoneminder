@@ -50,15 +50,17 @@ class EventDataController extends AppController {
   # Event_Data being added or re-pointed names its event and monitor in the request
   # data. Require edit on that event and access to that monitor, or a user could
   # attach data to a denied monitor's event.
+  # The ids are read with requestField(), the way save() will read them: an empty
+  # EventData makes save() take the top-level fields, so they must be checked too.
   private function requireRequestEventDataEdit($required) {
-    $data = $this->request->data;
-    if (isset($data['EventData']) and is_array($data['EventData'])) $data = $data['EventData'];
-    if (!isset($data['EventId'])) {
+    $eventId = $this->requestField('EventData', 'EventId');
+    $monitorId = $this->requestField('EventData', 'MonitorId');
+    if ($eventId === null) {
       if ($required) throw new BadRequestException(__('EventId is required'));
     } else {
       $this->loadModel('Event');
       $this->Event->recursive = -1;
-      $event = $this->Event->find('first', array('conditions' => array('Event.Id' => $data['EventId'])));
+      $event = $this->Event->find('first', array('conditions' => array('Event.Id' => $eventId)));
       if (!$event) {
         throw new NotFoundException(__('Invalid event'));
       }
@@ -67,10 +69,10 @@ class EventDataController extends AppController {
         throw new UnauthorizedException(__('Insufficient Privileges'));
       }
     }
-    if (isset($data['MonitorId'])) {
+    if ($monitorId !== null) {
       global $user;
       $allowedMonitors = ($user and $user->unviewableMonitorIds()) ? $user->viewableMonitorIds() : null;
-      if ($allowedMonitors !== null and !in_array($data['MonitorId'], $allowedMonitors)) {
+      if ($allowedMonitors !== null and !in_array($monitorId, $allowedMonitors)) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
       }
     }

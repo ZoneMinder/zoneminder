@@ -26,24 +26,20 @@ std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std
   int err = 0;
   jwt_t *jwt = nullptr;
 
-  err = jwt_new(&jwt);
-  if (err) {
-    Error("Unable to Allocate JWT object");
-    return std::make_pair("", 0);
-  }
-
-  err = jwt_set_alg(jwt, JWT_ALG_HS256, (const unsigned char*)key.c_str(), key.length());
-  if (err) {
-    jwt_free(jwt);
-    Error("Error setting Algorithm for JWT decode");
-    return std::make_pair("", 0);
-  }
-  
+  // jwt_decode() allocates the jwt_t itself and overwrites the pointer, so one made
+  // beforehand with jwt_new() leaked on every call. It also takes the algorithm from
+  // the token's header, so the key verifies whichever HMAC the token names; only
+  // HS256 is issued, so anything else is refused here. refs GHSA-hrf4-3mqh-65cw
   err = jwt_decode(&jwt, jwt_token_str.c_str(),
       reinterpret_cast<const unsigned char *>(key.c_str()), key.length());
   if (err) {
     jwt_free(jwt);
     Error("Could not decode JWT");
+    return std::make_pair("", 0);
+  }
+  if (jwt_get_alg(jwt) != JWT_ALG_HS256) {
+    jwt_free(jwt);
+    Error("JWT is not signed with HS256");
     return std::make_pair("", 0);
   }
   

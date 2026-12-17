@@ -2107,6 +2107,12 @@ function MonitorStream(monitorData) {
       webrtcUrl.protocol = (url.protocol=='https:') ? 'wss:' : 'ws';
       webrtcUrl.pathname += "/ws";
       webrtcUrl.search = 'src=' + streamName;
+      // Browsers reject a WebSocket URL that carries credentials -- the WebSocket
+      // constructor throws "URL contains embedded credentials" and never connects --
+      // so drop any userinfo that ZM_GO2RTC_PATH carried through go2rtcApiUrl(). The
+      // credentials are for zmc; the browser is authorised by the web server instead.
+      webrtcUrl.username = '';
+      webrtcUrl.password = '';
       if (!this.isActive) {
         this.kill();
         return;

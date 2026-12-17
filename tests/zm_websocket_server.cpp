@@ -183,7 +183,12 @@ TEST_CASE("Websocket server rejects a frame larger than the message limit") {
   Connection conn;
   conn.client.handshake_complete = true;
   // A masked TEXT header with a 64-bit length of kMaxMessageSize + 1.
-  conn.PeerSend(std::string("\x81\xff\x00\x00\x00\x00\x00\x10\x00\x01", 10));
+  std::string header("\x81\xff", 2);
+  const uint64_t length = kMaxMessageSize + 1;
+  for (int shift = 56; shift >= 0; shift -= 8) {
+    header.push_back(static_cast<char>((length >> shift) & 0xff));
+  }
+  conn.PeerSend(header);
   REQUIRE_FALSE(Peer::HandleRead(&server, &conn.client));
 }
 

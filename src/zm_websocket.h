@@ -33,8 +33,9 @@ enum class Opcode : uint8_t {
   PONG = 0xA
 };
 
-// Largest client frame or reassembled message accepted.
-constexpr size_t kMaxMessageSize = 1024 * 1024;
+// Largest client frame or reassembled message accepted. Clients send only short JSON
+// commands; the limit matches zm-api's MAX_SIGNALING_BYTES.
+constexpr size_t kMaxMessageSize = 256 * 1024;
 // Largest client frame header: 2 bytes, an 8-byte length and a 4-byte mask.
 constexpr size_t kMaxFrameHeaderSize = 14;
 // Bytes read from a client before the frames in them are decoded: one frame of

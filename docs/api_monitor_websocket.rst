@@ -180,8 +180,9 @@ or:
    wss://your-server:31005/?auth=<hash>&username=alice
 
 A browser cannot add a header to a websocket upgrade, and a token in the URL can
-end up in proxy logs and browser history, so a client may instead upgrade with
-no credentials and send them in an ``auth`` command.
+end up in proxy logs and browser history. Browser clients should therefore
+upgrade with no credentials and send them in an ``auth`` command; use
+``?token=`` only for clients that can't send one.
 
 The ``auth`` command
 """"""""""""""""""""
@@ -238,6 +239,12 @@ has had their tokens revoked (a password change or ``Revoke all tokens`` on the
 API options), or can no longer view the monitor, the server sends
 ``{"type":"error","message":"Access to this stream has ended"}`` and closes the
 connection with status ``1008``. This applies however the client authenticated.
+
+Message size
+^^^^^^^^^^^^
+
+A frame or reassembled message from the client may be at most 256 KiB, as in
+``zm-api``. A larger one closes the connection.
 
 Commands
 ^^^^^^^^

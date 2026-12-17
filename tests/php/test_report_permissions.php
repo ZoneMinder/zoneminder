@@ -34,6 +34,8 @@ namespace ZM {
     function __construct($id = null) { $this->id = $id; }
     function Id() { return $this->id; }
     function addTerm($t) { return $this; }
+    // The report view lists only filters the user may view.
+    function canView() { return true; }
     // The report view limits the filter to the viewable monitors with this
     // (#7449); the stub's Events() still returns both, so canView() is what the
     // test checks.

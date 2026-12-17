@@ -1,0 +1,43 @@
+/* Hide sidebar and center content on login and postlogin pages */
+body.login-page .layout-sidebar,
+body.postlogin-page .layout-sidebar {
+  display: none;
+}
+
+body.login-page .layout-main,
+body.postlogin-page .layout-main {
+  margin-left: 0;
+}
+
+/* Auth card sizing and theme surfaces for login and postlogin */
+.zm-auth-card {
+  max-width: 26rem;
+  background-color: var(--zm-surface);
+  border-color: var(--zm-border);
+}
+
+/* Display login error as flex only when .hidden is removed */
+#loginError:not(.hidden) {
+  display: flex;
+}
+
+/* Password visibility toggle inside input-group */
+.zm-auth-card .input-group-text {
+  background-color: var(--zm-elevated);
+  border-color: var(--zm-border);
+  color: var(--zm-muted);
+}
+
+.zm-auth-card .input-group-text:hover {
+  color: var(--zm-text);
+}
+
+#modalLogout .modal-dialog {
+  height: 100%;
+}
+/*#modalLogout .modal-content {
+  height: 90%;
+}*/
+#modalLogout .modal-body {
+  overflow:auto;
+}

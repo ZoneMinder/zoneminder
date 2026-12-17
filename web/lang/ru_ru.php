@@ -627,6 +627,7 @@ $SLANG = array(
     'Model Path'           => 'Путь к модели',
     'Monitor'              => 'Монитор',
     'MonitorDataIsSaved'   => 'Данные монитора сохраняются',
+    'MonitorFilters'       => 'Фильтры монитора',
     'MonitorIds'           => 'ИД&nbsp;Мониторов',
     'Monitor Permissions'  => 'Разрешения для монитора',
     'MonitorPreset'        => 'Предустановки монитора',//The list below shows detected analog and network cameras and whether they are already being used or available for selection.
@@ -1337,6 +1338,57 @@ $SLANG = array(
     'ro_ro' => 'Румынский',
     'big5_big5' => 'Китайский традиционный',
     'ba_ba' => 'Боснийский',
+  // Modern skin
+  'NetworkScan' => 'Поиск в сети',
+  'MonitorsOnline' => 'Мониторы онлайн',
+  'Events1h24h' => 'События (1ч / 24ч)',
+  'IncomingStream' => 'Входящий поток',
+  'LoadAndStorage' => 'Нагрузка / Хранилище',
+  'AvgFPS' => 'Средний FPS',
+  'For7Days' => 'За 7 дней',
+  'Issues' => 'Сбои',
+  'SearchByNameOrId' => 'Поиск по имени, ID...',
+  'RegexPlaceholder' => 'текст или регулярное выражение',
+  'SelectedCount' => 'Выбрано',
+  'ChangeModePrompt' => 'Сменить режим...',
+  'StreamEngine' => 'Движок потока',
+  'ZmcStatus' => 'Статус zmc',
+  'MinFPS' => 'Мин. FPS',
+  'Events1hGe' => 'Событий 1ч (>=)',
+  'LastEventFrom' => 'Последнее событие от',
+  'LastEventTo' => 'Последнее событие до',
+  'Last1Hour' => 'За 1 час',
+  'Last24Hours' => 'За 24 часа',
+  'Last7Days' => 'За 7 дней',
+  'NoActiveFilters' => 'Активные фильтры не заданы',
+  'NothingFound' => 'Ничего не найдено',
+  'SearchPlaceholder' => 'Поиск...',
+  'Online' => 'Онлайн',
+  'Offline' => 'Офлайн',
+  'Processes' => 'Процессы',
+  'MonitorNode' => 'Монитор / Узел',
+  'EventsAndDisk' => 'События и диск',
+  'ConfirmDeleteSelectedMonitors' => 'Удалить выбранные мониторы? События будут очищены по расписанию.',
+  'NoDataToDisplay' => 'Нет данных для отображения',
+  'CpuUsage' => 'Загрузка CPU',
+  'RamAndSwap' => 'Оперативная память и Swap',
+  'DbConnections' => 'Подключения к БД',
+  'NetworkTraffic' => 'Сетевой трафик',
+  'TrafficRate' => 'Скорость',
+  'TrafficTotal' => 'Объём',
+  'ToggleMenu' => 'Открыть / скрыть меню',
+  'Period1h' => '1ч',
+  'Period24h' => '24ч',
+  'Period7d' => '7д',
+  'ArchShort' => 'Арх',
+  'ReasonNoResponse' => 'Нет ответа от демона > 90с',
+  'ReasonNoFrames' => 'Нет кадров захвата (0 FPS)',
+  'Disks'                 => 'Диски',
+  'DisksUpTo'             => 'Диски до',
+  'StorageAndDb'          => 'Хранилище и БД',
+  'LoadingData'           => 'Загрузка...',
+  'NoDataToDisplay'       => 'Нет данных для отображения',
+  'RamAndSwap'            => 'ОЗУ и Swap',
 );
 
 // Complex replacements with formatting and/or placements, must be passed through sprintf
@@ -1489,7 +1541,7 @@ $OLANG = array(
     '
    ),
   'OPTIONS_WALL_CLOCK_TIMESTAMPS' => array(
-    'Help' => 'Применяется только при записи в режиме Passthrough (при перекодировании Encode всегда используется время сервера). Определяет, откуда ZoneMinder берет время для каждого кадра: из самого видеопотока камеры или по системным часам сервера.~~~~'
+    'Help' => 'Определяет, откуда ZoneMinder берет время для каждого кадра при записи видеофайла: из самого видеопотока камеры или по системным часам сервера.~~~~'
             . '- Выключено (по умолчанию - рекомендуется для большинства камер): ZoneMinder использует оригинальные временные метки (PTS/DTS), которые сама камера вшила в видеопоток. Это дает максимально плавное видео с ровными интервалами между кадрами, не зависит от задержек в сети и корректно работает с B-кадрами (B-frames).~~'
             . '- Включено: ZoneMinder игнорирует метки времени от камеры и ставит каждому кадру время его фактического получения сервером (по системным часам).~~~~'
             . 'Когда стоит включить эту настройку:~~'
@@ -1497,7 +1549,7 @@ $OLANG = array(
             . '- Внутренние часы камеры сильно спешат или отстают (например, 10-минутная запись в плеере длится 7 или 13 минут).~~~~'
             . 'Важные ограничения при включении:~~'
             . '- При нестабильной сети (Wi-Fi, перегруженный канал) видео может слегка подергиваться, так как сетевые задержки напрямую записываются в тайминг кадров.~~'
-            . '- Не рекомендуется для потоков с B-кадрами (B-frames), так как время показа (PTS) приравнивается к времени декодирования (DTS).'
+            . '- Не рекомендуется для потоков с B-кадрами (B-frames) в режиме Passthrough, так как время показа (PTS) приравнивается к времени декодирования (DTS).'
   ),
   'FUNCTION_ANALYSIS_ENABLED' => array(
     'Help' => '

@@ -630,7 +630,8 @@ if ( $errorText ) {
     if ( ! ( $width && $height ) ) {
       # Only the header is read: the full decode is left to the cache miss below
       $dimensions = getimagesize($path);
-      if ( !$dimensions ) {
+      # The header can give a zero side for a corrupt file that would not decode either
+      if ( !$dimensions || !$dimensions[0] || !$dimensions[1] ) {
         # Not readable (e.g. zmc has not finished writing it): the error image below needs a size
         if ( !$width ) $width = 320;
         if ( !$height ) $height = 240;

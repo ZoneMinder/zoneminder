@@ -91,6 +91,7 @@ function extract_method($file, $name) {
 $helpers = array(
   'Groups' => '
     private function requestField($alias, $field) { return null; }
+    private function requestHasField($alias, $field) { return false; }
     private function requestAssociatedIds($alias, $assoc) { return null; }
     private function requireMembershipEdit($ids) {}',
   'Tags' => '

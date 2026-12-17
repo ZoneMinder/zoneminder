@@ -1316,11 +1316,13 @@ void MonitorWebSocketServer::authenticateClient(Client *client, int user_id, boo
 }
 
 bool MonitorWebSocketServer::handleAuth(Client *client, const std::string &message, const std::string &request_id) {
+  // zmc rewrites the auth options on a reload while this thread runs, so they
+  // are read under the lock too.
+  std::shared_lock<std::shared_mutex> config_lock(websocket::ConfigReloadMutex());
   if (!config.opt_use_auth) {
     return queueFrame(client, websocket::Opcode::TEXT, authOkJson(request_id, 0));
   }
 
-  std::shared_lock<std::shared_mutex> config_lock(websocket::ConfigReloadMutex());
   const websocket::Credentials credentials = websocket::AuthCommandCredentials(message);
   int http_status = 401;
   const int user_id =

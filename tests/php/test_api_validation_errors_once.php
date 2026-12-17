@@ -92,7 +92,7 @@ function source_of($file, $name) {
 $dir = "$root/web/api/app/Controller";
 $app = "$dir/AppController.php";
 $helpers = '';
-foreach (array('requestField', 'requestAssociatedIds') as $name) $helpers .= source_of($app, $name)."\n";
+foreach (array('requestField', 'requestHasField', 'requestAssociatedIds') as $name) $helpers .= source_of($app, $name)."\n";
 
 // controller => [model alias, methods to take, message in the plain-failure case]
 $plan = array(

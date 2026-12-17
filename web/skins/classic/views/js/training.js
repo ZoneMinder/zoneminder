@@ -2709,14 +2709,21 @@ function initCloudUpload() {
       const missing = Array.isArray(started.missing) ? started.missing : [];
       const datasetId = String(started.dataset.id);
       let sent = 0;
+      let complete = started.dataset.status === 'complete';
       for (const image of missing) {
         setStatus(format(cloudUploadStrings.CloudUploadProgress, sent + 1, missing.length), false);
-        await cloudUploadRequest({action: 'upload_image', dataset_id: datasetId, sha256: image.sha256, name: image.name});
+        const answer = await cloudUploadRequest({
+          action: 'upload_image', dataset_id: datasetId, sha256: image.sha256, name: image.name,
+        });
+        complete = answer.complete === true;
         sent++;
       }
-      let done = format(cloudUploadStrings.CloudUploadDone, started.images, sent);
+      // The cloud can still lack images, such as ones this server did not offer;
+      // such a dataset cannot be trained, so do not call the upload done.
+      let done = format(complete ? cloudUploadStrings.CloudUploadDone : cloudUploadStrings.CloudUploadIncomplete,
+          started.images, sent);
       if (started.skipped) done += ' ' + format(cloudUploadStrings.CloudUploadSkipped, started.skipped);
-      setStatus(done, false);
+      setStatus(done, !complete);
     } catch (message) {
       setStatus(typeof message === 'string' ? message : cloudUploadStrings.CloudUploadFailed, true);
     } finally {

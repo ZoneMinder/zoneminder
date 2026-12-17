@@ -32,7 +32,7 @@ const trainingTranslations = <?php
 
 const cloudUploadStrings = <?php
   $cloudUploadKeys = [
-    'CloudUploadDone', 'CloudUploadFailed', 'CloudUploadPreparing',
+    'CloudUploadDone', 'CloudUploadFailed', 'CloudUploadIncomplete', 'CloudUploadPreparing',
     'CloudUploadProgress', 'CloudUploadSkipped',
     'CloudJobCancel', 'CloudJobCancelled', 'CloudJobFailed', 'CloudJobQueued', 'CloudJobRunning',
     'CloudJobRunningEpoch', 'CloudJobStopping', 'CloudJobSucceeded', 'CloudModelInstall', 'CloudModelInstalled',

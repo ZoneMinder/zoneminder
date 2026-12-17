@@ -381,6 +381,7 @@ $SLANG = array(
     'CloudUploadFailed'     => 'The upload to ZoneMinder+ failed',
     'CloudUploadHint'       => 'Send the saved annotations to ZoneMinder+ for training custom models',
     'CloudUploadImageChanged' => 'The training image %s changed or was removed during the upload. Start the upload again',
+    'CloudUploadIncomplete' => 'Sent %d images to ZoneMinder+, %d of them new, but the cloud does not have them all yet. Start the upload again to finish it.',
     'CloudUploadName'       => 'Dataset name (optional)',
     'CloudUploadNoData'     => 'There are no saved annotations to upload',
     'CloudUploadPreparing'  => 'Preparing the upload…',

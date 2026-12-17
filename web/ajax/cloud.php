@@ -36,7 +36,10 @@ const CLOUD_BASE_MODELS = ['yolo11n', 'yolo11s', 'yolo11m'];
 const CLOUD_MAX_EPOCHS = 300;
 // Largest model the cloud makes.
 const CLOUD_MAX_MODEL_BYTES = 512 * 1024 * 1024;
-const CLOUD_DOWNLOAD_TIMEOUT = 600;
+// Seconds a model download may go without receiving anything.
+const CLOUD_DOWNLOAD_TIMEOUT = 120;
+// Seconds a whole model download may take (512 MB at about 300 kB/s).
+if (!defined('CLOUD_DOWNLOAD_DEADLINE')) define('CLOUD_DOWNLOAD_DEADLINE', 1800);
 const CLOUD_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'];
 
 /**
@@ -46,8 +49,12 @@ const CLOUD_JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancell
 function cloudBaseUrl($base) {
   $base = is_string($base) ? trim($base) : '';
   $parts = parse_url($base);
+  // No user name, password, query or fragment: https://cloud.zoneminder.com@evil/
+  // would send the key to evil.
   if (!$parts || empty($parts['host']) || !isset($parts['scheme'])
-    || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
+    || !in_array(strtolower($parts['scheme']), ['http', 'https'], true)
+    || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])
+    || strpbrk($base, '@?#') !== false) {
     return null;
   }
   return rtrim($base, '/');
@@ -597,9 +604,12 @@ function cloudDownload($url, $key, $dest, $maxBytes) {
   }
   $total = 0;
   $error = '';
+  // The stream timeout only bounds each read; this bounds the whole download.
+  $deadline = microtime(true) + CLOUD_DOWNLOAD_DEADLINE;
   while (!feof($in)) {
     $chunk = fread($in, 1048576);
-    if ($chunk === false) {
+    // Checked after the read, which can itself take up to the stream timeout.
+    if ($chunk === false || microtime(true) > $deadline) {
       $error = translate('CloudModelDownloadFailed');
       break;
     }
@@ -638,8 +648,10 @@ function installCloudModel($base, $key, $id) {
 
   list($dir, $file, $details) = cloudModelPaths($modelDir, $job['id']);
   if (!is_dir($dir) && !@mkdir($dir, 0755)) return sprintf(translate('CloudModelDirNotWritable'), $modelDir);
-  // pyzm only looks at .onnx files, so it never sees a partial download.
-  $partial = $dir.'/.download.part';
+  // pyzm only looks at .onnx files, so it never sees a partial download. Each
+  // install has its own file, so two at once cannot overwrite each other's
+  // checked download.
+  $partial = $dir.'/.download.'.bin2hex(random_bytes(8)).'.part';
   $error = cloudDownload($base.'/api/v1/model.json?job_id='.$job['id'], $key, $partial, CLOUD_MAX_MODEL_BYTES);
   clearstatcache(true, $partial);
   if ($error === '' && (filesize($partial) !== $job['model']['size'] || hash_file('sha256', $partial) !== $job['model']['sha256'])) {
@@ -660,9 +672,12 @@ function installCloudModel($base, $key, $id) {
     'sha256' => $job['model']['sha256'],
     'installed_on' => gmdate('c'),
   ];
-  if (!@rename($partial, $file)
-    || @file_put_contents($details, json_encode($info, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n") === false) {
+  // The description first: once the model is in place pyzm uses it, so it must
+  // not be there without its description.
+  if (@file_put_contents($details, json_encode($info, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n") === false
+    || !@rename($partial, $file)) {
     @unlink($partial);
+    if (!is_file($file)) @unlink($details);
     return sprintf(translate('CloudModelDirNotWritable'), $dir);
   }
   $job['installed'] = true;

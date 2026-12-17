@@ -122,7 +122,9 @@ namespace {
   check('no key is not_configured', $d['state'], 'not_configured');
   list($r, $d) = req($root, ['key' => null]);
   check('an undefined key is not_configured', $d['state'], 'not_configured');
-  foreach (['ftp://127.0.0.1/', 'file:///etc/passwd', 'cloud.zoneminder.com', '', 'https://'] as $url) {
+  foreach (['ftp://127.0.0.1/', 'file:///etc/passwd', 'cloud.zoneminder.com', '', 'https://',
+    'https://cloud.zoneminder.com@127.0.0.1/', 'https://user:pass@cloud.zoneminder.com',
+    'https://cloud.zoneminder.com/?next=1', 'https://cloud.zoneminder.com/#x'] as $url) {
     list($r, $d) = req($root, ['url' => $url, 'key' => key_for('good')]);
     check("base address '$url' is invalid_url", $d['state'], 'invalid_url');
   }

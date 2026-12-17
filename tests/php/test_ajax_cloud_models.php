@@ -27,6 +27,7 @@ namespace {
     define('ZM_CLOUD_API_KEY', $setup['key']);
     if ($setup['modelDir'] !== null) define('ZM_CLOUD_MODEL_DIR', $setup['modelDir']);
     define('ZM_VERSION', '1.39.99');
+    if (isset($setup['deadline'])) define('CLOUD_DOWNLOAD_DEADLINE', $setup['deadline']);
     $user = null;
     $_SERVER['REQUEST_METHOD'] = $setup['method'];
     $_REQUEST = $setup['request'];
@@ -84,6 +85,14 @@ namespace {
       if ($c["download"] == "missing") $answer(502, ["success" => false, "message" => "The model could not be read, try again later"]);
       header("Content-Type: application/octet-stream");
       $bytes = base64_decode($c["model"]);
+      if ($c["download"] == "slow") {
+        header("Content-Length: ".strlen($bytes));
+        echo substr($bytes, 0, 10);
+        flush();
+        sleep(3);
+        echo substr($bytes, 10);
+        exit;
+      }
       // Tampered: the same size, so only the hash can tell.
       echo $c["download"] == "tampered" ? str_repeat("X", strlen($bytes)) : $bytes;
       exit;
@@ -239,7 +248,19 @@ namespace {
   check('a redirected download fails', $r, 'error:CloudUnexpectedResponse');
   check('without following the redirect', in_array('/stolen', array_column(requests(), 'uri'), true), false);
 
+  control(['download' => 'slow']);
+  list($r) = req($root, ['request' => ['action' => 'install', 'id' => '12'], 'deadline' => 1]);
+  check('a download past its deadline fails', $r, 'error:CloudModelDownloadFailed');
+  check('and nothing is left installed', glob($models.'/zmplus_12/{,.}*[!.]', GLOB_BRACE), []);
+
   control();
+  @mkdir($models.'/zmplus_12/zmplus.json', 0755, true);
+  list($r) = req($root, ['request' => ['action' => 'install', 'id' => '12']]);
+  check('a model whose description cannot be written is refused', $r, 'error:CloudModelDirNotWritable');
+  check('and is not put where pyzm would use it', file_exists($models.'/zmplus_12/zmplus_12.onnx'), false);
+  check('nor is its download left behind', glob($models.'/zmplus_12/.download*'), []);
+  rmdir($models.'/zmplus_12/zmplus.json');
+
   list($r, $d) = req($root, ['request' => ['action' => 'install', 'id' => '12']]);
   check('a model is installed', $r, 'ok');
   $file = $models.'/zmplus_12/zmplus_12.onnx';

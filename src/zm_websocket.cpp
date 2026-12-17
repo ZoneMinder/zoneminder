@@ -47,6 +47,10 @@ static constexpr Milliseconds kStatusCoalesceFloor = Milliseconds(100);
 // against kMaxClientsPerMonitor forever, so 32 idle connections could deny the
 // service to everyone. Generous enough for a slow TLS handshake over a bad link.
 static constexpr Seconds kHandshakeTimeout = Seconds(30);
+// A client that stops reading stops at the soft send limit, where status and
+// MJPEG output wait for the backlog to drain, so it would hold its buffer and
+// slot forever. Output that moves at all, however slowly, resets the timer.
+static constexpr Seconds kWriteStallTimeout = Seconds(30);
 
 bool setNonBlocking(int fd) {
   int flags = fcntl(fd, F_GETFL, 0);
@@ -1021,6 +1025,7 @@ void MonitorWebSocketServer::run() {
     flushQueued(&clients);
 
     dropStalledHandshakes(&clients, now);
+    dropStalledWriters(&clients, now);
     finishClosingClients(&clients, std::chrono::steady_clock::now());
     removeClosedClients(&clients);
   }
@@ -1709,6 +1714,7 @@ bool MonitorWebSocketServer::flushWrites(Client *client) {
       return true;
     }
 
+    client->bytes_written += bytes_sent;
     pending.offset += bytes_sent;
     if (pending.offset >= pending.data.size()) {
       client->queued_bytes -= pending.data.size();
@@ -1963,6 +1969,26 @@ void MonitorWebSocketServer::dropStalledHandshakes(std::vector<Client> *clients,
       continue;
     }
     Debug(1, "Closing websocket client for monitor %u that never completed its handshake", monitor->Id());
+    closeClient(&client);
+  }
+}
+
+void MonitorWebSocketServer::dropStalledWriters(std::vector<Client> *clients, TimePoint now) {
+  for (Client &client : *clients) {
+    // A closing client has its own deadline.
+    if ((client.fd < 0) || client.closing) {
+      continue;
+    }
+    if (client.send_queue.empty() || (client.bytes_written != client.stall_bytes_written)) {
+      client.stall_bytes_written = client.bytes_written;
+      client.write_stall_since = now;
+      continue;
+    }
+    if ((now - client.write_stall_since) < kWriteStallTimeout) {
+      continue;
+    }
+    Warning("Closing websocket client for monitor %u: %zu bytes queued and none sent for %d seconds",
+            monitor->Id(), client.queued_bytes, static_cast<int>(kWriteStallTimeout.count()));
     closeClient(&client);
   }
 }

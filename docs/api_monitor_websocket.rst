@@ -240,11 +240,14 @@ API options), or can no longer view the monitor, the server sends
 ``{"type":"error","message":"Access to this stream has ended"}`` and closes the
 connection with status ``1008``. This applies however the client authenticated.
 
-Message size
-^^^^^^^^^^^^
+Limits
+^^^^^^
 
 A frame or reassembled message from the client may be at most 256 KiB, as in
 ``zm-api``. A larger one closes the connection.
+
+A client that stops reading is closed once its queued output has not moved for
+30 seconds. Slow output is fine as long as some of it gets through.
 
 Commands
 ^^^^^^^^

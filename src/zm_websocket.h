@@ -288,6 +288,12 @@ class MonitorWebSocketServer {
     TimePoint close_deadline = {};
     std::deque<PendingBuffer> send_queue;
     size_t queued_bytes = 0;
+    // Bytes sent so far, and its value and the time when dropStalledWriters()
+    // last saw it change or the queue empty: a queue that sends nothing for
+    // kWriteStallTimeout belongs to a client that has stopped reading.
+    uint64_t bytes_written = 0;
+    uint64_t stall_bytes_written = 0;
+    TimePoint write_stall_since = {};
   };
 
   Monitor *monitor;
@@ -352,6 +358,8 @@ class MonitorWebSocketServer {
   void removeClosedClients(std::vector<Client> *clients);
   // Closes clients that connected but never completed the websocket handshake.
   void dropStalledHandshakes(std::vector<Client> *clients, TimePoint now);
+  // Closes clients whose queued output has not moved for kWriteStallTimeout.
+  void dropStalledWriters(std::vector<Client> *clients, TimePoint now);
 };
 
 }  // namespace zm

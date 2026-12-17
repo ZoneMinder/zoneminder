@@ -62,6 +62,12 @@ class MonitorWebSocketServerTestPeer {
       return 0;
     };
   }
+  static void DropStalledWriters(MonitorWebSocketServer *server, std::vector<Client> *clients, TimePoint now) {
+    server->dropStalledWriters(clients, now);
+  }
+  static bool QueueRaw(MonitorWebSocketServer *server, Client *client, std::string payload) {
+    return server->queueRaw(client, std::move(payload));
+  }
   static void SetViewerAllowed(MonitorWebSocketServer *server, std::function<bool(int, int64_t)> check) {
     server->viewer_allowed_ = std::move(check);
   }
@@ -541,4 +547,75 @@ TEST_CASE("Websocket server rechecks a session's user every minute") {
   REQUIRE(QueuedClose(client, "Access ended"));
   REQUIRE(client.closing);
   REQUIRE_FALSE(client.subscribe_stream);
+}
+
+namespace {
+// Queues more than the socketpair can hold and sends what fits, so the rest waits on the peer reading.
+void FillSocket(MonitorWebSocketServer *server, std::vector<Peer::Client> *clients) {
+  REQUIRE(Peer::QueueRaw(server, &clients->back(), std::string(4 * 1024 * 1024, 'x')));
+  Peer::FlushQueued(server, clients);
+  REQUIRE(clients->back().fd >= 0);
+  REQUIRE(clients->back().bytes_written > 0);
+  REQUIRE_FALSE(clients->back().send_queue.empty());
+}
+}  // namespace
+
+TEST_CASE("Websocket server closes a client whose queued output has not moved") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  std::vector<Peer::Client> clients;
+  clients.emplace_back(conn.client.fd);
+  conn.client.fd = -1;  // the server closes it
+  clients.back().handshake_complete = true;
+  FillSocket(&server, &clients);
+
+  const auto start = std::chrono::steady_clock::now();
+  Peer::DropStalledWriters(&server, &clients, start);
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(29));
+  REQUIRE(clients[0].fd >= 0);
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(30));
+  REQUIRE(clients[0].fd == -1);
+}
+
+TEST_CASE("Websocket server keeps a slow client whose output keeps moving") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  std::vector<Peer::Client> clients;
+  clients.emplace_back(conn.client.fd);
+  conn.client.fd = -1;  // the server closes it
+  clients.back().handshake_complete = true;
+  FillSocket(&server, &clients);
+
+  const auto start = std::chrono::steady_clock::now();
+  Peer::DropStalledWriters(&server, &clients, start);
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(29));
+  // The peer reads a little, and the server sends a little more.
+  std::string buffer(64 * 1024, '\0');
+  REQUIRE(::read(conn.fds[1], &buffer[0], buffer.size()) > 0);
+  const uint64_t written = clients[0].bytes_written;
+  Peer::FlushQueued(&server, &clients);
+  REQUIRE(clients[0].bytes_written > written);
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(31));
+  REQUIRE(clients[0].fd >= 0);
+  // Stalled again from there.
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(60));
+  REQUIRE(clients[0].fd >= 0);
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(61));
+  REQUIRE(clients[0].fd == -1);
+}
+
+TEST_CASE("Websocket server keeps an idle client with nothing queued") {
+  Monitor monitor;
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  std::vector<Peer::Client> clients;
+  clients.emplace_back(conn.client.fd);
+  clients.back().handshake_complete = true;
+
+  const auto start = std::chrono::steady_clock::now();
+  Peer::DropStalledWriters(&server, &clients, start);
+  Peer::DropStalledWriters(&server, &clients, start + Seconds(3600));
+  REQUIRE(clients[0].fd >= 0);
 }

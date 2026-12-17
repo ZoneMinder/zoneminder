@@ -45,11 +45,27 @@ class ZonesController extends AppController {
     return $zone['Zone']['MonitorId'];
   }
 
-  // The MonitorId given in request data, if any.
+  // The MonitorId given in request data, if any, read the way save() will read it:
+  // Model::set() uses the Zone fields only when Zone is non-empty, and otherwise
+  // moves the top-level fields under Zone and saves those.
   private function requestMonitorId() {
     $data = $this->request->data;
-    if (isset($data['Zone']) and is_array($data['Zone'])) $data = $data['Zone'];
-    return isset($data['MonitorId']) ? $data['MonitorId'] : null;
+    if (!empty($data['Zone'])) $data = is_array($data['Zone']) ? $data['Zone'] : array();
+    if (!isset($data['MonitorId'])) return null;
+    // An array or object here would be checked as a made-up monitor and then saved as the zone's MonitorId.
+    if (!is_scalar($data['MonitorId'])) throw new BadRequestException(__('MonitorId must be a number'));
+    return $data['MonitorId'];
+  }
+
+  // Model::save() takes the record id from an Id in the data it is given, so a zone
+  // authorized by the URL (or a new one) could be written over whichever zone the
+  // request body names. Drop any Id from the request data and pin the model to $id.
+  private function pinRequestId($id) {
+    if (isset($this->request->data['Zone']) and is_array($this->request->data['Zone'])) {
+      unset($this->request->data['Zone']['Id']);
+    }
+    unset($this->request->data['Id']);
+    $this->Zone->id = $id;
   }
 
   // Find all zones which belong to a MonitorId
@@ -109,6 +125,7 @@ class ZonesController extends AppController {
       throw new BadRequestException(__('MonitorId is required'));
     }
     $this->requireMonitorEdit($monitorId);
+    $this->pinRequestId(null);
 
     $zone = null;
 
@@ -156,6 +173,7 @@ class ZonesController extends AppController {
         throw new UnauthorizedException(__('Insufficient Privileges'));
         return;
       }
+      $this->pinRequestId($id);
       $this->requireMonitorEdit($this->zoneMonitorId($id));
       $monitorId = $this->requestMonitorId();
       if ($monitorId !== null) $this->requireMonitorEdit($monitorId);

@@ -23,8 +23,9 @@
 #include <mutex>
 #include <string>
 
+// avcodec.h rather than codec_id.h, which FFmpeg 4.3 split out of it.
 extern "C" {
-#include <libavcodec/codec_id.h>
+#include <libavcodec/avcodec.h>
 }
 
 struct AVCodecParameters;

@@ -75,7 +75,9 @@ namespace {
 struct FakeV4L2 {
   bool active = false;
   int inputs = 2;
-  int formats = 2;
+  // What VIDIOC_ENUM_FMT reports, and whether libv4l2 would mark it emulated.
+  std::vector<std::pair<uint32_t, bool>> formats = {{V4L2_PIX_FMT_YUYV, false}, {V4L2_PIX_FMT_MJPEG, false}};
+  std::vector<int> attached;  // descriptors handed to libv4l2
   std::vector<int> set_inputs;
   std::map<unsigned, int> controls;
   std::vector<std::pair<unsigned, int>> ctrl_sets;
@@ -137,11 +139,12 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
     return -1;
   case VIDIOC_ENUM_FMT: {
     auto *f = static_cast<v4l2_fmtdesc *>(arg);
-    if (static_cast<int>(f->index) >= g_fake.formats) {
+    if (f->index >= g_fake.formats.size()) {
       errno = EINVAL;
       return -1;
     }
-    f->pixelformat = f->index ? V4L2_PIX_FMT_MJPEG : V4L2_PIX_FMT_YUYV;
+    f->pixelformat = g_fake.formats[f->index].first;
+    f->flags = g_fake.formats[f->index].second ? V4L2_FMT_FLAG_EMULATED : 0;
     snprintf(reinterpret_cast<char *>(f->description), sizeof(f->description), "fmt%u", f->index);
     return 0;
   }
@@ -210,19 +213,28 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
 
 namespace {
 
+// libv4l2 would refuse /dev/zero; the fake records the handover instead.
+int FakeAttach(int fd) {
+  g_fake.attached.push_back(fd);
+  return -1;
+}
+
 class FakeGuard {
   int (*saved_ioctl)(int, unsigned long, void *) = zm_v4l2_ioctl;
+  int (*saved_attach)(int) = zm_v4l2_attach;
 
  public:
   FakeGuard() {
     g_fake = FakeV4L2();
     g_fake.active = true;
     zm_v4l2_ioctl = FakeIoctl;
+    zm_v4l2_attach = FakeAttach;
     LocalCamera::last_camera = nullptr;
   }
   ~FakeGuard() {
     g_fake.active = false;
     zm_v4l2_ioctl = saved_ioctl;
+    zm_v4l2_attach = saved_attach;
     LocalCamera::last_camera = nullptr;
   }
 };
@@ -423,6 +435,44 @@ TEST_CASE("LocalCamera::GetCurrentSettings closes the device when a query fails"
   REQUIRE(fcntl(fd, F_GETFD) == -1);
   REQUIRE(errno == EBADF);
   REQUIRE(LocalCamera::vid_fd == -1);
+}
+
+TEST_CASE("LocalCamera: an opened device is handed to libv4l2 when built with it", "[local_camera]") {
+  FakeGuard fake;
+  static char out[0x10000];
+  REQUIRE(LocalCamera::GetCurrentSettings("/dev/zero", out, 2, false));
+#if HAVE_LIBV4L2
+  REQUIRE(g_fake.attached.size() == 1);
+  REQUIRE(g_fake.attached[0] == g_fake.last_fd);
+#else
+  REQUIRE(g_fake.attached.empty());
+#endif
+}
+
+TEST_CASE("LocalCamera::AutoSelectFormat prefers the camera's own formats to libv4l2's conversions",
+          "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  auto camera = MakeLocalCamera(&monitor, 0);
+
+  SECTION("a converted BGR24 does not win over the MJPEG the camera sends") {
+    g_fake.formats = {{V4L2_PIX_FMT_YUYV, false}, {V4L2_PIX_FMT_MJPEG, false},
+                      {V4L2_PIX_FMT_BGR24, true}, {V4L2_PIX_FMT_RGB24, true}};
+    REQUIRE(camera->AutoSelectFormat(ZM_COLOUR_RGB24) == V4L2_PIX_FMT_MJPEG);
+  }
+  SECTION("a camera that sends BGR24 itself still gets it first") {
+    g_fake.formats = {{V4L2_PIX_FMT_MJPEG, false}, {V4L2_PIX_FMT_BGR24, false}};
+    REQUIRE(camera->AutoSelectFormat(ZM_COLOUR_RGB24) == V4L2_PIX_FMT_BGR24);
+  }
+  SECTION("a camera with no usable format of its own gets a converted one") {
+    // A gspca webcam's compressed bayer, which only libv4l2 can decode.
+    g_fake.formats = {{V4L2_PIX_FMT_SN9C10X, false}, {V4L2_PIX_FMT_BGR24, true}, {V4L2_PIX_FMT_YUV420, true}};
+    REQUIRE(camera->AutoSelectFormat(ZM_COLOUR_RGB24) == V4L2_PIX_FMT_BGR24);
+  }
+  SECTION("nothing usable at all") {
+    g_fake.formats = {{V4L2_PIX_FMT_SN9C10X, false}};
+    REQUIRE(camera->AutoSelectFormat(ZM_COLOUR_RGB24) == 0);
+  }
 }
 
 TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts", "[local_camera]") {

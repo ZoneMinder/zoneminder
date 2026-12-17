@@ -619,3 +619,28 @@ TEST_CASE("Websocket server keeps an idle client with nothing queued") {
   Peer::DropStalledWriters(&server, &clients, start + Seconds(3600));
   REQUIRE(clients[0].fd >= 0);
 }
+
+TEST_CASE("Websocket server keeps a passthrough subscription waiting for a stream") {
+  AuthConfig auth(false, 2);
+  Monitor monitor;  // nothing published: as an on-demand monitor before it resumes
+  MonitorWebSocketServer server(&monitor);
+  Connection conn;
+  conn.client.handshake_complete = true;
+  conn.client.authenticated = true;
+
+  SECTION("a known codec is acknowledged and waits") {
+    conn.PeerSend(ClientFrame(0x81, R"({"command":"subscribe","topic":"stream","codec":"h264"})"));
+    REQUIRE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE(conn.client.subscribe_stream);
+    REQUIRE(conn.client.stream_it == nullptr);
+    REQUIRE(conn.client.send_queue.size() == 1);
+    REQUIRE(QueuedTextContains(conn.client, 0, R"("type":"ack","topic":"stream")"));
+  }
+  SECTION("a codec the server doesn't produce is refused") {
+    conn.PeerSend(ClientFrame(0x81, R"({"command":"subscribe","topic":"stream","codec":"vp9"})"));
+    REQUIRE(Peer::HandleRead(&server, &conn.client));
+    REQUIRE_FALSE(conn.client.subscribe_stream);
+    REQUIRE(conn.client.send_queue.size() == 1);
+    REQUIRE(QueuedTextContains(conn.client, 0, R"("type":"error")"));
+  }
+}

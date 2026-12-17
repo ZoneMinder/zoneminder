@@ -1588,13 +1588,22 @@ bool MonitorWebSocketServer::handleCommand(Client *client, const std::string &me
         client->stream_interval = Milliseconds(0);
         client->stream_it = monitor->CreateWebSocketVideoIterator(client->stream_codec);
         if (!client->stream_it) {
-          client->subscribe_stream = false;
-          if (!queueFrame(client, websocket::Opcode::TEXT, errorJson(passthroughUnavailableMessage(
-                  monitor->WebSocketVideoAvailability(client->stream_codec),
-                  "Unsupported stream codec or payload unavailable")))) {
-            return false;
+          using Availability = zm::websocket::VideoStreamInfo::Availability;
+          const Availability availability = monitor->WebSocketVideoAvailability(client->stream_codec);
+          if ((availability == Availability::kOtherCodec) || (availability == Availability::kPrivacyMasked)) {
+            client->subscribe_stream = false;
+            if (!queueFrame(client, websocket::Opcode::TEXT, errorJson(passthroughUnavailableMessage(
+                    availability, "Unsupported stream codec or payload unavailable")))) {
+              return false;
+            }
+            return true;
           }
-          return true;
+          // No stream published yet, as while a paused on-demand monitor
+          // resumes or the camera reconnects, or no keyframe yet: the
+          // subscription waits, and broadcastStreams() starts it from the
+          // first keyframe.
+          Debug(1, "Monitor %u has no %s stream yet; the websocket subscription waits for it",
+                monitor->Id(), client->stream_codec.c_str());
         }
         client->last_stream_sequence = 0;
         if (!queueFrame(client, websocket::Opcode::TEXT, statusAckJson(topic, 0))) {

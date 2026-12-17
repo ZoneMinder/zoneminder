@@ -466,6 +466,8 @@ For passthrough codec subscriptions:
 * ``interval_ms`` is ignored
 * ``sequence`` tracks the packet queue order
 * ``keyframe`` indicates whether the payload begins a new decodable segment
+* a subscription made while the monitor has no stream yet, such as an on-demand
+  monitor that is starting up, is acknowledged and starts at the first keyframe
 * while the camera reconnects the subscription stays open, and resumes from a
   keyframe of the new stream
 * if the camera comes back producing a different codec, the server sends an

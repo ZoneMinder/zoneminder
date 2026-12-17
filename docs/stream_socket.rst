@@ -45,11 +45,14 @@ link, takes the secondary socket; no transcoding is involved. The socket
 exists only while the monitor has a Second Path, so fall back to the main
 socket when it is missing.
 
-``zmc`` relays the stream as the camera sends it and does nothing else with
-it: no decoding, recording or analysis. It opens the camera stream when the
-first consumer connects and closes it 30 seconds after the last one leaves,
-so an unwatched monitor holds no extra camera session. This differs from
-the main socket in three ways a consumer must allow for:
+``zmc`` relays the stream as the camera sends it and never records it. It
+opens the camera stream when the first consumer connects and closes it 30
+seconds after the last one leaves, so an unwatched monitor holds no extra
+camera session. The exception is a monitor with **Analysis Source** set to
+Secondary: ``zmc`` then decodes the stream for motion detection and keeps it
+open while the monitor is analysing, whether or not a consumer is connected.
+The secondary socket differs from the main socket in three ways a consumer
+must allow for:
 
 - The first consumer waits for the camera to connect, and then for its next
   keyframe before it can show a picture. Its HELLOs arrive when the stream

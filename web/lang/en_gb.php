@@ -1367,6 +1367,7 @@ Always: every frame will be decoded, live view and thumbnails will be available.
 OnDemand: only do decoding when someone is watching.~~~~
 KeyFrames: Only keyframes will be decoded, so viewing frame rate will be very low, depending on the keyframe interval set in the camera.~~~~
 None: No frames will be decoded, live view and thumbnails will not be available~~~~
+With Analysis Source set to Secondary, motion detection runs on the SourceSecondPath stream and does not need the main stream decoded. Choose On Demand or Keyframes + Ondemand to save the CPU: the main stream is then decoded in full only while someone is watching.~~~~
 '
   ),
   'FUNCTION_RTSP2WEB_ENABLED' => array(

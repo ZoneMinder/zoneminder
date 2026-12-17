@@ -29,7 +29,9 @@ TEST_CASE("Monitor::DetectMotion logs the no-zones warning once, not per frame",
   buffer << input.rdbuf();
   const std::string source = buffer.str();
 
-  const std::string start = "if (zones.empty()) {";
+  // DetectMotion(image, zoneSet) passes the monitor's zones to the overload that
+  // takes a zone set, which is where the check is.
+  const std::string start = "if (zone_set.empty()) {";
   const size_t block = source.find(start, source.find("unsigned int Monitor::DetectMotion("));
   REQUIRE(block != std::string::npos);
   const std::string body = source.substr(block, source.find("return 0;", block) - block);

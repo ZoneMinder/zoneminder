@@ -22,6 +22,10 @@
 #include <cinttypes>
 #include <ctime>
 
+int64_t SteadyClockNanos(TimePoint tp) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(tp.time_since_epoch()).count();
+}
+
 std::string SystemTimePointToString(SystemTimePoint tp) {
   time_t tp_sec = std::chrono::system_clock::to_time_t(tp);
   Microseconds now_frac = std::chrono::duration_cast<Microseconds>(

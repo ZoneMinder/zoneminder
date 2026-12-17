@@ -129,6 +129,10 @@ inline uint64_t SystemClockMicros() {
       .count();
 }
 
+// A steady clock time as nanoseconds since that clock's epoch, for keeping a
+// TimePoint in an atomic.
+int64_t SteadyClockNanos(TimePoint tp);
+
 std::string format_absolute_time_iso8601(time_t time);
 std::string SystemTimePointToString(SystemTimePoint tp);
 std::string SystemTimePointToMysqlString(SystemTimePoint tp);

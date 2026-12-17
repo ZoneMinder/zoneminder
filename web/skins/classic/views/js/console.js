@@ -78,26 +78,36 @@ function updateFooter(footer) {
   }
 }
 
-// Called by bootstrap-table to retrieve monitor data
-// Fill the status line above the buttons: a count per status, with its share of
-// the monitors the filters select. Redrawn only when it changes.
+// The dot colour per status, as the monitor rows use them: capturing, a daemon
+// without frames, no daemon. Deleted (only with that filter) and unknown are grey.
+const statusDotClass = {
+  Connected: 'infoText',
+  Running: 'warnText',
+  NotRunning: 'errorText',
+};
+
+// Fill the status breakdown in the button row: a dot and a count per status over
+// the monitors the filters select, with the label and share in its title.
+// Redrawn only when it changes.
 function updateStatusBreakdown(statusCounts) {
   const line = $j('.statusBreakdown');
   if (!line.length || !Array.isArray(statusCounts)) return;
   const total = statusCounts.reduce(function(sum, s) {
     return sum + s.count;
   }, 0);
-  const spans = statusCounts.map(function(s) {
+  const entries = statusCounts.map(function(s) {
     const pct = total ? Math.round(1000 * s.count / total) / 10 : 0;
-    return $j('<span class="status"></span>').attr('data-status', s.status).append(
-        $j('<label></label>').text(s.label),
-        $j('<span class="count"></span>').text(s.count),
-        $j('<span class="percent text-muted"></span>').text(' (' + pct + '%)'));
+    const tip = s.label + ': ' + s.count + ' (' + pct + '%)';
+    return $j('<span class="status"></span>').attr({'data-status': s.status, 'title': tip}).append(
+        $j('<i class="material-icons" aria-hidden="true">lens</i>').addClass(statusDotClass[s.status] || 'text-muted'),
+        $j('<span class="sr-only"></span>').text(s.label + ' '),
+        $j('<span class="count"></span>').text(s.count));
   });
-  const html = $j('<div></div>').append(spans).html();
+  const html = $j('<div></div>').append(entries).html();
   if (line.html() != html) line.html(html);
 }
 
+// Called by bootstrap-table to retrieve monitor data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
   if (ajax) ajax.abort();

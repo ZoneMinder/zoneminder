@@ -143,11 +143,11 @@ echo $navbar ?>
     </div>
 
     <div id="monitorsContainer">
-      <!-- Filled by console.js from each table refresh, so it follows the monitors' state. -->
-      <div class="statusBreakdown container-fluid pt-2"></div>
       <form name="monitorForm" id="monitorForm" method="post" action="?view=<?php echo $view; ?>">
         <input type="hidden" name="action" value=""/>
         <div id="toolbar" class="container-fluid pt-2 pb-2">
+          <!-- Filled by console.js from each table refresh, so it follows the monitors' state. -->
+          <div class="statusBreakdown"></div>
       <div class="middleButtons">
 <?php
   if ($canEditMonitors and (ZM_PATH_ARP or ZM_PATH_ARP_SCAN)) {

@@ -67,6 +67,26 @@ TEST_CASE("JWT validation") {
     REQUIRE(result.second == 0);
   }
 
+  // The key is HS256's; a token signed with it under another algorithm, or not signed
+  // at all, must not pass. libjwt 1.x took the algorithm from the token's header.
+  SECTION("Token signed with the key but as HS512") {
+    std::string token =
+        "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiYWNjZXNzIiwiaWF0IjoxMjM0fQ.dQKimCUwMDSSXlq7pLsG0y2A_6ryqSPNRPwxlzTO6HGgXBG3KtFdKOTqGYASeh4_LOTSAf8czLbKsxuDN6VjpA";
+    std::pair<std::string, unsigned int> result = verifyToken(token, key);
+
+    REQUIRE(result.first == "");
+    REQUIRE(result.second == 0);
+  }
+
+  SECTION("Unsigned token (alg none)") {
+    std::string token =
+        "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiYWNjZXNzIiwiaWF0IjoxMjM0fQ.";
+    std::pair<std::string, unsigned int> result = verifyToken(token, key);
+
+    REQUIRE(result.first == "");
+    REQUIRE(result.second == 0);
+  }
+
   SECTION("Missing iat claim") {
     std::string token =
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoid3JvbmcifQ.8iUFOUKJAK5vU8JWKm8D0EOEhm1rJoIulCO11O_Tsp0";

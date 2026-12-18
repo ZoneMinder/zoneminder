@@ -76,19 +76,19 @@ xhtmlHeaders(__FILE__, translate('Export'));
         <input type="hidden" name="connkey" value="<?php echo $connkey; ?>"/>
 <?php
 
-$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId) WHERE';
+// The monitors the user may view go in the join condition, not the WHERE: the
+// request filter's SQL goes in the WHERE, and its own terms (an "or", a closing
+// bracket) could step around a restriction placed there.
+$monJoinSql = '';
+if ( $user['MonitorIds'] ) {
+  $monJoinSql = ' AND M.Id IN ('.$user['MonitorIds'].')';
+}
+$eventsSql = 'SELECT E.*,M.Name AS MonitorName FROM Monitors AS M INNER JOIN Events AS E on (M.Id = E.MonitorId'.$monJoinSql.') WHERE 1';
 $eventsValues = array();
 $filterQuery = '';
 $sortColumn = '';
 $sortOrder = '';
 $limitQuery = '';
-
-if ( $user['MonitorIds'] ) {
-  $user_monitor_ids = ' M.Id in ('.$user['MonitorIds'].')';
-  $eventsSql .= $user_monitor_ids;
-} else if ( !isset($_REQUEST['filter']) ) {
-  $eventsSql .= ' 1';
-}
 
 if ( isset($_REQUEST['eid']) and $_REQUEST['eid'] ) {
   $eventsSql .= ' AND E.Id=?';
@@ -102,7 +102,7 @@ if ( isset($_REQUEST['eid']) and $_REQUEST['eid'] ) {
   $filterQuery = $filter->querystring();
 
   if ( $filter->sql() ) {
-    $eventsSql .= $filter->sql();
+    $eventsSql .= ' AND ('.$filter->sql().')';
   }
   $eventsSql .= " ORDER BY $sortColumn $sortOrder";
   if ( isset($_REQUEST['filter']['Query']['limit']) and validInt($_REQUEST['filter']['Query']['limit']))

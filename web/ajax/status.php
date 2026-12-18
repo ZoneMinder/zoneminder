@@ -451,7 +451,7 @@ function getNearEvents() {
   $filter = ZM\Filter::parse($_REQUEST['filter']);
   parseSort();
   if ( $user['MonitorIds'] ) {
-    $filter = $filter->addTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user['MonitorIds']));
+    $filter = $filter->addRequiredTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user['MonitorIds']));
   }
 
   # When listing, it may make sense to list them in descending order.

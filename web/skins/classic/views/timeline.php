@@ -129,19 +129,19 @@ $chart = array(
 
 $monitors = array();
 
-# The as E, and joining with Monitors is required for the filterSQL filters.
-$rangeSql = 'SELECT min(E.StartDateTime) AS MinTime, max(E.EndDateTime) AS MaxTime FROM Events AS E INNER JOIN Monitors AS M ON (E.MonitorId = M.Id) WHERE NOT isnull(E.StartDateTime) AND NOT isnull(E.EndDateTime)';
-$eventsSql = 'SELECT E.* FROM Events AS E INNER JOIN Monitors AS M ON (E.MonitorId = M.Id) WHERE NOT isnull(StartDateTime)';
-$eventIdsSql = 'SELECT E.Id FROM Events AS E INNER JOIN Monitors AS M ON (E.MonitorId = M.Id) WHERE NOT isnull(StartDateTime)';
-$eventsValues = array();
-
+// The monitors the user may view go in the join condition, not the WHERE: the
+// request filter's SQL is appended to the WHERE, and its own terms (an "or",
+// a closing bracket) could step around a restriction placed there.
+$monJoinSql = '';
 if ( !empty($user['MonitorIds']) ) {
-  $monFilterSql = ' AND MonitorId IN ('.$user['MonitorIds'].')';
-
-  $rangeSql .= $monFilterSql;
-  $eventsSql .= $monFilterSql;
-  $eventIdsSql .= $monFilterSql;
+  $monJoinSql = ' AND M.Id IN ('.$user['MonitorIds'].')';
 }
+
+# The as E, and joining with Monitors is required for the filterSQL filters.
+$rangeSql = 'SELECT min(E.StartDateTime) AS MinTime, max(E.EndDateTime) AS MaxTime FROM Events AS E INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.') WHERE NOT isnull(E.StartDateTime) AND NOT isnull(E.EndDateTime)';
+$eventsSql = 'SELECT E.* FROM Events AS E INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.') WHERE NOT isnull(StartDateTime)';
+$eventIdsSql = 'SELECT E.Id FROM Events AS E INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.') WHERE NOT isnull(StartDateTime)';
+$eventsValues = array();
 
 $tree = false;
 if ( isset($_REQUEST['filter']) ) {

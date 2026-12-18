@@ -129,12 +129,22 @@ $chart = array(
 
 $monitors = array();
 
+// The monitors the user may view go in the join condition, not the WHERE: the
+// request filter's SQL is appended to the WHERE, and its own terms (an "or",
+// a closing bracket) could step around a restriction placed there.
+$monJoinSql = '';
+if ( count($user->unviewableMonitorIds()) ) {
+  // IN () is a syntax error, so a user who can view no monitor matches nothing
+  $viewableMonitorIds = $user->viewableMonitorIds();
+  $monJoinSql = ' AND M.Id IN (' . (count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0') . ')';
+}
+
 # The as E, and joining with Monitors is required for the filterSQL filters.
 $rangeSql = 'SELECT
   min(E.StartDateTime) AS MinTime,
   max(E.EndDateTime) AS MaxTime
 FROM Events AS E
-INNER JOIN Monitors AS M ON (E.MonitorId = M.Id)
+INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.')
 LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
 LEFT JOIN Tags AS T ON T.Id = ET.TagId
 WHERE NOT isnull(E.StartDateTime) AND NOT isnull(E.EndDateTime)';
@@ -142,25 +152,18 @@ WHERE NOT isnull(E.StartDateTime) AND NOT isnull(E.EndDateTime)';
 $eventsSql = 'SELECT
   E.*, GROUP_CONCAT(T.Name SEPARATOR ", ") AS Tags
 FROM Events AS E
-INNER JOIN Monitors AS M ON (E.MonitorId = M.Id)
+INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.')
 LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
 LEFT JOIN Tags AS T ON T.Id = ET.TagId
 WHERE NOT isnull(StartDateTime)';
 
 $eventIdsSql = 'SELECT E.Id FROM Events AS E
-INNER JOIN Monitors AS M ON (E.MonitorId = M.Id)
+INNER JOIN Monitors AS M ON (E.MonitorId = M.Id'.$monJoinSql.')
 LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
 LEFT JOIN Tags AS T ON T.Id = ET.TagId
 WHERE NOT isnull(StartDateTime)';
 
 $eventsValues = array();
-
-if ( count($user->unviewableMonitorIds()) ) {
-  $monFilterSql = ' AND E.MonitorId IN (' . implode(',', $user->viewableMonitorIds()) . ')';
-  $rangeSql .= $monFilterSql;
-  $eventsSql .= $monFilterSql;
-  $eventIdsSql .= $monFilterSql;
-}
 
 if ( isset($_REQUEST['range']) ) $range = validHtmlStr($_REQUEST['range']);
 if ( isset($_REQUEST['minTime']) ) $minTime = validHtmlStr($_REQUEST['minTime']);

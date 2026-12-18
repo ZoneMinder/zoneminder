@@ -3179,18 +3179,24 @@ function resetSelectElement(el) {
 }
 
 function getMonitorStream(mid) { // RENAME to getStream(), but it is already in montage.js, so merge!!!
-  let monitorStream_ = null;
+  let liveStreamObj = null;
   if (typeof monitors !== 'undefined' && Array.isArray(monitors)) {
     // Multi-stream and zone setup pages using a `monitors` array (e.g., montage, zones, zone)
-    monitorStream_ = monitors.find((o) => parseInt(o['id'], 10) === parseInt(mid, 10)) || null;
+    liveStreamObj = monitors.find((o) => parseInt(o['id'], 10) === parseInt(mid, 10)) || null;
   } else if (typeof monitorStream !== 'undefined' && monitorStream) {
     // Single-stream live view pages using a single `monitorStream` instance (e.g., watch)
-    monitorStream_ = monitorStream;
-  } else {
-    // Recorded event playback pages using a DOM player container instead of MonitorStream (e.g., event)
-    monitorStream_ = document.querySelector('[id ^= "videoFeedStream"]');
+    liveStreamObj = monitorStream;
   }
-  return monitorStream_;
+
+  // Recorded event playback container for this monitor (supports both single-event and multi-stream pages)
+  const recordedStreamEl = (mid !== undefined && mid !== null && mid !== '')
+    ? (document.getElementById('videoFeedStream' + mid) || document.querySelector('[id ^= "videoFeedStream"]'))
+    : document.querySelector('[id ^= "videoFeedStream"]');
+
+  if (recordedStreamEl && (!liveStreamObj || (!liveStreamObj.started && !liveStreamObj.starting && recordedStreamEl.querySelector('video, img')))) {
+    return recordedStreamEl;
+  }
+  return liveStreamObj || recordedStreamEl;
 }
 
 function initPageGeneral() {
@@ -4018,7 +4024,9 @@ const setVolumeControlsEnabled = function(mid, enabled) {
 const updateMontageGlobalVolumeControls = function() {
   if (typeof monitors === 'undefined') return;
   const hasAudio = monitors.some(function(monitor) {
-    return monitor && monitor.audioPossible;
+    if (!monitor) return false;
+    const activeStream = (typeof getMonitorStream === 'function') ? getMonitorStream(monitor.id) : monitor;
+    return !!(activeStream && activeStream.audioPossible);
   });
   const volumeControls = getVolumeControls();
   if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {

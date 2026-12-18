@@ -18,7 +18,7 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
-define("AUDIO_MOTION_ENABLED", file_exists("skins/$skin/assets/audioMotion-analyzer/src/audioMotion-analyzer.js"));
+define("AUDIO_MOTION_ENABLED", getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js') !== false);
 
 function xhtmlHeaders($file, $title) {
   xhtmlHeadersStart($file, $title);
@@ -130,6 +130,8 @@ echo output_cache_busted_stylesheet_links(array(
     echo output_link_if_exists(array('/css/base/views/control.css'));
     if ( $css != 'base' )
       echo output_link_if_exists(array('/css/'.$css.'/views/control.css'));
+  } else if ( $basename == 'event' ) {
+    echo output_link_if_exists(array('/assets/glightbox/dist/css/glightbox.min.css'));
   }
 ?>
   <style>
@@ -191,6 +193,10 @@ function getBodyTopHTML() {
   if ( $error_message ) {
    echo '<div id="error">'.$error_message.'</div>';
   }
+  global $info_message;
+  if ( $info_message ) {
+   echo '<div id="info" class="infoText">'.$info_message.'</div>';
+  }
   global $navbar_type;
   if ($navbar_type == 'left') {
     getSidebarTopHTML();
@@ -237,7 +243,15 @@ function getMenuKeyHrefMap() {
 // MenuKeys use their built-in href, custom keys become ?view=<MenuKey>.
 function menuItemEffectiveLink($item) {
   $link = $item->Link();
-  if ($link !== null && $link !== '') return $link;
+  if ($link !== null && $link !== '') {
+    // Browsers ignore whitespace and control characters inside a scheme, so
+    // look at the link without them. Only http(s) may carry a scheme, as a
+    // javascript: or data: link would run script in the session of whoever
+    // clicks it.
+    $bare = preg_replace('/[\x00-\x20]+/', '', $link);
+    if (!preg_match('/^[a-z][a-z0-9+.\-]*:/i', $bare) or preg_match('/^https?:/i', $bare)) return $link;
+    $link = null;
+  }
   $map = getMenuKeyHrefMap();
   $key = $item->MenuKey();
   return isset($map[$key]) ? $map[$key] : '?view='.$key;
@@ -273,12 +287,35 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
     $iconType = $menuIconOverride['iconType'];
   }
 
-   /* Highlighting the active menu section */
-  if ($viewItemName == 'watch') {
-    $activeClass = ($view == $viewItemName && (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == "true")) ? ' active' : '';
-  } else {
-    $activeClass = $view == $viewItemName ? ' active' : '';
+  /* Highlighting the active menu section */
+  $isActive = ($view == $viewItemName);
+  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
+    $isLinkActive = function($url) use ($view) {
+      $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+      if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
+      if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
+      parse_str($parts['query'], $params);
+      if (!isset($params['view']) || $params['view'] !== $view) return false;
+      unset($params['view']);
+      foreach ($params as $key => $val) {
+        if (!isset($_REQUEST[$key]) || $_REQUEST[$key] !== $val) return false;
+      }
+      return true;
+    };
+    if (strpos($viewItemName, 'customMenu-') === 0) {
+      $isActive = $isLinkActive($href);
+    } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
+      $funcMap = getMenuItemFunctions();
+      foreach (getMenuItems() as $menuItem) {
+        if ($menuItem->Enabled() && !isset($funcMap[$menuItem->MenuKey()]) && $isLinkActive(menuItemEffectiveLink($menuItem))) {
+          $isActive = false;
+          break;
+        }
+      }
+    }
   }
+  $activeClass = $isActive ? ' active' : '';
+
   if (!$skipTranslate) $itemName = translate($itemName);
   // Escape the attribute values here rather than trust every caller to. An
   // entity a caller already wrote (&amp;) is kept as it is, so a pre-escaped
@@ -504,7 +541,9 @@ function getSidebarTopHTML() {
       <!-- Start of scrolling menu -->
       <div class="sidebar-content">
 ' . buildSidebarMenu() . '
-      </div>
+      </div>';
+  if (!defined('ZM_OPT_USE_AUTH') || !ZM_OPT_USE_AUTH || !empty($user)) {
+    $block .= '
       <div class="sidebar-footer hidden-for-collapsed">
         <div class="footer-box">
           <div>
@@ -523,7 +562,9 @@ function getSidebarTopHTML() {
             </ul>
           </div>
         </div>
-      </div>
+      </div>';
+  }
+  $block .= '
     </div>
   </aside>
   <div id="overlay" class="overlay"></div>
@@ -605,31 +646,21 @@ function output_link_if_exists($files, $cache_bust=true, $param=false) {
 }
 
 function output_script($files, $cache_bust=true, $must_exist=true) {
-  global $skin;
   $html = array();
   if (!is_array($files)) $files = [$files];
   foreach ( $files as $file ) {
-    $found = false;
-    if ( file_exists('skins/'.$skin.'/'.$file) ) {
-      $found = true;
-      if ( $cache_bust ) {
-        $html[] = '<script src="'.cache_bust('skins/'.$skin.'/'.$file).'"></script>';
-      } else {
-        $html[] = '<script src="skins/'.$skin.'/'.$file.'"></script>';
+    $found = getSkinFile($file);
+    if (!$found && file_exists($file)) {
+      $found = $file;
       }
-    } else if ( file_exists($file) ) {
-      $found = true;
-      if ( $cache_bust ) {
-        $html[] = '<script src="'.cache_bust($file).'"></script>';
-      } else {
-        $html[] = '<script src="'.$file.'"></script>';
-      }
-    }
-    if (!$found and $must_exist) {
+    if ($found) {
+      $src = $cache_bust ? cache_bust($found) : $found;
+      $html[] = '<script src="' . $src . '"></script>';
+    } else if ($must_exist) {
       ZM\Error("Script $file not found");
     }
   }
-  $html[] = ''; // So we ge a trailing \n
+  $html[] = ''; // So we get a trailing \n
   return implode(PHP_EOL, $html);
 }
 
@@ -911,7 +942,8 @@ function getStorageHTML() {
     }
     $title = human_filesize($S->disk_used_space()) . ' of ' . human_filesize($S->disk_total_space()). 
       ( ( $S->disk_used_space() != $S->event_disk_space() ) ? ' ' .human_filesize($S->event_disk_space()) . ' used by events' : '' );
-    return '<a class="'.$class.'" title="'.$title.'" href="?view=options&amp;tab=storage">'.validHtmlStr($S->Name()) . ': ' . $S->disk_usage_percent().'%' . '</a>';
+    $free = $S->disk_total_space() ? ' (' . human_filesize(max(0, $S->disk_total_space() - $S->disk_used_space())) . ' free)' : '';
+    return '<a class="'.$class.'" title="'.$title.'" href="?view=options&amp;tab=storage">'.validHtmlStr($S->Name()) . ': ' . $S->disk_usage_percent().'%' . $free . '</a>';
   };
 
   $storage_areas = ZM\Storage::find(array('Enabled'=>true));
@@ -1187,6 +1219,9 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
     'menu'
   ]);
   $zmMenu::buildSubMenuOptions($categoryDisplayOrder);
+  if (!defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL) {
+    unset($zmMenu::$submenuOptionsItems['control']);
+  }
 
   // AI object-detection management tabs. These are not Config categories, so
   // register them explicitly with readable labels instead of the auto-generated
@@ -1463,7 +1498,7 @@ function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
-    if ( isset($_REQUEST['filter']['Query']['terms']['attr']) ) {
+    if ( isset($_REQUEST['filter']['Query']['terms']) and is_array($_REQUEST['filter']['Query']['terms']) ) {
       $terms = $_REQUEST['filter']['Query']['terms'];
       $count = 0;
       foreach ($terms as $term) {
@@ -1743,7 +1778,7 @@ function runtimeStatus($running=null) {
       $state = '';
   }
 
-  return $running ? ($state ? $state : translate('Running')) : translate('Stopped');
+  return $running ? ($state ? htmlspecialchars($state) : translate('Running')) : translate('Stopped');
 }
 
 function getStatsTableHTML($eid, $fid, $row='') {
@@ -1864,6 +1899,9 @@ function xhtmlFooter() {
     echo output_script_if_exists(array('assets/mb.extruder/inc/mbExtruder.js'));
     echo output_script_if_exists(array('assets/swiped-events/dist/swiped-events.min.js'));
   }
+  if ( $basename == 'event' ) {
+    echo output_script_if_exists(array('assets/glightbox/dist/js/glightbox.min.js'));
+  }
   if ( $basename == 'montage' ) {
   } else if ( $basename == 'watch' || $basename == 'event') {
     echo output_script_if_exists(array('assets/jquery.panzoom/dist/jquery.panzoom.js'));
@@ -1889,7 +1927,6 @@ function xhtmlFooter() {
   'js/Server.js',
 ), true );
 ?>
-  <script src="skins/<?php echo $skin ?>/js/moment.min.js"></script>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php
 ?>
@@ -1922,8 +1959,8 @@ function xhtmlFooter() {
   $skinJsFile = getSkinFile('js/skin.js');
 ?>
   <script nonce="<?php echo $cspNonce; ?>" src="<?php echo cache_bust($skinJsFile) ?>"></script>
-<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) ) { ?>
-  <script nonce="<?php echo $cspNonce; ?>" type="module" src="skins/<?php echo $skin ?>/js/audioMotionAnalyzer.js"></script>
+<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) && ($audioMotionJsFile = getSkinFile('js/audioMotionAnalyzer.js')) ) { ?>
+  <script nonce="<?php echo $cspNonce; ?>" type="module" src="<?php echo cache_bust($audioMotionJsFile) ?>"></script>
 <?php } ?>
   </body>
 </html>

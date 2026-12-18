@@ -106,6 +106,16 @@ class FakeCamera {
         "<tt:Data><tt:SimpleItem Name=\"State\" Value=\"" + state + "\"/></tt:Data>"
         "</tt:Message></wsnt:Message></wsnt:NotificationMessage></tev:PullMessagesResponse>")};
   }
+  // The motion topic ending with a Deleted message that has no tt:Data.
+  static Reply pull_motion_deleted_without_data() {
+    return {200, envelope(
+        "<tev:PullMessagesResponse><wsnt:NotificationMessage>"
+        "<wsnt:Topic Dialect=\"http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet\">"
+        "tns1:VideoSource/MotionAlarm</wsnt:Topic><wsnt:Message>"
+        "<tt:Message UtcTime=\"2026-11-16T10:00:05Z\" PropertyOperation=\"Deleted\">"
+        "<tt:Source><tt:SimpleItem Name=\"Source\" Value=\"VS\"/></tt:Source>"
+        "</tt:Message></wsnt:Message></wsnt:NotificationMessage></tev:PullMessagesResponse>")};
+  }
 
  private:
   void serve() {
@@ -244,6 +254,30 @@ TEST_CASE("ONVIF does not keep an alarm when the renewal fails", "[onvif]") {
   REQUIRE_FALSE(onvif.isAlarmed());
 }
 
+TEST_CASE("ONVIF ends an alarm on a Deleted message without data", "[onvif]") {
+  // A camera may end the property with PropertyOperation="Deleted" and no
+  // tt:Data. No value could be parsed from it, so the message was dropped before
+  // the Deleted handling and the alarm stayed up.
+  FakeCamera *cp = nullptr;
+  FakeCamera cam(camera_script(&cp, [](int n) -> FakeCamera::Reply {
+    if (n == 2) return FakeCamera::pull_motion("Changed", "true");
+    if (n == 3) return FakeCamera::pull_motion_deleted_without_data();
+    return FakeCamera::pull_empty();
+  }));
+  cp = &cam;
+  Monitor monitor;
+  TestONVIF onvif(&monitor, cam.port());
+
+  onvif.subscribe();
+  REQUIRE(onvif.isHealthy());
+  onvif.wait();
+  REQUIRE(onvif.isAlarmed());
+  onvif.wait();
+  REQUIRE(onvif.isHealthy());
+  onvif.observeAlarm();  // the analysis thread has seen the alarm
+  REQUIRE_FALSE(onvif.isAlarmed());
+}
+
 TEST_CASE("ONVIF uses the state in the first pull of a subscription", "[onvif]") {
   // A camera that is already in alarm when ZoneMinder (re)subscribes reports it
   // as Initialized in the first PullMessages. That pull used to be discarded, so
@@ -279,6 +313,25 @@ TEST_CASE("ONVIF backs off when the first pull of a subscription fails", "[onvif
   REQUIRE_FALSE(onvif.isHealthy());
   REQUIRE(onvif.retries() == 2);
   REQUIRE(onvif.retry_delay() == 4);
+}
+
+TEST_CASE("ONVIF backs off when the subscription response has no address", "[onvif]") {
+  // A CreatePullPointSubscription answer with an empty SubscriptionReference
+  // left the address null, and copying it into a std::string crashed zmc.
+  FakeCamera cam([](const std::string &kind, int) -> FakeCamera::Reply {
+    if (kind == "create") {
+      return {200, FakeCamera::envelope("<tev:CreatePullPointSubscriptionResponse>"
+                                        "<tev:SubscriptionReference/>"
+                                        "</tev:CreatePullPointSubscriptionResponse>")};
+    }
+    return FakeCamera::pull_empty();
+  });
+  Monitor monitor;
+  TestONVIF onvif(&monitor, cam.port());
+
+  onvif.subscribe();
+  REQUIRE_FALSE(onvif.isHealthy());
+  REQUIRE(onvif.retries() == 1);
 }
 
 TEST_CASE("ONVIF with max_retries 0 still makes the first attempt", "[onvif]") {

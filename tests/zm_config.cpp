@@ -19,6 +19,7 @@
 
 #include "zm_config.h"
 
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -320,6 +321,63 @@ TEST_CASE("ConfigItem: boolean conversions for word values and fallback") {
 TEST_CASE("StaticConfig: SERVER_ID is zero-initialized") {
   StaticConfig cfg;
   REQUIRE(cfg.SERVER_ID == 0);
+}
+
+// An integer option saved through the web Options page or the API is only
+// checked against /^-?\d+$/, so a value outside int range reached strtol and
+// was narrowed: 2147483648 became INT_MIN and 4294967297 became 1. The daemon
+// then ran with a number the operator never chose.
+TEST_CASE("ConfigItem: an integer outside int range is clamped, not wrapped") {
+  SECTION("positive overflow clamps to INT_MAX") {
+    REQUIRE(ConfigItem("ZM_TEST", "2147483648", "integer").IntegerValue() == INT_MAX);
+    REQUIRE(ConfigItem("ZM_TEST", "4294967297", "integer").IntegerValue() == INT_MAX);
+    REQUIRE(ConfigItem("ZM_TEST", "99999999999999999999", "integer").IntegerValue() == INT_MAX);
+  }
+  SECTION("negative overflow clamps to INT_MIN") {
+    REQUIRE(ConfigItem("ZM_TEST", "-2147483649", "integer").IntegerValue() == INT_MIN);
+    REQUIRE(ConfigItem("ZM_TEST", "-4294967297", "integer").IntegerValue() == INT_MIN);
+  }
+  SECTION("values in range are unchanged") {
+    REQUIRE(ConfigItem("ZM_TEST", "2147483647", "integer").IntegerValue() == INT_MAX);
+    REQUIRE(ConfigItem("ZM_TEST", "-2147483648", "integer").IntegerValue() == INT_MIN);
+    REQUIRE(ConfigItem("ZM_TEST", "42", "integer").IntegerValue() == 42);
+  }
+  SECTION("the mismatch fallback does not wrap either") {
+    REQUIRE(ConfigItem("ZM_TEST", "4294967297", "text").IntegerValue() == INT_MAX);
+    REQUIRE(ConfigItem("ZM_TEST", "-4294967297", "text").IntegerValue() == INT_MIN);
+  }
+}
+
+// ZM_SERVER_ID identifies this daemon in every "ServerId = %d" query. atoi()
+// turned 4294967297 into 1 and -1 into UINT_MAX, so a typo in zm.conf pointed
+// the daemon at another server. Keep the previous value instead.
+TEST_CASE("process_configfile: ZM_SERVER_ID outside unsigned int range is rejected") {
+  staticConfig.file_options.clear();
+  staticConfig.SERVER_ID = 0;
+
+  std::string out_of_range = WriteTempConf("ZM_SERVER_ID = 4294967297\n");
+  process_configfile(out_of_range.c_str());
+  unlink(out_of_range.c_str());
+  REQUIRE(staticConfig.SERVER_ID == 0);
+
+  std::string negative = WriteTempConf("ZM_SERVER_ID = -1\n");
+  process_configfile(negative.c_str());
+  unlink(negative.c_str());
+  REQUIRE(staticConfig.SERVER_ID == 0);
+
+  std::string valid = WriteTempConf("ZM_SERVER_ID = 3\n");
+  process_configfile(valid.c_str());
+  unlink(valid.c_str());
+  REQUIRE(staticConfig.SERVER_ID == 3);
+
+  // An invalid value in a later conf.d file must not discard the valid one.
+  std::string trailing_junk = WriteTempConf("ZM_SERVER_ID = 12x\n");
+  process_configfile(trailing_junk.c_str());
+  unlink(trailing_junk.c_str());
+  REQUIRE(staticConfig.SERVER_ID == 3);
+
+  staticConfig.file_options.clear();
+  staticConfig.SERVER_ID = 0;
 }
 
 // ZM_SHM_KEY is hexadecimal. The Config table value is parsed as hex, but a

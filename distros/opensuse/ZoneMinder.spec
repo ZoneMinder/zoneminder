@@ -149,8 +149,10 @@ Requires:       perl-Crypt-Eksblowfish
 Requires:       perl-Crypt-SSLeay
 Requires:       perl-DBD-mysql
 Requires:       perl-DBI
+Requires:       perl-Data-Dump
 Requires:       perl-Data-UUID
 Requires:       perl-Date-Manip
+Requires:       perl-DateTime
 Requires:       perl-IO-Socket-Multicast
 Requires:       perl-JSON-MaybeXS
 Requires:       perl-MIME-Lite
@@ -161,6 +163,8 @@ Requires:       perl-SOAP-WSDL
 Requires:       perl-Sys-CPU
 Requires:       perl-Sys-MemInfo
 Requires:       perl-Sys-Mmap
+Requires:       perl-URI-Encode
+Requires:       perl-XML-LibXML
 Requires:       perl-XML-Parser
 Requires:       perl-libwww-perl
 Requires:       php

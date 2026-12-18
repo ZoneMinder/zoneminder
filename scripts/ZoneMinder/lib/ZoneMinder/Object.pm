@@ -326,6 +326,16 @@ $log->debug("No serial") if $debug;
       my %identified_by = map { $_, $_ } @identified_by;
 
       @keys = map { $identified_by{$_} ? () : $$fields{$_} } @keys;
+      if ( $data and %$data ) {
+        # Given a hash of fields, write only those columns so changes made to
+        # the row since it was loaded are not overwritten.
+        my %wanted = map { ( $$fields{$_} => 1 ) } grep { defined $$fields{$_} } keys %$data;
+        if ( %wanted ) {
+          $wanted{$$fields{updated_on}} = 1 if exists $$fields{updated_on};
+          my @wanted_keys = grep { $wanted{$_} } @keys;
+          @keys = @wanted_keys if @wanted_keys;
+        } # end if
+      } # end if
       my $command = "UPDATE `$table` SET " . join(',', map { '`'.$_ . '` = ?' } @keys ) . ' WHERE ' . join(' AND ', map { '`'.$$fields{$_} .'`= ?' } @identified_by );
       if ( ! ( $_ = $local_dbh->prepare($command) and $_->execute( @sql{@keys}, @sql{@$fields{@identified_by}} ) ) ) {
         my $error = $local_dbh->errstr;

@@ -25,12 +25,16 @@
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h> /* Definition of AT_* constants */
 #include <unistd.h>
+#include <fstream>
+#include <mutex>
 #include <regex>
 #include <sstream>
 #include <sys/stat.h>
+#include <sched.h>
 
 #if defined(__arm__)
 #include <sys/auxv.h>
@@ -38,6 +42,210 @@
 
 unsigned int sse_version = 0;
 unsigned int neonversion = 0;
+int our_cpu = -1;
+
+// Parse a Linux cpu list such as "0-3,8,10-11" into CPU indices. Ill-formed
+// tokens are skipped rather than aborting the whole list. Kept free of any
+// platform API so it is unit testable everywhere.
+std::vector<int> parse_cpu_list(const std::string &list) {
+  std::vector<int> cpus;
+  std::stringstream ss(list);
+  std::string token;
+  while (std::getline(ss, token, ',')) {
+    const size_t begin = token.find_first_not_of(" \t\r\n");
+    if (begin == std::string::npos) continue;
+    const size_t end = token.find_last_not_of(" \t\r\n");
+    token = token.substr(begin, end - begin + 1);
+
+    const size_t dash = token.find('-');
+    try {
+      if (dash == std::string::npos) {
+        cpus.push_back(std::stoi(token));
+      } else {
+        const int lo = std::stoi(token.substr(0, dash));
+        const int hi = std::stoi(token.substr(dash + 1));
+        for (int c = lo; c <= hi; c++) cpus.push_back(c);
+      }
+    } catch (const std::exception &) {
+      // Skip a token that is not a number or range.
+    }
+  }
+  return cpus;
+}
+
+std::vector<int> cpu_set_for_pinning(const std::vector<int> &shared_set) {
+  if (shared_set.size() > 1) return shared_set;
+  return {};
+}
+
+std::vector<int> capture_pin_cpus(const std::vector<int> &cache_cpus,
+                                  const std::vector<int> &allowed_cpus) {
+  std::vector<int> result;
+  for (int c : cache_cpus) {
+    bool allowed = false;
+    for (int a : allowed_cpus) if (a == c) { allowed = true; break; }
+    if (allowed) result.push_back(c);
+  }
+  // Fewer than two usable CPUs leaves no shared set worth exploiting (and pinning
+  // to one core would only serialize the threads), so report a no-op.
+  if (result.size() < 2) return {};
+  return result;
+}
+
+// sched_getcpu, cpu_set_t and pthread_setaffinity_np are GNU extensions. On
+// other platforms the threads are simply left wherever the scheduler puts them.
+#if defined(__linux__)
+int RecordCaptureCpu() {
+  our_cpu = sched_getcpu();
+  if (our_cpu < 0) {
+    // sched_getcpu can fail (old kernels, restricted environments); leave CPU
+    // affinity disabled rather than pinning to a bogus CPU number.
+    Debug(1, "sched_getcpu failed; CPU affinity disabled");
+    our_cpu = -1;
+  } else {
+    Debug(1, "Our CPU is %d", our_cpu);
+  }
+  return our_cpu;
+}
+
+namespace {
+std::string read_first_line(const std::string &path) {
+  std::ifstream f(path);
+  std::string line;
+  if (f.is_open()) std::getline(f, line);
+  return line;
+}
+
+// The CPUs that share the capture CPU's last-level cache: pinning to this set
+// keeps a monitor's threads cache-local without capping them on one core. The
+// highest cache index for a CPU is its last level (usually L3, which on current
+// CPUs is shared within a CCX / NUMA node). Returns empty (do not pin) when
+// that cache is private to a single core, since there is no shared cache to
+// exploit and pinning would only serialize the threads onto one core.
+std::vector<int> capture_cpu_set_list() {
+  if (our_cpu < 0) return {};
+  // our_cpu is set once at startup and never changes afterwards, but this runs
+  // on hot paths (the Event constructor pins the event thread), so compute the
+  // cache-set CPU list once per capture CPU and reuse it instead of re-reading
+  // the sysfs cache files on every call.
+  static std::mutex cache_mutex;
+  static int cached_cpu = -1;
+  static std::vector<int> cached_set;
+  std::lock_guard<std::mutex> lock(cache_mutex);
+  if (cached_cpu == our_cpu) return cached_set;
+
+  std::string shared;
+  for (int index = 0; index < 16; index++) {
+    const std::string v = read_first_line(stringtf(
+        "/sys/devices/system/cpu/cpu%d/cache/index%d/shared_cpu_list", our_cpu, index));
+    // Keep the highest readable level (usually L3). Don't stop at the first
+    // unreadable index: a transiently missing intermediate entry would otherwise
+    // cut the scan short and pin to a narrower set than the real last-level cache.
+    if (!v.empty()) shared = v;
+  }
+  cached_set = cpu_set_for_pinning(parse_cpu_list(shared));
+  cached_cpu = our_cpu;
+  return cached_set;
+}
+
+bool pin_to_capture_cpu_set(pthread_t handle) {
+  if (our_cpu < 0) return false;  // unknown capture CPU: do nothing, quietly
+
+  // The thread's current affinity bounds where we may pin it, so pinning never
+  // widens an administrator's restriction (taskset, systemd CPUAffinity=) onto
+  // CPUs reserved for other workloads. If the query fails -- a fixed-size
+  // cpu_set_t can return EINVAL on systems with more than CPU_SETSIZE CPUs -- we
+  // cannot know the current mask, so leave the thread where it is rather than
+  // risk widening it.
+  cpu_set_t current;
+  CPU_ZERO(&current);
+  if (pthread_getaffinity_np(handle, sizeof(current), &current) != 0) {
+    Debug(1, "pthread_getaffinity_np failed; leaving thread affinity unchanged");
+    return false;
+  }
+  std::vector<int> allowed;
+  for (int c = 0; c < CPU_SETSIZE; c++) if (CPU_ISSET(c, &current)) allowed.push_back(c);
+
+  const std::vector<int> cpus = capture_pin_cpus(capture_cpu_set_list(), allowed);
+  if (cpus.size() < 2) return false;  // nothing shared left worth pinning to
+
+  cpu_set_t cpuset;
+  CPU_ZERO(&cpuset);
+  for (int c : cpus) if (c >= 0 && c < CPU_SETSIZE) CPU_SET(c, &cpuset);
+
+  const int rc = pthread_setaffinity_np(handle, sizeof(cpu_set_t), &cpuset);
+  if (rc != 0) {
+    Error("Error calling pthread_setaffinity_np: %d", rc);
+    return false;
+  }
+  Debug(1, "Pinned thread to %zu CPUs sharing CPU %d's last-level cache",
+        cpus.size(), our_cpu);
+  return true;
+}
+}  // namespace
+
+bool PinToCaptureCpuSet(std::thread &thread) {
+  return pin_to_capture_cpu_set(thread.native_handle());
+}
+
+bool PinSelfToCaptureCpuSet() {
+  return pin_to_capture_cpu_set(pthread_self());
+}
+#else
+int RecordCaptureCpu() {
+  return our_cpu;
+}
+
+bool PinToCaptureCpuSet(std::thread &) {
+  Debug(1, "Thread cpu affinity is not supported on this platform");
+  return false;
+}
+
+bool PinSelfToCaptureCpuSet() {
+  return false;
+}
+#endif
+
+std::string Utf8Sanitize(const std::string &str) {
+  std::string out;
+  out.reserve(str.size());
+  size_t i = 0;
+  while (i < str.size()) {
+    unsigned char c = static_cast<unsigned char>(str[i]);
+    size_t len = 0;
+    unsigned int min_cp = 0;
+    unsigned int cp = 0;
+    if (c < 0x80) {
+      out += static_cast<char>(c);
+      i++;
+      continue;
+    } else if (c >= 0xC2 && c <= 0xDF) {
+      len = 2; cp = c & 0x1F; min_cp = 0x80;
+    } else if (c >= 0xE0 && c <= 0xEF) {
+      len = 3; cp = c & 0x0F; min_cp = 0x800;
+    } else if (c >= 0xF0 && c <= 0xF4) {
+      len = 4; cp = c & 0x07; min_cp = 0x10000;
+    }
+    bool ok = len != 0 && i + len <= str.size();
+    for (size_t j = 1; ok && j < len; j++) {
+      unsigned char cc = static_cast<unsigned char>(str[i + j]);
+      if ((cc & 0xC0) != 0x80) {
+        ok = false;
+      } else {
+        cp = (cp << 6) | (cc & 0x3F);
+      }
+    }
+    if (ok && (cp < min_cp || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))) ok = false;
+    if (ok) {
+      out.append(str, i, len);
+      i += len;
+    } else {
+      out += '?';
+      i++;
+    }
+  }
+  return out;
+}
 
 // Trim Both leading and trailing sets
 std::string Trim(const std::string &str, const std::string &char_set) {
@@ -48,6 +256,16 @@ std::string Trim(const std::string &str, const std::string &char_set) {
   if ((start_pos == std::string::npos) || (end_pos == std::string::npos))
     return "";
   return str.substr(start_pos, end_pos - start_pos + 1);
+}
+
+std::string Utf8Truncate(const std::string &str, size_t max_chars) {
+  size_t chars = 0;
+  for (size_t i = 0; i < str.size(); i++) {
+    // Count lead bytes; continuation bytes are 10xxxxxx
+    if ((static_cast<unsigned char>(str[i]) & 0xC0) != 0x80 && ++chars > max_chars)
+      return str.substr(0, i);
+  }
+  return str;
 }
 
 std::string ReplaceAll(std::string str, const std::string &old_value, const std::string &new_value) {
@@ -470,6 +688,9 @@ std::string UriEncode(const std::string &value) {
 // at its last '@', so a password with a raw '@' in it works; ending at the
 // first one would leave the rest of that password in the masked url. An '@'
 // in the path or query is not userinfo.
+// A password can also hold a raw '/', '?' or '#'. That is assumed when there is
+// no '@' before the first of them and user:... is not host:port, and the
+// userinfo then runs to the following '@'.
 static std::size_t userinfo_end(const std::string &url) {
   std::size_t scheme_at = url.find("://");
   std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
@@ -477,8 +698,23 @@ static std::size_t userinfo_end(const std::string &url) {
   if (end == std::string::npos) end = url.size();
   if (end == start) return std::string::npos;
   std::size_t at_at = url.rfind('@', end - 1);
-  if (at_at == std::string::npos or at_at < start) return std::string::npos;
-  return at_at;
+  if (at_at != std::string::npos and at_at >= start) return at_at;
+
+  if (end == url.size() or url[start] == '[') return std::string::npos;
+  std::size_t colon_at = url.find(':', start);
+  if (colon_at >= end) return std::string::npos;
+  const std::size_t port_length = end - colon_at - 1;
+  if (scheme_at == std::string::npos and port_length == 0) return std::string::npos;
+  if (port_length >= 1 and port_length <= 5 and url.find_first_not_of("0123456789", colon_at + 1) >= end)
+    return std::string::npos;
+  at_at = url.find('@', end);
+  if (at_at == std::string::npos or url.find_first_of(" \t\r\n", start) < at_at) return std::string::npos;
+  // Further raw '@'s of the same password
+  std::size_t authority_end = url.find_first_of("/?# \t\r\n", at_at + 1);
+  if (authority_end == std::string::npos) authority_end = url.size();
+  at_at = url.rfind('@', authority_end - 1);
+  const unsigned char host = at_at + 1 < url.size() ? url[at_at + 1] : 0;
+  return (std::isalnum(host) or host == '[') ? at_at : std::string::npos;
 }
 
 std::string UrlWithCredentials(const std::string &url, const std::string &user, const std::string &pass) {
@@ -492,6 +728,119 @@ std::string UrlWithCredentials(const std::string &url, const std::string &user, 
   if (userinfo_end(url) != std::string::npos) return url;
   scheme_end += 3;
   return url.substr(0, scheme_end) + credentials + url.substr(scheme_end);
+}
+
+namespace {
+const char kNeolinkScheme[] = "neolink://";
+const std::size_t kNeolinkSchemeLength = sizeof(kNeolinkScheme) - 1;
+
+// Digits only, no sign or space, at most max. -1 otherwise.
+long NeolinkNumber(const std::string &text, long max) {
+  if (text.empty() or text.size() > 5 or text.find_first_not_of("0123456789") != std::string::npos)
+    return -1;
+  const long value = std::stol(text);
+  return value <= max ? value : -1;
+}
+}  // namespace
+
+bool IsNeolinkUrl(const std::string &url) {
+  if (url.size() < kNeolinkSchemeLength) return false;
+  for (std::size_t i = 0; i < kNeolinkSchemeLength; i++) {
+    if (std::tolower(static_cast<unsigned char>(url[i])) != kNeolinkScheme[i]) return false;
+  }
+  return true;
+}
+
+bool IsExecutableFile(const std::string &path) {
+  struct stat st;
+  if (path.empty() or stat(path.c_str(), &st) != 0 or !S_ISREG(st.st_mode)) return false;
+  return access(path.c_str(), X_OK) == 0;
+}
+
+std::string NeolinkHelperUrl(const std::string &url, int helper_port) {
+  if (!IsNeolinkUrl(url) or helper_port < 1 or helper_port > 65535) return "";
+
+  // The authority ends at the first '/', '?' or '#', as in zmneolink.pl
+  // (ZoneMinder::Neolink::parse_neolink_url): a password holding one of them
+  // must be percent-encoded. userinfo_end() would guess past it, and zmc would
+  // then read a port that zmneolink.pl, refusing the path, never serves.
+  std::size_t start = kNeolinkSchemeLength;
+  std::size_t authority_end = url.find_first_of("/?#", start);
+  if (authority_end == std::string::npos) authority_end = url.size();
+  const std::size_t at_at = url.rfind('@', authority_end - 1);
+  if (at_at != std::string::npos and at_at >= start) start = at_at + 1;
+  const std::string authority = url.substr(start, authority_end - start);
+
+  std::string host;
+  std::string port_text;
+  if (!authority.empty() and authority[0] == '[') {
+    const std::size_t close = authority.find(']');
+    if (close == std::string::npos) return "";
+    host = authority.substr(1, close - 1);
+    if (close + 1 < authority.size()) {
+      if (authority[close + 1] != ':') return "";
+      port_text = authority.substr(close + 2);
+      if (port_text.empty()) return "";
+    }
+  } else {
+    const std::size_t colon = authority.find(':');
+    host = authority.substr(0, colon);
+    if (colon != std::string::npos) {
+      port_text = authority.substr(colon + 1);
+      if (port_text.empty()) return "";
+    }
+  }
+  if (host.empty()) return "";
+  long port = 9000;
+  if (!port_text.empty()) {
+    port = NeolinkNumber(port_text, 65535);
+    if (port < 1) return "";
+  }
+
+  // The host becomes part of the camera's name in neolink's config and of the
+  // RTSP path: letters, digits, '.' and '-' as they are, ':' (IPv6) as '_',
+  // anything else is refused.
+  std::string name;
+  for (const char c : host) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (std::isalnum(u) or c == '.' or c == '-') {
+      name += static_cast<char>(std::tolower(u));
+    } else if (c == ':') {
+      name += '_';
+    } else {
+      return "";
+    }
+  }
+
+  std::size_t path_end = url.find_first_of("?#", authority_end);
+  if (path_end == std::string::npos) path_end = url.size();
+  const std::string path = url.substr(authority_end, path_end - authority_end);
+  std::string stream;
+  if (path.empty() or path == "/" or path == "/main") {
+    stream = "main";
+  } else if (path == "/sub") {
+    stream = "sub";
+  } else if (path == "/extern") {
+    stream = "extern";
+  } else {
+    return "";
+  }
+
+  long channel = 0;
+  if (path_end < url.size() and url[path_end] == '?') {
+    std::size_t query_end = url.find('#', path_end);
+    if (query_end == std::string::npos) query_end = url.size();
+    const std::string query = url.substr(path_end + 1, query_end - path_end - 1);
+    const std::string key = "channel=";
+    if (!query.empty()) {
+      if (query.compare(0, key.size(), key) != 0) return "";
+      channel = NeolinkNumber(query.substr(key.size()), 255);
+      if (channel < 0) return "";
+    }
+  }
+
+  return "rtsp://127.0.0.1:" + std::to_string(helper_port) + "/" + name + "_" + std::to_string(port)
+         + "_" + std::to_string(channel) + "/" + stream + "Stream";
 }
 
 QueryString::QueryString(std::istream &input) {
@@ -593,32 +942,18 @@ std::string remove_authentication(const std::string &url) {
   if (at_at == std::string::npos) {
     return url;
   }
-  std::string result;
-  std::size_t password_at = url.rfind(":", at_at);
-
-  if (password_at == std::string::npos) {
-    // no : means no http:// either so something like username@192.168.1.1
-    result = url.substr(at_at+1);
-  } else if (url[password_at+1] == '/') {
-    // no password, something like http://username@192.168.1.1
-    result = url.substr(0, password_at+3) + url.substr(at_at+1);
-  } else {
-    std::size_t username_at = url.rfind("/", password_at);
-    if (username_at == std::string::npos) {
-      // Something like username:password@192.168.1.1
-      result = url.substr(at_at+1);
-    } else {
-      // have username and password, something like http://username:password@192.168.1.1/
-      result = url.substr(0, username_at+1) + url.substr(at_at+1);
-    }
-  }
-  return result;
+  // Keep the scheme and everything after the userinfo
+  std::size_t scheme_at = url.find("://");
+  std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
+  return url.substr(0, start) + url.substr(at_at + 1);
 }
 
 std::string url_for_log(const std::string &url) {
-  std::size_t query_at = url.find('?');
-  if (query_at == std::string::npos) return remove_authentication(url);
-  return remove_authentication(url.substr(0, query_at)) + "?...";
+  // The userinfo goes first: a password with a raw '?' in it would be split there
+  const std::string bare = remove_authentication(url);
+  std::size_t query_at = bare.find('?');
+  if (query_at == std::string::npos) return bare;
+  return bare.substr(0, query_at) + "?...";
 }
 
 std::string request_for_log(const std::string &request) {
@@ -649,6 +984,30 @@ std::string request_for_log(const std::string &request) {
     }
     out += line + request.substr(end, next - end);
     start = next;
+  }
+  return out;
+}
+
+std::string options_for_log(const std::string &options) {
+  std::string out;
+  out.reserve(options.size());
+  std::size_t start = 0;
+  while (start < options.size()) {
+    std::size_t sep = options.find_first_of(kOptionSeparators, start);
+    std::size_t end = (sep == std::string::npos) ? options.size() : sep;
+    std::string entry = options.substr(start, end - start);
+    std::size_t eq = entry.find('=');
+    std::string key = (eq == std::string::npos) ? "" : StringToLower(TrimSpaces(entry.substr(0, eq)));
+    if (key == "headers" or key == "cookies" or key == "http_proxy") {
+      out += entry.substr(0, eq + 1) + "<not logged>";
+    } else if (StringToLower(entry).find("authorization") != std::string::npos) {
+      out += "<not logged>";
+    } else {
+      out += entry;
+    }
+    if (sep == std::string::npos) break;
+    out += options[sep];
+    start = sep + 1;
   }
   return out;
 }
@@ -711,4 +1070,18 @@ size_t zm_parse_leb128(const unsigned char *data, size_t max_size, uint32_t &val
 
   value = static_cast<uint32_t>(result);
   return bytes_read;
+}
+
+// Parses a whole decimal number in [0, max]. A value that is not a plain
+// non-negative integer, or that is out of range, returns false and leaves
+// result untouched so the caller keeps its default.
+bool ParseUint(const char *value, unsigned int max, unsigned int &result) {
+  char *end = nullptr;
+  const long long parsed = strtoll(value, &end, 10);
+  if (end == value || *end != '\0' || parsed < 0
+      || static_cast<unsigned long long>(parsed) > max) {
+    return false;
+  }
+  result = static_cast<unsigned int>(parsed);
+  return true;
 }

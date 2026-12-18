@@ -9,14 +9,17 @@ function get_Id( $G ) {
   return $G->Id();
 }
 
-function get_children($Group) {
+function get_children($Group, &$seen = array()) {
   global $children;
 
+  # A ParentId loop left by an upgrade from before validParent() must not recurse forever
+  $seen[$Group->Id()] = true;
   $kids = array();
   if ( isset( $children[$Group->Id()] ) ) {
     $kids += array_map('get_Id', $children[$Group->Id()]);
     foreach ( $children[$Group->Id()] as $G ) {
-      foreach ( get_children($G) as $id ) {
+      if ( isset($seen[$G->Id()]) ) continue;
+      foreach ( get_children($G, $seen) as $id ) {
         $kids[] = $id;
       }
     }
@@ -80,6 +83,10 @@ if ( !canEdit('Groups') ) {
 
 if ( !empty($_REQUEST['gid']) ) {
   $newGroup = new ZM\Group(validCardinal($_REQUEST['gid']));
+  if ( !$newGroup->Id() ) {
+    // A group deleted in another tab
+    return;
+  }
 } else {
   $newGroup = new ZM\Group();
 }

@@ -20,10 +20,13 @@ namespace ZM {
     public function Name() { return $this->row['Name']; }
     public function EventCount() { return $this->row['Events']; }
     public function MonitorCount() { return $this->row['Monitors']; }
+    public function SecondaryEventCount() { return 0; }
+    public function FilterCount() { return 0; }
   }
 }
 
 namespace {
+  chdir(__DIR__.'/../../web');
   function canEdit($area) { return true; }
   function validCardinal($v) { return ctype_digit((string)$v) ? (int)$v : 0; }
   function validHtmlStr($s) { return htmlspecialchars($s); }

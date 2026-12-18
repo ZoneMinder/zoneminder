@@ -34,14 +34,30 @@ if (!empty($_REQUEST['id']) and !$report->Id()) {
   return;
 }
 
+if (!$report->Id() and !canEdit('Events')) {
+  ZM\Warning('You do not have permission to create a report');
+  $error_message .= 'You do not have permission to create a report.<br/>';
+  return;
+}
+
 if ($report->Id() and !$report->canEdit()) {
   ZM\Warning('You do not have permission to edit report '.$report->Id());
-  $redirect = '?view=reports';
+  $error_message .= 'You do not have permission to edit this report.<br/>';
   return;
 }
 
 if ($action == 'save') {
-  $changes = $report->changes(isset($_REQUEST['Report']) && is_array($_REQUEST['Report']) ? $_REQUEST['Report'] : array());
+  $posted = isset($_REQUEST['Report']) && is_array($_REQUEST['Report']) ? $_REQUEST['Report'] : array();
+  // The row written is the one named by the request's id, which was checked above
+  unset($posted['Id']);
+  if (isset($posted['Name'])) {
+    $posted['Name'] = is_string($posted['Name']) ? trim($posted['Name']) : '';
+    if ($posted['Name'] === '') {
+      $error_message .= 'Report Name is required<br/>';
+      return;
+    }
+  }
+  $changes = $report->changes($posted);
   if (!$report->Id()) {
     $changes['CreatedBy'] = $user->Id();
   }
@@ -54,8 +70,11 @@ if ($action == 'save') {
     }
   }
 } else if ($action == 'delete') {
-  $report->delete();
-  $redirect = '?view=reports';
+  if (!$report->delete()) {
+    $error_message .= 'Error deleting report: '.htmlspecialchars(dbLastError()).'<br/>';
+  } else {
+    $redirect = '?view=reports';
+  }
 } else {
   ZM\Error("Unknown action $action in saving Report");
 }

@@ -3,6 +3,10 @@
 
 #include "zm_define.h"
 #include "zm_ffmpeg.h"
+#include "zm_ffmpeg_decoder.h"
+#include "zm_time.h"
+
+#include <vector>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -38,23 +42,29 @@ class FFmpeg_Input {
     return ( audio_stream_id >= 0 ) ? input_format_context->streams[audio_stream_id] : nullptr;
   }
   AVFormatContext *get_format_context() { return input_format_context; };
-  AVCodecContext *get_video_codec_context() { return ( video_stream_id >= 0 ) ? streams[video_stream_id].context : nullptr; };
-  AVCodecContext *get_audio_codec_context() { return ( audio_stream_id >= 0 ) ? streams[audio_stream_id].context : nullptr; };
+  AVCodecContext *get_video_codec_context() { return ( video_stream_id >= 0 ) ? streams[video_stream_id].decoder.context() : nullptr; };
+  AVCodecContext *get_audio_codec_context() { return ( audio_stream_id >= 0 ) ? streams[audio_stream_id].decoder.context() : nullptr; };
 
  private:
-  typedef struct {
-    AVCodecContext *context;
-    const AVCodec *codec;
-    int frame_count;
-  } stream;
+  struct Stream {
+    FFmpeg_Decoder decoder;
+    bool drained = false;
+  };
 
-  stream *streams;
+  static int InterruptCallback(void *opaque);
+  // The open decoder for a stream, or nullptr if it has none
+  FFmpeg_Decoder *Decoder(int stream_id);
+
+  // The interrupt callback gives Open() ten seconds; reads are not timed.
+  bool opening = false;
+  TimePoint open_start;
+
+  std::vector<Stream> streams;
   int video_stream_id;
   int audio_stream_id;
   AVFormatContext *input_format_context;
   av_frame_ptr frame;
   int64_t last_seek_request;
-  AVBufferRef *hw_device_ctx;
 };
 
 #endif

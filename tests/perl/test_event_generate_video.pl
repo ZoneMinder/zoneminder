@@ -102,6 +102,10 @@ check('an event with one frame does not die',
   frame_rate(Frames => 1, FullLength => 0, Length => 0), '1');
 check('an event with no Frames rows falls back to the event length',
   frame_rate(Frames => 20, FullLength => undef, Length => 10), '2.00');
+check('Frames rows ending before the event does not speed up the video',
+  frame_rate(Frames => 600, FullLength => 10, Length => 60), '10.00');
+check('a Frames span longer than the event length still counts',
+  frame_rate(Frames => 600, FullLength => 60, Length => 10), '10.00');
 open($fh, '>', $ffmpeg) or die "Can't write $ffmpeg: $!";
 print $fh "#!/bin/sh\nfor a; do f=\$a; done\nhead -c 50 /dev/zero > \"\$f\"\n";
 close($fh);

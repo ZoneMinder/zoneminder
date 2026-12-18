@@ -49,5 +49,18 @@ class ServerStat extends AppModel {
 		),
 	);
 
+	// TimeStamp is ON UPDATE CURRENT_TIMESTAMP: an edit that leaves it out would move the row to now.
+	public function beforeSave($options = array()) {
+		if ($this->id and !isset($this->data[$this->alias]['TimeStamp'])) {
+			$row = $this->find('first', array(
+				'conditions' => array($this->alias.'.'.$this->primaryKey => $this->id),
+				'fields' => array($this->alias.'.TimeStamp'),
+				'recursive' => -1,
+			));
+			if ($row) $this->data[$this->alias]['TimeStamp'] = $row[$this->alias]['TimeStamp'];
+		}
+		return true;
+	}
+
 	//The Associations below have been created with all possible keys, those that are not needed can be removed
 }

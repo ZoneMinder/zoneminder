@@ -311,6 +311,13 @@ if ( empty($_REQUEST['path']) ) {
     return;
   }
 
+  if ( !is_scalar($_REQUEST['fid']) or (isset($_REQUEST['eid']) and !is_scalar($_REQUEST['eid'])) ) {
+    # An array would make the Event and Frame lookups match several rows
+    header('HTTP/1.0 400 Bad Request');
+    ZM\Error('Invalid event or frame id');
+    return;
+  }
+
   if ( !empty($_REQUEST['eid']) ) {
     $Event = ZM\Event::find_one(array('Id'=>$_REQUEST['eid']));
     if ( !$Event ) {
@@ -475,19 +482,20 @@ if ( empty($_REQUEST['path']) ) {
         $Frame->FrameId('snapshot');
       } # end if found snapshot.jpg
     } else {
-      $Frame = ZM\Frame::find_one(array('EventId'=>$_REQUEST['eid'], 'FrameId'=>$_REQUEST['fid']));
+      $fid = (int)$_REQUEST['fid'];
+      $Frame = ZM\Frame::find_one(array('EventId'=>$_REQUEST['eid'], 'FrameId'=>$fid));
       if (!$Frame) {
-        $Frame = $Event->find_virtual_frame($_REQUEST['fid']);
+        $Frame = $Event->find_virtual_frame($fid);
         if (!$Frame) {
           header('HTTP/1.0 404 Not Found');
-          ZM\Error('No Frame found for event('.$_REQUEST['eid'].') and frame id('.$_REQUEST['fid'].')');
+          ZM\Error('No Frame found for event('.$_REQUEST['eid'].') and frame id('.$fid.')');
           return;
         }
-        if ($Event->EndDateTime() and $Event->Frames() and $_REQUEST['fid'] > $Event->Frames()) {
+        if ($Event->EndDateTime() and $Event->Frames() and $fid > $Event->Frames()) {
           # A virtual frame past the end of a finished event does not exist, and
           # extracting it would store an image file for a frame number that is not there.
           header('HTTP/1.0 404 Not Found');
-          ZM\Error('Frame '.validInt($_REQUEST['fid']).' is beyond the last frame of event '.$_REQUEST['eid']);
+          ZM\Error('Frame '.validInt($fid).' is beyond the last frame of event '.$_REQUEST['eid']);
           return;
         }
       }  # end if !Frame
@@ -620,14 +628,16 @@ if ( $errorText ) {
     ZM\Debug("Doing a scaled image: scale($scale) width($width) height($height)");
     $i = null;
     if ( ! ( $width && $height ) ) {
-      $i = imagecreatefromjpeg($path);
-      if ( !$i ) {
-        # Not decodable (e.g. zmc has not finished writing it): the error image below needs a size
+      # Only the header is read: the full decode is left to the cache miss below
+      $dimensions = getimagesize($path);
+      # The header can give a zero side for a corrupt file that would not decode either
+      if ( !$dimensions || !$dimensions[0] || !$dimensions[1] ) {
+        # Not readable (e.g. zmc has not finished writing it): the error image below needs a size
         if ( !$width ) $width = 320;
         if ( !$height ) $height = 240;
       } else {
-        $oldWidth = imagesx($i);
-        $oldHeight = imagesy($i);
+        $oldWidth = $dimensions[0];
+        $oldHeight = $dimensions[1];
         if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
           $width = intval($oldWidth  * $scale / 100.0);
           $height= intval($oldHeight * $scale / 100.0);

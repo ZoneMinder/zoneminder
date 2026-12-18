@@ -33,6 +33,7 @@ require ZoneMinder::Object;
 require ZoneMinder::Storage;
 require ZoneMinder::Frame;
 require ZoneMinder::Monitor;
+require ZoneMinder::General;
 require ZoneMinder::Event_Tag;
 require ZoneMinder::Tag;
 require Date::Manip;
@@ -40,6 +41,7 @@ require File::Find;
 require File::Path;
 require File::Copy;
 require File::Basename;
+require File::Glob;
 require Number::Bytes::Human;
 require Date::Parse;
 require POSIX;
@@ -190,21 +192,26 @@ sub RelativePath {
         $$event{RelativePath} = '';
       }
     } elsif ( $$event{Scheme} eq 'Medium' ) {
-      if ( $event->Time() ) {
+      if ( $event->Time() and $$event{Id} ) {
         $$event{RelativePath} = join('/',
             $event->{MonitorId},
             POSIX::strftime('%Y-%m-%d', localtime($event->Time())),
             $event->{Id},
             );
       } else {
-        Error("Event $$event{Id} has no value for Time(), unable to determine path");
+        Error('Event has no Id or no value for Time(), unable to determine path');
         $$event{RelativePath} = '';
       }
     } else { # Shallow
-      $$event{RelativePath} = join('/',
-          $event->{MonitorId},
-          $event->{Id},
-          );
+      if ( $$event{Id} ) {
+        $$event{RelativePath} = join('/',
+            $event->{MonitorId},
+            $event->{Id},
+            );
+      } else {
+        Error('Event has no Id, unable to determine path');
+        $$event{RelativePath} = '';
+      }
     } # end if Scheme
   } # end if ! Path
 
@@ -271,6 +278,93 @@ sub createIdFile {
   setFileOwner($idFile); 
 }
 
+# zmc records an event under a time-based id when it cannot insert the Events
+# row (EventFallbackId in src/zm_event.h). Auto increment never gets this high.
+use constant FALLBACK_ID_MIN => 1000000000000000;
+
+sub is_fallback_id {
+  my $id = shift;
+  return (defined $id and $id =~ /^\d+$/ and $id >= FALLBACK_ID_MIN) ? 1 : 0;
+}
+
+# The tables zmc may have written rows to under the event's id
+my @event_id_tables = qw(Frames Stats Event_Data Events_Tags Snapshots_Events
+  Events_Hour Events_Day Events_Week Events_Month Events_Archived);
+
+# Saves an event that has no row yet under a new auto increment id instead of
+# the fallback id zmc recorded it under, and moves its files and rows to match.
+# Returns '' or the error, like save().
+sub save_with_new_id {
+  my $event = shift;
+  my $old_id = $$event{Id};
+  my $old_path = $event->Path();
+  my $scheme = $$event{Scheme} // 'Shallow';
+
+  delete $$event{Id};
+  my $error = $event->save({}, 1);
+  if ($error or !$$event{Id}) {
+    $$event{Id} = $old_id;
+    return $error || 'No id returned for the new row';
+  }
+  my $new_id = $$event{Id};
+
+  my $new_path = $old_path;
+  if ($scheme eq 'Deep') {
+    # The time directory stays, only the .<id> link in the day directory changes
+    my $day_path = File::Basename::dirname(File::Basename::dirname(File::Basename::dirname($old_path)));
+    if (-l "$day_path/.$old_id" and !rename("$day_path/.$old_id", "$day_path/.$new_id")) {
+      $error = "Failed renaming $day_path/.$old_id to .$new_id: $!";
+    }
+  } else {
+    $new_path = File::Basename::dirname($old_path).'/'.$new_id;
+    if (!rename($old_path, $new_path)) {
+      $error = "Failed renaming $old_path to $new_path: $!";
+    } elsif ($scheme eq 'Shallow' and -e "$new_path/.$old_id") {
+      rename("$new_path/.$old_id", "$new_path/.$new_id")
+        or Warning("Failed renaming $new_path/.$old_id to .$new_id: $!");
+    }
+  }
+  if ($error) {
+    # Leave the event under its old id so a later run can try again
+    zmDbDo('DELETE FROM Events WHERE Id=?', $new_id);
+    $$event{Id} = $old_id;
+    return $error;
+  }
+  $$event{Path} = $new_path;
+  $$event{RelativePath} =~ s/\b$old_id$/$new_id/ if $$event{RelativePath};
+  delete $$event{LinkPath};
+  delete $$event{files};
+
+  if (opendir(my $dh, $new_path)) {
+    foreach my $file (readdir($dh)) {
+      my ($suffix) = $file =~ /^$old_id(-video\..+)$/ or next;
+      rename("$new_path/$old_id$suffix", "$new_path/$new_id$suffix")
+        or Warning("Failed renaming $new_path/$old_id$suffix: $!");
+    }
+    closedir($dh);
+  }
+  if (open(my $in, '<', "$new_path/index.m3u8")) {
+    my $m3u8 = do { local $/; <$in> };
+    close($in);
+    $m3u8 =~ s/\beid=$old_id\b/eid=$new_id/g;
+    $m3u8 =~ s/\b$old_id-video\./$new_id-video./g;
+    if (open(my $out, '>', "$new_path/index.m3u8")) {
+      print $out $m3u8;
+      close($out);
+    } else {
+      Warning("Failed rewriting $new_path/index.m3u8: $!");
+    }
+  }
+  $$event{DefaultVideo} =~ s/^$old_id-video\./$new_id-video./ if $$event{DefaultVideo};
+  $$event{Name} =~ s/\b$old_id\b/$new_id/ if $$event{Name};
+
+  foreach my $table (@event_id_tables) {
+    zmDbDo("UPDATE `$table` SET EventId=? WHERE EventId=?", $new_id, $old_id);
+  }
+  Info("Event recorded as $old_id without a database row is now event $new_id");
+  return $event->save();
+} # end sub save_with_new_id
+
 sub GenerateVideo {
   my ( $self, $rate, $fps, $scale, $size, $overwrite, $format, $transforms ) = @_;
 
@@ -279,6 +373,8 @@ sub GenerateVideo {
   # Name is user editable; keep the output file inside the event directory.
   ( my $video_name = $self->{Name} ) =~ s/[^-A-Za-z0-9_.]/_/g;
   $video_name =~ s/^[-.]/_/;
+  # An empty name would make the output file start with '-', which ffmpeg reads as an option.
+  $video_name = 'Event' if $video_name eq '';
 
   my @file_parts;
   if ( $rate ) {
@@ -316,8 +412,10 @@ sub GenerateVideo {
   if ( $overwrite || !-s $video_file ) {
     Info("Creating video file $video_file for event $self->{Id}");
 
-    # A single frame spans no time and an event without Frames rows has no FullLength.
-    my $full_length = $self->{FullLength} || $self->{Length};
+    # zmvideo derives FullLength from the sparse rows in Frames, which can end
+    # before the event does. Events.Length is updated on every flush and at
+    # close, so take the larger of the two.
+    my $full_length = List::Util::max($self->{FullLength} // 0, $self->{Length} // 0);
     my $frame_rate = $full_length ? sprintf('%.2f', $self->{Frames}/$full_length) : 1;
     if ( $rate ) {
       if ( $rate != 1.0 ) {
@@ -513,8 +611,13 @@ sub delete {
       }
 
       if (!$err) {
-        $ZoneMinder::Database::dbh->commit() if !$in_transaction;
-        last;
+        last if $in_transaction;
+        # A failed commit rolls the deletes back, so the rows are still there; keep the files.
+        if ($ZoneMinder::Database::dbh->commit()) {
+          last;
+        }
+        $err = $ZoneMinder::Database::dbh->err() // 1;
+        $errstr = $ZoneMinder::Database::dbh->errstr() // 'commit failed';
       }
 
       $ZoneMinder::Database::dbh->rollback() if !$in_transaction;
@@ -608,16 +711,19 @@ sub delete_files {
           Warning("Fail to open $path");
           last;
         }
-        my @dir =  readdir($dh);
+        my $entry;
+        while ( defined($entry = readdir($dh)) ) {
+          last if $entry ne '.' and $entry ne '..';
+        }
         closedir($dh);
-        if ( scalar(grep { $_ ne '.' and $_ ne '..' } @dir) == 0 ) {
+        if ( !defined($entry) ) {
           Debug("Removing empty dir at $path");
           if ( !rmdir $path ) {
             Warning("Fail to rmdir $path: $!");
             last;
           }
         } else {
-          Debug(4, "Dir $path is not empty @dir");
+          Debug(4, "Dir $path is not empty");
           last;
         }
         pop @path_parts;
@@ -809,11 +915,21 @@ sub CopyTo {
     my $bucket = $NewStorage->bucket();
     if ($s3 and $bucket) {
       my $event_path = $NewStorage->aws_subpath().$self->RelativePath();
-      my @files = glob("$OldPath/*");
+      # Not glob()/bsd_glob(): glob() splits its pattern on whitespace, and
+      # bsd_glob treats metacharacters such as [ in the storage path as part
+      # of the pattern, so neither can reliably list an event's files.
+      opendir(my $dh, $OldPath) || return "Failed to open $OldPath";
+      my @files = grep { $_ ne '.' and $_ ne '..' } readdir($dh);
+      closedir($dh);
+      return 'No files to move.' if !@files;
       Debug("Files to move @files");
+      # readdir() returns bytes; joined to character strings they get encoded twice
+      my ($dir_path, $key_path) = ($OldPath, $event_path);
+      utf8::encode($_) foreach grep { utf8::is_utf8($_) } ($dir_path, $key_path);
       eval {
         foreach my $file (@files) {
           next if $file =~ /^\./;
+          $file = $dir_path.'/'.$file;
           ($file) = ($file =~ /^(.*)$/); # De-taint
           my $starttime = [gettimeofday];
           Debug("Moving file $file to $NewPath");
@@ -821,21 +937,22 @@ sub CopyTo {
           if (!$size) {
             Info('Not moving file with 0 size');
           }
-          my $filename = $event_path.'/'.File::Basename::basename($file);
+          my $filename = $key_path.'/'.File::Basename::basename($file);
           if (!$bucket->add_key_filename($filename, $file)) {
             die "Unable to add key for $filename " . $s3->err . ': '. $s3->errstr;
           }
 
           my $duration = tv_interval($starttime);
           Debug('PUT to S3 ' . Number::Bytes::Human::format_bytes($size) . " in $duration seconds = " . Number::Bytes::Human::format_bytes($duration?$size/$duration:$size) . '/sec');
+          $moved++;
         } # end foreach file.
 
-        $moved = 1;
       };
       if (my $err = $@) {
         Error($err);
         return "Failed to copy event $$self{Id} to S3: $err";
       }
+      return "No files were copied from $OldPath." if !$moved;
     } # end if s3
   } # end if s3f3
 
@@ -856,23 +973,34 @@ sub CopyTo {
     return $error if $error;
     Debug("Made new path at $NewPath, starting to glob");
     opendir(my $dh, $OldPath) || return "Failed to open $OldPath";
-    my @files = readdir($dh);
+    my @files = grep { $_ ne '.' and $_ ne '..' } readdir($dh);
+    closedir($dh);
     return 'No files to move.' if !@files;
 
+    # As above: join readdir() names to the paths as bytes
+    my ($from, $to) = ($OldPath, $NewPath);
+    utf8::encode($_) foreach grep { utf8::is_utf8($_) } ($from, $to);
+
+    my $copied = 0;
     for my $file (@files) {
       next if $file =~ /^\./;
       ($file) = ($file =~ /^(.*)$/); # De-taint
-      $file = $OldPath.'/'.$file;
+      $file = $from.'/'.$file;
       next if !-f $file;
       my $starttime = [gettimeofday];
       my $size = -s $file;
-      if (!File::Copy::copy($file, $NewPath)) {
+      if (!File::Copy::copy($file, $to)) {
         $error .= "Copy failed: for $file to $NewPath: $!";
         last;
       }
+      $copied++;
       my $duration = tv_interval($starttime);
       Debug('Copied ' . Number::Bytes::Human::format_bytes($size) . " in $duration seconds = " . ($duration?Number::Bytes::Human::format_bytes($size/$duration):'inf') . '/sec');
     } # end foreach file.
+
+    if (!$error and !$copied) {
+      $error .= "No files were copied from $OldPath.";
+    }
 
     if (!$error and $self->Scheme() eq 'Deep') {
       my ($link) = (($NewStorage->Path().'/'.$self->LinkPath()) =~ /^(.*)$/);
@@ -963,7 +1091,7 @@ sub recover_timestamps {
   Debug('Have ' . @contents . ' files in '.$path);
   closedir(DIR);
 
-  my @mp4_files = grep(/^\d+\-video\.(?:\w+\.)?mp4$/, @contents);
+  my @mp4_files = grep(/^\d+\-video\.(?:\w+\.)?(?:mp4|mkv|webm)$/, @contents);
   if ( @mp4_files ) {
     $$Event{DefaultVideo} = $mp4_files[0];
   }
@@ -1097,7 +1225,7 @@ sub fix_DefaultVideo {
     Debug('Have ' . @contents . ' files in '.$path);
     closedir(DIR);
 
-    my @mp4_files = grep(/^\d+\-video\.(?:\w+\.)?mp4$/, @contents);
+    my @mp4_files = grep(/^\d+\-video\.(?:\w+\.)?(?:mp4|mkv|webm)$/, @contents);
     if ( @mp4_files ) {
       $$event{DefaultVideo} = $mp4_files[0];
     }
@@ -1213,7 +1341,12 @@ FROM `Frames` WHERE `EventId`=?';
   # Like zmc's own close (~Event: Name = IF(Name='New Event', ...)), keep a name
   # the user gave the event; only the placeholder gets the recovered name.
   if (($self->{Name} // 'New Event') eq 'New Event') {
-    $changes{Name} = sprintf('%s%d%s', $self->Monitor()->EventPrefix(), $self->{Id}, $tag);
+    my $monitor = $self->Monitor();
+    my $prefix = ZoneMinder::General::substituteFormat(
+        $monitor->EventPrefix(), $monitor->{Name}, undef, $start);
+    # Events.Name is 64 characters, so the expanded prefix gives way to the Id and tag
+    $prefix = substr($prefix, 0, 64 - length($self->{Id}.$tag));
+    $changes{Name} = sprintf('%s%d%s', $prefix, $self->{Id}, $tag);
   }
   return $self->save(\%changes);
 } # end sub Close

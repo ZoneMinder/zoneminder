@@ -75,34 +75,43 @@ $localSocketFile = $bindFile;
 
 switch ($_REQUEST['command']) {
 case CMD_VARPLAY :
-  ZM\Debug('Varplaying to '.$_REQUEST['rate']);
-  $msg = pack('lcn', MSG_CMD, $_REQUEST['command'], $_REQUEST['rate']+32768);
+  $rate = $_REQUEST['rate'] ?? 0;
+  if (!is_numeric($rate)) {
+    ajaxError('Invalid rate for VARPLAY', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
+  ZM\Debug('Varplaying to '.$rate);
+  $msg = pack('lcn', MSG_CMD, $_REQUEST['command'], $rate+32768);
   break;
 case CMD_ZOOMIN :
+  if (!isset($_REQUEST['x']) || !is_numeric($_REQUEST['x']) || !isset($_REQUEST['y']) || !is_numeric($_REQUEST['y'])) {
+    ajaxError('Invalid x or y for ZOOMIN', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
   ZM\Debug('Zooming to '.$_REQUEST['x'].','.$_REQUEST['y']);
   $msg = pack('lcnn', MSG_CMD, $_REQUEST['command'], $_REQUEST['x'], $_REQUEST['y']);
   break;
 case CMD_PAN :
+  if (!isset($_REQUEST['x']) || !is_numeric($_REQUEST['x']) || !isset($_REQUEST['y']) || !is_numeric($_REQUEST['y'])) {
+    ajaxError('Invalid x or y for PAN', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
   ZM\Debug('Panning to '.$_REQUEST['x'].','.$_REQUEST['y']);
   $msg = pack('lcnn', MSG_CMD, $_REQUEST['command'], $_REQUEST['x'], $_REQUEST['y']);
   break;
 case CMD_SCALE :
+  if (!isset($_REQUEST['scale']) || !is_numeric($_REQUEST['scale'])) {
+    ajaxError('Invalid scale for SCALE', HTTP_STATUS_OK, STREAM_ERR_INVALID);
+  }
   ZM\Debug('Scaling to '.$_REQUEST['scale']);
   $msg = pack('lcn', MSG_CMD, $_REQUEST['command'], $_REQUEST['scale']);
   break;
 case CMD_SEEK :
-  # Pack int two 32 bit integers instead of trying to deal with floats
-  $msg = pack('lcNN', MSG_CMD, $_REQUEST['command'],
-    intval($_REQUEST['offset']),
-    1000000*( $_REQUEST['offset']-intval($_REQUEST['offset'])));
+  require_once('includes/stream_set_event.php');
+  $msg = packSecondsMessage(MSG_CMD, $_REQUEST['command'], $_REQUEST['offset'] ?? 0);
   break;
 case CMD_MAXFPS :
   if (!floatval($_REQUEST['maxfps'])) $_REQUEST['maxfps'] = 0;
   ZM\Debug('Maxfps to '.$_REQUEST['maxfps']);
-  # Pack int two 32 bit integers instead of trying to deal with floats
-  $msg = pack('lcNN', MSG_CMD, $_REQUEST['command'],
-    intval($_REQUEST['maxfps']),
-    1000000*( $_REQUEST['maxfps']-intval($_REQUEST['maxfps'])));
+  require_once('includes/stream_set_event.php');
+  $msg = packSecondsMessage(MSG_CMD, $_REQUEST['command'], $_REQUEST['maxfps']);
   break;
 case CMD_SET_EVENT :
   # Tell zms which event is next (dir=0) or prev (dir=1) in the UI's filter/sort

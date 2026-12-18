@@ -8,7 +8,6 @@
 use strict;
 use warnings;
 use ZoneMinder;
-use Switch;
 
 $| = 1;
 
@@ -16,14 +15,14 @@ my @monitors;
 my $dbh = zmDbConnect();
 
 my $sql = "SELECT * FROM Monitors
-  WHERE find_in_set( `Function`, 'Modect,Mocord,Nodect' )".
-  ( $Config{ZM_SERVER_ID} ? 'AND ServerId=?' : '' )
+  WHERE Capturing != 'None'".
+  ( $Config{ZM_SERVER_ID} ? ' AND ServerId=?' : '' )
   ;
 
 my $sth = $dbh->prepare_cached( $sql )
   or die( "Can't prepare '$sql': ".$dbh->errstr() );
 
-my $res = $sth->execute()
+my $res = $sth->execute( $Config{ZM_SERVER_ID} ? ( $Config{ZM_SERVER_ID} ) : () )
   or die( "Can't execute '$sql': ".$sth->errstr() );
 
 while ( my $monitor = $sth->fetchrow_hashref() ) {
@@ -47,11 +46,15 @@ while (1) {
 sub printState {
         my ($monitor_id, $monitor_name, $state) = @_;
         my $time = localtime();
+        my %state_names = (
+                STATE_UNKNOWN() => 'Unknown',
+                STATE_IDLE() => 'Idle',
+                STATE_PREALARM() => 'Prealarm',
+                STATE_ALARM() => 'Alarm',
+                STATE_ALERT() => 'Alert',
+        );
 
-        switch ($state) {
-                case 0 { print "$time - $monitor_name:\t Idle!\n" }
-                case 1 { print "$time - $monitor_name:\t Prealarm!\n" }
-                case 2 { print "$time - $monitor_name:\t Alarm!\n" }
-                case 3 { print "$time - $monitor_name:\t Alert!\n" }
+        if ( defined($state) and exists($state_names{$state}) ) {
+                print "$time - $monitor_name:\t $state_names{$state}!\n";
         }
 }

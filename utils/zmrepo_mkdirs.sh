@@ -15,7 +15,6 @@
 #   <root>/rpm/master/el/8/{x86_64,aarch64}/
 #   <root>/rpm/master/fedora/45/{x86_64,aarch64}/
 #   <root>/rpm/master/fedora/44/{x86_64,aarch64}/
-#   <root>/rpm/master/fedora/43/{x86_64,aarch64}/
 #
 # Usage:
 #   # Run directly on zmrepo (root defaults to the SSH user's home, ".")
@@ -59,7 +58,6 @@ DISTROS=(
   "el 8"
   "fedora 45"
   "fedora 44"
-  "fedora 43"
 )
 ARCHES=(x86_64 aarch64)
 

@@ -21,6 +21,7 @@ class Storage {
   private $id; function __construct($id) { $this->id = $id; }
   function Id() { return $this->id; } function Name() { return "S".$this->id; }
   function EventCount() { return 0; } function MonitorCount() { return 0; }
+  function SecondaryEventCount() { return 0; } function FilterCount() { return 0; }
 }
 class Server { static function InUseSummary($id) { return ""; } }');
 

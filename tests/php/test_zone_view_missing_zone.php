@@ -10,6 +10,7 @@ namespace ZM {
   class Monitor {
     public function __construct($id = 0) {}
     public function Id() { return 7; }
+    public function Deleted() { return false; }
     public function ViewWidth() { return 640; }
     public function ViewHeight() { return 480; }
   }

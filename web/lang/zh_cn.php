@@ -65,9 +65,7 @@
 //
 // Examples
 // setlocale( 'LC_ALL', 'en_GB' ); All locale settings pre-4.3.0
- setlocale( LC_ALL, 'zh_CN' ); //All locale settings 4.3.0 and after
- setlocale( LC_CTYPE, 'zh_CN' ); //Character class settings 4.3.0 and after
- setlocale( LC_TIME, 'zh_CN' ); //Date and time formatting 4.3.0 and after
+// setlocale( LC_ALL, 'zh_CN' ); All locale settings 4.3.0 and after
 
 // Simple String Replacements
 $SLANG = array(

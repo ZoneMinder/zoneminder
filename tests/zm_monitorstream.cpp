@@ -23,6 +23,7 @@
 #include "zm_monitor.h"
 #include "zm_zone.h"
 
+#include <climits>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -202,6 +203,28 @@ TEST_CASE("MonitorStream sends stored JPEGs as multipart parts", "[Stream]") {
   REQUIRE(out.find(jpeg) != std::string::npos);
 }
 
+TEST_CASE("MonitorStream sends a frame whose JPEG does not fit as an empty part", "[Stream]") {
+  // The send buffer is sized to the raw image, and an 8x8 frame's JPEG headers
+  // alone are larger. EncodeJpeg then reports 0 bytes, and fwrite of 0 bytes
+  // returns 0, which sendFrame took for a dropped connection: the live stream
+  // ended at the first such frame instead of skipping it.
+  EnsureConfig();
+  config.timestamp_on_capture = true;
+  Image frame(8, 8, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  frame.Clear();
+
+  TestMonitorStream stream;
+  stream.setStreamType(StreamBase::STREAM_JPEG);
+  stream.setView(ZM_SCALE_BASE, ZM_SCALE_BASE);
+  bool sent = false;
+  const std::string out = CaptureStdout([&] {
+    sent = stream.sendFrame(&frame, SystemTimePoint(Seconds(1700000000)));
+  });
+
+  REQUIRE(sent);
+  CHECK(out.find("Content-Length: 0\r\n") != std::string::npos);
+}
+
 TEST_CASE("MonitorStream starts a new zoom from the whole frame after stored JPEGs", "[Stream]") {
   // Buffered playback at scale 100 without zoom sends the swap files as they
   // are, without prepareImage. Zooming out there must still drop the crop of
@@ -245,4 +268,25 @@ TEST_CASE("MonitorStream starts a new zoom from the whole frame after stored JPE
   CHECK(used.crop().Lo().y_ == fresh.crop().Lo().y_);
   CHECK(used.crop().Hi().x_ == fresh.crop().Hi().x_);
   CHECK(used.crop().Hi().y_ == fresh.crop().Hi().y_);
+}
+
+TEST_CASE("MonitorStreamClampBuffer") {
+  SECTION("a request above the monitor's replay buffer is cut to it") {
+    REQUIRE(MonitorStreamClampBuffer(20000000, 100) == 100);
+    REQUIRE(MonitorStreamClampBuffer(2000000000, 25) == 25);
+  }
+
+  SECTION("a request within the replay buffer is kept") {
+    REQUIRE(MonitorStreamClampBuffer(50, 100) == 50);
+    REQUIRE(MonitorStreamClampBuffer(100, 100) == 100);
+  }
+
+  SECTION("no buffer when either value is not positive") {
+    REQUIRE(MonitorStreamClampBuffer(0, 100) == 0);
+    REQUIRE(MonitorStreamClampBuffer(-5, 100) == 0);
+    REQUIRE(MonitorStreamClampBuffer(INT_MIN, 100) == 0);
+    REQUIRE(MonitorStreamClampBuffer(50, 0) == 0);
+    REQUIRE(MonitorStreamClampBuffer(50, -1) == 0);
+    REQUIRE(MonitorStreamClampBuffer(2000000000, 0) == 0);
+  }
 }

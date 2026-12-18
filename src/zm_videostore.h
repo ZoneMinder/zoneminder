@@ -6,6 +6,7 @@
 #include "zm_ffmpeg.h"
 #include "zm_swscale.h"
 
+#include <functional>
 #include <list>
 #include <memory>
 #include <map>
@@ -24,6 +25,23 @@ extern "C"  {
 class Monitor;
 class ZMPacket;
 class PacketQueue;
+
+// What finalize() should do with the interleaved flush and the container
+// trailer, decided after flush_codecs() has drained the encoder (so
+// packets_written already counts any frames the flush produced). It must not
+// write the trailer when a packet write has already failed (the muxer state can
+// be inconsistent and av_write_trailer can trigger an internal ffmpeg abort),
+// nor when no packet ever reached the muxer (the fragmented-MP4 muxer aborts
+// writing a trailer over an empty fragment list, which short-lived events on
+// hardware encoders hit). A prior failure takes priority over the empty case
+// for the message shown.
+enum class VideoStoreFinalizeAction { kWriteTrailer, kSkipWriteFailed, kSkipNoPackets };
+VideoStoreFinalizeAction videostore_finalize_action(bool write_packet_failed, unsigned int packets_written);
+
+// Whether an av_interleaved_write_frame error leaves the muxer unusable (so the
+// rest of the event must be dropped) rather than being a single rejected packet
+// the event can continue past.
+bool write_error_is_fatal(int averror);
 
 class VideoStore {
  public:
@@ -64,6 +82,11 @@ class VideoStore {
   unsigned int packets_written;
   unsigned int frame_count;
   int packet_write_failures;
+  // Sticky: once av_interleaved_write_frame fails the muxer state may be
+  // inconsistent, so further writes and the trailer are skipped.
+  bool write_packet_failed_;
+  // av_interleaved_write_frame() unless a test replaced it to make a write fail.
+  std::function<int(AVFormatContext *, AVPacket *)> write_frame_;
   bool video_encoded;  // true once at least one frame has been sent to the video encoder
   // Set in open() when the monitor asked for ENCODE but no encoder would
   // open. We then copy the input stream and write its packets unchanged,
@@ -151,6 +174,9 @@ class VideoStore {
   int write_packets(PacketQueue &queue);
   void flush_codecs();
   const std::vector<Fragment> &fragments() const { return fragments_; }
+  // For tests: every packet write and the final interleaved flush go through
+  // fn instead of av_interleaved_write_frame(), so a failure can be injected.
+  void SetWriteFrameForTest(std::function<int(AVFormatContext *, AVPacket *)> fn) { write_frame_ = std::move(fn); }
   int64_t init_segment_end() const { return init_segment_end_; }
   void writeM3U8(const std::string &path, const std::string &video_url, bool is_complete);
 
@@ -169,6 +195,12 @@ class VideoStore {
                                 int64_t init_segment_end,
                                 bool is_complete);
   static std::string m3u8Fragment(const Fragment &frag, const std::string &video_url);
+  // Scan a finalized fragmented MP4 on disk from `first_moof` to the media end
+  // (mfra or EOF) and populate `out` with byte ranges and sample-accurate
+  // durations. Returns false without modifying `out` if the file is not a
+  // supported fragmented MP4 or any fragment fails validation.
+  static bool fragmentsFromFile(const std::string &path, int64_t first_moof,
+                                std::vector<Fragment> *out);
   // Flush queues, write trailer, close output, and record the final fragment.
   // Call this before writeM3U8(true) so the manifest contains every fragment.
   // Safe to call once; subsequent calls are no-ops. The destructor will skip

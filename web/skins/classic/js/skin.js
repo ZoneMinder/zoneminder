@@ -3180,7 +3180,8 @@ function resetSelectElement(el) {
 
 function getMonitorStream(mid) { // RENAME to getStream(), but it is already in montage.js, so merge!!!
   let liveStreamObj = null;
-  if (typeof monitors !== 'undefined' && Array.isArray(monitors)) {
+  const hasMonitorsArray = (typeof monitors !== 'undefined' && monitors && typeof monitors.find === 'function');
+  if (hasMonitorsArray) {
     // Multi-stream and zone setup pages using a `monitors` array (e.g., montage, zones, zone)
     liveStreamObj = monitors.find((o) => parseInt(o['id'], 10) === parseInt(mid, 10)) || null;
   } else if (typeof monitorStream !== 'undefined' && monitorStream) {
@@ -3189,9 +3190,11 @@ function getMonitorStream(mid) { // RENAME to getStream(), but it is already in 
   }
 
   // Recorded event playback container for this monitor (supports both single-event and multi-stream pages)
-  const recordedStreamEl = (mid !== undefined && mid !== null && mid !== '')
-    ? (document.getElementById('videoFeedStream' + mid) || document.querySelector('[id ^= "videoFeedStream"]'))
-    : document.querySelector('[id ^= "videoFeedStream"]');
+  const hasMid = (mid !== undefined && mid !== null && mid !== '');
+  let recordedStreamEl = hasMid ? document.getElementById('videoFeedStream' + mid) : null;
+  if (!recordedStreamEl && !hasMonitorsArray && !(typeof monitorStream !== 'undefined' && monitorStream)) {
+    recordedStreamEl = document.querySelector('[id ^= "videoFeedStream"]');
+  }
 
   if (recordedStreamEl && (!liveStreamObj || (!liveStreamObj.started && !liveStreamObj.starting && recordedStreamEl.querySelector('video, img')))) {
     return recordedStreamEl;

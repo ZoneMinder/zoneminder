@@ -3196,7 +3196,7 @@ function getMonitorStream(mid) { // RENAME to getStream(), but it is already in 
     recordedStreamEl = document.querySelector('[id ^= "videoFeedStream"]');
   }
 
-  if (recordedStreamEl && (!liveStreamObj || (!liveStreamObj.started && !liveStreamObj.starting && recordedStreamEl.querySelector('video, img')))) {
+  if (recordedStreamEl && (!liveStreamObj || (liveStreamObj.started === false && !liveStreamObj.starting && typeof recordedStreamEl.querySelector === 'function' && recordedStreamEl.querySelector('video, img')))) {
     return recordedStreamEl;
   }
   return liveStreamObj || recordedStreamEl;

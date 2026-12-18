@@ -4028,7 +4028,8 @@ const updateMontageGlobalVolumeControls = function() {
   if (typeof monitors === 'undefined') return;
   const hasAudio = monitors.some(function(monitor) {
     if (!monitor) return false;
-    const activeStream = (typeof getMonitorStream === 'function') ? getMonitorStream(monitor.id) : monitor;
+    if (monitor.audioPossible) return true;
+    const activeStream = (typeof getMonitorStream === 'function') ? getMonitorStream(monitor.id) : null;
     return !!(activeStream && activeStream.audioPossible);
   });
   const volumeControls = getVolumeControls();

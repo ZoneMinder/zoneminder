@@ -88,6 +88,7 @@ function loadEnv({elementsById = {}, queryMap = {}} = {}) {
     removeEventListener() {},
     dispatchEvent() {},
     Array,
+    String,
     URL,
     Date,
     Promise,

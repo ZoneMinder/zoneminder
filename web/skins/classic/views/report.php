@@ -98,7 +98,10 @@ if (!$report->FilterId()) return;
 
 $filter = new ZM\Filter($report->FilterId());
 if (count($user->unviewableMonitorIds())) {
-  $filter = $filter->addTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user->viewableMonitorIds()));
+  // An empty list drops out of the query as a term, so a user who can view no monitor gets a term that matches nothing.
+  $viewable = $user->viewableMonitorIds();
+  if (!count($viewable)) $viewable = array(0);
+  $filter = $filter->addRequiredTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$viewable));
 }
 $events = $filter->Events();
 foreach ($events as $event) {

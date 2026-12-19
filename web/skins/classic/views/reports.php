@@ -18,13 +18,12 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
-#if (!canView('Reports')) {
-  #$view = 'error';
-  #return;
-#} else if (!ZM_FEATURES_SNAPSHOTS) {
-  #$view = 'console';
-  #return;
-#}
+// There is no Reports permission: reports show events, so they need Events, as the
+// navbar entry and ajax/reports.php already require. refs GHSA-qjp3-3p3v-w5x7
+if (!canView('Events')) {
+  $view = 'error';
+  return;
+}
 
 require_once('includes/Event.php');
 require_once('includes/Filter.php');

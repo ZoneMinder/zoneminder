@@ -18,13 +18,12 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
-#if (!canView('Reports')) {
-  #$view = 'error';
-  #return;
-#} else if (!ZM_FEATURES_SNAPSHOTS) {
-  #$view = 'console';
-  #return;
-#}
+// There is no Reports permission: reports show events, so they need Events, as the
+// navbar entry and ajax/reports.php already require. refs GHSA-qjp3-3p3v-w5x7
+if (!canView('Events')) {
+  $view = 'error';
+  return;
+}
 #
 
 require_once('includes/Event.php');
@@ -33,6 +32,10 @@ require_once('includes/Report.php');
 
 $report_id = isset($_REQUEST['id']) ? validInt($_REQUEST['id']) : '';
 $report = new ZM\Report($report_id);
+if ($report_id and !$report->Id()) {
+  $view = 'error';
+  return;
+}
 
 xhtmlHeaders(__FILE__, translate('Reports'));
 getBodyTopHTML();
@@ -60,8 +63,12 @@ getBodyTopHTML();
               <th class="text-right " scope="row"><?php echo translate('Filter') ?></th>
               <td>
 <?php
-  $FilterById = array();
+  // Only filters the user may view (their own, or any for System viewers), as on the
+  // filter view. The report runs its filter only if it is in this list, so a report
+  // can't run someone else's private filter either.
+  $FiltersById = array();
   foreach (ZM\Filter::find() as $F) {
+    if (!$F->canView()) continue;
     $FiltersById[$F->Id()] = $F;
   }
   echo htmlSelect('Report[FilterId]', array(''=>translate('select')) + $FiltersById, $report->FilterId()) 
@@ -94,7 +101,7 @@ var events = Array();
 
 <?php
 require_once('includes/Filter.php');
-if (!$report->FilterId()) return;
+if (!$report->FilterId() or !isset($FiltersById[$report->FilterId()])) return;
 
 $filter = new ZM\Filter($report->FilterId());
 if (count($user->unviewableMonitorIds())) {
@@ -105,6 +112,8 @@ if (count($user->unviewableMonitorIds())) {
 }
 $events = $filter->Events();
 foreach ($events as $event) {
+  // The filter's own terms can use OR, which the monitor term added above does not restrict.
+  if (!$event->canView()) continue;
   echo 'events[events.length] = '.$event->to_json().PHP_EOL;
 }
 ?>

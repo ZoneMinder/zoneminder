@@ -956,10 +956,6 @@ function MonitorStream(monitorData) {
     this.streamCmdTimer = clearInterval(this.streamCmdTimer);
     // A pending reconnect would otherwise start a new zms on the stopped stream.
     this.authRefreshTimer = clearTimeout(this.authRefreshTimer);
-    this.mediaStream = this.audioTrack = this.videoTrack = null;
-    this.audioPossible = false;
-    // The montage toolbar control follows what is still playing
-    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     if (-1 !== this.activePlayer.indexOf('zms')) {
       // Icon: My current thought is to just tell zms to stop. Don't go to single.
@@ -1021,7 +1017,7 @@ function MonitorStream(monitorData) {
     this.mediaStream = this.audioTrack = this.videoTrack = null;
     this.audioPossible = false;
     // The montage toolbar control follows what is still playing
-    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
+    if (typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     // ZMS MJPEG uses <img>, which doesn't implement pause() or load()
     stream.pause?.();

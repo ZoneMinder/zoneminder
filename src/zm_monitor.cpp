@@ -2076,6 +2076,12 @@ bool Monitor::TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t sect
   return (cur_sec / section_length_sec) != (prev_sec / section_length_sec);
 }
 
+bool Monitor::TimeSectionEnded(SystemTimePoint now) const {
+  return TimeSectionCrossed(event_section_sec_,
+                            std::chrono::duration_cast<Seconds>(now.time_since_epoch()).count(),
+                            Seconds(section_length).count());
+}
+
 std::string Monitor::EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state) {
   if (!cause.empty()) return cause;
   if (state == ALARM and !alarm_cause.empty()) return alarm_cause;
@@ -2716,12 +2722,6 @@ bool Monitor::Analyse() {
           } // end if packet->score meaning did motion detection
         } // end if score or not
 
-        // Whole seconds of the previous and this packet, to see a CLOSE_TIME
-        // boundary pass even when no frame lands on the exact second.
-        const int64_t this_section_sec = std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch()).count();
-        const bool time_section_crossed = TimeSectionCrossed(last_section_sec_, this_section_sec, Seconds(section_length).count());
-        last_section_sec_ = this_section_sec;
-
         if (state == ALARM and !cause.empty()) alarm_cause_ = cause;
 
         if (event) {
@@ -2792,7 +2792,7 @@ bool Monitor::Analyse() {
                 }
               } else if (event_close_mode == CLOSE_TIME) {
                 Debug(1, "CLOSE_MODE Time");
-                if (time_section_crossed) {
+                if (TimeSectionEnded(packet->timestamp)) {
                   Info("%s: %03d - Closing event %" PRIu64 ", section end forced %" PRIi64 " %% %" PRIi64 " = 0",
                        name.c_str(),
                        packet->image_index,
@@ -4321,6 +4321,9 @@ Event * Monitor::openEvent(
   const Event::StringSetMap &noteSetMap,
   SystemTimePoint counting_boundary) {
 
+  // The packet opening the event, not the event's start: passthrough starts
+  // the event on an earlier keyframe, which can lie in the previous section.
+  event_section_sec_ = std::chrono::duration_cast<Seconds>(packet_lock->packet_->timestamp.time_since_epoch()).count();
   // FIXME this iterator is not protected from invalidation
   packetqueue_iterator *start_it = packetqueue.get_event_start_packet_it(
       *analysis_it,

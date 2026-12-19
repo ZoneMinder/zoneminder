@@ -168,6 +168,7 @@ test('updateMontageGlobalVolumeControls enables global volume control from #vide
   let sliderDisabled = true;
   const globalControls = {classList: makeClassList(['disabled'])};
   const globalSlider = {
+    classList: makeClassList(),
     noUiSlider: {
       enable: () => {
         sliderDisabled = false;

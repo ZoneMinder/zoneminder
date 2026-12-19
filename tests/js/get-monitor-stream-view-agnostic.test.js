@@ -190,13 +190,13 @@ test('updateMontageGlobalVolumeControls enables global volume control from #vide
   const liveMon = {id: 12, started: false, starting: false, audioPossible: false};
   sandbox.monitors = [liveMon];
 
-  sandbox.updateMontageGlobalVolumeControls();
+  vm.runInContext('updateMontageGlobalVolumeControls();', sandbox);
   assert.strictEqual(globalControls.classList.contains('disabled'), false,
       'expected global #volumeControls to be enabled when #videoFeedStream12 has audioPossible');
   assert.strictEqual(sliderDisabled, false, 'expected global volumeSlider to be enabled');
 
   recordedEl.audioPossible = false;
-  sandbox.updateMontageGlobalVolumeControls();
+  vm.runInContext('updateMontageGlobalVolumeControls();', sandbox);
   assert.strictEqual(globalControls.classList.contains('disabled'), true,
       'expected global #volumeControls to be disabled when neither live nor recorded stream has audio');
   assert.strictEqual(sliderDisabled, true, 'expected global volumeSlider to be disabled');

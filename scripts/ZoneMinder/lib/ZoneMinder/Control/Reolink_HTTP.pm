@@ -87,7 +87,7 @@ sub open {
   $$self{password} = '' unless $$self{password};
   $$self{port} = 80 unless $$self{port};
   $$self{protocol} = ($$self{uri} and $$self{uri}->scheme eq 'https') ? 'https' : 'http';
-  if ($$self{protocol} eq 'https') {
+  if ($$self{protocol} eq 'https' and !$self->verifyTLS()) {
     # Cameras use a self-signed certificate
     $self->{ua}->ssl_opts(verify_hostname => 0, SSL_verify_mode => 0x00);
   }
@@ -165,7 +165,7 @@ sub login {
       $$self{port} = $redirect_uri->port if $redirect_uri->port;
 
       # Disable SSL certificate verification for self-signed camera certs
-      if ($$self{protocol} eq 'https') {
+      if ($$self{protocol} eq 'https' and !$self->verifyTLS()) {
         $self->{ua}->ssl_opts(verify_hostname => 0, SSL_verify_mode => 0x00);
       }
 

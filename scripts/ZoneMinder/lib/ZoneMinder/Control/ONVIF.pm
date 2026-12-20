@@ -391,7 +391,7 @@ sub sendCmd {
 
   # SSL fallback: on certificate errors, retry without verification
   if (!$res->is_success && $$self{ssl_verified}
-      && $res->status_line =~ /SSL|certificate|verify/i) {
+      && $self->tlsRetryAllowed($res->status_line)) {
     Warning("SSL verification failed for $url ("
       . $res->status_line . '), retrying without verification');
     $self->{ua}->ssl_opts(

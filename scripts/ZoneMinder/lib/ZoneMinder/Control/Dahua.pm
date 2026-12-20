@@ -107,7 +107,7 @@ sub open
     my $res = $self->{ua}->request($req);
 
     # If SSL verification failed, retry without verification
-    if (!$res->is_success && $self->{ssl_verified} && $res->status_line =~ /SSL|certificate|verify/i) {
+    if (!$res->is_success && $self->{ssl_verified} && $self->tlsRetryAllowed($res->status_line)) {
         Warning("SSL certificate verification failed for $url (" . $res->status_line . "), retrying without verification");
         $self->{ua}->ssl_opts(
           verify_hostname => 0,
@@ -194,7 +194,7 @@ sub _sendGetRequest {
     my $res = $self->{ua}->request($req);
 
     # If SSL verification failed, retry without verification
-    if (!$res->is_success && $self->{ssl_verified} && $res->status_line =~ /SSL|certificate|verify/i) {
+    if (!$res->is_success && $self->{ssl_verified} && $self->tlsRetryAllowed($res->status_line)) {
         Warning("SSL certificate verification failed for $url (" . $res->status_line . "), retrying without verification");
         $self->{ua}->ssl_opts(
           verify_hostname => 0,

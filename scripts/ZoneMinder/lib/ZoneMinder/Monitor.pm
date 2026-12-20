@@ -97,6 +97,7 @@ $serial = $primary_key = 'Id';
   Options
   User
   Pass
+  VerifyTLS
   Width
   Height
   Colours
@@ -223,6 +224,7 @@ $fields{model} = undef;
     Options =>  undef,
     User  =>  undef,
     Pass  =>  undef,
+    VerifyTLS => 0,
     Width => 0,
     Height => 0,
     Colours => 4,

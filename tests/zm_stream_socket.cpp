@@ -527,6 +527,39 @@ TEST_CASE("StreamSocket::ParseAllowedUids", "[stream_socket]") {
   REQUIRE(StreamSocket::ParseAllowedUids("33,-1,1000") == std::vector<uid_t>{33, 1000});
 }
 
+TEST_CASE("StreamSocket: a uid list with no usable entry allows only our own uid", "[stream_socket]") {
+  const uid_t self = geteuid();
+  const uid_t other = self + 1;
+  StreamSocket::Config config;
+
+  // No list: every peer the filesystem permissions let in
+  config.allowed_uids = StreamSocket::ParseAllowedUids("", &config.uids_configured);
+  REQUIRE_FALSE(config.uids_configured);
+  REQUIRE(StreamSocket::UidAllowed(config, other));
+  config.allowed_uids = StreamSocket::ParseAllowedUids(" , ", &config.uids_configured);
+  REQUIRE_FALSE(config.uids_configured);
+  REQUIRE(StreamSocket::UidAllowed(config, other));
+
+  // User names where numbers belong: nothing parses, and that must not read as "no list"
+  config.allowed_uids = StreamSocket::ParseAllowedUids("www-data, go2rtc", &config.uids_configured);
+  REQUIRE(config.allowed_uids.empty());
+  REQUIRE(config.uids_configured);
+  REQUIRE_FALSE(StreamSocket::UidAllowed(config, other));
+  REQUIRE(StreamSocket::UidAllowed(config, self));
+
+  // A list with a usable entry is unchanged: that uid and our own, nobody else
+  config.allowed_uids = StreamSocket::ParseAllowedUids("bogus," + std::to_string(other), &config.uids_configured);
+  REQUIRE(config.uids_configured);
+  REQUIRE(StreamSocket::UidAllowed(config, other));
+  REQUIRE(StreamSocket::UidAllowed(config, self));
+  REQUIRE_FALSE(StreamSocket::UidAllowed(config, other + 1));
+
+  // A Config filled in by hand, without the flag, still restricts
+  StreamSocket::Config by_hand;
+  by_hand.allowed_uids = {other};
+  REQUIRE_FALSE(StreamSocket::UidAllowed(by_hand, other + 1));
+}
+
 TEST_CASE("StreamSocket drops media for a stream with no HELLO", "[stream_socket]") {
   StreamSocket server(1, kSockPath);
   REQUIRE(server.Start());

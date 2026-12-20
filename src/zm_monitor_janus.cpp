@@ -166,11 +166,7 @@ int Monitor::JanusManager::check_janus() {
   }
   CURLcode res = curl_easy_perform(curl);
 
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("JANUS: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -289,11 +285,7 @@ int Monitor::JanusManager::add_to_janus() {
   }
   res = curl_easy_perform(curl);
 
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("JANUS: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -377,11 +369,7 @@ int Monitor::JanusManager::remove_from_janus() {
   }
   CURLcode res = curl_easy_perform(curl);
 
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("JANUS: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -437,11 +425,7 @@ int Monitor::JanusManager::get_janus_session() {
   }
   res = curl_easy_perform(curl);
 
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("JANUS: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -491,11 +475,7 @@ int Monitor::JanusManager::get_janus_handle() {
   }
   res = curl_easy_perform(curl);
 
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("JANUS: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);

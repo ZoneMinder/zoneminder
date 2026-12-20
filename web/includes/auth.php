@@ -385,7 +385,9 @@ function validateToken($token, $allowed_token_type='access') {
   } catch (Throwable $e) {
     // Throwable, not Exception: php-jwt throws TypeError on a malformed header (a non-string kid).
     ZM\Error("Unable to authenticate user. error decoding JWT token:".$e->getMessage());
-    return array(false, $e->getMessage());
+    // The caller gets php-jwt's own reason (Expired token, Signature verification failed).
+    // An Error's text names a source file and line, which is for the log only.
+    return array(false, ($e instanceof Exception) ? $e->getMessage() : 'Invalid token');
   }
 
   // convert from stdclass to array

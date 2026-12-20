@@ -718,7 +718,7 @@ function exportStripCredentials(array $data) {
   unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password'], $data['ControlDevice']);
   foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
     if (isset($data[$field])) {
-      $data[$field] = ZM\removeUserinfo($data[$field]);
+      $data[$field] = ZM\removeUrlCredentials($data[$field]);
     }
   }
   return $data;

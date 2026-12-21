@@ -762,10 +762,12 @@ function zmBindTabulatorResize(tabulatorInstance, onResize = null) {
 
   tabulatorInstance.on('renderComplete', syncScrollbarState);
 
+  const mainSidebar = document.getElementById('sidebarMain');
   if (window.ResizeObserver) {
     let lastWidth = 0;
     let rafId = null;
     new ResizeObserver(([entry]) => {
+      if (mainSidebar && mainSidebar.dataset.zmTransitioning === '1') return;
       const width = Math.round(entry.contentRect.width);
       if (!width || width === lastWidth) return;
       const isShrinking = lastWidth > 0 && width < lastWidth;
@@ -774,6 +776,7 @@ function zmBindTabulatorResize(tabulatorInstance, onResize = null) {
       if (typeof onResize === 'function') applyResize();
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
+        if (mainSidebar && mainSidebar.dataset.zmTransitioning === '1') return;
         if (isShrinking) zmSuppressScrollbarDuringResize(tabulatorInstance);
         applyResize();
         syncScrollbarState();
@@ -781,15 +784,16 @@ function zmBindTabulatorResize(tabulatorInstance, onResize = null) {
     }).observe(tableEl);
   }
 
-  const mainSidebar = document.getElementById('sidebarMain');
   if (mainSidebar) {
     mainSidebar.addEventListener('transitionstart', (evt) => {
-      if (evt.propertyName === 'width') {
+      if (evt.target === mainSidebar && evt.propertyName === 'width') {
+        mainSidebar.dataset.zmTransitioning = '1';
         zmSuppressScrollbarDuringResize(tabulatorInstance);
       }
     });
     mainSidebar.addEventListener('transitionend', (evt) => {
-      if (evt.propertyName === 'width') {
+      if (evt.target === mainSidebar && evt.propertyName === 'width') {
+        delete mainSidebar.dataset.zmTransitioning;
         zmSuppressScrollbarDuringResize(tabulatorInstance);
         applyResize();
         syncScrollbarState();

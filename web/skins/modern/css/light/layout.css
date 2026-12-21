@@ -9,6 +9,8 @@
   --zm-accent: #3b6396;
   --zm-accent-text: #ffffff;
   --zm-accent-rgb: 59, 99, 150;
+  --zm-elevated-rgb: 238, 242, 247;
+  --zm-surface-2: var(--zm-elevated);
   --zm-accent-hover: #2f527e;
   --zm-accent-active: #264368;
   --zm-accent-border-active: #1f3756;
@@ -52,4 +54,14 @@
   --zm-token-bg: rgba(59, 99, 150, 0.10);
   --zm-token-border: rgba(59, 99, 150, 0.30);
   --zm-token-text: #1e3a8a;
+  --zm-success: #16a34a;
+  --zm-success-bg: rgba(22, 163, 74, 0.14);
+  --zm-info: #0284c7;
+  --zm-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.12);
+  --zm-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.16);
+  --zm-shadow-lg: 0 16px 36px rgba(15, 23, 42, 0.22);
+  --zm-backdrop: rgba(15, 23, 42, 0.45);
+  --zm-focus-ring: 0 0 0 2px rgba(59, 99, 150, 0.25);
+  --zm-stream-overlay-bg: rgba(15, 23, 42, 0.55);
+  --zm-stream-overlay-stroke: #0f172a;
 }

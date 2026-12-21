@@ -37,7 +37,7 @@
 #ptzControls input[type="button"]:hover:not(:disabled) {
   background-color: var(--zm-accent);
   border-color: var(--zm-accent);
-  color: #fff;
+  color: var(--zm-accent-text);
 }
 
 [data-bs-theme="dark"] #ptzControls .arrowControl button,

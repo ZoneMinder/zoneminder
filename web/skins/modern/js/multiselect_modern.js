@@ -10,7 +10,7 @@ class ZmMultiSelect {
   }
 
   build() {
-    this.select.classList.add("d-none");
+    this.select.classList.add("hidden");
     this.wrapper = document.createElement("div");
     this.wrapper.className = "dropdown zm-ms-wrap";
 
@@ -25,7 +25,7 @@ class ZmMultiSelect {
 
     this.clearBtn = document.createElement("button");
     this.clearBtn.type = "button";
-    this.clearBtn.className = "zm-ms-clear d-none";
+    this.clearBtn.className = "zm-ms-clear hidden";
     this.clearBtn.title = this.clearTitle;
     this.clearBtn.innerHTML = "&times;";
 
@@ -146,7 +146,7 @@ class ZmMultiSelect {
   sync() {
     const selected = Array.from(this.select.selectedOptions);
     this.chipsBox.innerHTML = "";
-    this.clearBtn.classList.toggle("d-none", selected.length === 0);
+    this.clearBtn.classList.toggle("hidden", selected.length === 0);
 
     if (!selected.length) {
       const ph = document.createElement("span");

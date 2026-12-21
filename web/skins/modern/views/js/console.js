@@ -504,7 +504,7 @@ async function loadDashboardData() {
 
           return {
             id: Number(mon.Id),
-            sequence: Number(mon.Sequence || mon.Id),
+            sequence: Number(mon.Sequence) || 0,
             name: mon.Name || `Monitor ${mon.Id}`,
             group: groupNames || i18n.noGroup,
             groupIds,

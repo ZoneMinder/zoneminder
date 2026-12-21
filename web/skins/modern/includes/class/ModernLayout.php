@@ -218,11 +218,85 @@ final class ModernLayout {
     $options = [];
     foreach (ZM\Monitor::find(['Deleted' => false], ['order' => 'Sequence ASC, Name ASC']) as $monitorObj) {
       if (!visibleMonitor($monitorObj->Id())) continue;
-      $options[$monitorObj->Id()] = $includeId
+      $label = $includeId
         ? ($monitorObj->Id() . ' ' . $monitorObj->Name())
         : $monitorObj->Name();
+      if ($monitorObj->Capturing() === 'None') {
+        $label .= ' (' . translate('Off') . ')';
+      }
+      $options[$monitorObj->Id()] = $label;
     }
     return $options;
+  }
+
+  public static function getStandardMonitorFilterFields(array $extraFields = [], bool $readStored = true): array {
+    $readArr = static function (string $paramName, string $cookieKey) use ($readStored): array {
+      if (!$readStored) return [];
+      $raw = $_REQUEST[$paramName] ?? null;
+      if ($raw === null && isset($_COOKIE[$cookieKey]) && $_COOKIE[$cookieKey] !== '') {
+        $decoded = json_decode((string)$_COOKIE[$cookieKey], true);
+        $raw = ($decoded !== null) ? $decoded : $_COOKIE[$cookieKey];
+      }
+      if (!is_array($raw)) {
+        return ($raw !== null && $raw !== '') ? [(string)$raw] : [];
+      }
+      return array_map('strval', array_filter($raw, 'is_scalar'));
+    };
+
+    $readStr = static function (string $paramName, string $cookieKey) use ($readStored): string {
+      if (!$readStored) return '';
+      if (isset($_REQUEST[$paramName]) && is_string($_REQUEST[$paramName])) {
+        return $_REQUEST[$paramName];
+      }
+      if (isset($_COOKIE[$cookieKey]) && is_string($_COOKIE[$cookieKey])) {
+        $decoded = json_decode($_COOKIE[$cookieKey], true);
+        return is_string($decoded) ? $decoded : $_COOKIE[$cookieKey];
+      }
+      return '';
+    };
+
+    $fields = [
+      ['type' => 'multiselect', 'id' => 'fGroup', 'name' => 'GroupId[]', 'label' => translate('Group'), 'options' => self::getGroupOptions(), 'selected' => $readArr('GroupId', 'zmFilter_GroupId')],
+      ['type' => 'multiselect', 'id' => 'fMonitor', 'name' => 'MonitorId[]', 'label' => translate('Monitor'), 'options' => self::getMonitorOptions(), 'selected' => $readArr('MonitorId', 'zmFilter_MonitorId')],
+      ['type' => 'text', 'id' => 'fName', 'name' => 'MonitorName', 'label' => translate('Name'), 'placeholder' => translate('RegexPlaceholder'), 'value' => $readStr('MonitorName', 'zmFilter_MonitorName')],
+      ['type' => 'text', 'id' => 'fSource', 'name' => 'Source', 'label' => translate('Source'), 'placeholder' => translate('RegexPlaceholder'), 'value' => $readStr('Source', 'zmFilter_Source')],
+      ['type' => 'multiselect', 'id' => 'fCapturing', 'name' => 'Capturing[]', 'label' => translate('Capturing'), 'options' => [
+        'None' => translate('None'),
+        'Always' => translate('Always'),
+        'OnDemand' => translate('On Demand'),
+      ], 'selected' => $readArr('Capturing', 'zmFilter_Capturing')],
+      ['type' => 'multiselect', 'id' => 'fAnalysing', 'name' => 'Analysing[]', 'label' => translate('Analysing'), 'options' => [
+        'None' => translate('None'),
+        'Always' => translate('Always'),
+      ], 'selected' => $readArr('Analysing', 'zmFilter_Analysing')],
+      ['type' => 'multiselect', 'id' => 'fRecording', 'name' => 'Recording[]', 'label' => translate('Recording'), 'options' => [
+        'None' => translate('None'),
+        'OnMotion' => translate('OnMotion'),
+        'Always' => translate('Always'),
+      ], 'selected' => $readArr('Recording', 'zmFilter_Recording')],
+      ['type' => 'multiselect', 'id' => 'fStorage', 'name' => 'StorageId[]', 'label' => translate('Storage'), 'options' => self::getStorageOptions(), 'selected' => $readArr('StorageId', 'zmFilter_StorageId')],
+      ['type' => 'multiselect', 'id' => 'fStatus', 'name' => 'Status[]', 'label' => translate('Status'), 'options' => [
+        'Unknown' => translate('StatusUnknown'),
+        'NotRunning' => translate('StatusNotRunning'),
+        'Running' => translate('StatusRunning'),
+        'Connected' => translate('StatusConnected'),
+        'Deleted' => translate('StatusDeleted'),
+      ], 'selected' => $readArr('Status', 'zmFilter_Status')],
+    ];
+
+    foreach ($extraFields as $extra) {
+      $fields[] = $extra;
+    }
+
+    return $fields;
+  }
+
+  public static function monitorFilterOffcanvas(array $options = [], array $extraFields = [], bool $readStored = true): string {
+    return self::filterOffcanvas(
+      self::getStandardMonitorFilterFields($extraFields, $readStored),
+      $options['title'] ?? '',
+      $options
+    );
   }
 
   public static function getStorageOptions(): array {
@@ -394,13 +468,21 @@ final class ModernLayout {
     // 3. Skin stylesheets in strict cascade order (base -> theme -> view overrides)
     echo output_link_if_exists(['css/base/material-icons.css'], false);
 
+    echo output_link_if_exists(['css/font-awesome.min.css'], true, ['global', 'stylesheet', 'type="text/css"']);
+
     $skinBeforeBootstrap = [
-      'css/font-awesome.min.css',
       'assets/pro-sidebar-template/dist/main.css',
       'css/base/sidebar.css',
     ];
     echo output_link_if_exists($skinBeforeBootstrap, true);
     echo output_link_if_exists(['assets/bootstrap-5.3.9/bootstrap.min.css', 'assets/tabulator-6.7.1/tabulator_bootstrap5.min.css'], true, ['global', 'stylesheet', 'type="text/css"']);
+
+    if (in_array($basename, ['montage', 'workspace'], true)) {
+      echo output_link_if_exists([
+        'assets/gridstack-12.3.3/dist/gridstack.css',
+        'assets/gridstack-12.3.3/dist/gridstack-extra.css',
+      ], true);
+    }
 
     $skinStylesheets = [
       'css/dark/layout.css',
@@ -442,15 +524,15 @@ final class ModernLayout {
     });
   </script>
 <?php
-    if ($vsFile = getSkinFile('js/video-stream.js')) {
-      echo '<script nonce="' . validHtmlStr($cspNonce) . '" type="module" src="' . $vsFile . '"></script>' . PHP_EOL;
+    if (is_file('js/video-stream.js')) {
+      echo '<script nonce="' . validHtmlStr($cspNonce) . '" type="module" src="js/video-stream.js"></script>' . PHP_EOL;
     }
   }
 
   private static function renderFooterScripts(string $basename) {
     $cspNonce = self::cspNonce();
     $view = self::currentView();
-    $janusUsed = ($basename === 'watch') && (self::$janusUsed || !empty($GLOBALS['monitorJanusUsed']));
+    $janusUsed = in_array($basename, ['watch', 'montage', 'workspace'], true) && (self::$janusUsed || !empty($GLOBALS['monitorJanusUsed']));
 
     if ($janusUsed) {
       echo '<script src="/javascript/janus/janus.js"></script>' . PHP_EOL;
@@ -465,10 +547,11 @@ final class ModernLayout {
       'assets/bootstrap-5.3.9/bootstrap.bundle.min.js',
       'js/ajaxQueue.js',
       'js/hls-1.6.13/hls.min.js',
-      ($basename === 'watch' || $basename === 'event') ? 'assets/jquery.panzoom/dist/jquery.panzoom.js' : null,
-      ($basename === 'watch' || $basename === 'event') ? 'js/panzoom.js' : null,
-      $janusUsed ? 'js/adapter.min.js' : null,
-      ($basename === 'watch') ? 'js/MonitorStream.js' : null,
+      in_array($basename, ['watch', 'event', 'montage', 'workspace'], true) ? 'assets/jquery.panzoom/dist/jquery.panzoom.js' : null,
+      in_array($basename, ['watch', 'event', 'montage', 'workspace'], true) ? 'js/panzoom.js' : null,
+      ($janusUsed || in_array($basename, ['montage', 'workspace'], true)) ? 'js/adapter.min.js' : null,
+      in_array($basename, ['watch', 'montage', 'workspace'], true) ? 'js/MonitorStream.js' : null,
+      in_array($basename, ['montage', 'workspace'], true) ? 'assets/gridstack-12.3.3/dist/gridstack-all.js' : null,
       ($basename === 'events') ? 'js/export.js' : null,
       'js/chosen/chosen.jquery.js',
       'js/noUiSlider-15.8.1/dist/nouislider.min.js',
@@ -486,7 +569,15 @@ final class ModernLayout {
        . 'var $j = jQuery.noConflict();' . PHP_EOL
        . 'var DateTime = luxon.DateTime;' . PHP_EOL;
     if ($skinJsPhp = getSkinFile('js/skin.js.php')) {
+//      $prevView = $view;
+//      if ($basename === 'workspace') {
+//        // Temporary workaround: expose currentView='montage' to JS so getTracksFromStream()
+//        // in skins/classic/js/skin.js and audioMotionAnalyzer.js recognize the multi-stream view
+//        // until skin.js switches from hardcoded view names to duck-typing videoFeedStream.getElement().
+//        $view = 'montage';
+//      }
       require_once($skinJsPhp);
+//      $view = $prevView;
     }
     if ($viewJsPhp = getSkinFile('views/js/' . $basename . '.js.php')) {
       require_once($viewJsPhp);
@@ -497,6 +588,7 @@ final class ModernLayout {
     $appScripts = [
       'js/logger.js',
       'js/logpanel.js',
+      in_array($basename, ['workspace', 'montage'], true) ? 'js/workspace-timeline.js' : null,
       'views/js/' . $basename . '.js',
       'js/skin.js',
       'js/layout_modern.js',
@@ -505,10 +597,10 @@ final class ModernLayout {
       'assets/mb.extruder/inc/mbExtruder.js',
       'assets/swiped-events/dist/swiped-events.min.js',
     ];
-    echo output_script_if_exists($appScripts, true);
+    echo output_script_if_exists(array_filter($appScripts), true);
 
     // 4. ES module scripts (require type="module" and CSP nonce)
-    if (in_array($basename, ['watch', 'montage', 'event', 'monitor'], true) && ($audioMotionFile = getSkinFile('js/audioMotionAnalyzer.js'))) {
+    if (in_array($basename, ['watch', 'montage', 'workspace', 'event', 'monitor'], true) && ($audioMotionFile = getSkinFile('js/audioMotionAnalyzer.js'))) {
       echo '<script nonce="' . validHtmlStr($cspNonce) . '" type="module" src="' . cache_bust($audioMotionFile) . '"></script>' . PHP_EOL;
     }
   }
@@ -520,14 +612,20 @@ final class ModernLayout {
     return isset($GLOBALS['cspNonce']) ? (string)$GLOBALS['cspNonce'] : '';
   }
 
+  private static ?string $resolvedView = null;
+
   private static function currentView(): string {
+    if (self::$resolvedView !== null) {
+      return self::$resolvedView;
+    }
     if (isset($GLOBALS['view']) && $GLOBALS['view'] !== '') {
-      return (string)$GLOBALS['view'];
+      self::$resolvedView = (string)$GLOBALS['view'];
+    } elseif (!empty(self::$config['view'])) {
+      self::$resolvedView = (string)self::$config['view'];
+    } else {
+      self::$resolvedView = function_exists('getHomeView') ? (string)getHomeView() : 'console';
     }
-    if (!empty(self::$config['view'])) {
-      return (string)self::$config['view'];
-    }
-    return function_exists('getHomeView') ? (string)getHomeView() : 'console';
+    return self::$resolvedView;
   }
 
   private static function currentUser() {

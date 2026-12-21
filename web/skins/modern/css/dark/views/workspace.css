@@ -1,0 +1,1355 @@
+/* Workspace view styles (Dark theme) */
+
+.workspace-page:not(.sticky) #content.zm-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workspace-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 8px;
+}
+
+.workspace-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace-toolbar-group label {
+  margin: 0;
+  font-size: 12px;
+  color: var(--zm-muted);
+  white-space: nowrap;
+}
+
+.workspace-toolbar-group .form-select {
+  width: auto;
+  min-width: 85px;
+  height: 28px;
+  padding: 2px 30px 2px 8px;
+  font-size: 12px;
+}
+.workspace-toolbar-group .form-control {
+  width: auto;
+  min-width: 85px;
+  height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.workspace-page #monitors {
+  width: 100%;
+  min-height: 300px;
+}
+
+/* Toolbar & per-monitor ratio selector inside card header */
+.workspace-toolbar #ratioControl { display: inline-flex !important; position: static !important; }
+.workspace-card-controls [id^="ratioControl"] {
+  display: inline-flex !important;
+  position: static !important;
+  align-items: center;
+}
+
+.workspace-card-controls .workspace-card-ratio {
+  width: auto;
+  min-width: 68px;
+  max-width: 96px;
+  height: 22px;
+  padding: 0 20px 0 6px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+/* GridStack monitor card */
+.workspace-page .grid-monitor > .grid-stack-item-content {
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.workspace-page .grid-monitor > .grid-stack-item-content.is-alarm {
+  border-color: var(--zm-alarm);
+  box-shadow: 0 0 0 1px var(--zm-alarm);
+}
+
+.workspace-page .grid-monitor > .grid-stack-item-content.is-alert {
+  border-color: var(--zm-alert);
+  box-shadow: 0 0 0 1px var(--zm-alert);
+}
+
+/* Dedicated card header (title on left, controls on right - zero overlap with video) */
+.workspace-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  background-color: var(--zm-elevated);
+  border-bottom: 1px solid var(--zm-border);
+  min-height: 28px;
+  flex-shrink: 0;
+}
+
+.workspace-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--zm-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.workspace-card-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.workspace-card-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 4px;
+  color: var(--zm-text);
+  cursor: pointer;
+}
+
+.workspace-card-btn:hover {
+  background-color: var(--zm-hover);
+  border-color: var(--zm-accent);
+}
+
+.workspace-card-btn.is-active {
+  background-color: var(--zm-accent);
+  border-color: var(--zm-accent);
+  color: var(--zm-accent-text);
+}
+
+.workspace-card-btn.btn-force-alarm:hover,
+.workspace-card-btn.btn-force-alarm.is-triggered {
+  background-color: var(--zm-alarm);
+  border-color: var(--zm-alarm);
+  color: var(--zm-accent-text);
+}
+
+.workspace-card-btn .material-icons {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.workspace-volume-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.workspace-volume-popup {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 4px;
+  margin-right: 4px;
+  box-shadow: var(--zm-shadow-sm);
+  box-sizing: border-box;
+}
+
+.workspace-volume-wrap:not(.disabled):hover .workspace-volume-popup {
+  display: inline-flex;
+}
+
+.workspace-volume-range {
+  width: 56px;
+  height: 4px;
+  accent-color: var(--zm-accent);
+  cursor: pointer;
+}
+
+/* Card inner split container (video + stats) */
+.workspace-card-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.workspace-card-body {
+  position: relative;
+  display: flex;
+  width: 100%;
+}
+
+.workspace-video-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--zm-base);
+}
+
+.workspace-page .monitor {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-page .monitor .imageFeed {
+  position: relative;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background-color: var(--zm-base);
+  overflow: hidden;
+}
+
+.workspace-page .monitor .imageFeed img,
+.workspace-page .monitor .imageFeed video,
+.workspace-page .monitor .imageFeed video-stream {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+}
+
+/* Clean idle state overlay (no 404 requests when stopped) */
+.workspace-idle-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background-color: var(--zm-base);
+  color: var(--zm-muted);
+  text-align: center;
+}
+
+.grid-monitor.is-streaming .workspace-idle-placeholder {
+  display: none;
+}
+
+.workspace-idle-play-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background-color: var(--zm-elevated);
+  border: 1px solid var(--zm-border);
+  color: var(--zm-text);
+  cursor: pointer;
+}
+
+.workspace-idle-play-trigger:hover {
+  background-color: var(--zm-accent);
+  border-color: var(--zm-accent);
+  color: var(--zm-accent-text);
+}
+
+.workspace-idle-status {
+  font-size: 11px;
+  color: var(--zm-muted);
+}
+
+/* Monitor bottom status bar */
+.workspace-page .monitorStatus {
+  padding: 3px 8px;
+  font-size: 11px;
+  background-color: var(--zm-elevated);
+  color: var(--zm-text);
+  border-top: 1px solid var(--zm-border);
+}
+
+.workspace-page .monitorStatus.bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  background-color: color-mix(in srgb, var(--zm-surface) 85%, transparent);
+  border-top: none;
+}
+
+/* Active trigger reason badge */
+.workspace-trigger-badge {
+  position: absolute;
+  bottom: 26px;
+  left: 6px;
+  z-index: 24;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 75%;
+  padding: 2px 7px;
+  background-color: var(--zm-alarm);
+  color: var(--zm-accent-text);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-monitor.is-alarm .workspace-trigger-badge {
+  display: inline-flex;
+}
+
+/* Extended statistics panel: Mode 1 - Overlay (by "i" button) */
+.workspace-stats-panel {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background-color: var(--zm-surface);
+  border-left: 1px solid var(--zm-border);
+  color: var(--zm-text);
+  font-size: 11.5px;
+  overflow-y: auto;
+}
+
+#monitors:not(.stats-side-mode) .workspace-stats-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  border-left: none;
+}
+
+#monitors:not(.stats-side-mode) .grid-monitor.stats-open .workspace-stats-panel {
+  display: flex;
+}
+
+/* Extended statistics panel: Mode 2 - Side by side */
+#monitors.stats-side-mode .workspace-stats-panel {
+  display: flex;
+  flex: 0 0 210px;
+  width: 210px;
+  max-width: 45%;
+}
+
+.workspace-stats-counters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.workspace-stat-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px;
+  background-color: var(--zm-elevated);
+  border: 1px solid var(--zm-border);
+  border-radius: 5px;
+}
+
+.workspace-stat-label {
+  font-size: 10px;
+  color: var(--zm-muted);
+}
+
+.workspace-stat-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--zm-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-triggers-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--zm-muted);
+  letter-spacing: 0.03em;
+}
+
+.workspace-triggers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workspace-trigger-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px;
+  background-color: var(--zm-elevated);
+  border: 1px solid var(--zm-border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.workspace-trigger-source {
+  color: var(--zm-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-trigger-time {
+  color: var(--zm-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* Bottom synchronous archive timeline panel */
+.workspace-timeline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background-color: var(--zm-surface);
+  border: 1px solid var(--zm-border);
+  border-radius: 8px;
+}
+
+.workspace-timeline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.workspace-archive-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--zm-text);
+}
+
+.workspace-timeline-scrubber {
+  position: relative;
+  height: 28px;
+  background-color: var(--zm-base);
+  border: 1px solid var(--zm-border);
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.workspace-idle-poster {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background-color: var(--zm-base);
+  cursor: pointer;
+}
+
+
+.imageFeed.ratio-real img,
+.imageFeed.ratio-real video,
+.imageFeed.ratio-real video-stream,
+.imageFeed.ratio-real .workspace-idle-poster {
+  object-fit: contain !important;
+}
+/* Prevent false alarm border on .imageFeed when monitor is idle/connected */
+.workspace-page .monitor:not(.alarm) .imageFeed {
+  border: none !important;
+}
+.workspace-page .monitor.alarm .imageFeed {
+  border: 2px solid var(--zm-alarm) !important;
+}
+
+/* Detection zones SVG overlay & toggle */
+.workspace-page .imageFeed svg[id^="zones"],
+.workspace-page .imageFeed .zones {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10003;
+  pointer-events: none;
+}
+
+#monitors.hide-zones svg[id^="zones"],
+#monitors.hide-zones .zones {
+  display: none !important;
+}
+
+/* Clean native idle state (no overlay poster, standard cursor, +/- hidden until streaming) */
+.workspace-page:not(.is-archive-mode) .grid-monitor:not(.is-streaming) .imageFeed,
+.workspace-page:not(.is-archive-mode) .grid-monitor:not(.is-streaming) .zoompan,
+.workspace-page:not(.is-archive-mode) .grid-monitor:not(.is-streaming) [id^="liveStream"] {
+  cursor: default !important;
+}
+
+.workspace-page:not(.is-archive-mode) .grid-monitor:not(.is-streaming) .btn-zoom-in,
+.workspace-page:not(.is-archive-mode) .grid-monitor:not(.is-streaming) .btn-zoom-out {
+  display: none !important;
+}
+
+
+/* Archive player overlay inside monitor card */
+.workspace-archive-player {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-color: var(--zm-base);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-archive-player video,
+.workspace-archive-player img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.workspace-archive-empty {
+  font-size: 12px;
+  color: var(--zm-muted);
+  text-align: center;
+  padding: 8px;
+}
+
+/* Interactive timeline scrubber & event segments */
+.workspace-timeline-scrubber {
+  position: relative;
+  height: 36px;
+  background-color: var(--zm-base);
+  border: 1px solid var(--zm-border);
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+}
+
+.workspace-timeline-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.workspace-timeline-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--zm-border);
+  padding-left: 3px;
+  font-size: 9.5px;
+  color: var(--zm-muted);
+  line-height: 14px;
+}
+
+.workspace-timeline-events {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.workspace-timeline-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-color: var(--zm-accent);
+  opacity: 0.75;
+  border-radius: 2px;
+  min-width: 2px;
+}
+
+.workspace-timeline-seg.is-alarm {
+  background-color: var(--zm-alarm);
+  opacity: 0.9;
+}
+
+.workspace-timeline-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: var(--zm-alert);
+  box-shadow: 0 0 6px var(--zm-alert);
+  pointer-events: none;
+  z-index: 10002;
+}
+
+
+
+
+/* Clean body.sticky flex layout without !important */
+body.sticky.workspace-page #content.zm-main {
+  gap: 8px;
+}
+
+body.sticky.workspace-page .zm-toolbar,
+body.sticky.workspace-page .workspace-toolbar,
+body.sticky.workspace-page #workspaceTimelinePanel {
+  flex-shrink: 0;
+}
+
+body.sticky.workspace-page #monitors {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Responsive multi-track timeline: wraps automatically via Flexbox regardless of text length or viewport width */
+.workspace-timeline-panel.ws-tl-compact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+}
+
+.workspace-timeline-panel.ws-tl-compact .workspace-timeline-controls {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workspace-timeline-panel.ws-tl-compact .workspace-timeline-controls .form-control,
+.workspace-timeline-panel.ws-tl-compact .workspace-timeline-controls .form-select {
+  height: 26px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+}
+
+.workspace-timeline-panel.ws-tl-compact #archiveDateTimeInput {
+  width: 152px;
+  min-width: 0;
+}
+
+.workspace-timeline-panel.ws-tl-compact #archiveSpeedSelect {
+  width: 58px;
+  min-width: 0;
+}
+
+.workspace-timeline-panel.ws-tl-compact .ws-tl-span-select {
+  width: 78px;
+  min-width: 0;
+}
+
+.workspace-timeline-panel.ws-tl-compact .workspace-archive-time {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ws-tl-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ws-tl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.ws-tl-btn .material-icons {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.workspace-timeline-panel.ws-tl-compact .workspace-timeline-scrubber {
+  flex: 1 1 420px;
+  min-width: 0;
+  height: auto;
+  min-height: 36px;
+  padding-top: 15px;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='24' viewBox='0 0 9 24'%3E%3Cline x1='4.5' y1='0' x2='4.5' y2='24' stroke='%23000000' stroke-width='3' stroke-opacity='0.65'/%3E%3Cline x1='4.5' y1='0' x2='4.5' y2='24' stroke='%23ffffff' stroke-width='1.5'/%3E%3C/svg%3E") 4 12, crosshair;
+}
+
+.workspace-timeline-panel.ws-tl-compact .workspace-timeline-scrubber.is-dragging {
+  cursor: grabbing;
+}
+
+.workspace-timeline-hover-tip {
+  position: absolute;
+  top: 1px;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  background-color: var(--zm-elevated);
+  border: 1px solid var(--zm-border);
+  border-radius: 3px;
+  font-size: 9.5px;
+  color: var(--zm-text);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 6;
+  white-space: nowrap;
+}
+
+/* Multi-track archive timeline & high-priority alarm overlays */
+.ws-tl-alarm-nav { display: inline-flex; align-items: center; gap: 3px; }
+.ws-tl-alarm-badge { font-size: 10px; padding: 3px 5px; min-width: 20px; }
+.workspace-timeline-tracks { display: flex; flex-direction: column; gap: 2px; padding: 0 0 2px 0; max-height: 132px; overflow-y: auto; cursor: default; }
+.ws-tl-row { display: flex; align-items: center; height: 15px; border-top: 1px solid color-mix(in srgb, var(--zm-border) 45%, transparent); }
+.ws-tl-row.is-summary { height: 12px; border-top: none; background-color: color-mix(in srgb, var(--zm-elevated) 35%, transparent); }
+.ws-tl-label { flex: 0 0 132px; width: 132px; height: 100%; padding: 0 6px; background: transparent; border: none; border-right: 1px solid var(--zm-border); color: var(--zm-muted); font-size: 10px; line-height: 14px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ws-tl-row.has-alarm .ws-tl-label { color: var(--zm-text); font-weight: 500; }
+.ws-tl-row.is-focused .ws-tl-label { background-color: var(--zm-zone-active-bg); color: var(--zm-alarm); font-weight: 600; }
+.ws-tl-lane { position: relative; flex: 1 1 auto; height: 100%; overflow: hidden; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='24' viewBox='0 0 9 24'%3E%3Cline x1='4.5' y1='0' x2='4.5' y2='24' stroke='%23000000' stroke-width='3' stroke-opacity='0.65'/%3E%3Cline x1='4.5' y1='0' x2='4.5' y2='24' stroke='%23ffffff' stroke-width='1.5'/%3E%3C/svg%3E") 4 12, crosshair; }
+.workspace-timeline-seg { z-index: 1; opacity: 0.45; }
+.workspace-timeline-seg.is-alarm { z-index: 3; background-color: var(--zm-alarm); opacity: 0.98; box-shadow: 0 0 4px var(--zm-alarm); }
+/* Native global audio control panel in workspace toolbar */
+.workspace-toolbar .audio-control-panel { display: inline-flex; align-items: center; }
+.workspace-toolbar #volumeControls { display: inline-flex; align-items: center; gap: 8px; padding: 2px 8px; background-color: var(--zm-elevated); border: 1px solid var(--zm-border); border-radius: 6px; height: 28px; }
+.workspace-toolbar #volumeControls.disabled { opacity: 0.45; cursor: not-allowed !important; }
+.workspace-toolbar #volumeControls.disabled * { cursor: not-allowed !important; }
+.workspace-toolbar #volumeSlider { width: 84px; height: 6px; margin: 0 4px; }
+.workspace-toolbar #controlMute { cursor: pointer; font-size: 18px; line-height: 1; color: var(--zm-text); user-select: none; }
+
+/* Per-card native volumeControls & noUiSlider inside card header */
+.workspace-volume-wrap.disabled { opacity: 0.45; cursor: not-allowed !important; }
+.workspace-volume-wrap.disabled .btn-ws-mute,
+.workspace-volume-wrap.disabled .audio-control-mute,
+.workspace-volume-wrap.disabled .noUi-base,
+.workspace-volume-wrap.disabled .noUi-touch-area,
+.workspace-volume-wrap.disabled .noUi-handle { cursor: not-allowed !important; }
+.workspace-volume-popup .volumeSlider { width: 64px; height: 5px; margin: 4px 2px; }
+
+/* Native noUiSlider round handle & track styling for global and per-card volume */
+.workspace-page .volumeSlider.noUi-target {
+  background: var(--zm-base);
+  border: 1px solid var(--zm-border);
+  box-shadow: none;
+  border-radius: 6px;
+}
+.workspace-page .volumeSlider.noUi-round {
+  height: 8px;
+}
+.workspace-page .volumeSlider .noUi-connect {
+  background: var(--zm-accent);
+}
+.workspace-page .volumeSlider.noUi-mute .noUi-connect {
+  background: var(--zm-muted);
+}
+.workspace-page .volumeSlider.noUi-round .noUi-handle {
+  width: 14px;
+  height: 14px;
+  top: -4px;
+  right: -7px;
+  border-radius: 50%;
+  background: var(--zm-accent-text);
+  border: 1px solid var(--zm-border);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--zm-base) 65%, transparent);
+  cursor: pointer;
+}
+.workspace-page .volumeSlider .noUi-handle:before,
+.workspace-page .volumeSlider .noUi-handle:after {
+  display: none;
+}
+.workspace-toolbar #volumeSlider {
+  width: 82px;
+  margin: 0 6px;
+}
+.workspace-volume-popup .volumeSlider {
+  width: 68px;
+  height: 5px;
+  margin: 0 6px;
+}
+
+/* Responsive card chrome via CSS Container Queries based on actual tile width */
+.workspace-page .grid-monitor > .grid-stack-item-content {
+  container-type: inline-size;
+  container-name: ws-card;
+}
+
+@container ws-card (max-width: 340px) {
+  .workspace-card-header {
+    padding: 2px 5px;
+    min-height: 24px;
+    gap: 4px;
+  }
+  .workspace-card-title {
+    font-size: 11px;
+  }
+  .workspace-card-controls {
+    gap: 2px;
+  }
+  .workspace-card-controls [id^="ratioControl"] {
+    display: none !important;
+  }
+  .workspace-card-btn {
+    width: 19px;
+    height: 19px;
+  }
+  .workspace-card-btn .material-icons {
+    font-size: 13px;
+  }
+  .workspace-page .monitor .monitorState,
+  .workspace-page .monitor [id^="monitorState"] {
+    font-size: 10px;
+    padding: 1px 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@container ws-card (max-width: 230px) {
+  .workspace-card-header {
+    position: relative;
+    padding: 1px 4px;
+    min-height: 21px;
+  }
+  .workspace-card-title {
+    font-size: 10.5px;
+  }
+  /* Hide secondary buttons on tiny 24/36 tiles until hover so camera title stays readable */
+  .workspace-card-controls .btn-force-alarm,
+  .workspace-card-controls .btn-ws-play,
+  .workspace-card-controls .btn-ws-expand {
+    display: none;
+  }
+  .grid-stack-item-content:hover .workspace-card-controls {
+    position: absolute;
+    right: 2px;
+    top: 1px;
+    bottom: 1px;
+    padding: 0 3px;
+    background-color: var(--zm-elevated);
+    border-radius: 4px;
+    z-index: 12;
+  }
+  .grid-stack-item-content:hover .workspace-card-controls .btn-force-alarm,
+  .grid-stack-item-content:hover .workspace-card-controls .btn-ws-play,
+  .grid-stack-item-content:hover .workspace-card-controls .btn-ws-expand {
+    display: inline-flex;
+  }
+}
+
+/* Ultra-compact layout for 24/36/48 Wide tiles (< 165px wide) */
+@container ws-card (max-width: 165px) {
+  .workspace-card-header {
+    padding: 0 3px;
+    min-height: 18px;
+  }
+  .workspace-card-title {
+    font-size: 10px;
+    width: 100%;
+  }
+  .workspace-card-controls {
+    display: none;
+  }
+  .grid-stack-item-content:hover .workspace-card-controls {
+    display: inline-flex;
+    position: absolute;
+    right: 1px;
+    top: 1px;
+    padding: 0 2px;
+    background-color: var(--zm-elevated);
+    border-radius: 3px;
+    z-index: 15;
+  }
+  .workspace-card-btn {
+    width: 16px;
+    height: 16px;
+  }
+  .workspace-card-btn .material-icons {
+    font-size: 12px;
+  }
+  .workspace-page .monitor .monitorState,
+  .workspace-page .monitor [id^="monitorState"] {
+    font-size: 9px;
+    line-height: 12px;
+    padding: 1px 2px;
+    height: 14px;
+    max-height: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workspace-page .monitor br,
+  .workspace-idle-poster br {
+    display: none;
+  }
+  .workspace-page .monitor .monitorName,
+  .workspace-page .monitor [id^="monitorName"] {
+    font-size: 9px;
+    line-height: 12px;
+    height: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* 24-hour hourly event & alarm bar chart inside stats panel */
+.workspace-hourly-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.workspace-hourly-max {
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--zm-muted);
+}
+.workspace-hourly-chart {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 46px;
+  padding: 2px 2px 0;
+  background-color: var(--zm-base);
+  border: 1px solid var(--zm-border);
+  border-radius: 4px;
+  background-image: linear-gradient(to bottom, transparent 49%, color-mix(in srgb, var(--zm-border) 60%, transparent) 50%, transparent 51%);
+}
+.ws-hbar-col {
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ws-hbar-col.is-empty {
+  opacity: 0.35;
+}
+.ws-hbar-col:hover {
+  background-color: color-mix(in srgb, var(--zm-elevated) 65%, transparent);
+}
+.ws-hbar-total {
+  position: relative;
+  width: 100%;
+  min-height: 2px;
+  background-color: var(--zm-accent);
+  border-radius: 1.5px 1.5px 0 0;
+  overflow: hidden;
+  transition: height 0.2s ease;
+}
+.ws-hbar-col.is-empty .ws-hbar-total {
+  background-color: var(--zm-border);
+  min-height: 1px;
+}
+.ws-hbar-alarm {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--zm-alarm);
+}
+.workspace-hourly-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--zm-muted);
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clickable links for stat boxes and recent triggers */
+a.workspace-stat-box {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+a.workspace-stat-box:hover {
+  border-color: var(--zm-accent);
+  background-color: color-mix(in srgb, var(--zm-elevated) 55%, transparent);
+}
+.workspace-trigger-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+.workspace-trigger-item:hover {
+  border-color: var(--zm-accent);
+  background-color: color-mix(in srgb, var(--zm-elevated) 55%, transparent);
+}
+
+/* Archive player type badge (MP4 / ZMS) over top-left video corner */
+.workspace-archive-player-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--zm-base) 78%, transparent);
+  color: var(--zm-text);
+  border: 1px solid var(--zm-border);
+  pointer-events: none;
+  user-select: none;
+}
+.workspace-archive-player-badge.is-mp4 {
+  border-color: var(--zm-accent);
+  color: var(--zm-accent);
+}
+.workspace-archive-player-badge.is-zms {
+  border-color: var(--zm-alert);
+  color: var(--zm-hot-text);
+}
+
+/* Center Paused & No recording blocks inside archive player */
+.workspace-archive-paused,
+.workspace-archive-3d {
+  position: absolute !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: 100% !important;
+  text-align: center !important;
+  pointer-events: none !important;
+  z-index: 5 !important;
+}
+
+
+.workspace-video-area .button_zoom {
+  z-index: 10020;
+}
+
+/* Archive mode: hide live-only #pauseAllBtn, per-card .btn-force-alarm, and live status bar */
+body.is-archive-mode #pauseAllBtn,
+body.is-archive-mode .btn-force-alarm,
+body.is-archive-mode .btn-ws-play,
+#monitors[data-workspace-mode="archive"] .btn-force-alarm,
+#monitors[data-workspace-mode="archive"] .btn-ws-play {
+  display: none !important;
+}
+
+/* Show SVG zones overlay above archive player (.workspace-archive-player is z-index: 10002) */
+#monitors:not(.hide-zones) .monitor .imageFeed svg[id^="zones"],
+#monitors:not(.hide-zones) .monitor .imageFeed .zones {
+  display: block !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 10005 !important;
+  pointer-events: none !important;
+}
+
+/* Archive mode: hide idle snapshot img inside .zoompan so .workspace-archive-player (z-index: 10002) is never covered */
+body.is-archive-mode .monitor .imageFeed [id^="img-stream-info-block"],
+body.is-archive-mode .monitor .imageFeed [id^="stream-info-block"] {
+  display: none !important;
+}
+
+/* Archive mode: hide only liveStream inside native .zoompan; keep .zoompan, card height & <svg class="zones"> intact */
+body.is-archive-mode .monitor .imageFeed [id^="liveStream"] {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.workspace-archive-player {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.workspace-archive-player video,
+.workspace-archive-player img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Keep audio-motion canvas visible height consistent */
+.workspace-page audio-motion:not(.hidden) canvas {
+  min-height: 44px;
+}
+
+
+
+/* Open Event button on cards: visible only in Archive mode */
+body:not(.is-archive-mode) .btn-ws-open-event {
+  display: none !important;
+}
+.btn-ws-open-event:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* Dimmed camera snapshot behind "No recording" text so camera scene remains recognizable */
+.workspace-archive-empty-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0.35;
+  filter: grayscale(40%);
+  pointer-events: none;
+}
+
+/* Archive mode: never show live "Stopped" block in any whatDisplay mode, and keep OnlyAudioVisualization layout clean */
+body.is-archive-mode .monitor [id^="stream-info-block"],
+body.is-archive-mode .monitor [id^="img-stream-info-block"] {
+  display: none !important;
+}
+body.is-archive-mode .workspace-video-area[data-what-display="OnlyAudioVisualization"] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  min-height: 92px;
+}
+body.is-archive-mode .workspace-video-area[data-what-display="OnlyAudioVisualization"] .imageFeed[data-not-display-video="true"] {
+  align-self: flex-start;
+  margin-left: 8px;
+}
+body.is-archive-mode .workspace-video-area[data-what-display="OnlyAudioVisualization"] audio-motion {
+  width: 100%;
+}
+
+/* Never show native browser <video controls> overlay on archive player tiles */
+video[id^="evtStream"]::-webkit-media-controls,
+video[id^="evtStream"]::-webkit-media-controls-enclosure {
+  display: none !important;
+}
+
+/* Hide audio-motion when effective whatDisplay mode is OnlyVideo (global or per-monitor Default) */
+.workspace-page audio-motion[data-disabled-by-display="1"] {
+  display: none !important;
+}
+
+/* Distinct theme-variable palette for summary "All" timeline lane */
+.ws-tl-row.is-summary .workspace-timeline-seg {
+  background-color: var(--zm-accent);
+  opacity: 0.65;
+}
+.ws-tl-row.is-summary .workspace-timeline-seg.is-alarm {
+  background-color: var(--zm-alert);
+  box-shadow: 0 0 4px var(--zm-alert);
+  opacity: 0.95;
+}
+
+/* Crisp 1px theme-base seam between consecutive events when segment width >= 5px */
+.workspace-timeline-seg.has-seam {
+  box-sizing: border-box;
+  border-left: 1px solid var(--zm-base);
+}
+
+/* Keep summary "All" timeline lane pinned at the top when scrolling camera tracks vertically */
+.ws-tl-row.is-summary {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: 17px;
+  padding-bottom: 3px;
+  box-sizing: border-box;
+  background-color: var(--zm-surface) !important;
+  border-bottom: 1px solid var(--zm-border);
+}
+
+/* Smooth 60fps grid-row collapse/expand for workspace top controls */
+.workspace-collapsible-chrome {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.workspace-collapsible-inner {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+body.ws-toolbar-collapsed .workspace-collapsible-chrome {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+body.ws-toolbar-collapsed:not(.sticky) #content.zm-main {
+  gap: 0;
+}
+#toggleWorkspaceToolbarBtn .material-icons {
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+body.ws-toolbar-collapsed #toggleWorkspaceToolbarBtn .material-icons {
+  transform: rotate(180deg);
+}
+
+/* Ensure native .hidden class overrides flex/inline-flex utility classes */
+.workspace-page .hidden {
+  display: none !important;
+}
+
+/* Prevent timeline tick labels from wrapping or overflowing on medium/narrow viewports */
+.workspace-timeline-ticks {
+  overflow: hidden;
+}
+.workspace-timeline-tick {
+  white-space: nowrap;
+}
+
+/* Use theme base background in fullscreen mode instead of browser default white backdrop */
+#content:fullscreen,
+#content:-webkit-full-screen,
+.workspace-page #content:fullscreen,
+.workspace-page #content:-webkit-full-screen {
+  background-color: var(--zm-base);
+  color: var(--zm-text);
+}
+
+/* Responsive layout adjustments for narrow screens / split-pane viewports */
+#content.zm-main {
+  container-type: inline-size;
+  container-name: ws-main;
+}
+
+@container ws-main (max-width: 680px) {
+  .workspace-toolbar {
+    padding: 5px 8px;
+    gap: 5px 8px;
+  }
+  .workspace-toolbar-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  #layoutControl {
+    width: 100%;
+  }
+  #layoutControl #zmMontageLayout {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  #layoutControl #EditLayout {
+    white-space: normal;
+    line-height: 1.15;
+    text-align: left;
+  }
+  #SaveLayout {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  #SaveLayout input[name="Name"] {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .workspace-timeline-controls {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  #archiveDateTimeInput {
+    max-width: 152px;
+    font-size: 11px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  #archiveCurrentTimestamp {
+    display: none;
+  }
+  .ws-tl-label {
+    width: 72px;
+    min-width: 72px;
+    max-width: 72px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .workspace-toolbar-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  #layoutControl #EditLayout {
+    white-space: normal;
+    line-height: 1.15;
+  }
+  #archiveCurrentTimestamp {
+    display: none;
+  }
+}
+
+/* Two-row compact layout for left timeline controls on wide screens so scrubber gets maximum width */
+#archiveCurrentTimestamp {
+  display: none;
+}
+.workspace-timeline-panel.ws-tl-compact {
+  flex-wrap: nowrap;
+}
+.workspace-timeline-panel.ws-tl-compact .workspace-timeline-controls {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  align-items: center;
+  gap: 5px 6px;
+}
+.workspace-timeline-panel.ws-tl-compact .ws-tl-nav-group {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+}
+.workspace-timeline-panel.ws-tl-compact #wsTlAlarmFilterSelect,
+.workspace-timeline-panel.ws-tl-compact #wsTlSpanSelect {
+  width: auto;
+  min-width: max-content;
+  max-width: none;
+  flex: 0 0 auto;
+  padding-left: 6px;
+  padding-right: 30px;
+}
+@media (max-width: 991.98px) {
+  .workspace-timeline-panel.ws-tl-compact {
+    flex-wrap: wrap;
+  }
+  .workspace-timeline-panel.ws-tl-compact .workspace-timeline-controls {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 1 1 100%;
+  }
+  .workspace-timeline-panel.ws-tl-compact .ws-tl-nav-group {
+    flex-wrap: wrap;
+  }
+}

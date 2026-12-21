@@ -28,6 +28,7 @@ const FILTER_FIELD_MAP = [
   {id: 'fTags', attr: 'Tags', op: '=', type: 'multi'},
   {id: 'fArchived', attr: 'Archived', op: '=', type: 'select'},
   {id: 'fEmailed', attr: 'Emailed', op: '=', type: 'select'},
+  {id: 'fAlarmed', attr: 'AlarmFrames', op: '>', type: 'alarm_bool'},
   {id: 'fEventFrom', attr: 'StartDateTime', op: '>=', type: 'datetime'},
   {id: 'fEventTo', attr: 'StartDateTime', op: '<=', type: 'datetime'}
 ];
@@ -84,6 +85,14 @@ function getFilterTermsFromForm() {
       valStr = String(fieldEl.value || '').trim();
     }
     if (!valStr) return;
+    if (fieldCfg.type === 'alarm_bool') {
+      if (valStr === '1') {
+        terms.push({cnj: 'and', attr: 'AlarmFrames', op: '>', val: '0'});
+      } else if (valStr === '0') {
+        terms.push({cnj: 'and', attr: 'AlarmFrames', op: '=', val: '0'});
+      }
+      return;
+    }
     const formattedVal = fieldCfg.op === 'LIKE' && !valStr.includes('%') ? `%${valStr}%` : valStr;
     const effectiveOp = fieldCfg.type === 'multi' && formattedVal.includes(',') ? 'IN' : fieldCfg.op;
     terms.push({cnj: 'and', attr: fieldCfg.attr, op: effectiveOp, val: formattedVal});
@@ -186,6 +195,8 @@ function applyInitialFilterTerms() {
       fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
     } else if (fieldCfg.type === 'datetime') {
       fieldEl.value = formatLocalDateTimeInput(rawVal);
+    } else if (fieldCfg.type === 'alarm_bool') {
+      fieldEl.value = (opStr === '>' && Number(rawVal) >= 0) ? '1' : ((opStr === '=' && Number(rawVal) === 0) ? '0' : '');
     } else {
       fieldEl.value = rawVal;
     }
@@ -672,7 +683,7 @@ function renderFilterTokens() {
           .filter((optEl) => optEl.value !== '')
           .map((optEl) => optEl.textContent.trim());
       if (selectedLabels.length) valueText = selectedLabels.join(', ');
-    } else if (fieldCfg.type === 'select') {
+    } else if (fieldCfg.type === 'select' || fieldCfg.type === 'alarm_bool') {
       const selectedOpt = fieldEl.selectedOptions[0];
       if (selectedOpt && selectedOpt.value !== '') valueText = selectedOpt.textContent.trim();
     } else if (fieldCfg.type === 'datetime') {

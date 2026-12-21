@@ -264,8 +264,8 @@ if (!$hasPtzControls || !$showPtzControls || !$ptzCanUse) {
   $stageClasses[] = 'no-right-sidebar';
 }
 
-if (!count($monitors)) $stageClasses[] = 'd-none';
-$out = '<div id="noMonitorsAlert" class="alert alert-warning m-3' . (count($monitors) ? ' d-none' : '') . '">There are no monitors to display</div>' . PHP_EOL;
+if (!count($monitors)) $stageClasses[] = 'hidden';
+$out = '<div id="noMonitorsAlert" class="alert alert-warning m-3' . (count($monitors) ? ' hidden' : '') . '">There are no monitors to display</div>' . PHP_EOL;
 $out .= '<section id="watchStage" class="' . implode(' ', $stageClasses) . '">' . PHP_EOL;
 $out .= '  <div class="zm-watch-grid">' . PHP_EOL;
 

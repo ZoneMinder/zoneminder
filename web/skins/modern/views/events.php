@@ -184,6 +184,7 @@ $filterOffcanvasHtml = ModernLayout::filterOffcanvas([
   ['type' => 'row', 'fields' => [
     ['type' => 'select', 'id' => 'fArchived', 'name' => 'fArchived', 'label' => translate('Archived'), 'options' => $boolOptions],
     ['type' => 'select', 'id' => 'fEmailed', 'name' => 'fEmailed', 'label' => translate('Emailed'), 'options' => $boolOptions],
+    ['type' => 'select', 'id' => 'fAlarmed', 'name' => 'fAlarmed', 'label' => translate('Alarm'), 'options' => $boolOptions],
   ]],
   ['type' => 'datetime', 'id' => 'fEventFrom', 'name' => 'fEventFrom', 'label' => translate('AttrStartTime')],
   ['type' => 'datetime', 'id' => 'fEventTo', 'name' => 'fEventTo', 'label' => translate('AttrEndTime')],

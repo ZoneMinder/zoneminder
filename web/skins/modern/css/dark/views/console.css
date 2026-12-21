@@ -88,7 +88,7 @@ body.sticky #monitorsTable {
 
 #monitorsTable .tabulator-header .tabulator-col {
   background: var(--zm-elevated);
-  border-right: 1px solid rgba(38, 50, 72, 0.4);
+  border-right: 1px solid color-mix(in srgb, var(--zm-border) 45%, transparent);
 }
 
 /* Tabulator footer and pagination buttons background */
@@ -114,12 +114,12 @@ body.sticky #monitorsTable {
 #monitorsTable .tabulator-footer .tabulator-page.active {
   background-color: var(--zm-accent);
   border-color: var(--zm-accent);
-  color: #ffffff;
+  color: var(--zm-accent-text);
 }
 
 #monitorsTable .tabulator-row {
   background: var(--zm-surface);
-  border-bottom: 1px solid rgba(38, 50, 72, 0.65);
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-border) 65%, transparent);
 }
 
 #monitorsTable .tabulator-row:hover {
@@ -206,8 +206,8 @@ a.zm-ev-pill:focus-visible {
 }
 
 .zm-ev-pill.hot {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.4);
+  background: var(--zm-zone-inclusive-bg);
+  border-color: var(--zm-alert);
   color: var(--zm-hot-text);
 }
 
@@ -224,7 +224,7 @@ a.zm-ev-pill:focus-visible {
   display: none;
   align-items: center;
   gap: 10px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--zm-base) 70%, transparent);
   z-index: 1040;
 }
 

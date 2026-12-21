@@ -711,16 +711,19 @@ sub delete_files {
           Warning("Fail to open $path");
           last;
         }
-        my @dir =  readdir($dh);
+        my $entry;
+        while ( defined($entry = readdir($dh)) ) {
+          last if $entry ne '.' and $entry ne '..';
+        }
         closedir($dh);
-        if ( scalar(grep { $_ ne '.' and $_ ne '..' } @dir) == 0 ) {
+        if ( !defined($entry) ) {
           Debug("Removing empty dir at $path");
           if ( !rmdir $path ) {
             Warning("Fail to rmdir $path: $!");
             last;
           }
         } else {
-          Debug(4, "Dir $path is not empty @dir");
+          Debug(4, "Dir $path is not empty");
           last;
         }
         pop @path_parts;

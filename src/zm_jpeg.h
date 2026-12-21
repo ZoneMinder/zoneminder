@@ -43,7 +43,10 @@ extern "C"
 
 // Prototypes for memory compress/decompression object */
   void zm_jpeg_mem_src(j_decompress_ptr cinfo, const JOCTET *inbuffer, size_t inbuffer_size );
-  void zm_jpeg_mem_dest(j_compress_ptr cinfo, JOCTET *outbuffer, size_t *outbuffer_size );
+  // Writes at most outbuffer_capacity bytes to outbuffer; a larger image is
+  // dropped and zm_jpeg_mem_dest_overflowed() is true after the encode.
+  void zm_jpeg_mem_dest(j_compress_ptr cinfo, JOCTET *outbuffer, size_t outbuffer_capacity, size_t *outbuffer_size );
+  bool zm_jpeg_mem_dest_overflowed(j_compress_ptr cinfo);
 
   void zm_use_std_huff_tables( j_decompress_ptr cinfo );
 }

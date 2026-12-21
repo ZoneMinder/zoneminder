@@ -1045,19 +1045,14 @@ int RemoteCameraHttp::GetResponse() {
               &&
               (strncasecmp(subheader_ptr, content_length_match, content_length_match_len) == 0)
             ) {
-              strncpy(
-                subcontent_length_header,
-                subheader_ptr+content_length_match_len,
-                sizeof(subcontent_length_header)-1
-              );
+              // Only to the line end: the buffer holds the camera's bytes and has no terminating NUL.
+              zm_strncpy(subcontent_length_header, subheader_ptr+content_length_match_len,
+                         sizeof(subcontent_length_header), crlf-(subheader_ptr+content_length_match_len));
               *(subcontent_length_header+strcspn(subcontent_length_header, "\r\n")) = '\0';
               Debug(4, "Got content length subheader '%s'", subcontent_length_header);
             } else if ( !subcontent_type_header[0] && (strncasecmp( subheader_ptr, content_type_match, content_type_match_len) == 0) ) {
-              strncpy(
-                subcontent_type_header,
-                subheader_ptr+content_type_match_len,
-                sizeof(subcontent_type_header)-1
-              );
+              zm_strncpy(subcontent_type_header, subheader_ptr+content_type_match_len,
+                         sizeof(subcontent_type_header), crlf-(subheader_ptr+content_type_match_len));
               *(subcontent_type_header+strcspn(subcontent_type_header, "\r\n")) = '\0';
               Debug(4, "Got content type subheader '%s'", subcontent_type_header);
             } else {

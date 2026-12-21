@@ -71,7 +71,8 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
+	# Bounded by the shared control timeout instead of LWP's 180 s default
+	$self->{ua} = MyAgent->new(timeout => ZoneMinder::Control::HTTP_TIMEOUT());
 	$self->{ua}->agent( "ZoneMinder Control Agent/" );
  
 	$self->{state} = 'open';

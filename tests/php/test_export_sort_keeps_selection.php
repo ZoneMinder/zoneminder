@@ -92,19 +92,21 @@ check('eid: header link keeps the event', strpos($link, 'eid=7') !== false, true
 list($sql, $values, $link) = run($block, $headerCode, array('view'=>'export', 'filter'=>array('Query'=>array('sort_field'=>'Id', 'sort_asc'=>'0'))), $all, ' Name = 1');
 check('filter: header link keeps the terms', strpos($link, 'filter%5Bterms%5D%5B0%5D%5Battr%5D=Name') !== false, true);
 check('filter: header link drops the filter sort', strpos($link, 'filter%5BQuery%5D%5Bsort_field%5D') === false, true);
-check('filter: where is wrapped', strpos($sql, 'WHERE ( Name = 1)') !== false, true);
+check('filter: where is wrapped', strpos($sql, 'WHERE M.Deleted = false AND ( Name = 1)') !== false, true);
 
 // WHERE assembly
 list($sql) = run($block, $headerCode, array('view'=>'export'), $all);
-check('no restriction: everything', strpos($sql, 'WHERE 1 ORDER BY') !== false, true);
+check('no restriction: everything but deleted monitors', strpos($sql, 'WHERE M.Deleted = false ORDER BY') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $restricted, ' Name = 1');
-check('restricted + filter: restriction in the join, filter in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE ( Name = 1) ORDER BY') !== false, true);
+check('restricted + filter: restriction in the join, filter in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE M.Deleted = false AND ( Name = 1) ORDER BY') !== false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5')), $restricted);
 check('restricted + eids: restriction in the join, eids in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE E.Id IN (?)') !== false, true);
+// Events picked by id are exported even when their monitor was deleted later (a snapshot's Export)
+check('eids: no deleted monitor check', strpos($sql, 'M.Deleted') === false, true);
 list($sql) = run($block, $headerCode, array('view'=>'export'), $none);
 check('no viewable monitor matches nothing', strpos($sql, 'M.Id IN (0)') !== false and !preg_match('/IN\s*\(\s*\)/', $sql), true);
 list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $all, '');
-check('filter without terms is not an empty WHERE', strpos($sql, 'WHERE 1 ORDER BY') !== false, true);
+check('filter without terms is not an empty WHERE', strpos($sql, 'WHERE M.Deleted = false ORDER BY') !== false, true);
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";
 exit($failures ? 1 : 0);

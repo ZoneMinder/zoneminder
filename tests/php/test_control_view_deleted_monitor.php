@@ -5,6 +5,7 @@
 //
 // Run as: php tests/php/test_control_view_deleted_monitor.php <repo root>
 
+define('ZM_OPT_CONTROL', 1);
 $root = $argv[1] ?? dirname(__DIR__, 2);
 $src = file_get_contents($root.'/web/skins/classic/views/control.php');
 if (!preg_match('/^\$sql = "(SELECT \* FROM Monitors WHERE[^"]*)";/m', $src, $m)) {

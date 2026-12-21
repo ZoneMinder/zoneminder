@@ -36,7 +36,8 @@ function refusal($coords) {
 
 function points($n) {
   $p = array();
-  for ($i = 0; $i < $n; $i++) $p[] = ($i % 100).','.(($i * 7) % 100);
+  // Points around a circle, so the edges do not cross
+  for ($i = 0; $i < $n; $i++) $p[] = sprintf('%.3f,%.3f', 5000 + 4000 * cos(2 * M_PI * $i / $n), 5000 + 4000 * sin(2 * M_PI * $i / $n));
   return implode(' ', $p);
 }
 

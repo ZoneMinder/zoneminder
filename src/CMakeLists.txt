@@ -48,6 +48,7 @@ set(ZM_BIN_SRC_FILES
   zm_mqtt.cpp
   zm_ffmpeg.cpp
   zm_ffmpeg_camera.cpp
+  zm_ffmpeg_decoder.cpp
   zm_ffmpeg_input.cpp
   zm_mpeg.cpp
   zm_packet.cpp

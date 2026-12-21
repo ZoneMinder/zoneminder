@@ -18,6 +18,7 @@
 #include "zm_catch2.h"
 
 #include "zm_utils.h"
+#include <future>
 #include <sstream>
 
 TEST_CASE("Trim") {
@@ -725,6 +726,182 @@ TEST_CASE("UrlHost") {
   REQUIRE(UrlHost("192.168.1.5") == "192.168.1.5");
   REQUIRE(UrlHost("zm.example.com") == "zm.example.com");
   REQUIRE(UrlHost("") == "");
+}
+
+TEST_CASE("parse_cpu_list") {
+  REQUIRE(parse_cpu_list("0") == std::vector<int>{0});
+  REQUIRE(parse_cpu_list("0,2,4") == std::vector<int>({0, 2, 4}));
+  REQUIRE(parse_cpu_list("0-3") == std::vector<int>({0, 1, 2, 3}));
+  REQUIRE(parse_cpu_list("0-2,8,10-11") == std::vector<int>({0, 1, 2, 8, 10, 11}));
+  // sysfs lists carry a trailing newline and may have stray whitespace.
+  REQUIRE(parse_cpu_list(" 0 - 1 ,  3 \n") == std::vector<int>({0, 1, 3}));
+  REQUIRE(parse_cpu_list("").empty());
+  // A malformed token is skipped, the rest still parse.
+  REQUIRE(parse_cpu_list("0,x,2") == std::vector<int>({0, 2}));
+}
+
+TEST_CASE("cpu_set_for_pinning") {
+  // A set that spans more than one CPU (a genuinely shared last-level cache)
+  // is returned unchanged.
+  REQUIRE(cpu_set_for_pinning({0, 1}) == std::vector<int>({0, 1}));
+  REQUIRE(cpu_set_for_pinning({4, 5, 6, 7}) == std::vector<int>({4, 5, 6, 7}));
+  // A single-CPU set means the cache is private to that core (e.g. AmpereOne,
+  // where every cache level is per-core): there is nothing shared to exploit,
+  // so do not pin rather than serialize the threads onto one core.
+  REQUIRE(cpu_set_for_pinning({0}).empty());
+  REQUIRE(cpu_set_for_pinning({}).empty());
+}
+
+TEST_CASE("capture_pin_cpus intersects the cache set with the allowed mask") {
+  // The whole cache set is allowed: pin to all of it.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {0, 1, 2, 3, 4, 5}) ==
+          std::vector<int>({0, 1, 2, 3}));
+  // An administrator restricted the thread to a subset (taskset / systemd
+  // CPUAffinity=): pin only to the intersection, never widening past it.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {2, 3}) == std::vector<int>({2, 3}));
+  // Only the CPUs that are both in the cache set and allowed survive, in cache
+  // order.
+  REQUIRE(capture_pin_cpus({4, 5, 6, 7}, {0, 4, 6, 8}) ==
+          std::vector<int>({4, 6}));
+
+  // No-ops: the result must be empty, not a widened or single-CPU mask.
+  // The restriction leaves only one eligible CPU -- nothing shared to exploit.
+  REQUIRE(capture_pin_cpus({0, 1}, {1, 5}).empty());
+  // The restriction is disjoint from the cache set.
+  REQUIRE(capture_pin_cpus({0, 1}, {4, 5}).empty());
+  // Nothing shared to begin with.
+  REQUIRE(capture_pin_cpus({}, {0, 1, 2, 3}).empty());
+  // No allowed CPUs at all.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {}).empty());
+}
+
+// RecordCaptureCpu() records the calling thread's CPU in our_cpu, and
+// PinToCaptureCpuSet() pins a thread to the set of CPUs sharing that CPU's
+// last-level cache, so a monitor's workers stay cache-local to capture.
+#if defined(__linux__)
+TEST_CASE("PinToCaptureCpuSet pins a thread to the capture CPU's cache set") {
+  const int cpu = RecordCaptureCpu();
+  REQUIRE(cpu == our_cpu);
+  REQUIRE(cpu >= 0);  // sched_getcpu should succeed in the test environment
+
+  // Keep the worker blocked until we have pinned it and read its affinity back,
+  // so the inspection never races the thread's exit.
+  std::promise<void> release;
+  std::future<void> released = release.get_future();
+  std::thread t([&released] { released.wait(); });
+
+  // The outcome depends on this machine's cache topology: where the capture
+  // CPU's last-level cache is shared by more than one core it pins and returns
+  // true; where that cache is private to the core (no shared cache to exploit)
+  // it is a correct no-op returning false. Accept both, and check that a pin
+  // that did happen is to a genuinely shared set that includes the capture CPU.
+  // Collect the results into locals and assert only after the thread is joined:
+  // a failing REQUIRE while t is joinable would unwind into std::terminate.
+  const bool pinned = PinToCaptureCpuSet(t);
+  bool got_affinity = false, includes_capture_cpu = false;
+  int cpu_count = 0;
+  if (pinned) {
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    got_affinity = pthread_getaffinity_np(t.native_handle(), sizeof(cpuset), &cpuset) == 0;
+    if (got_affinity) {
+      includes_capture_cpu = CPU_ISSET(our_cpu, &cpuset);
+      cpu_count = CPU_COUNT(&cpuset);
+    }
+  }
+
+  release.set_value();
+  t.join();
+
+  if (pinned) {
+    REQUIRE(got_affinity);
+    REQUIRE(includes_capture_cpu);
+    REQUIRE(cpu_count > 1);
+  }
+}
+
+TEST_CASE("PinToCaptureCpuSet is a no-op when the capture CPU is unknown") {
+  const int saved = our_cpu;
+  our_cpu = -1;
+  std::thread t([] {});
+  // Collect the result and join before asserting: a failing REQUIRE while t is
+  // still joinable would unwind into std::terminate.
+  const bool pinned = PinToCaptureCpuSet(t);
+  t.join();
+  our_cpu = saved;
+  REQUIRE(pinned == false);
+}
+#else
+TEST_CASE("PinToCaptureCpuSet reports failure where it is unsupported") {
+  std::thread t([] {});
+  const bool pinned = PinToCaptureCpuSet(t);
+  t.join();
+  REQUIRE(pinned == false);
+}
+#endif
+
+TEST_CASE("IsNeolinkUrl") {
+  REQUIRE(IsNeolinkUrl("neolink://192.168.1.60"));
+  REQUIRE(IsNeolinkUrl("NEOLINK://cam"));
+  REQUIRE_FALSE(IsNeolinkUrl("rtsp://192.168.1.60/neolink://x"));
+  REQUIRE_FALSE(IsNeolinkUrl("neolink:/cam"));
+  REQUIRE_FALSE(IsNeolinkUrl(""));
+}
+
+TEST_CASE("IsExecutableFile: neolink is used only when it is installed") {
+  REQUIRE(IsExecutableFile("/bin/sh"));
+  REQUIRE_FALSE(IsExecutableFile(""));
+  REQUIRE_FALSE(IsExecutableFile("/nonexistent/neolink"));
+  // A directory has the x bit and is not a program.
+  REQUIRE_FALSE(IsExecutableFile("/bin"));
+  REQUIRE_FALSE(IsExecutableFile("/etc/passwd"));
+}
+
+TEST_CASE("NeolinkHelperUrl: the neolink RTSP url for a neolink:// path") {
+  // Defaults: port 9000, channel 0, the main stream.
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60/", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60/main", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://192.168.1.60:9001/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9001_0/subStream");
+  REQUIRE(NeolinkHelperUrl("neolink://nvr.example.com/extern?channel=3", 9554) == "rtsp://127.0.0.1:9554/nvr.example.com_9000_3/externStream");
+  REQUIRE(NeolinkHelperUrl("Neolink://Cam-1.LAN?channel=0", 8654) == "rtsp://127.0.0.1:8654/cam-1.lan_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]:9000/sub", 8654) == "rtsp://127.0.0.1:8654/fd00__5_9000_0/subStream");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]", 8654) == "rtsp://127.0.0.1:8654/fd00__5_9000_0/mainStream");
+}
+
+TEST_CASE("NeolinkHelperUrl: credentials never reach the RTSP url") {
+  REQUIRE(NeolinkHelperUrl("neolink://admin:secret@192.168.1.60/sub", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/subStream");
+  // A raw '@' in the password.
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p@ss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  // A '/', '?' or '#' in the password must be percent-encoded, as zmneolink.pl reads it.
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p%2Fss@192.168.1.60", 8654) == "rtsp://127.0.0.1:8654/192.168.1.60_9000_0/mainStream");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p/ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p?ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin:p#ss@192.168.1.60", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://admin@cam", 8654) == "rtsp://127.0.0.1:8654/cam_9000_0/mainStream");
+}
+
+TEST_CASE("NeolinkHelperUrl: anything else is refused") {
+  REQUIRE(NeolinkHelperUrl("rtsp://192.168.1.60/main", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam", 0) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam", 65536) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:0", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:70000", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam:90a0", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam/other", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam/main/extra", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=256", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=-1", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?channel=1&x=2", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://cam?stream=sub", 8654) == "");
+  // The host goes into a config file and an RTSP path: no quotes, slashes or spaces.
+  REQUIRE(NeolinkHelperUrl("neolink://ca\"m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://ca m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://ca_m", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5", 8654) == "");
+  REQUIRE(NeolinkHelperUrl("neolink://[fd00::5]9000", 8654) == "");
 }
 
 TEST_CASE("Utf8Sanitize") {

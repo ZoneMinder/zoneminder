@@ -59,6 +59,7 @@ namespace {
   function dbFetchOne($sql, $col = null, $args = array()) { return null; }
   function dbQuery($sql, $args = array()) {
     ZM\Rec::$queries[] = array($sql, $args);
+    return true;
   }
   // As the real helpers: "x,y x,y ..." to points and back.
   function coordsToPoints($c) {

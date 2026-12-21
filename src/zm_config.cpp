@@ -40,6 +40,9 @@
 void zmLoadStaticConfig() {
   // Start over, so that a reload forgets a line that has been removed.
   staticConfig.file_options.clear();
+  // neolink is optional and looked for where the build expects it. A conf.d
+  // kept from before the option existed has no line for it.
+  staticConfig.PATH_NEOLINK = ZM_PATH_NEOLINK_DEFAULT;
   // Process name, value pairs from the main config file first
   process_configfile(ZM_CONFIG);
 
@@ -258,6 +261,8 @@ void process_configfile(char const *configFile) {
       staticConfig.PATH_MAP = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_PATH_SOCKS") == 0 )
       staticConfig.PATH_SOCKS = std::string(val_ptr);
+    else if ( strcasecmp(name_ptr, "ZM_PATH_NEOLINK") == 0 )
+      staticConfig.PATH_NEOLINK = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_PATH_LOGS") == 0 )
       staticConfig.PATH_LOGS = std::string(val_ptr);
     else if ( strcasecmp(name_ptr, "ZM_PATH_SWAP") == 0 )

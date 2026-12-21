@@ -720,6 +720,21 @@ sub host {
   return $$self{host};
 }
 
+# True when firmware version $current is older than $latest. Versions such as
+# V5.7.9 are compared number by number, so 5.7.9 is older than 5.7.18; as
+# strings it sorts after it.
+sub firmware_older {
+  my ($self, $current, $latest) = @_;
+  my @current = ($current // '') =~ /(\d+)/g;
+  my @latest = ($latest // '') =~ /(\d+)/g;
+  while (@current or @latest) {
+    my $c = shift(@current) // 0;
+    my $l = shift(@latest) // 0;
+    return ($c < $l) ? 1 : 0 if $c != $l;
+  }
+  return 0;
+}
+
 sub ping {
   my $self = shift;
   my $ip = @_ ? shift : $self->host();

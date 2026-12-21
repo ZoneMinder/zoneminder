@@ -75,6 +75,15 @@ function removeUrlCredentials($value) {
     '$1=', removeUserinfo($value));
 }
 
+// An option value for someone who may not change the options: an option that holds
+// a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry credentials for the server
+// side (zmc), as user:password@ or as parameters, and only those who can edit System
+// need them. Other values are returned as they are.
+function configValueWithoutCredentials($value) {
+  if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value)) return removeUrlCredentials($value);
+  return $value;
+}
+
 // Why the last PHP call failed (error_get_last()), for a log line, without the
 // call itself: for file_get_contents($url) or fopen($url) PHP's message starts
 // with the call and its URL, ?auth= or user:password@ included. Callers use @ so

@@ -16,7 +16,7 @@ let objGridStack = null;
 const layoutColumns = 48;
 const changedMonitors = [];
 
-let scrollBarExists = null;
+const scrollBarExists = null;
 const movableMonitorData = [];
 let timerHideShow = null;
 const webSiteReloadTimers = [];
@@ -596,7 +596,6 @@ function enhanceMonitorCard(monitorObj) {
   }
 
 
-
   workspaceState.archiveSelected.add(monitorId);
   bindCardControlEvents(monitorId, cardEl, monitorObj);
 }
@@ -621,7 +620,9 @@ function wsCardMuteClick(btnEl, evt) {
   const mid = parseInt(btnEl.getAttribute('data-mid'), 10);
   if ((!evt || evt.target === btnEl) && typeof controlMute === 'function') controlMute(mid);
 }
-function wsCardAlarmClick(btnEl) { triggerForceAlarm(parseInt(btnEl.getAttribute('data-mid'), 10), btnEl); }
+function wsCardAlarmClick(btnEl) {
+  triggerForceAlarm(parseInt(btnEl.getAttribute('data-mid'), 10), btnEl);
+}
 function wsCardOpenEventClick(btnEl) {
   const eid = parseInt(btnEl.dataset.eid || '0', 10);
   if (eid > 0) window.open('?view=event&eid=' + eid, '_blank');
@@ -700,7 +701,9 @@ function showStaticIdleSnapshot(monitorObj) {
   const stoppedTxt = (typeof translate !== 'undefined' && translate['Stopped']) ? translate['Stopped'] : 'Stopped';
   monitorObj.writeTextInfoBlock(stoppedTxt, {showImg: true});
   // Freeze setSrcInfoBlock while idle so background timers never blank stream.src = ''
-  monitorObj.setSrcInfoBlock = function noopIdleSetSrc() { return null; };
+  monitorObj.setSrcInfoBlock = function noopIdleSetSrc() {
+    return null;
+  };
 }
 
 function restoreLiveInfoBlock(monitorObj) {
@@ -768,11 +771,11 @@ function syncAlarmVisualState() {
 
 function escapeHtml(rawStr) {
   return String(rawStr)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
 }
 
 function formatZmDateTime(unixSec) {
@@ -863,7 +866,7 @@ function fetchWorkspaceStats(specificIds = null) {
                 + '&filter[Query][terms][1][cnj]=and&filter[Query][terms][1][attr]=StartDateTime&filter[Query][terms][1][op]=%3E%3D&filter[Query][terms][1][val]=' + encodeURIComponent(slot.start)
                 + '&filter[Query][terms][2][cnj]=and&filter[Query][terms][2][attr]=StartDateTime&filter[Query][terms][2][op]=%3C%3D&filter[Query][terms][2][val]=' + encodeURIComponent(slot.end) + '&filter[Query][sort_asc]=0&filter[Query][sort_field]=StartDateTime&filter[Query][skip_locked]=&filter[Query][limit]=0';
               const tip = escapeHtml(
-                slot.label + ': ' + tot + ' ' + (t.eventsWord || 'events') + ' (' + durText + '), ' +
+                  slot.label + ': ' + tot + ' ' + (t.eventsWord || 'events') + ' (' + durText + '), ' +
                 (t.alarmWord || 'alarm') + ' ' + rawAlmPct + '% (' + almFrames + ' ' + (t.framesWord || 'frames') + ')'
               );
               return '<a class="ws-hbar-col' + (tot === 0 ? ' is-empty' : '') + '" href="' + eventsUrl + '" target="_blank" title="' + tip + '">' +
@@ -900,7 +903,7 @@ function startVisibleMonitors() {
     const monitorId = parseInt(monitorObj.id, 10);
     const isVisible = isElementReallyVisible(document.getElementById('m' + monitorId));
     if (isVisible && shouldMonitorRun(monitorObj) && !monitorObj.started) {
-        monitorObj.start();
+      monitorObj.start();
       updateCardPlayButton(monitorId, true);
     }
   }
@@ -916,7 +919,7 @@ function startMonitors() {
     const monitorId = parseInt(monitorObj.id, 10);
     const isVisible = isElementReallyVisible(document.getElementById('m' + monitorId));
     if (isVisible && shouldMonitorRun(monitorObj)) {
-        monitorObj.start();
+      monitorObj.start();
       updateCardPlayButton(monitorId, true);
     } else {
       updateCardPlayButton(monitorId, false);
@@ -949,7 +952,7 @@ function startAllVisibleMonitors() {
     workspaceState.manualStarted.set(monitorId, true);
     const isVisible = isElementReallyVisible(document.getElementById('m' + monitorId));
     if (isVisible && !monitorObj.started) {
-        monitorObj.start();
+      monitorObj.start();
     }
     updateCardPlayButton(monitorId, isVisible);
   }
@@ -1000,182 +1003,190 @@ function setupGlobalHeaderControls() {
       credentials: 'same-origin',
       headers: {'X-Requested-With': 'XMLHttpRequest'},
     })
-      .then((resp) => resp.text())
-      .then((html) => {
-        if (seq !== filterFetchSeq) return;
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
-        const newMonitorsEl = doc.getElementById('monitors');
-        const curMonitorsEl = document.getElementById('monitors');
-        if (!newMonitorsEl || !curMonitorsEl) return;
+        .then((resp) => resp.text())
+        .then((html) => {
+          if (seq !== filterFetchSeq) return;
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(html, 'text/html');
+          const newMonitorsEl = doc.getElementById('monitors');
+          const curMonitorsEl = document.getElementById('monitors');
+          if (!newMonitorsEl || !curMonitorsEl) return;
 
-        let newMonitorData = [];
-        const monMatch = html.match(/var monitorData\s*=\s*(\[[\s\S]*?\]);/);
-        if (monMatch && monMatch[1]) {
-          try {
-            newMonitorData = JSON.parse(monMatch[1]);
-          } catch (e) {
-            console.warn('Failed to parse updated monitorData:', e);
-            return;
-          }
-        }
-
-        const newIds = new Set(newMonitorData.map((d) => parseInt(d.id, 10)));
-        const existingMap = new Map();
-        monitors.forEach((m) => {
-          if (m) existingMap.set(parseInt(m.id, 10), m);
-        });
-
-        // 1. Remove only monitors that are no longer in the filtered list
-        for (let idx = monitors.length - 1; idx >= 0; idx--) {
-          const m = monitors[idx];
-          if (!m) continue;
-          const mid = parseInt(m.id, 10);
-          if (!newIds.has(mid)) {
-            const oldStream = getStream(mid);
-            if (oldStream && typeof observerMontage !== 'undefined') {
-              try { observerMontage.unobserve(oldStream); } catch (e) {}
+          let newMonitorData = [];
+          const monMatch = html.match(/var monitorData\s*=\s*(\[[\s\S]*?\]);/);
+          if (monMatch && monMatch[1]) {
+            try {
+              newMonitorData = JSON.parse(monMatch[1]);
+            } catch {
+              console.warn('Failed to parse updated monitorData:', e);
+              return;
             }
-            try { m.kill(); } catch (e) {}
-            const oldCard = document.getElementById('m' + mid);
-            if (oldCard) {
-              if (objGridStack && oldCard.gridstackNode) {
-                try { objGridStack.removeWidget(oldCard, false); } catch (e) {}
+          }
+
+          const newIds = new Set(newMonitorData.map((d) => parseInt(d.id, 10)));
+          const existingMap = new Map();
+          monitors.forEach((m) => {
+            if (m) existingMap.set(parseInt(m.id, 10), m);
+          });
+
+          // 1. Remove only monitors that are no longer in the filtered list
+          for (let idx = monitors.length - 1; idx >= 0; idx--) {
+            const m = monitors[idx];
+            if (!m) continue;
+            const mid = parseInt(m.id, 10);
+            if (!newIds.has(mid)) {
+              const oldStream = getStream(mid);
+              if (oldStream && typeof observerMontage !== 'undefined') {
+                try {
+                  observerMontage.unobserve(oldStream);
+                } catch {}
               }
-              oldCard.remove();
-            }
-            delete movableMonitorData[mid];
-            if (typeof workspaceConfig !== 'undefined' && workspaceConfig.stillMap) {
-              delete workspaceConfig.stillMap[mid];
-            }
-          }
-        }
-
-        // Parse new stillMap from server workspaceConfig and merge newly added monitors into workspaceConfig.stillMap
-        let parsedStillMap = {};
-        const sm = html.match(/stillMap\s*:\s*(\{[\s\S]*?\})\s*,/);
-        if (sm && sm[1]) {
-          try {
-            parsedStillMap = JSON.parse(sm[1]);
-          } catch (e) {}
-        }
-        if (typeof workspaceConfig !== 'undefined') {
-          if (!workspaceConfig.stillMap || Array.isArray(workspaceConfig.stillMap)) {
-            workspaceConfig.stillMap = {};
-          }
-          for (let idx = 0; idx < newMonitorData.length; idx++) {
-            const dItem = newMonitorData[idx];
-            const mId = parseInt(dItem.id, 10);
-            if (!workspaceConfig.stillMap[mId]) {
-              workspaceConfig.stillMap[mId] = parsedStillMap[mId] || dItem.url_to_snapshot || '';
-            }
-          }
-        }
-
-        const preservedHeights = new Map();
-        existingMap.forEach((mObj, mId) => {
-          const cEl = document.getElementById('m' + mId);
-          if (cEl && cEl.offsetHeight > 40) {
-            preservedHeights.set(mId, cEl.offsetHeight);
-            cEl.style.minHeight = cEl.offsetHeight + 'px';
-          }
-        });
-
-        if (objGridStack) {
-          try { objGridStack.destroy(false); } catch (e) {}
-          objGridStack = null;
-        }
-
-        // 2. Rebuild ordered monitors list, keeping existing streams alive & adding only new ones
-        monitorData = newMonitorData;
-        const nextMonitors = [];
-        const addedMonitorIds = [];
-        const arrRatioMonitors = [];
-
-        for (let idx = 0; idx < monitorData.length; idx++) {
-          const dataItem = monitorData[idx];
-          const mid = parseInt(dataItem.id, 10);
-          let monitorObj = existingMap.get(mid);
-
-          if (monitorObj) {
-            nextMonitors.push(monitorObj);
-          } else {
-            const fetchedCard = doc.getElementById('m' + mid);
-            if (!fetchedCard) continue;
-            const importedCard = document.importNode(fetchedCard, true);
-            curMonitorsEl.appendChild(importedCard);
-
-            monitorObj = setupMonitorCardItem(dataItem, importedCard, {initPanZoom: false, initIdleSnapshot: true});
-            if (!monitorObj) continue;
-            addedMonitorIds.push(mid);
-            nextMonitors.push(monitorObj);
-          }
-
-          const ratioVal = monitorObj.width / monitorObj.height;
-          arrRatioMonitors.push(ratioVal > 1 ? ratioVal : 1 / ratioVal);
-        }
-
-        // 3. Reorder existing DOM cards in #monitors to match server sort order
-        for (let idx = 0; idx < nextMonitors.length; idx++) {
-          const cardEl = document.getElementById('m' + nextMonitors[idx].id);
-          if (cardEl) curMonitorsEl.appendChild(cardEl);
-        }
-
-        monitors.length = 0;
-        Array.prototype.push.apply(monitors, nextMonitors);
-        changedMonitors.length = 0;
-
-        const nextAutoLayout = newMonitorsEl.getAttribute('data-auto-layout');
-        if (nextAutoLayout && typeof autoLayoutName !== 'undefined') {
-          autoLayoutName = nextAutoLayout;
-        }
-        calculateAverageMonitorsRatio(arrRatioMonitors);
-        selectLayout();
-        preservedHeights.forEach((h, mId) => {
-          const cEl = document.getElementById('m' + mId);
-          if (cEl) cEl.style.minHeight = '';
-        });
-        changeMonitorStatusPosition();
-
-        if (typeof dataOnClick === 'function') dataOnClick();
-        if (typeof dataOnClickThis === 'function') dataOnClickThis();
-        if (typeof dataOnChangeThis === 'function') dataOnChangeThis();
-        if (typeof zmPanZoom !== 'undefined') {
-          for (let i = 0; i < addedMonitorIds.length; i++) {
-            const addMid = addedMonitorIds[i];
-            zmPanZoom.init({objString: '#imageFeed' + addMid + ' .zoompan'});
-          }
-        }
-        if (typeof setupNativeStreamHoverControls === 'function') {
-          setupNativeStreamHoverControls();
-        }
-
-        if (workspaceState.pageMode === 'archive') {
-          if (workspaceState.archiveSelected) {
-            for (const existingMid of Array.from(workspaceState.archiveSelected)) {
-              if (!newIds.has(existingMid)) {
-                workspaceState.archiveSelected.delete(existingMid);
+              try {
+                m.kill();
+              } catch {}
+              const oldCard = document.getElementById('m' + mid);
+              if (oldCard) {
+                if (objGridStack && oldCard.gridstackNode) {
+                  try {
+                    objGridStack.removeWidget(oldCard, false);
+                  } catch {}
+                }
+                oldCard.remove();
+              }
+              delete movableMonitorData[mid];
+              if (typeof workspaceConfig !== 'undefined' && workspaceConfig.stillMap) {
+                delete workspaceConfig.stillMap[mid];
               }
             }
           }
-          if (workspaceTimeline && typeof workspaceTimeline.refreshMonitors === 'function') {
-            workspaceTimeline.refreshMonitors();
-          }
-          if (typeof archiveCache !== 'undefined') {
-            archiveCache.loadedKey = '';
-          }
-          if (typeof syncArchiveToTimestamp === 'function') {
-            syncArchiveToTimestamp(workspaceState.archiveTimestamp || Math.floor(Date.now() / 1000) - 300, true);
-          }
-        }
 
-        startWebSiteRefresh();
-        setTimeout(on_scroll, 100);
-        fetchWorkspaceStats();
-      })
-      .catch((err) => {
-        console.error('Workspace AJAX filter failed:', err);
-      });
+          // Parse new stillMap from server workspaceConfig and merge newly added monitors into workspaceConfig.stillMap
+          let parsedStillMap = {};
+          const sm = html.match(/stillMap\s*:\s*(\{[\s\S]*?\})\s*,/);
+          if (sm && sm[1]) {
+            try {
+              parsedStillMap = JSON.parse(sm[1]);
+            } catch {}
+          }
+          if (typeof workspaceConfig !== 'undefined') {
+            if (!workspaceConfig.stillMap || Array.isArray(workspaceConfig.stillMap)) {
+              workspaceConfig.stillMap = {};
+            }
+            for (let idx = 0; idx < newMonitorData.length; idx++) {
+              const dItem = newMonitorData[idx];
+              const mId = parseInt(dItem.id, 10);
+              if (!workspaceConfig.stillMap[mId]) {
+                workspaceConfig.stillMap[mId] = parsedStillMap[mId] || dItem.url_to_snapshot || '';
+              }
+            }
+          }
+
+          const preservedHeights = new Map();
+          existingMap.forEach((mObj, mId) => {
+            const cEl = document.getElementById('m' + mId);
+            if (cEl && cEl.offsetHeight > 40) {
+              preservedHeights.set(mId, cEl.offsetHeight);
+              cEl.style.minHeight = cEl.offsetHeight + 'px';
+            }
+          });
+
+          if (objGridStack) {
+            try {
+              objGridStack.destroy(false);
+            } catch {}
+            objGridStack = null;
+          }
+
+          // 2. Rebuild ordered monitors list, keeping existing streams alive & adding only new ones
+          monitorData = newMonitorData;
+          const nextMonitors = [];
+          const addedMonitorIds = [];
+          const arrRatioMonitors = [];
+
+          for (let idx = 0; idx < monitorData.length; idx++) {
+            const dataItem = monitorData[idx];
+            const mid = parseInt(dataItem.id, 10);
+            let monitorObj = existingMap.get(mid);
+
+            if (monitorObj) {
+              nextMonitors.push(monitorObj);
+            } else {
+              const fetchedCard = doc.getElementById('m' + mid);
+              if (!fetchedCard) continue;
+              const importedCard = document.importNode(fetchedCard, true);
+              curMonitorsEl.appendChild(importedCard);
+
+              monitorObj = setupMonitorCardItem(dataItem, importedCard, {initPanZoom: false, initIdleSnapshot: true});
+              if (!monitorObj) continue;
+              addedMonitorIds.push(mid);
+              nextMonitors.push(monitorObj);
+            }
+
+            const ratioVal = monitorObj.width / monitorObj.height;
+            arrRatioMonitors.push(ratioVal > 1 ? ratioVal : 1 / ratioVal);
+          }
+
+          // 3. Reorder existing DOM cards in #monitors to match server sort order
+          for (let idx = 0; idx < nextMonitors.length; idx++) {
+            const cardEl = document.getElementById('m' + nextMonitors[idx].id);
+            if (cardEl) curMonitorsEl.appendChild(cardEl);
+          }
+
+          monitors.length = 0;
+          Array.prototype.push.apply(monitors, nextMonitors);
+          changedMonitors.length = 0;
+
+          const nextAutoLayout = newMonitorsEl.getAttribute('data-auto-layout');
+          if (nextAutoLayout && typeof autoLayoutName !== 'undefined') {
+            autoLayoutName = nextAutoLayout;
+          }
+          calculateAverageMonitorsRatio(arrRatioMonitors);
+          selectLayout();
+          preservedHeights.forEach((h, mId) => {
+            const cEl = document.getElementById('m' + mId);
+            if (cEl) cEl.style.minHeight = '';
+          });
+          changeMonitorStatusPosition();
+
+          if (typeof dataOnClick === 'function') dataOnClick();
+          if (typeof dataOnClickThis === 'function') dataOnClickThis();
+          if (typeof dataOnChangeThis === 'function') dataOnChangeThis();
+          if (typeof zmPanZoom !== 'undefined') {
+            for (let i = 0; i < addedMonitorIds.length; i++) {
+              const addMid = addedMonitorIds[i];
+              zmPanZoom.init({objString: '#imageFeed' + addMid + ' .zoompan'});
+            }
+          }
+          if (typeof setupNativeStreamHoverControls === 'function') {
+            setupNativeStreamHoverControls();
+          }
+
+          if (workspaceState.pageMode === 'archive') {
+            if (workspaceState.archiveSelected) {
+              for (const existingMid of Array.from(workspaceState.archiveSelected)) {
+                if (!newIds.has(existingMid)) {
+                  workspaceState.archiveSelected.delete(existingMid);
+                }
+              }
+            }
+            if (workspaceTimeline && typeof workspaceTimeline.refreshMonitors === 'function') {
+              workspaceTimeline.refreshMonitors();
+            }
+            if (typeof archiveCache !== 'undefined') {
+              archiveCache.loadedKey = '';
+            }
+            if (typeof syncArchiveToTimestamp === 'function') {
+              syncArchiveToTimestamp(workspaceState.archiveTimestamp || Math.floor(Date.now() / 1000) - 300, true);
+            }
+          }
+
+          startWebSiteRefresh();
+          setTimeout(on_scroll, 100);
+          fetchWorkspaceStats();
+        })
+        .catch((err) => {
+          console.error('Workspace AJAX filter failed:', err);
+        });
   }
   if (filterForm && !filterForm.dataset.wsFilterBound) {
     filterForm.dataset.wsFilterBound = '1';
@@ -1267,7 +1278,9 @@ const archiveCache = {
 function clearAllArchivePlayers() {
   document.querySelectorAll('[id^="videoFeedStream"]').forEach((el) => {
     el.querySelectorAll('video, img').forEach((media) => {
-      try { if (typeof media.pause === 'function') media.pause(); } catch (e) {}
+      try {
+        if (typeof media.pause === 'function') media.pause();
+      } catch {}
       media.removeAttribute('src');
       if (typeof media.load === 'function') media.load();
     });
@@ -1287,7 +1300,9 @@ function stopArchivePlayback() {
     workspaceState.archiveTimer = null;
   }
   document.querySelectorAll('[id^="videoFeedStream"] video').forEach((vid) => {
-    try { vid.pause(); } catch (e) {}
+    try {
+      vid.pause();
+    } catch {}
   });
   let hadZms = false;
   document.querySelectorAll('[id^="videoFeedStream"]').forEach((holder) => {
@@ -1352,7 +1367,6 @@ function saveWorkspaceGlobalAudioCookies(mode, volPct, isMuted) {
 function restoreWorkspaceGlobalAudioFromCookies(mode) {
   const keys = getWorkspaceAudioCookieNames(mode || workspaceState.pageMode);
   const rawVol = getCookie(keys.volKey);
-  const rawMute = getCookie(keys.muteKey);
   const vol = (rawVol !== '' && !Number.isNaN(parseInt(rawVol, 10)))
     ? Math.max(0, Math.min(100, parseInt(rawVol, 10)))
     : 50;
@@ -1579,7 +1593,6 @@ function updateArchivePlayerForMonitor(monitorId, activeInfo, unixTs) {
       if (blk && typeof setTextSizeOnInfoBlock === 'function') {
         setTextSizeOnInfoBlock(blk);
       }
-
     }
     syncArchiveCardMeta(monitorId, null);
     return;
@@ -1750,10 +1763,10 @@ function syncArchiveToTimestamp(unixTs, forceReloadRange = false) {
   const needEvents = forceReloadRange || (archiveCache.loadedKey !== rangeKey);
   $j.getJSON(thisUrl + '?view=request&request=workspace_archive', {
     'monitor_ids[]': selectedIds,
-    ts: unixTs,
-    start_ts: fetchStart,
-    end_ts: fetchEnd,
-    skip_events: needEvents ? 0 : 1,
+    "ts": unixTs,
+    "start_ts": fetchStart,
+    "end_ts": fetchEnd,
+    "skip_events": needEvents ? 0 : 1,
   }).done(function onArchiveDataLoaded(resp) {
     if (!resp || reqSeq !== archiveCache.reqSeq) return;
     if (needEvents) {
@@ -1798,9 +1811,9 @@ function initArchiveTimeline() {
       if (!selIds.length) return;
       $j.getJSON(thisUrl + '?view=request&request=workspace_archive', {
         'monitor_ids[]': selIds,
-        ts: curTs,
-        find_nearest: direction > 0 ? 'next' : 'prev',
-        alarm_filter: (workspaceTimeline && workspaceTimeline.alarmFilter) ? workspaceTimeline.alarmFilter : 'all',
+        "ts": curTs,
+        "find_nearest": direction > 0 ? 'next' : 'prev',
+        "alarm_filter": (workspaceTimeline && workspaceTimeline.alarmFilter) ? workspaceTimeline.alarmFilter : 'all',
       }).done((resp) => {
         if (resp && resp.nearestTs && workspaceTimeline) {
           workspaceTimeline.syncDateInput(resp.nearestTs);
@@ -1835,11 +1848,11 @@ function initArchiveTimeline() {
         workspaceState.archiveTimer = setInterval(function tickArchive() {
           let nextTs = workspaceState.archiveTimestamp + workspaceState.archiveSpeed;
           const activeNow = archiveCache.events.some(
-            (ev) => workspaceState.archiveSelected.has(ev.mid) && nextTs >= ev.start && nextTs <= ev.end
+              (ev) => workspaceState.archiveSelected.has(ev.mid) && nextTs >= ev.start && nextTs <= ev.end
           );
           if (!activeNow) {
             const upcoming = archiveCache.events.find(
-              (ev) => workspaceState.archiveSelected.has(ev.mid) && ev.start > nextTs
+                (ev) => workspaceState.archiveSelected.has(ev.mid) && ev.start > nextTs
             );
             if (upcoming) nextTs = upcoming.start;
           }
@@ -1963,13 +1976,13 @@ function initGridStack(grid = null) {
     objGridStack = GridStack.init({...opts}).load(grid, false);
   } else {
     objGridStack = GridStack.init({...opts});
-  
-  for (let idx = 0, length = monitors.length; idx < length; idx++) {
-    const monObj = monitors[idx];
-    if (monObj && !shouldMonitorRun(monObj)) {
-      showStaticIdleSnapshot(monObj);
+
+    for (let idx = 0, length = monitors.length; idx < length; idx++) {
+      const monObj = monitors[idx];
+      if (monObj && !shouldMonitorRun(monObj)) {
+        showStaticIdleSnapshot(monObj);
+      }
     }
-  }
   }
 
   if (objGridStack && typeof objGridStack.batchUpdate === 'function') {
@@ -2626,23 +2639,23 @@ function setupWorkspaceInactivityTimer() {
     let ayswModal = $j('#AYSWModal');
     if (!ayswModal.length) {
       $j.getJSON('?request=modal&modal=areyoustillwatching')
-        .done(function onAyswLoaded(data) {
-          ayswModal = insertModalHtml('AYSWModal', data.html);
-          ayswModal.on('hidden.bs.modal', function onAyswClosed() {
-            idleTimeoutTriggered = false;
-            if (typeof whenAuthFresh === 'function') {
-              whenAuthFresh(function() {
+          .done(function onAyswLoaded(data) {
+            ayswModal = insertModalHtml('AYSWModal', data.html);
+            ayswModal.on('hidden.bs.modal', function onAyswClosed() {
+              idleTimeoutTriggered = false;
+              if (typeof whenAuthFresh === 'function') {
+                whenAuthFresh(function() {
+                  startVisibleMonitors();
+                  updatePauseAllButtonUI();
+                });
+              } else {
                 startVisibleMonitors();
                 updatePauseAllButtonUI();
-              });
-            } else {
-              startVisibleMonitors();
-              updatePauseAllButtonUI();
-            }
-          });
-          ayswModal.modal('show');
-        })
-        .fail(logAjaxFail);
+              }
+            });
+            ayswModal.modal('show');
+          })
+          .fail(logAjaxFail);
     } else {
       ayswModal.modal('show');
     }

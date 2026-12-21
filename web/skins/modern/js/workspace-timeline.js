@@ -124,8 +124,8 @@ class WorkspaceTimeline {
 
   jumpToAlarm(direction) {
     const rawAlarms = this.events
-      .filter((ev) => (this.alarmFilter === 'no_alarm' ? !Boolean(ev.hasAlarm || ev.alarm) : Boolean(ev.alarm)) && this.selectedMonitors.has(ev.mid) && (!this.focusedMonitorId || ev.mid === this.focusedMonitorId))
-      .sort((a, b) => a.start - b.start);
+        .filter((ev) => (this.alarmFilter === 'no_alarm' ? !Boolean(ev.hasAlarm || ev.alarm) : Boolean(ev.alarm)) && this.selectedMonitors.has(ev.mid) && (!this.focusedMonitorId || ev.mid === this.focusedMonitorId))
+        .sort((a, b) => a.start - b.start);
 
     if (!rawAlarms.length) {
       if (this.onJumpBoundary) this.onJumpBoundary(direction, this.currentTs);
@@ -149,7 +149,9 @@ class WorkspaceTimeline {
         }
       }
       if (targetTs === null) {
-        if (this.onJumpBoundary) { this.onJumpBoundary(direction, this.currentTs); return; }
+        if (this.onJumpBoundary) {
+          this.onJumpBoundary(direction, this.currentTs); return;
+        }
         targetTs = alarmStarts[0];
       }
     } else {
@@ -160,7 +162,9 @@ class WorkspaceTimeline {
         }
       }
       if (targetTs === null) {
-        if (this.onJumpBoundary) { this.onJumpBoundary(direction, this.currentTs); return; }
+        if (this.onJumpBoundary) {
+          this.onJumpBoundary(direction, this.currentTs); return;
+        }
         targetTs = alarmStarts[alarmStarts.length - 1];
       }
     }
@@ -309,7 +313,9 @@ class WorkspaceTimeline {
     this.onRangeChange(this.startTs, this.endTs);
   }
 
-  zoomBy(factor, anchorTs = this.currentTs) { this.setSpan(this.spanSec * factor, anchorTs); }
+  zoomBy(factor, anchorTs = this.currentTs) {
+    this.setSpan(this.spanSec * factor, anchorTs);
+  }
   panBy(fraction) {
     const shift = Math.round(this.spanSec * fraction);
     this.startTs += shift;
@@ -399,7 +405,7 @@ class WorkspaceTimeline {
     this.selectedMonitors = new Set(selectedSet);
     if (this.focusedMonitorId && !this.selectedMonitors.has(this.focusedMonitorId)) {
       this.focusedMonitorId = null;
-    this.alarmFilter = 'all';
+      this.alarmFilter = 'all';
     }
     if (prevKey !== nextKey) {
       this.render();
@@ -615,7 +621,9 @@ function wsTlSpeedChange(el) {
     workspaceTimeline.onSpeedChange(workspaceTimeline.speed);
   }
 }
-function wsTlPlayToggleClick() { if (workspaceTimeline) workspaceTimeline.onPlayToggle(); }
+function wsTlPlayToggleClick() {
+  if (workspaceTimeline) workspaceTimeline.onPlayToggle();
+}
 function wsTlFocusMonitorClick(el) {
   if (!workspaceTimeline || !el) return;
   const mid = parseInt(el.getAttribute('data-focus-mid'), 10);

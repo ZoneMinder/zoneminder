@@ -2762,7 +2762,8 @@ function dnsmasqConfText($config) {
   ];
   $unsafe = function($text) { return preg_match('/[\r\n\0]/', (string)$text); };
   foreach ($config as $name=>$value) {
-    if (!preg_match('/^[a-z0-9-]+$/', (string)$name) or in_array($name, $denied)) return false;
+    # D: without it $ also matches before a final newline, and "dhcp-script\n" is not in $denied.
+    if (!preg_match('/^[a-z0-9-]+$/D', (string)$name) or in_array($name, $denied)) return false;
     if (is_array($value)) {
       foreach ($value as $k=>$v) {
         if ($unsafe($k) or (is_array($v) ? true : $unsafe($v))) return false;

@@ -94,5 +94,11 @@ check('rejects a newline in a dhcp-host key',
 check('rejects a newline in an option name',
   dnsmasqConfText(["x\ndhcp-script" => 'a']) === false);
 
+check('rejects a denied name that ends in a newline',
+  dnsmasqConfText(["dhcp-script\n" => '/tmp/x.sh']) === false);
+
+check('rejects any option name that ends in a newline',
+  dnsmasqConfText(["interface\n" => 'eth0']) === false);
+
 echo "\n$tests tests, $failures failures\n";
 exit($failures ? 1 : 0);

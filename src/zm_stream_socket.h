@@ -46,6 +46,7 @@ class StreamSocket {
   struct Config {
     std::string group;                  // socket group, chmod 0660; empty = leave default
     std::vector<uid_t> allowed_uids;    // empty = allow all (filesystem perms still apply)
+    bool uids_configured = false;       // a uid list was set; if no entry in it parsed, only our own uid connects
     size_t max_clients = 8;
     size_t queue_max_bytes = 8 * 1024 * 1024;
     size_t queue_max_msgs = 256;
@@ -120,7 +121,13 @@ class StreamSocket {
 
   // Parses the ZM_STREAM_SOCKET_ALLOWED_UIDS setting (comma-separated uids;
   // whitespace tolerated, malformed entries ignored with a warning).
-  static std::vector<uid_t> ParseAllowedUids(const std::string &value);
+  // *configured is set to whether the value holds any entry, malformed or not.
+  static std::vector<uid_t> ParseAllowedUids(const std::string &value, bool *configured = nullptr);
+
+  // Whether a peer with this uid may connect under config. Our own uid always
+  // may. A list that was set but has no usable entry (user names instead of
+  // numbers, say) allows nobody else, where an unset list allows everybody.
+  static bool UidAllowed(const Config &config, uid_t uid);
 
   // Builds a Config from the ZM_STREAM_SOCKET_* settings in staticConfig.
   static Config ConfigFromStatic();

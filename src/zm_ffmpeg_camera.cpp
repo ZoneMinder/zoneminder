@@ -697,6 +697,11 @@ int FfmpegCamera::Close() {
     mAudioStream = nullptr;
     mAudioStreamId = -1;
   }
+  if (mSecondInput) {
+    // mAudioCodecContext came from mSecondInput, which frees it on reset.
+    // Clear it so the next Close() doesn't free it again once mSecondInput is gone.
+    mAudioCodecContext = nullptr;
+  }
   mSecondInput.reset();
 
   return 0;

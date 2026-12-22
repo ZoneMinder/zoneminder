@@ -57,6 +57,17 @@ if ($action == 'save') {
       return;
     }
   }
+  // A report runs its filter for whoever views it, so it may only name a filter the
+  // user saving it may view.
+  if (isset($posted['FilterId']) and $posted['FilterId'] !== '') {
+    require_once('includes/Filter.php');
+    $filter = is_scalar($posted['FilterId']) ? new ZM\Filter(validCardinal($posted['FilterId'])) : null;
+    if (!$filter or !$filter->Id() or !$filter->canView()) {
+      ZM\Warning('Report filter '.(is_scalar($posted['FilterId']) ? $posted['FilterId'] : '').' not found or not viewable');
+      $error_message .= 'You do not have permission to use that filter.<br/>';
+      return;
+    }
+  }
   $changes = $report->changes($posted);
   if (!$report->Id()) {
     $changes['CreatedBy'] = $user->Id();

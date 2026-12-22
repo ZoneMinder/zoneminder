@@ -20,8 +20,10 @@ function check($label, $cond) {
 
 eval('namespace ZM {
   function Warning($m) {} function Error($m) {} function Info($m) {} function Debug($m) {}
+  function AuditAction($action, $type, $id, $details) {}
 }');
 function canEdit($area) { return true; }
+function dbInsertId() { return 7; }
 // Reproduces the real getFormChanges() for these scalar fields: a blank value
 // becomes a NULL assignment, and an absent old value counts as a change.
 function getFormChanges($old, $new, &$types) {

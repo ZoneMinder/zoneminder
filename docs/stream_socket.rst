@@ -72,7 +72,9 @@ group taken from ``ZM_STREAM_SOCKET_GROUP`` (conf.d, defaults to the web
 group). Grant a service access by group membership. Optionally,
 ``ZM_STREAM_SOCKET_ALLOWED_UIDS`` (comma-separated numeric uids) restricts
 connections using kernel-verified peer credentials (``SO_PEERCRED`` on
-Linux, ``getpeereid`` on the BSDs and macOS).
+Linux, ``getpeereid`` on the BSDs and macOS). An entry that is not a numeric
+uid (a user name, for example) is ignored with a warning; if no entry in the
+list is usable, only ZoneMinder's own user may connect.
 
 Per-consumer queue limits are tunable in conf.d:
 ``ZM_STREAM_SOCKET_MAX_CLIENTS`` (default 8),

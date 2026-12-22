@@ -265,7 +265,7 @@ function curl($method, $url, $username, $password) {
     $ch = curl_init();
     #curl_setopt($ch, CURLOPT_FORBID_REUSE, 1);
     #curl_setopt($ch, CURLOPT_FRESH_CONNECT, 1);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
     curl_setopt($ch, CURLOPT_USERPWD, "$username:$password");
     curl_setopt($ch, CURLOPT_URL, $url);
@@ -293,7 +293,7 @@ function curl($method, $url, $username, $password) {
         
         // Retry without SSL verification
         $ch = curl_init();
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
         curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
         curl_setopt($ch, CURLOPT_USERPWD, "$username:$password");
         curl_setopt($ch, CURLOPT_URL, $url);
@@ -315,6 +315,29 @@ function curl($method, $url, $username, $password) {
     $headerSize = curl_getinfo( $ch , CURLINFO_HEADER_SIZE );
     $headerStr = substr( $res , 0 , $headerSize );
     $bodyStr = substr( $res , $headerSize );
+
+    // Follow a redirect only to the camera's own host, so a device on the LAN
+    // cannot send the probe on to another host.
+    $location = curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+    if (is_string($location) and $location !== '') {
+      static $redirects = 0;
+      $from = parse_url($url);
+      $to = parse_url($location);
+      if ($redirects >= 5 or !isset($to['scheme'], $to['host'], $from['host']) or
+          !in_array(strtolower($to['scheme']), ['http', 'https']) or
+          strcasecmp($to['host'], $from['host'])) {
+        ZM\Warning('Not following the redirect from '.ZM\urlForLog($url).' to '.ZM\urlForLog($location));
+      } else {
+        $args = func_get_args();
+        $args[1] = $location;
+        $redirects++;
+        try {
+          return curl(...$args);
+        } finally {
+          $redirects--;
+        }
+      }
+    }
     return $bodyStr;
   } else {
     ZM\Error("php-curl is not installed. Cannot use curl functions.");

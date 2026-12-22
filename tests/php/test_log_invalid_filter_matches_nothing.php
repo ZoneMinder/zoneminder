@@ -16,6 +16,7 @@ if ($argc < 3) {
     'bad-start', 'bad-end-with-level', 'normalised-start', 'normalised-end',
     'unknown-level', 'level-list-nested', 'serverid-array',
     'component-nested', 'delete-bad-start-with-component', 'delete-serverid-array',
+    'filter-not-json', 'filter-json-scalar', 'delete-filter-not-json', 'filter-empty-object', 'filter-empty-string',
     'no-filter', 'blank-filter', 'valid-level', 'valid-dates', 'epoch-start', 'serverid-zero',
     'component-empty-list', 'component-mixed', 'delete-valid-component',
   );
@@ -118,6 +119,21 @@ switch ($case) {
   case 'delete-serverid-array':
     $_REQUEST = array('task' => 'delete', 'all' => 1, 'ServerId' => array('1'));
     break;
+  case 'filter-not-json':
+    $_REQUEST = $q + array('filter' => '{"Message":"boom"');
+    break;
+  case 'filter-json-scalar':
+    $_REQUEST = $q + array('filter' => '"boom"');
+    break;
+  case 'delete-filter-not-json':
+    $_REQUEST = array('task' => 'delete', 'all' => 1, 'filter' => '{"Message":"boom"');
+    break;
+  case 'filter-empty-object':
+    $_REQUEST = $q + array('filter' => '{}');
+    break;
+  case 'filter-empty-string':
+    $_REQUEST = $q + array('filter' => '');
+    break;
   case 'no-filter':
     $_REQUEST = $q;
     break;
@@ -196,6 +212,22 @@ switch ($case) {
   case 'delete-serverid-array':
     ok('clear all with a list as ServerId does not truncate', count($GLOBALS['dbQuery']) === 0);
     ok('and says why', count($GLOBALS['errors']) === 1);
+    break;
+  case 'filter-not-json':
+    ok('a filter that is not JSON lists no rows', $matchesNothing);
+    break;
+  case 'filter-json-scalar':
+    ok('a filter that is JSON but not a list of columns lists no rows', $matchesNothing);
+    break;
+  case 'delete-filter-not-json':
+    ok('clear all with a filter that is not JSON does not truncate', count($GLOBALS['dbQuery']) === 0);
+    ok('and says why', count($GLOBALS['errors']) === 1);
+    break;
+  case 'filter-empty-object':
+    ok('an empty filter object is still no filter', !$hasWhere);
+    break;
+  case 'filter-empty-string':
+    ok('an empty filter string is still no filter', !$hasWhere);
     break;
   case 'no-filter':
     ok('no filter lists everything', !$hasWhere);

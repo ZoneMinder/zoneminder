@@ -524,7 +524,8 @@ function enhanceMonitorCard(monitorObj) {
   const triggerBadge = document.createElement('div');
   triggerBadge.id = 'wsTriggerBadge' + monitorId;
   triggerBadge.className = 'workspace-trigger-badge';
-  videoArea.appendChild(triggerBadge);
+  const imageFeedEl = videoArea.querySelector('#imageFeed' + monitorId) || videoArea;
+  imageFeedEl.appendChild(triggerBadge);
 
   const statsPanel = document.createElement('aside');
   statsPanel.id = 'wsStatsPanel' + monitorId;
@@ -730,14 +731,19 @@ function toggleSingleMonitorStream(monitorId, monitorObj) {
 
 
 function triggerForceAlarm(monitorId, alarmBtn) {
-  alarmBtn.classList.add('is-triggered');
-  $j.getJSON(thisUrl + '?view=request&request=status&command=alarm&alarm=on&id=' + monitorId)
-      .always(function onAlarmReqDone() {
-        setTimeout(function resetAlarmBtn() {
-          alarmBtn.classList.remove('is-triggered');
-          fetchWorkspaceStats([monitorId]);
-        }, 1500);
-      });
+  const monitorObj = monitors.find((item) => parseInt(item.id, 10) === monitorId);
+  if (!monitorObj || typeof monitorObj.alarmCommand !== 'function') return;
+  const isActive = alarmBtn.classList.contains('is-triggered');
+  if (isActive) {
+    monitorObj.alarmCommand('cancelForcedAlarm');
+    alarmBtn.classList.remove('is-triggered');
+  } else {
+    monitorObj.alarmCommand('forceAlarm');
+    alarmBtn.classList.add('is-triggered');
+  }
+  setTimeout(function refreshAfterAlarmToggle() {
+    fetchWorkspaceStats([monitorId]);
+  }, 800);
 }
 
 function syncAlarmVisualState() {
@@ -1288,6 +1294,12 @@ function clearAllArchivePlayers() {
     el.innerHTML = '';
     el.classList.add('hidden');
   });
+  document.querySelectorAll('[id^="monitorStatus"]').forEach((statusEl) => {
+    if (statusEl.dataset.liveHtml) {
+      statusEl.innerHTML = statusEl.dataset.liveHtml;
+      delete statusEl.dataset.liveHtml;
+    }
+  });
   if (typeof zmPanZoom !== 'undefined' && panZoomEnabled) {
     zmPanZoom.init();
   }
@@ -1441,12 +1453,15 @@ function syncArchiveCardMeta(monitorId, activeInfo) {
 
   const statusEl = document.getElementById('monitorStatus' + monitorId);
   if (statusEl && workspaceState.pageMode === 'archive') {
+    if (!statusEl.dataset.liveHtml) statusEl.dataset.liveHtml = statusEl.innerHTML;
     if (activeInfo && activeInfo.eid) {
       const d = new Date(activeInfo.start * 1000);
       const dur = Math.max(1, (activeInfo.end || activeInfo.start) - activeInfo.start);
       const causePart = activeInfo.cause ? (' · ' + activeInfo.cause) : '';
+      if (!statusEl.dataset.liveHtml) statusEl.dataset.liveHtml = statusEl.innerHTML;
       statusEl.textContent = 'Event #' + activeInfo.eid + ' · ' + d.toLocaleTimeString() + ' (' + dur + 's)' + causePart;
     } else {
+      if (!statusEl.dataset.liveHtml) statusEl.dataset.liveHtml = statusEl.innerHTML;
       statusEl.textContent = (workspaceConfig.i18n && workspaceConfig.i18n.noRecording) ? workspaceConfig.i18n.noRecording : 'No recording';
     }
   }

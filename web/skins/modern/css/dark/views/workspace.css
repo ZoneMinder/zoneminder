@@ -300,8 +300,8 @@
 /* Active trigger reason badge */
 .workspace-trigger-badge {
   position: absolute;
-  bottom: 26px;
-  left: 6px;
+  bottom: 1px;
+  left: 1px;
   z-index: 24;
   display: none;
   align-items: center;

@@ -188,6 +188,9 @@ function logFilter() {
   // Advanced search contains an array of "column name" => "search text" pairs
   // Bootstrap table sends json_ecoded array, which we must decode
   $advsearch = (isset($_REQUEST['filter']) and is_string($_REQUEST['filter'])) ? json_decode($_REQUEST['filter'], JSON_OBJECT_AS_ARRAY) : array();
+  // A filter that was sent but does not decode to a list of columns cannot be read.
+  // Read as "no filter" it would list every row, and Clear Logs would empty the table.
+  if (!is_array($advsearch) and $_REQUEST['filter'] !== '') $invalid = true;
   // json_decode can return null, and count(null) is a fatal error on PHP 8.
   $advsearch = is_array($advsearch) ? $advsearch : array();
   // Search contains a user entered string to search on

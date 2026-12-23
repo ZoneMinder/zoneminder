@@ -127,11 +127,6 @@ ONVIF::Media::Types::Profile
 Perl data type class for the XML Schema defined complexType
 Profile from the namespace http://www.onvif.org/ver10/schema.
 
-A profile consists of a set of interconnected configuration entities. Configurations are provided by the NVT and can be either static or created dynamically by the NVT. For example, the dynamic configurations can be created by the NVT depending on current available encoding resources. 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY
@@ -386,17 +381,9 @@ get_/set_ methods:
 
 =item * token
 
- Unique identifier of the profile.
-
-
-
 This attribute is of type L<ONVIF::Media::Types::ReferenceToken|ONVIF::Media::Types::ReferenceToken>.
 
 =item * fixed
-
- A value of true signals that the profile cannot be deleted. Default is false.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

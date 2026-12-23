@@ -67,11 +67,6 @@ ONVIF::Analytics::Types::BacklightCompensation20
 Perl data type class for the XML Schema defined complexType
 BacklightCompensation20 from the namespace http://www.onvif.org/ver10/schema.
 
-Type describing whether BLC mode is enabled or disabled (on/off).
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

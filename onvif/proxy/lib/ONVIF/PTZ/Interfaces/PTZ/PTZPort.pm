@@ -787,8 +787,6 @@ hash refs. See the respective class' documentation for additional information.
 
 =head3 GetServiceCapabilities
 
-Returns the capabilities of the PTZ service. The result is returned in a typed answer.
-
 Returns a L<ONVIF::PTZ::Elements::GetServiceCapabilitiesResponse|ONVIF::PTZ::Elements::GetServiceCapabilitiesResponse> object.
 
  $response = $interface->GetServiceCapabilities( {
@@ -797,16 +795,12 @@ Returns a L<ONVIF::PTZ::Elements::GetServiceCapabilitiesResponse|ONVIF::PTZ::Ele
 
 =head3 GetConfigurations
 
-The allowed pan and tilt range for Pan/Tilt Limits is defined by a two-dimensional space range that is mapped to a specific Absolute Pan/Tilt Position Space. At least one Pan/Tilt Position Space is required by the PTZNode to support Pan/Tilt limits. The limits apply to all supported absolute, relative and continuous Pan/Tilt movements. The limits shall be checked within the coordinate system for which the limits have been specified. That means that even if movements are specified in a different coordinate system, the requested movements shall be transformed to the coordinate system of the limits where the limits can be checked. When a relative or continuous movements is specified, which would leave the specified limits, the PTZ unit has to move along the specified limits. The Zoom Limits have to be interpreted accordingly. 
-
 Returns a L<ONVIF::PTZ::Elements::GetConfigurationsResponse|ONVIF::PTZ::Elements::GetConfigurationsResponse> object.
 
  $response = $interface->GetConfigurations(,,
  );
 
 =head3 GetPresets
-
- Operation to request all PTZ presets for the PTZNode in the selected profile. The operation is supported if there is support for at least on PTZ preset by the PTZNode.
 
 Returns a L<ONVIF::PTZ::Elements::GetPresetsResponse|ONVIF::PTZ::Elements::GetPresetsResponse> object.
 
@@ -816,8 +810,6 @@ Returns a L<ONVIF::PTZ::Elements::GetPresetsResponse|ONVIF::PTZ::Elements::GetPr
  );
 
 =head3 SetPreset
-
-The SetPreset command saves the current device position parameters so that the device can move to the saved preset position through the GotoPreset operation. In order to create a new preset, the SetPresetRequest contains no PresetToken. If creation is successful, the Response contains the PresetToken which uniquely identifies the Preset. An existing Preset can be overwritten by specifying the PresetToken of the corresponding Preset. In both cases (overwriting or creation) an optional PresetName can be specified. The operation fails if the PTZ device is moving during the SetPreset operation. The device MAY internally save additional states such as imaging properties in the PTZ Preset which then should be recalled in the GotoPreset operation. 
 
 Returns a L<ONVIF::PTZ::Elements::SetPresetResponse|ONVIF::PTZ::Elements::SetPresetResponse> object.
 
@@ -830,8 +822,6 @@ Returns a L<ONVIF::PTZ::Elements::SetPresetResponse|ONVIF::PTZ::Elements::SetPre
 
 =head3 RemovePreset
 
-Operation to remove a PTZ preset for the Node in the selected profile. The operation is supported if the PresetPosition capability exists for the Node in the selected profile. 
-
 Returns a L<ONVIF::PTZ::Elements::RemovePresetResponse|ONVIF::PTZ::Elements::RemovePresetResponse> object.
 
  $response = $interface->RemovePreset( {
@@ -841,8 +831,6 @@ Returns a L<ONVIF::PTZ::Elements::RemovePresetResponse|ONVIF::PTZ::Elements::Rem
  );
 
 =head3 GotoPreset
-
- Operation to go to a saved preset position for the PTZNode in the selected profile. The operation is supported if there is support for at least on PTZ preset by the PTZNode.
 
 Returns a L<ONVIF::PTZ::Elements::GotoPresetResponse|ONVIF::PTZ::Elements::GotoPresetResponse> object.
 
@@ -858,8 +846,6 @@ Returns a L<ONVIF::PTZ::Elements::GotoPresetResponse|ONVIF::PTZ::Elements::GotoP
 
 =head3 GetStatus
 
- Operation to request PTZ status for the Node in the selected profile.
-
 Returns a L<ONVIF::PTZ::Elements::GetStatusResponse|ONVIF::PTZ::Elements::GetStatusResponse> object.
 
  $response = $interface->GetStatus( {
@@ -868,8 +854,6 @@ Returns a L<ONVIF::PTZ::Elements::GetStatusResponse|ONVIF::PTZ::Elements::GetSta
  );
 
 =head3 GetConfiguration
-
-The allowed pan and tilt range for Pan/Tilt Limits is defined by a two-dimensional space range that is mapped to a specific Absolute Pan/Tilt Position Space. At least one Pan/Tilt Position Space is required by the PTZNode to support Pan/Tilt limits. The limits apply to all supported absolute, relative and continuous Pan/Tilt movements. The limits shall be checked within the coordinate system for which the limits have been specified. That means that even if movements are specified in a different coordinate system, the requested movements shall be transformed to the coordinate system of the limits where the limits can be checked. When a relative or continuous movements is specified, which would leave the specified limits, the PTZ unit has to move along the specified limits. The Zoom Limits have to be interpreted accordingly. 
 
 Returns a L<ONVIF::PTZ::Elements::GetConfigurationResponse|ONVIF::PTZ::Elements::GetConfigurationResponse> object.
 
@@ -880,16 +864,12 @@ Returns a L<ONVIF::PTZ::Elements::GetConfigurationResponse|ONVIF::PTZ::Elements:
 
 =head3 GetNodes
 
-A PTZ-capable device may have multiple PTZ Nodes. The PTZ Nodes may represent mechanical PTZ drivers, uploaded PTZ drivers or digital PTZ drivers. PTZ Nodes are the lowest level entities in the PTZ control API and reflect the supported PTZ capabilities. The PTZ Node is referenced either by its name or by its reference token. 
-
 Returns a L<ONVIF::PTZ::Elements::GetNodesResponse|ONVIF::PTZ::Elements::GetNodesResponse> object.
 
  $response = $interface->GetNodes(,,
  );
 
 =head3 GetNode
-
-Get a specific PTZ Node identified by a reference token or a name. 
 
 Returns a L<ONVIF::PTZ::Elements::GetNodeResponse|ONVIF::PTZ::Elements::GetNodeResponse> object.
 
@@ -899,8 +879,6 @@ Returns a L<ONVIF::PTZ::Elements::GetNodeResponse|ONVIF::PTZ::Elements::GetNodeR
  );
 
 =head3 SetConfiguration
-
-Set/update a existing PTZConfiguration on the device. 
 
 Returns a L<ONVIF::PTZ::Elements::SetConfigurationResponse|ONVIF::PTZ::Elements::SetConfigurationResponse> object.
 
@@ -961,8 +939,6 @@ Returns a L<ONVIF::PTZ::Elements::SetConfigurationResponse|ONVIF::PTZ::Elements:
 
 =head3 GetConfigurationOptions
 
-List supported coordinate systems including their range limitations. Therefore, the options MAY differ depending on whether the PTZ Configuration is assigned to a Profile containing a Video Source Configuration. In that case, the options may additionally contain coordinate systems referring to the image coordinate system described by the Video Source Configuration. If the PTZ Node supports continuous movements, it shall return a Timeout Range within which Timeouts are accepted by the PTZ Node. 
-
 Returns a L<ONVIF::PTZ::Elements::GetConfigurationOptionsResponse|ONVIF::PTZ::Elements::GetConfigurationOptionsResponse> object.
 
  $response = $interface->GetConfigurationOptions( {
@@ -971,8 +947,6 @@ Returns a L<ONVIF::PTZ::Elements::GetConfigurationOptionsResponse|ONVIF::PTZ::El
  );
 
 =head3 GotoHomePosition
-
- Operation to move the PTZ device to it's "home" position. The operation is supported if the HomeSupported element in the PTZNode is true.
 
 Returns a L<ONVIF::PTZ::Elements::GotoHomePositionResponse|ONVIF::PTZ::Elements::GotoHomePositionResponse> object.
 
@@ -987,8 +961,6 @@ Returns a L<ONVIF::PTZ::Elements::GotoHomePositionResponse|ONVIF::PTZ::Elements:
 
 =head3 SetHomePosition
 
-Operation to save current position as the home position. The SetHomePosition command returns with a failure if the "home" position is fixed and cannot be overwritten. If the SetHomePosition is successful, it is possible to recall the Home Position with the GotoHomePosition command.
-
 Returns a L<ONVIF::PTZ::Elements::SetHomePositionResponse|ONVIF::PTZ::Elements::SetHomePositionResponse> object.
 
  $response = $interface->SetHomePosition( {
@@ -997,8 +969,6 @@ Returns a L<ONVIF::PTZ::Elements::SetHomePositionResponse|ONVIF::PTZ::Elements::
  );
 
 =head3 ContinuousMove
-
-Operation for continuous Pan/Tilt and Zoom movements. The operation is supported if the PTZNode supports at least one continuous Pan/Tilt or Zoom space. If the space argument is omitted, the default space set by the PTZConfiguration will be used.
 
 Returns a L<ONVIF::PTZ::Elements::ContinuousMoveResponse|ONVIF::PTZ::Elements::ContinuousMoveResponse> object.
 
@@ -1013,8 +983,6 @@ Returns a L<ONVIF::PTZ::Elements::ContinuousMoveResponse|ONVIF::PTZ::Elements::C
  );
 
 =head3 RelativeMove
-
-The speed argument is optional. If an x/y speed value is given it is up to the device to either use the x value as absolute resoluting speed vector or to map x and y to the component speed. If the speed argument is omitted, the default speed set by the PTZConfiguration will be used. 
 
 Returns a L<ONVIF::PTZ::Elements::RelativeMoveResponse|ONVIF::PTZ::Elements::RelativeMoveResponse> object.
 
@@ -1033,8 +1001,6 @@ Returns a L<ONVIF::PTZ::Elements::RelativeMoveResponse|ONVIF::PTZ::Elements::Rel
 
 =head3 SendAuxiliaryCommand
 
-Operation to send auxiliary commands to the PTZ device mapped by the PTZNode in the selected profile. The operation is supported if the AuxiliarySupported element of the PTZNode is true 
-
 Returns a L<ONVIF::PTZ::Elements::SendAuxiliaryCommandResponse|ONVIF::PTZ::Elements::SendAuxiliaryCommandResponse> object.
 
  $response = $interface->SendAuxiliaryCommand( {
@@ -1044,8 +1010,6 @@ Returns a L<ONVIF::PTZ::Elements::SendAuxiliaryCommandResponse|ONVIF::PTZ::Eleme
  );
 
 =head3 AbsoluteMove
-
-The speed argument is optional. If an x/y speed value is given it is up to the device to either use the x value as absolute resoluting speed vector or to map x and y to the component speed. If the speed argument is omitted, the default speed set by the PTZConfiguration will be used. 
 
 Returns a L<ONVIF::PTZ::Elements::AbsoluteMoveResponse|ONVIF::PTZ::Elements::AbsoluteMoveResponse> object.
 
@@ -1064,8 +1028,6 @@ Returns a L<ONVIF::PTZ::Elements::AbsoluteMoveResponse|ONVIF::PTZ::Elements::Abs
 
 =head3 Stop
 
-Operation to stop ongoing pan, tilt and zoom movements of absolute relative and continuous type. If no stop argument for pan, tilt or zoom is set, the device will stop all ongoing pan, tilt and zoom movements.
-
 Returns a L<ONVIF::PTZ::Elements::StopResponse|ONVIF::PTZ::Elements::StopResponse> object.
 
  $response = $interface->Stop( {
@@ -1077,8 +1039,6 @@ Returns a L<ONVIF::PTZ::Elements::StopResponse|ONVIF::PTZ::Elements::StopRespons
 
 =head3 GetPresetTours
 
-Operation to request PTZ preset tours in the selected media profiles.
-
 Returns a L<ONVIF::PTZ::Elements::GetPresetToursResponse|ONVIF::PTZ::Elements::GetPresetToursResponse> object.
 
  $response = $interface->GetPresetTours( {
@@ -1087,8 +1047,6 @@ Returns a L<ONVIF::PTZ::Elements::GetPresetToursResponse|ONVIF::PTZ::Elements::G
  );
 
 =head3 GetPresetTour
-
-Operation to request a specific PTZ preset tour in the selected media profile.
 
 Returns a L<ONVIF::PTZ::Elements::GetPresetTourResponse|ONVIF::PTZ::Elements::GetPresetTourResponse> object.
 
@@ -1100,8 +1058,6 @@ Returns a L<ONVIF::PTZ::Elements::GetPresetTourResponse|ONVIF::PTZ::Elements::Ge
 
 =head3 GetPresetTourOptions
 
-Operation to request available options to configure PTZ preset tour.
-
 Returns a L<ONVIF::PTZ::Elements::GetPresetTourOptionsResponse|ONVIF::PTZ::Elements::GetPresetTourOptionsResponse> object.
 
  $response = $interface->GetPresetTourOptions( {
@@ -1112,8 +1068,6 @@ Returns a L<ONVIF::PTZ::Elements::GetPresetTourOptionsResponse|ONVIF::PTZ::Eleme
 
 =head3 CreatePresetTour
 
-Operation to create a preset tour for the selected media profile.
-
 Returns a L<ONVIF::PTZ::Elements::CreatePresetTourResponse|ONVIF::PTZ::Elements::CreatePresetTourResponse> object.
 
  $response = $interface->CreatePresetTour( {
@@ -1122,8 +1076,6 @@ Returns a L<ONVIF::PTZ::Elements::CreatePresetTourResponse|ONVIF::PTZ::Elements:
  );
 
 =head3 ModifyPresetTour
-
-Operation to modify a preset tour for the selected media profile.
 
 Returns a L<ONVIF::PTZ::Elements::ModifyPresetTourResponse|ONVIF::PTZ::Elements::ModifyPresetTourResponse> object.
 
@@ -1194,8 +1146,6 @@ Returns a L<ONVIF::PTZ::Elements::ModifyPresetTourResponse|ONVIF::PTZ::Elements:
 
 =head3 OperatePresetTour
 
-Operation to perform specific operation on the preset tour in selected media profile.
-
 Returns a L<ONVIF::PTZ::Elements::OperatePresetTourResponse|ONVIF::PTZ::Elements::OperatePresetTourResponse> object.
 
  $response = $interface->OperatePresetTour( {
@@ -1207,8 +1157,6 @@ Returns a L<ONVIF::PTZ::Elements::OperatePresetTourResponse|ONVIF::PTZ::Elements
 
 =head3 RemovePresetTour
 
-Operation to delete a specific preset tour from the media profile.
-
 Returns a L<ONVIF::PTZ::Elements::RemovePresetTourResponse|ONVIF::PTZ::Elements::RemovePresetTourResponse> object.
 
  $response = $interface->RemovePresetTour( {
@@ -1218,8 +1166,6 @@ Returns a L<ONVIF::PTZ::Elements::RemovePresetTourResponse|ONVIF::PTZ::Elements:
  );
 
 =head3 GetCompatibleConfigurations
-
-A device providing more than one PTZConfiguration or more than one VideoSourceConfiguration or which has any other resource interdependency between PTZConfiguration entities and other resources listable in a media profile should implement this operation. PTZConfiguration entities returned by this operation shall not fail on adding them to the referenced media profile. 
 
 Returns a L<ONVIF::PTZ::Elements::GetCompatibleConfigurationsResponse|ONVIF::PTZ::Elements::GetCompatibleConfigurationsResponse> object.
 

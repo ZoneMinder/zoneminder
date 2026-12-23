@@ -115,10 +115,6 @@ This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::float|SOAP::WSDL:
 
 =item * space
 
- http://www.onvif.org/ver10/tptz/PanTiltSpaces/GenericSpeedSpace 
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::anyURI|SOAP::WSDL::XSD::Typelib::Builtin::anyURI>.
 
 

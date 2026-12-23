@@ -17,8 +17,10 @@
 
 #include "zm_catch2.h"
 
+#include "zm_ffmpeg_decoder.h"
 #include "zm_monitor.h"
 
+#include <filesystem>
 #include <vector>
 
 // Monitor::MatchDecodedFrame(): pairing a decoded frame with the packet it came
@@ -63,12 +65,86 @@ class DecoderQueue : public Monitor {
   // Decode()'s full-queue flush, as far as what goes to the codec next.
   void Flushed() { decoder_needs_keyframe = true; }
   bool Skip(bool keyframe) { return SkipUntilKeyframe(keyframe); }
+  bool Sends(DecodingOption mode, bool keyframe, const DecodeDemand &demand = {}) {
+    return SendToDecoder(mode, keyframe, demand);
+  }
+  bool NeedsKeyframe() const { return decoder_needs_keyframe; }
 
   std::vector<int64_t> Queued() const {
     std::vector<int64_t> pts;
     for (const auto &lock : decoder_queue) pts.push_back(lock.packet_->packet->pts);
     return pts;
   }
+};
+
+// A monitor whose Decode() runs on packets the test queues, without a camera
+// or shared memory.
+class DecodingMonitor : public Monitor {
+ public:
+  static constexpr int kWidth = 160, kHeight = 120, kSlots = 3;
+
+  explicit DecodingMonitor(const std::string &file) : Monitor() {
+    width = camera_width = kWidth;
+    height = camera_height = kHeight;
+    shared_data = &data_;
+    data_.last_write_index = kSlots;   // no image yet
+    image_buffer_count = kSlots;
+    for (int i = 0; i < kSlots; i++) {
+      image_buffer.push_back(new Image(kWidth, kHeight, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA));
+      image_buffer.back()->HoldBuffer(true);
+    }
+    image_pixelformats = formats_;
+    shared_timestamps = timestamps_;
+
+    REQUIRE(avformat_open_input(&input_, file.c_str(), nullptr, nullptr) == 0);
+    REQUIRE(avformat_find_stream_info(input_, nullptr) >= 0);
+    REQUIRE(decoder_.Open(input_->streams[0]));
+    mVideoCodecContext = decoder_.context();
+
+    video_stream_id = packetqueue.addStream();
+    packetqueue.setMaxVideoPackets(1000);
+    decoder_it = packetqueue.get_video_it(false);
+    av_packet_ptr packet{av_packet_alloc()};
+    while (av_read_frame(input_, packet.get()) >= 0) {
+      auto queued = std::make_shared<ZMPacket>();
+      REQUIRE(av_packet_ref(queued->packet.get(), packet.get()) == 0);
+      av_packet_unref(packet.get());
+      queued->codec_type = AVMEDIA_TYPE_VIDEO;
+      queued->keyframe = queued->packet->flags & AV_PKT_FLAG_KEY;
+      queued->timestamp = std::chrono::system_clock::now();
+      queued->image_index = static_cast<int>(packets.size());
+      packets.push_back(queued);
+      REQUIRE(packetqueue.queuePacket(queued));
+    }
+  }
+  ~DecodingMonitor() {
+    decoder_queue.clear();
+    mVideoCodecContext = nullptr;   // decoder_ owns it
+    avformat_close_input(&input_);
+    for (Image *image : image_buffer) {
+      image->HoldBuffer(false);
+      delete image;
+    }
+    image_buffer.clear();
+    shared_data = nullptr;
+  }
+
+  void SetDecoding(DecodingOption option) { decoding = option; }
+  // Runs Decode() until it is done with packet `index`. The packets after it
+  // stay queued, so Decode() never waits for one.
+  void DecodeThrough(size_t index) {
+    for (int i = 0; i < 1000 and !packets[index]->decoded; i++) Decode();
+    REQUIRE(packets[index]->decoded);
+  }
+
+  std::vector<std::shared_ptr<ZMPacket>> packets;
+
+ private:
+  SharedData data_ = {};
+  AVPixelFormat formats_[kSlots] = {};
+  timeval timestamps_[kSlots] = {};
+  AVFormatContext *input_ = nullptr;
+  FFmpeg_Decoder decoder_;
 };
 
 }  // namespace
@@ -177,6 +253,70 @@ TEST_CASE("Monitor decoder queue: after a flush nothing is sent until a keyframe
   CHECK_FALSE(q.Skip(true));
   // The wait is over once the keyframe went to the codec
   CHECK_FALSE(q.Skip(false));
+}
+
+TEST_CASE("Monitor decoder queue: after a skipped packet nothing is sent until a keyframe", "[Monitor][decoder]") {
+  EnsureConfig();
+  using M = Monitor;
+  M::DecodeDemand next, viewers;
+  next.next_packet = true;
+  viewers.viewers = true;
+
+  SECTION("the feed fails between keyframes: Keyframes + Ondemand becomes Always") {
+    DecoderQueue q;
+    CHECK(q.Sends(M::DECODING_KEYFRAMESONDEMAND, true));
+    // The packet after the keyframe refers only to it
+    CHECK(q.Sends(M::DECODING_KEYFRAMESONDEMAND, false, next));
+    CHECK_FALSE(q.Sends(M::DECODING_KEYFRAMESONDEMAND, false));
+    CHECK_FALSE(q.Sends(M::DECODING_ALWAYS, false));
+    CHECK_FALSE(q.Sends(M::DECODING_ALWAYS, false));
+    CHECK(q.Sends(M::DECODING_ALWAYS, true));
+    CHECK(q.Sends(M::DECODING_ALWAYS, false));
+  }
+
+  SECTION("a viewer arrives between keyframes") {
+    DecoderQueue q;
+    CHECK_FALSE(q.Sends(M::DECODING_ONDEMAND, false));
+    CHECK_FALSE(q.Sends(M::DECODING_ONDEMAND, false, viewers));
+    CHECK(q.Sends(M::DECODING_ONDEMAND, true, viewers));
+    CHECK(q.Sends(M::DECODING_ONDEMAND, false, viewers));
+  }
+
+  SECTION("nothing was skipped: nothing is held back") {
+    DecoderQueue q;
+    CHECK(q.Sends(M::DECODING_KEYFRAMESONDEMAND, true));
+    CHECK(q.Sends(M::DECODING_ALWAYS, false));
+    CHECK(q.Sends(M::DECODING_ALWAYS, false));
+  }
+}
+
+// hevc-gop.mp4: 40 frames of HEVC, keyframes at 0 and 20. Without the frames it
+// refers to, an HEVC decoder makes up grey ones and returns the result as good.
+TEST_CASE("Monitor::Decode waits for a keyframe when it goes back to decoding everything", "[Monitor][decoder]") {
+  EnsureConfig();
+  const std::filesystem::path file = std::filesystem::path(ZM_SOURCE_DIR) / "tests" / "data" / "mp4" / "hevc-gop.mp4";
+  auto monitor = std::make_shared<DecodingMonitor>(file.string());
+  auto &packets = monitor->packets;
+  REQUIRE(packets.size() == 40);
+  REQUIRE(packets[0]->keyframe);
+  REQUIRE(packets[20]->keyframe);
+
+  // As while the secondary stream is healthy, then as when it fails
+  monitor->SetDecoding(Monitor::DECODING_KEYFRAMESONDEMAND);
+  monitor->DecodeThrough(10);
+  CHECK(packets[0]->image != nullptr);
+  CHECK(packets[9]->image == nullptr);
+  monitor->SetDecoding(Monitor::DECODING_ALWAYS);
+  monitor->DecodeThrough(35);
+
+  for (int i = 11; i < 20; i++) {
+    INFO("packet " << i);
+    CHECK(packets[i]->image == nullptr);
+  }
+  for (int i = 20; i <= 35; i++) {
+    INFO("packet " << i);
+    CHECK(packets[i]->image != nullptr);
+  }
 }
 
 TEST_CASE("Monitor::CanPassthroughFormat keeps 4:2:2 out of quarter turns", "[Monitor]") {

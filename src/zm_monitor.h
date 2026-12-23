@@ -920,8 +920,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // How many packets decoder_queue may hold, waiting on the codec, before
   // Decode() gives up on it and flushes.
   static size_t DecoderQueueLimit(int max_keyframe_interval, const AVCodecContext *context);
-  // Set when Decode() flushed a full decoder_queue: nothing goes to the codec
-  // until a keyframe, as it has no reference frames to decode the rest against.
+  // Set when Decode() flushed the codec or passed a packet over: nothing goes to
+  // the codec until a keyframe, as it lacks the frames the rest refer to. HEVC
+  // decoders make up grey ones, and motion detection would score the result.
   bool decoder_needs_keyframe = false;
   // Whether a packet must be held back from the codec while it waits for a
   // keyframe; clears the wait once the keyframe comes.
@@ -1360,6 +1361,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   static bool DecoderOutputWanted(DecodingOption mode, const DecodeDemand &demand);
   // Whether a packet should be sent to the decoder. Pure, for tests.
   static bool PacketDecodeWanted(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
+  // Whether Decode() sends a packet to the codec in this mode. Passing one over
+  // starts the wait for a keyframe: the packets after it refer to it.
+  bool SendToDecoder(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
   int FeedFramesDecoded() const;
   // Scores the feed frame that goes with this main packet. Returns the
   // motion score, or -1 when no new frame was due.

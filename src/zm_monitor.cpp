@@ -3879,6 +3879,14 @@ bool Monitor::SkipUntilKeyframe(bool keyframe) {
   return false;
 }
 
+bool Monitor::SendToDecoder(DecodingOption mode, bool keyframe, const DecodeDemand &demand) {
+  if (!PacketDecodeWanted(mode, keyframe, demand)) {
+    decoder_needs_keyframe = true;
+    return false;
+  }
+  return !SkipUntilKeyframe(keyframe);
+}
+
 bool Monitor::Decode() {
   // Taken once, so every phase below works to the same mode
   const DecodingOption effective_decoding = EffectiveDecoding(decoding, GetFeedState());
@@ -3909,6 +3917,7 @@ bool Monitor::Decode() {
         }
       }
       decoder_queue.clear();
+      decoder_needs_keyframe = true;
       packetqueue.notify_all();
       // Fall through to Phase 2 which will skip decoding for the current packet
     } else {
@@ -3982,11 +3991,7 @@ bool Monitor::Decode() {
     // Check if this packet needs to be sent to the decoder
     bool already_decoded = packet->image || packet->in_frame || !packet->packet->size;
     bool should_decode = !already_decoded
-      && PacketDecodeWanted(effective_decoding, packet->keyframe, GetDecodeDemand());
-    if (should_decode && SkipUntilKeyframe(packet->keyframe)) {
-      Debug(2, "Not sending packet %d to the decoder, waiting for a keyframe after the flush", packet->image_index);
-      should_decode = false;
-    }
+      && SendToDecoder(effective_decoding, packet->keyframe, GetDecodeDemand());
 
     if (!should_decode && !decoder_queue.empty()) {
       // Viewer stopped (or decoding no longer needed) while packets were
@@ -4090,7 +4095,8 @@ bool Monitor::Decode() {
     }
 
     // Packet doesn't need decoding (or already has frame/image)
-    Debug(2, "Packet %d doesn't need decoding: %s", packet->image_index, Decoding_Strings[effective_decoding].c_str());
+    Debug(2, "Packet %d doesn't need decoding: %s%s", packet->image_index, Decoding_Strings[effective_decoding].c_str(),
+          decoder_needs_keyframe ? ", the decoder needs a keyframe next" : "");
     packetqueue.increment_it(decoder_it, !decoder_queue.empty());
 
     // Update last_write_time even when not decoding so that zmwatch

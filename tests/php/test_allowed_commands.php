@@ -90,6 +90,10 @@ $cases = array(
         'surrounding whitespace does not change the program'),
   array('"/usr/local/bin/my script.sh"', '/usr/local/bin/my script.sh', true,
         'a quoted path is the same program'),
+  // The shell joins a quote to the text touching it, so this runs
+  // /usr/local/bin/backup.sh-evil, not the listed program.
+  array("'/usr/local/bin/backup.sh'-evil", '/usr/local/bin/backup.sh', false,
+        'text glued to the closing quote makes a different program'),
   array('/usr/bin/zmaudit.pl', ' /usr/local/bin/backup.sh , /usr/bin/zmaudit.pl ', true,
         'whitespace around list entries is ignored'),
 

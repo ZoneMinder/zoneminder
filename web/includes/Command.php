@@ -58,6 +58,8 @@ function commandProgram($command) {
     $end = strpos($command, $quote, 1);
     // An unterminated quote is not a program name we can read.
     if ($end === false) return null;
+    // Text touching the closing quote is part of the same word to the shell.
+    if (($end + 1 < strlen($command)) and !ctype_space($command[$end + 1])) return null;
     $program = substr($command, 1, $end - 1);
     return ($program === '') ? null : $program;
   }

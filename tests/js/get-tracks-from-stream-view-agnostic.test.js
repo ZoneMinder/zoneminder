@@ -251,6 +251,7 @@ tests.push(test('MonitorStream-like object in an unlisted view invokes volumeCon
 
   assert.strictEqual(feed.audioPossible, true, 'expected audioPossible to be true when audio track arrives');
   assert.deepStrictEqual(volumeActions, ['enable'], 'expected volumeControlsHandler("enable") to be called');
+  assert.strictEqual(elements.get('volumeControls').classList.contains('disabled'), false, 'expected disabled class to be removed from #volumeControls');
 }));
 Promise.all(tests).then(() => {
   console.log('');

@@ -103,6 +103,7 @@ int FillFeed(AnalysisFeed &feed, SystemTimePoint base) {
   REQUIRE(avformat_find_stream_info(context, nullptr) >= 0);
   int index = av_find_best_stream(context, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
   REQUIRE(index >= 0);
+  const uint64_t before = feed.FramesDecoded();
   feed.Lease(std::chrono::steady_clock::now());
   feed.StreamOpened(context->streams[index]->codecpar, context->streams[index]->time_base);
   av_packet_ptr packet{av_packet_alloc()};
@@ -115,7 +116,7 @@ int FillFeed(AnalysisFeed &feed, SystemTimePoint base) {
     av_packet_unref(packet.get());
   }
   avformat_close_input(&context);
-  for (int i = 0; i < 500 and feed.FramesDecoded() + 3 < static_cast<uint64_t>(sent); ++i)
+  for (int i = 0; i < 500 and feed.FramesDecoded() - before + 3 < static_cast<uint64_t>(sent); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   return sent;
 }
@@ -495,6 +496,17 @@ TEST_CASE("Monitor scores main packets from the analysis feed's frames", "[Monit
     }
     REQUIRE(scored > 0);
     REQUIRE(scored <= frames / 5 + 1);
+  }
+
+  SECTION("AnalysisFPSLimit keeps scoring when the clock steps back") {
+    monitor->SetFpsLimit(5);
+    const SystemTimePoint later = base + std::chrono::minutes(30);
+    FillFeed(*feed, later);
+    REQUIRE(ScoreClip(*monitor, later, frames) >= 0);
+    // The same clip read again, a minute earlier by the clock
+    const SystemTimePoint earlier = later - std::chrono::minutes(1);
+    FillFeed(*feed, earlier);
+    REQUIRE(ScoreClip(*monitor, earlier, frames) >= 0);
   }
 }
 

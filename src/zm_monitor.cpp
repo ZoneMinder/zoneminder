@@ -4840,9 +4840,14 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
           frame->seq, static_cast<int64>((frame->camera_us + match.main_offset_us
                                           - std::chrono::duration_cast<Microseconds>(frame->ts.time_since_epoch()).count()) / 1000));
   }
-  if (analysis_fps_limit > 0 and feed_analysis.last_seq
-      and frame->ts - feed_analysis.last_scored_ts < std::chrono::duration<double>(1.0 / analysis_fps_limit))
-    return -1;
+  if (analysis_fps_limit > 0 and feed_analysis.last_seq) {
+    // Negative when the system clock was set back: the frame is due, or none
+    // would be scored until the clock caught up
+    const auto since_last = frame->ts - feed_analysis.last_scored_ts;
+    if (since_last >= SystemTimePoint::duration::zero()
+        and since_last < std::chrono::duration<double>(1.0 / analysis_fps_limit))
+      return -1;
+  }
   feed_analysis.last_seq = frame->seq;
   feed_analysis.last_scored_ts = frame->ts;
 

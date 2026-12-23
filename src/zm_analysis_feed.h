@@ -20,6 +20,7 @@
 
 #include "zm_camera_clock.h"
 #include "zm_ffmpeg.h"
+#include "zm_ffmpeg_decoder.h"
 #include "zm_secondary_stream.h"
 #include "zm_time.h"
 
@@ -200,8 +201,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   uint64_t evicted_seq_ = 0;          // newest frame dropped from the ring
 
   // Decode thread only
-  AVCodecContext *context_ = nullptr;
-  AVRational time_base_ = {1, 1};
+  FFmpeg_Decoder decoder_;
   std::deque<Pending> pending_;
 
   // Guarded by mutex_: what has been warned about, cleared by SetSettings

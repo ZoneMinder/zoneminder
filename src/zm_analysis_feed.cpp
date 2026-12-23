@@ -19,6 +19,7 @@
 
 #include "zm_image.h"
 #include "zm_logger.h"
+#include "zm_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -270,13 +271,11 @@ void AnalysisFeed::Run() {
 
     switch (item.kind) {
       case Item::Kind::Open:
-        CloseDecoder();
         if (!OpenDecoder(item.par, item.time_base))
           ResetHealth();
         break;
       case Item::Kind::Flush:
-        if (context_)
-          avcodec_flush_buffers(context_);
+        decoder_.Flush();
         pending_.clear();
         break;
       case Item::Kind::Packet:
@@ -296,44 +295,28 @@ void AnalysisFeed::Run() {
 }
 
 bool AnalysisFeed::OpenDecoder(const AVCodecParameters *par, AVRational time_base) {
-  const AVCodec *codec = avcodec_find_decoder(par->codec_id);
-  if (!codec) {
-    Warning("Monitor %u: no decoder for the secondary stream's %s video", monitor_id_,
+  pending_.clear();
+  FFmpeg_Decoder::Options options;
+  // Small frames: one thread keeps the cost low and the latency at one frame
+  options.codec_options = "thread_count=1";
+  options.label = stringtf("the secondary stream of monitor %u", monitor_id_);
+  options.time_base = time_base;
+  if (!decoder_.Open(par, options)) {
+    Warning("Monitor %u: unable to open a decoder for the secondary stream's %s video", monitor_id_,
             avcodec_get_name(par->codec_id));
     return false;
   }
-  context_ = avcodec_alloc_context3(codec);
-  if (!context_)
-    return false;
-  if (avcodec_parameters_to_context(context_, par) < 0) {
-    CloseDecoder();
-    return false;
-  }
-  // Small frames: one thread keeps the cost low and the latency at one frame
-  context_->thread_count = 1;
-  context_->pkt_timebase = time_base;
-  time_base_ = time_base;
-  int ret = avcodec_open2(context_, codec, nullptr);
-  if (ret < 0) {
-    Warning("Monitor %u: unable to open the %s decoder for the secondary stream: %s", monitor_id_,
-            codec->name, av_make_error_string(ret).c_str());
-    CloseDecoder();
-    return false;
-  }
-  pending_.clear();
-  Debug(1, "Monitor %u: decoding the secondary stream with %s", monitor_id_, codec->name);
+  Debug(1, "Monitor %u: decoding the secondary stream with %s", monitor_id_, decoder_.name());
   return true;
 }
 
 void AnalysisFeed::CloseDecoder() {
-  if (context_)
-    avcodec_free_context(&context_);
-  context_ = nullptr;
+  decoder_.Close();
   pending_.clear();
 }
 
 void AnalysisFeed::Decode(Item &item) {
-  if (!context_)
+  if (!decoder_.IsOpen())
     return;
   // Decoders reorder and delay frames, so each frame finds its read time by
   // pts. Entries for frames that never come out age away.
@@ -341,19 +324,17 @@ void AnalysisFeed::Decode(Item &item) {
   while (pending_.size() > 64)
     pending_.pop_front();
 
-  int ret = avcodec_send_packet(context_, item.packet.get());
-  if (ret < 0 and ret != AVERROR(EAGAIN)) {
+  int ret = decoder_.Send(item.packet.get());
+  if (ret < 0) {
     Debug(1, "Monitor %u: secondary stream decode error: %s", monitor_id_,
           av_make_error_string(ret).c_str());
     return;
   }
   while (true) {
-    av_frame_ptr frame{av_frame_alloc()};
-    if (!frame)
-      return;
-    ret = avcodec_receive_frame(context_, frame.get());
-    if (ret < 0)
-      return;  // EAGAIN, EOF or an error: wait for more input
+    // A new one each time: Publish() keeps it
+    av_frame_ptr frame;
+    if (decoder_.Receive(frame) <= 0)
+      return;  // needs more input, or an error: wait for the next packet
 
     Pending times = {AV_NOPTS_VALUE, item.received, item.camera_us};
     int64_t pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;

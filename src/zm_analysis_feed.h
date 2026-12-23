@@ -40,15 +40,19 @@ class Image;
 //
 // The secondary stream's relay thread hands packets in (SecondaryStreamSink).
 // A decode thread of its own turns them into frames, so a slow decode never
-// holds up the relay or its socket consumers: past `queue_limit` packets the
-// backlog is dropped and decoding resumes at the next keyframe. Packets are
-// decoded only while analysis holds the lease, so a relay kept open by a
-// socket consumer alone costs no decoding. The analysis thread takes frames
-// by wall-clock time with Select().
+// holds up the relay or its socket consumers: once a packet has waited
+// `queue_age` the backlog is dropped and decoding resumes at the next keyframe.
+// Packets are decoded only while analysis holds the lease, so a relay kept open
+// by a socket consumer alone costs no decoding. The analysis thread takes
+// frames by wall-clock time with Select().
 class AnalysisFeed : public SecondaryStreamSink {
  public:
   struct Options {
-    size_t queue_limit = 8;                  // packets waiting to decode
+    // Decoding is behind when a packet has waited queue_age. The number waiting
+    // does not show it: after a network stall seconds of packets arrive at once
+    // and decode in a moment. queue_limit only bounds the memory they take.
+    std::chrono::milliseconds queue_age = std::chrono::seconds(2);
+    size_t queue_limit = 500;
     // The ring keeps the newest ring_frames frames and none older than
     // ring_age, whichever is fewer: 25 frames are 2 s of a 12 fps stream and
     // 0.8 s of a 30 fps one.
@@ -154,6 +158,7 @@ class AnalysisFeed : public SecondaryStreamSink {
     av_packet_ptr packet;
     SystemTimePoint received;
     int64_t camera_us = 0;
+    std::chrono::steady_clock::time_point queued;   // Packet: when it was added
   };
   // A packet's read time and camera time, waiting for its frame
   struct Pending {
@@ -175,6 +180,8 @@ class AnalysisFeed : public SecondaryStreamSink {
   static bool Turned(Orientation orientation) {
     return orientation == Orientation::Rotate90 or orientation == Orientation::Rotate270;
   }
+  // Whether decoding has fallen behind. Call with mutex_ held.
+  bool Behind(std::chrono::steady_clock::time_point now) const;
   // Free Item::par of anything dropped from the queue
   static void Release(Item &item);
 

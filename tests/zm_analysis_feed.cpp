@@ -55,6 +55,7 @@ bool eventually(Pred pred, std::chrono::milliseconds limit = std::chrono::second
 AnalysisFeed::Options roomy() {
   AnalysisFeed::Options options;
   options.queue_limit = 10000;
+  options.queue_age = std::chrono::hours(1);
   return options;
 }
 
@@ -400,6 +401,52 @@ TEST_CASE("AnalysisFeed drops a backlog it cannot decode in time", "[analysis_fe
   REQUIRE(feed.PacketsDropped() > 0);
   REQUIRE(feed.FramesDecoded() <= feed.PacketsDecoded());
   REQUIRE(feed.FramesDecoded() < sent);
+  feed.Stop();
+}
+
+// After a stall the network hands over what it held all at once. Dropping that
+// would leave motion detection blind until the next keyframe.
+TEST_CASE("AnalysisFeed decodes a burst instead of dropping it", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed feed(1);
+  feed.Lease(std::chrono::steady_clock::now());
+  feed.SetSettings(vga());
+  Demuxer demuxer;
+  feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+
+  av_packet_ptr packet{av_packet_alloc()};
+  uint64_t sent = 0;
+  while (demuxer.Next(packet.get())) {
+    feed.StreamPacket(packet.get(), std::chrono::system_clock::now());
+    av_packet_unref(packet.get());
+    ++sent;
+  }
+  REQUIRE(sent >= 25);
+  REQUIRE(eventually([&] { return feed.PacketsDecoded() + feed.PacketsDropped() == sent; }));
+  REQUIRE(feed.PacketsDropped() == 0);
+  feed.Stop();
+}
+
+TEST_CASE("AnalysisFeed drops a backlog that has waited too long", "[analysis_feed]") {
+  EnsureConfig();
+  AnalysisFeed::Options options = roomy();
+  options.queue_age = std::chrono::milliseconds(0);
+  AnalysisFeed feed(1, options);
+  feed.Lease(std::chrono::steady_clock::now());
+  feed.SetSettings(vga());
+  Demuxer demuxer;
+  feed.StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
+
+  // Much faster than it decodes, so packets are found waiting
+  av_packet_ptr packet{av_packet_alloc()};
+  uint64_t sent = 0;
+  while (demuxer.Next(packet.get())) {
+    feed.StreamPacket(packet.get(), std::chrono::system_clock::now());
+    av_packet_unref(packet.get());
+    ++sent;
+  }
+  REQUIRE(eventually([&] { return feed.PacketsDecoded() + feed.PacketsDropped() == sent; }));
+  REQUIRE(feed.PacketsDropped() > 0);
   feed.Stop();
 }
 

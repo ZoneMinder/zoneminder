@@ -20,6 +20,7 @@
 #include "zm_image.h"
 #include "zm_logger.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -88,15 +89,24 @@ void AnalysisFeed::StreamOpened(const AVCodecParameters *par, AVRational time_ba
   cv_.notify_all();
 }
 
+bool AnalysisFeed::Behind(std::chrono::steady_clock::time_point now) const {
+  if (queued_packets_ >= options_.queue_limit)
+    return true;
+  auto oldest = std::find_if(queue_.begin(), queue_.end(),
+                             [](const Item &item) { return item.kind == Item::Kind::Packet; });
+  return oldest != queue_.end() and now - oldest->queued > options_.queue_age;
+}
+
 void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received) {
   const bool keyframe = packet->flags & AV_PKT_FLAG_KEY;
   const int64_t camera_us = PacketCameraTimeUs(packet);
+  const auto now = std::chrono::steady_clock::now();
   clock_.AddSecondary(Us(received), camera_us);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ or !thread_.joinable())
       return;
-    if (!Wanted(std::chrono::steady_clock::now())) {
+    if (!Wanted(now)) {
       // Nobody is analysing: Analysis Source is back on Primary, or motion
       // detection is off, and a socket consumer is what keeps the stream
       // open. Decode nothing, and start again at a keyframe when asked.
@@ -104,7 +114,7 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
       ++packets_dropped_;
       return;
     }
-    if (queued_packets_ >= options_.queue_limit) {
+    if (Behind(now)) {
       // Decoding has fallen behind. Drop the backlog and pick up at the next
       // keyframe rather than holding up the relay.
       Debug(1, "Monitor %u: analysis decode is behind, dropping %zu packets", monitor_id_,
@@ -139,6 +149,7 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
     }
     item.received = received;
     item.camera_us = camera_us;
+    item.queued = now;
     queue_.push_back(std::move(item));
     ++queued_packets_;
   }

@@ -99,6 +99,24 @@ function outputVideoStream($id, $src, $width, $height, $format, $title='') {
   echo getVideoStreamHTML($id, $src, $width, $height, $format, $title);
 }
 
+// The media type of a video container or file extension. The short name is not the type:
+// "video/mkv", "video/wmv" and "video/3gp" are not media types.
+function videoMimeType($format) {
+  $types = array(
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  $format = strtolower((string)$format);
+  return isset($types[$format]) ? $types[$format] : 'video/'.$format;
+}
+
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   $html = '';
   $width = validInt($width);
@@ -108,31 +126,7 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   if ( file_exists($src) ) {
     $mimeType = getMimeType($src);
   } else {
-    switch( $format ) {
-      case 'asf' :
-        $mimeType = 'video/x-ms-asf';
-        break;
-      case 'avi' :
-      case 'wmv' :
-        $mimeType = 'video/x-msvideo';
-        break;
-      case 'mov' :
-        $mimeType = 'video/quicktime';
-        break;
-      case 'mpg' :
-      case 'mpeg' :
-        $mimeType = 'video/mpeg';
-        break;
-      case 'swf' :
-        $mimeType = 'application/x-shockwave-flash';
-        break;
-      case '3gp' :
-        $mimeType = 'video/3gpp';
-        break;
-      default :
-        $mimeType = 'video/'.$format;
-        break;
-    }
+    $mimeType = videoMimeType($format);
   }
   if ( !$mimeType || ($mimeType == 'application/octet-stream') )
     $mimeType = 'video/'.$format;
@@ -2033,7 +2027,8 @@ function monitorFormUncheckedDefaults() {
       'RTSPServer' => 0,
       'SectionLengthWarn' => 0,
       'SOAP_wsa_compl' => 0,
-      'ONVIF_Event_Tags' => 0
+      'ONVIF_Event_Tags' => 0,
+      'CPUAffinity' => 0
       );
 
   # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on
@@ -2731,6 +2726,8 @@ if (!function_exists('mb_lcfirst')) { // Available in PHP >= 8.4
 
 function findVideoEventFile ($Event, $ext="*") {
   $dir = $Event->Path();
+  # Path() is '' when the event's path can't be built; every lookup below would be in /.
+  if ($dir === '') return '';
   $eventDefaultVideo = to_string($Event->DefaultVideo());
   $path = '';
   if ($eventDefaultVideo !== '' &&
@@ -2765,7 +2762,8 @@ function dnsmasqConfText($config) {
   ];
   $unsafe = function($text) { return preg_match('/[\r\n\0]/', (string)$text); };
   foreach ($config as $name=>$value) {
-    if (!preg_match('/^[a-z0-9-]+$/', (string)$name) or in_array($name, $denied)) return false;
+    # D: without it $ also matches before a final newline, and "dhcp-script\n" is not in $denied.
+    if (!preg_match('/^[a-z0-9-]+$/D', (string)$name) or in_array($name, $denied)) return false;
     if (is_array($value)) {
       foreach ($value as $k=>$v) {
         if ($unsafe($k) or (is_array($v) ? true : $unsafe($v))) return false;
@@ -2807,5 +2805,37 @@ function dnsmasqConfText($config) {
     }
   }
   return $conf;
+}
+
+function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
+  if ($skinsPath === null) {
+    $skinsPath = defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
+  }
+  $map = array();
+
+  if (!is_dir($skinsPath)) {
+    return $map;
+  }
+
+  foreach (scandir($skinsPath) as $skin) {
+    if ($skin === '.' || $skin === '..' || !is_dir($skinsPath . '/' . $skin)) {
+      continue;
+    }
+    if ($forcedCss !== null) {
+      $map[$skin] = array($forcedCss);
+      continue;
+    }
+    $cssPath = $skinsPath . '/' . $skin . '/css';
+    $styles = array();
+    if (is_dir($cssPath)) {
+      foreach (scandir($cssPath) as $style) {
+        if ($style !== '.' && $style !== '..' && is_dir($cssPath . '/' . $style)) {
+          $styles[] = $style;
+        }
+      }
+    }
+    $map[$skin] = $styles;
+  }
+  return $map;
 }
 ?>

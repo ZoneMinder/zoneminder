@@ -91,11 +91,24 @@ if ( isset($_REQUEST['live']) && ($_REQUEST['live'] != '0') )
 
 // The default (nothing at all specified) is for 1 hour so we do not read the whole database
 
+// A real date and time: not unparsable (false, which would put a window around 1970) and not an
+// impossible day such as 31 February, which strtotime() rolls into the next month.
+$validRequestTime = function($time) {
+  if (!is_string($time) or strtotime($time) === false) return false;
+  $parsed = date_parse($time);
+  return $parsed and !$parsed['error_count'] and !$parsed['warning_count'];
+};
+
+// A rejected bound counts as not given, both for the window below and for the
+// filter terms built from the request.
+foreach (array('minTime', 'maxTime') as $bound) {
+  if (isset($_REQUEST[$bound]) and !$validRequestTime($_REQUEST[$bound])) unset($_REQUEST[$bound]);
+}
+
 if (isset($_REQUEST['current'])) {
   $defaultCurrentTime = validHtmlStr($_REQUEST['current']);
   $defaultCurrentTimeSecs = strtotime($defaultCurrentTime);
-  // An unparsable time is false, which would put the window around 1970
-  if ($defaultCurrentTimeSecs === false) unset($defaultCurrentTimeSecs);
+  if (!$validRequestTime($_REQUEST['current'])) unset($defaultCurrentTimeSecs);
 }
 
 // Range precedence: deprecated minTime/maxTime URL params (kept for old bookmarks)

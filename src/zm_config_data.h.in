@@ -24,5 +24,6 @@
 #define ZM_CONFIG_SUBDIR "@ZM_CONFIG_SUBDIR@"  // Path to the ZoneMinder config subfolder
 #define ZM_VERSION        "@VERSION@"  // ZoneMinder Version
 #define ZM_FONTDIR       "@ZM_FONTDIR@"  // Path to font directory
+#define ZM_PATH_NEOLINK_DEFAULT "@ZM_PATH_NEOLINK@"  // ZM_PATH_NEOLINK when no config file sets it
 
 #endif // ZM_CONFIG_DATA_H

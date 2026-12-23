@@ -29,6 +29,7 @@ set(TEST_SOURCES
   zm_crypt.cpp
   zm_event_hardlink.cpp
   zm_event_score.cpp
+  zm_ffmpeg.cpp
   zm_ffmpeg_avdevice.cpp
   zm_fifo_debug_format.cpp
   zm_fifo_stream.cpp
@@ -140,6 +141,7 @@ set(TEST_SOURCES
   zm_logger_reload.cpp
   zm_ffmpeg_camera.cpp
   zm_ffmpeg_codec_tag.cpp
+  zm_ffmpeg_decoder.cpp
   zm_ffmpeg_fallback.cpp
   zm_ffmpeg_options.cpp
   zm_ffmpeg_option_number.cpp
@@ -156,7 +158,8 @@ set(TEST_SOURCES
   zm_libvnc_loader.cpp
   zm_restream_user_missing.cpp
   zm_stream_manager_json.cpp
-  zm_storage_fallback.cpp)
+  zm_storage_fallback.cpp
+  zm_zone_blobs.cpp)
 
 add_executable(tests ${TEST_SOURCES})
 

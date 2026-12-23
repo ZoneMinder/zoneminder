@@ -1,13 +1,13 @@
 #!/usr/bin/perl
 #
-# ZoneMinder::Control::TapoC520WS_ONVIF auto stop and zoom stop.
+# ZoneMinder::Control::ONVIF auto stop and zoom stop.
 #
-# Control::loadMonitor turns the monitor's Auto Stop Timeout into microseconds.
-# autoStop multiplied that by itself, so a 1 second timeout slept for
-# 1000 seconds before the stop was sent.  zoomStop slept for that time, sent
-# nothing and then logged 'Zoom Stop not implemented'.
+# Control::loadMonitor turns the monitor's Auto Stop Timeout into microseconds;
+# the module sleeps that long and then stops pan/tilt (or zoom).  zoomStop
+# stops the zoom without waiting.  Moved here from the TapoC520WS_ONVIF test
+# when that module was retired, where the timeout had been squared.
 #
-# Run as: perl tests/perl/test_tapo_onvif_autostop.pl
+# Run as: perl tests/perl/test_onvif_autostop.pl
 #
 use strict;
 use warnings;
@@ -21,7 +21,7 @@ BEGIN {
   }
 }
 
-use ZoneMinder::Control::TapoC520WS_ONVIF;
+use ZoneMinder::Control::ONVIF;
 
 my $failures = 0;
 my $passes = 0;
@@ -43,13 +43,16 @@ my @sleeps;
 my @bodies;
 {
   no warnings 'redefine';
-  *ZoneMinder::Control::TapoC520WS_ONVIF::usleep = sub ($) { push @sleeps, $_[0]; };
-  *ZoneMinder::Control::TapoC520WS_ONVIF::sendCmd = sub { push @bodies, $_[2]; return 1; };
+  *ZoneMinder::Control::ONVIF::usleep = sub ($) { push @sleeps, $_[0]; };
+  *ZoneMinder::Control::ONVIF::sendCmd = sub { push @bodies, $_[2]; return 1; };
 }
 
 # loadMonitor is skipped because Monitor is already set, so give it what
 # loadMonitor would have: the DB value of 1.5 seconds converted to microseconds.
-sub control { return bless {Monitor => {AutoStopTimeout => int(1000000 * 1.5)}}, 'ZoneMinder::Control::TapoC520WS_ONVIF'; }
+sub control {
+  return bless {Monitor => {AutoStopTimeout => int(1000000 * 1.5)}, profileToken => '000',
+    onvif_path => '/onvif/PTZ', sense => {Pan => 1, Tilt => 1}}, 'ZoneMinder::Control::ONVIF';
+}
 
 @sleeps = (); @bodies = ();
 control()->moveConLeft();

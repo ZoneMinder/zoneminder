@@ -26,7 +26,7 @@ ONVIF Tab
 
   - ``timestamp_validity=<seconds>`` — Lifetime of the WS-Security timestamp included in each ONVIF request, in seconds. Default is ``60``. Accepted range is ``10``–``600``. Increase this value if ZoneMinder logs authentication errors caused by clock drift between the ZoneMinder server and the camera.
 
-  - ``soap_log=<path>`` — Write all raw SOAP request and response messages to the specified file path. Useful for diagnosing camera compatibility problems. Example: ``soap_log=/tmp/zm_onvif_soap.log``. Leave this option unset in normal operation to avoid large log files.
+  - ``soap_log`` (or ``soap_log=1``) — Write all raw SOAP request and response messages to ``zmc_m<MonitorId>_soap.log`` in the ZoneMinder log directory. Useful for diagnosing camera compatibility problems. ``soap_log=0`` (or ``false`` or ``no``) turns it off. The file contains the WS-Security headers sent to the camera, so only enable it while diagnosing a camera and leave it unset in normal operation. A file path given here by older configurations still turns logging on, but the path is ignored and a warning says where the log is written.
 
   - ``renewal_enabled=<true|false>`` — Whether ZoneMinder should automatically renew the ONVIF event subscription before it expires. Default is ``true``. Set to ``false`` (or ``0`` or ``no``) to disable automatic renewal; ZoneMinder will re-subscribe from scratch each time the subscription expires instead. Try this if a camera rejects renewal requests.
 

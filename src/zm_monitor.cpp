@@ -113,6 +113,7 @@ std::string load_monitor_sql =
 #endif
   ", `StartupDelay`"
   ", `AudioDetection`, `AudioThreshold`, `AudioAlarmScore`, `DeviceClass`, `Go2RTCDisableBackChannel`"
+  ", `CPUAffinity`"
   " FROM `Monitors`";
 
 // Indexed by Monitor::CameraType, which starts at 1, so entry 0 covers the
@@ -522,6 +523,46 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   second_path = dbrow[col] ? dbrow[col] : "";
   col++;
+  // A Baichuan-only camera is read through neolink, which zmneolink.pl runs,
+  // one for each such monitor on ZM_NEOLINK_PORT plus the monitor's Id, and
+  // which serves it as RTSP on loopback. Everything that uses the path
+  // from here on (capture, the second path, go2rtc) gets that RTSP url; the
+  // camera's credentials stay with zmneolink.pl.
+  // Only zmc reports a path it can't use; zms and zmu load the same monitor
+  // for every request.
+  const Logger::Level neolink_problem = (purpose == CAPTURE) ? Logger::ERROR : Logger::DEBUG1;
+  for (std::string *source : {&path, &second_path}) {
+    if (!IsNeolinkUrl(*source)) continue;
+    // Without neolink installed nothing listens on that port. The path is
+    // left as it is, which ffmpeg refuses as an unknown protocol: no
+    // connection is made. zmpkg.pl starts zmneolink.pl on the same test.
+    if (staticConfig.PATH_NEOLINK.empty()) {
+      logPrintf(neolink_problem, "Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK is empty",
+            id, url_for_log(*source).c_str());
+      continue;
+    }
+    if (!IsExecutableFile(staticConfig.PATH_NEOLINK)) {
+      logPrintf(neolink_problem, "Monitor %u: %s needs neolink, and ZM_PATH_NEOLINK (%s) is not an executable file",
+            id, url_for_log(*source).c_str(), staticConfig.PATH_NEOLINK.c_str());
+      continue;
+    }
+    const std::string helper_url = NeolinkHelperUrl(
+        *source, (config.neolink_port > 0 and id <= 65535) ? config.neolink_port + static_cast<int>(id) : 0);
+    if (helper_url.empty()) {
+      logPrintf(neolink_problem, "Monitor %u: %s is not a valid neolink:// path "
+            "(neolink://host[:port][/main|/sub|/extern][?channel=N]), "
+            "or ZM_NEOLINK_PORT plus the monitor's Id is not a port",
+            id, url_for_log(*source).c_str());
+      continue;
+    }
+    Debug(1, "Monitor %u: %s is read through neolink at %s", id, url_for_log(*source).c_str(), helper_url.c_str());
+    if (source == &path) {
+      method = "rtpRtsp";
+      user.clear();
+      pass.clear();
+    }
+    *source = helper_url;
+  }
   camera_width = atoi(dbrow[col]);
   col++;
   camera_height = atoi(dbrow[col]);
@@ -764,6 +805,9 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   device_class = dbrow[col] ? dbrow[col] : "Camera";
   col++;
   Go2RTC_disable_backchannel = dbrow[col] && atoi(dbrow[col]);
+  col++;
+
+  cpu_affinity = dbrow[col] && atoi(dbrow[col]);
   col++;
 
   // How many frames we need to have before we start analysing.
@@ -2040,6 +2084,12 @@ bool Monitor::TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t sect
   return (cur_sec / section_length_sec) != (prev_sec / section_length_sec);
 }
 
+bool Monitor::TimeSectionEnded(SystemTimePoint now) const {
+  return TimeSectionCrossed(event_section_sec_,
+                            std::chrono::duration_cast<Seconds>(now.time_since_epoch()).count(),
+                            Seconds(section_length).count());
+}
+
 std::string Monitor::EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state) {
   if (!cause.empty()) return cause;
   if (state == ALARM and !alarm_cause.empty()) return alarm_cause;
@@ -2706,12 +2756,6 @@ bool Monitor::Analyse() {
           } // end if packet->score meaning did motion detection
         } // end if score or not
 
-        // Whole seconds of the previous and this packet, to see a CLOSE_TIME
-        // boundary pass even when no frame lands on the exact second.
-        const int64_t this_section_sec = std::chrono::duration_cast<Seconds>(packet->timestamp.time_since_epoch()).count();
-        const bool time_section_crossed = TimeSectionCrossed(last_section_sec_, this_section_sec, Seconds(section_length).count());
-        last_section_sec_ = this_section_sec;
-
         if (state == ALARM and !cause.empty()) alarm_cause_ = cause;
 
         if (event) {
@@ -2782,7 +2826,7 @@ bool Monitor::Analyse() {
                 }
               } else if (event_close_mode == CLOSE_TIME) {
                 Debug(1, "CLOSE_MODE Time");
-                if (time_section_crossed) {
+                if (TimeSectionEnded(packet->timestamp)) {
                   Info("%s: %03d - Closing event %" PRIu64 ", section end forced %" PRIi64 " %% %" PRIi64 " = 0",
                        name.c_str(),
                        packet->image_index,
@@ -4319,6 +4363,9 @@ Event * Monitor::openEvent(
   const Event::StringSetMap &noteSetMap,
   SystemTimePoint counting_boundary) {
 
+  // The packet opening the event, not the event's start: passthrough starts
+  // the event on an earlier keyframe, which can lie in the previous section.
+  event_section_sec_ = std::chrono::duration_cast<Seconds>(packet_lock->packet_->timestamp.time_since_epoch()).count();
   // FIXME this iterator is not protected from invalidation
   packetqueue_iterator *start_it = packetqueue.get_event_start_packet_it(
       *analysis_it,

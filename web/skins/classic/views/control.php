@@ -22,6 +22,11 @@ if ( !canView('Control') ) {
   $view = 'error';
   return;
 }
+// Control can be switched off in Options
+if ( !defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL ) {
+  $view = 'error';
+  return;
+}
 
 $params = array();
 $groupSql = '';

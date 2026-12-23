@@ -18,8 +18,10 @@ function check($label, $cond) {
 
 eval('namespace ZM {
   function Warning($m) {} function Error($m) {} function Info($m) {} function Debug($m) {}
+  function AuditAction($action, $type, $id, $details) {}
 }');
 function canEdit($area) { return true; }
+function dbInsertId() { return 7; }
 function getFormChanges($old, $new, &$types) { return array("Name='COCO'"); }
 // The row lookup answers the way the real dbFetchOne does: false when no row has the id.
 function dbFetchOne($sql, $col = NULL, $args = array()) {

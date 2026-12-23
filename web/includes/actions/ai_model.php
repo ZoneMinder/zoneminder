@@ -41,8 +41,18 @@ if ($action == 'save') {
     $dbModel = array();
   }
 
+  $newModel = (isset($_REQUEST['newModel']) and is_array($_REQUEST['newModel'])) ? $_REQUEST['newModel'] : array();
+
+  // The modal marks Name required, but only in the browser. A blank value
+  // becomes NULL, which the NOT NULL column refuses with a raw DB error.
+  $name = array_key_exists('Name', $newModel) ? $newModel['Name'] : ($dbModel['Name'] ?? null);
+  if (!is_scalar($name) or trim((string)$name) === '') {
+    ZM\Warning('Refusing to save AI model with an empty Name');
+    $error_message .= 'AI model Name is required<br/>';
+  }
+
   $types = array();
-  $changes = getFormChanges($dbModel, $_REQUEST['newModel'], $types);
+  $changes = $error_message ? array() : getFormChanges($dbModel, $newModel, $types);
 
   if (count($changes)) {
     if (!empty($_REQUEST['id'])) {
@@ -53,6 +63,9 @@ if ($action == 'save') {
     }
     if ($result) {
       $refreshParent = true;
+      ZM\AuditAction((!empty($_REQUEST['id']) ? 'update' : 'create'), 'ai_model',
+        validCardinal(!empty($_REQUEST['id']) ? $_REQUEST['id'] : dbInsertId()),
+        'Changed: '.implode(', ', array_keys($changes)));
     } else {
       $error_message .= 'Error saving model: '.validHtmlStr(dbLastError()).'<br/>';
     }
@@ -69,6 +82,8 @@ if ($action == 'save') {
     foreach ($_REQUEST['markIds'] as $Id) {
       if (!dbQuery('DELETE FROM AI_Models WHERE Id=?', array($Id))) {
         $error_message .= 'Error deleting model: '.validHtmlStr(dbLastError()).'<br/>';
+      } else {
+        ZM\AuditAction('delete', 'ai_model', validCardinal($Id), '');
       }
     }
     if (!$error_message) $refreshParent = true;

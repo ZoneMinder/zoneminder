@@ -177,6 +177,9 @@ class AlarmLatch {
   std::atomic<bool> pending_{false};  // an activation not yet seen by the observer
 };
 
+// File the soap_log option writes to: one per monitor, inside the log directory.
+std::string soap_log_path(const std::string &log_dir, unsigned int monitor_id);
+
 class ONVIF {
   friend class Monitor;
 

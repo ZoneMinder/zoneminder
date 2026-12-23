@@ -573,10 +573,11 @@ function queryRequest() {
       $go2rtcAttr = '';
       $liveStreamAttr = '';
 
-      // Debug info for troubleshooting
+      // Debug info for troubleshooting. The stream servers' URLs go to every console
+      // viewer, so never with the user:password@ an admin may have put in them.
       $debugInfo = 'Analysing='.$monitor['Analysing'].',Decoding='.$monitor['Decoding'].
         ',Go2RTC='.$Monitor->Go2RTCEnabled().
-        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM_GO2RTC_PATH : 'undefined');
+        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM\removeUserinfo(ZM_GO2RTC_PATH) : 'undefined');
       $debugAttr = ' data-debug="'.htmlspecialchars($debugInfo).'"';
 
       // STILL THUMBNAIL: When not analysing/decoding, use the most recent event thumbnail
@@ -607,19 +608,19 @@ function queryRequest() {
       // Priority: go2rtc > rtsp2web > janus > event replay > ZM native stream
       if ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) {
         $liveStreamAttr = ' data-stream-type="go2rtc"'.
-          ' data-go2rtc-src="'.htmlspecialchars(ZM_GO2RTC_PATH).'"'.
+          ' data-go2rtc-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
-        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM_GO2RTC_PATH).'" go2rtc_mid="'.$monitor['Id'].'"';
+        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'" go2rtc_mid="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="go2rtc"';
       } else if ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) {
         $liveStreamAttr = ' data-stream-type="rtsp2web"'.
-          ' data-rtsp2web-src="'.htmlspecialchars(ZM_RTSP2WEB_PATH).'"'.
+          ' data-rtsp2web-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_RTSP2WEB_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="rtsp2web"';
       } else if ($Monitor->JanusEnabled()) {
-        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM_JANUS_PATH : '';
+        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM\removeUserinfo(ZM_JANUS_PATH) : '';
         $liveStreamAttr = ' data-stream-type="janus"'.
           ' data-janus-src="'.htmlspecialchars($janusPath).'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';

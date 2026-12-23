@@ -641,6 +641,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   StreamChannelOption stream_channel;      // Which stream source to use: Restream, CameraDirectPrimary, or CameraDirectSecondary
   bool            Go2RTC_enabled;     // Whether we set the h264/h265 stream up on Go2RTC
   bool            Go2RTC_disable_backchannel;
+  bool            cpu_affinity;       // Pin this monitor's worker threads to the capture CPU's cache set
   bool            janus_enabled;      // Whether we set the h264/h265 stream up on janus
   bool            janus_audio_enabled;      // Whether we tell Janus to try to include audio.
   std::string     janus_profile_override;   // The Profile-ID to force the stream to use.
@@ -798,7 +799,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int        first_alarm_count;
   int        last_alarm_count;
   int        pre_alarm_count_ = 0;     // Alarmed frames seen while in PREALARM
-  int64_t    last_section_sec_ = -1;   // Timestamp (s) of the previous packet, for CLOSE_TIME
+  int64_t    event_section_sec_ = -1;  // Timestamp (s) of the packet that opened event, for CLOSE_TIME
   std::string alarm_cause_;  // Cause of the alarm in progress, for events reopened mid-alarm
   bool       last_signal;
   // Capture assumes signal on the first packet after connect() cleared it,
@@ -1178,6 +1179,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   inline double Longitude() const { return shared_data ? shared_data->longitude : longitude; }
   inline bool RTSPServer() const { return rtsp_server; }
   inline bool RecordAudio() const { return record_audio; }
+  inline bool CPUAffinity() const { return cpu_affinity; }
   inline bool WallClockTimestamps() const { return wallclock_timestamps; }
 
   /*
@@ -1380,9 +1382,13 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // Frames analysis skips between motion detections so that analysis runs at
   // about analysis_fps_limit when the camera captures at capture_fps. Pure.
   static int AnalysisFrameSkip(double capture_fps, double analysis_fps_limit);
-  // True when the section_length boundary lies between two packet timestamps
-  // (whole seconds). prev_sec < 0 means there is no previous packet. Pure.
+  // True when the section_length boundary lies between two timestamps (whole
+  // seconds). prev_sec < 0 means there is no earlier timestamp. Pure.
   static bool TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t section_length_sec);
+  // CLOSE_TIME: a section boundary has passed since the packet that opened the
+  // current event. Stays true until the event is replaced, so a boundary
+  // crossed while the event is shorter than min_section_length still closes it.
+  bool TimeSectionEnded(SystemTimePoint now) const;
   // Cause to record when opening an event. Pure.
   static std::string EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state);
   // The reference image must be re-seeded when signal returns whenever analysis is on, whatever the recording mode.

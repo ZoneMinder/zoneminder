@@ -60,8 +60,12 @@ getBodyTopHTML();
               <th class="text-right " scope="row"><?php echo translate('Filter') ?></th>
               <td>
 <?php
+  // Only filters the user may view (their own, or any for System viewers), as on the
+  // filter view. The report runs its filter only if it is in this list, so a report
+  // can't run someone else's private filter either.
   $FiltersById = array();
   foreach (ZM\Filter::find() as $F) {
+    if (!$F->canView()) continue;
     $FiltersById[$F->Id()] = $F;
   }
   echo htmlSelect('Report[FilterId]', array(''=>translate('select')) + $FiltersById, $report->FilterId()) 

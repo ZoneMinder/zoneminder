@@ -139,7 +139,7 @@ $controller = "$root/web/api/app/Controller/GroupsController.php";
 $app = "$root/web/api/app/Controller/AppController.php";
 $parts = '';
 foreach (array(array($controller, 'add'), array($controller, 'edit'), array($controller, 'requireMembershipEdit'),
-    array($app, 'requestField'), array($app, 'requestAssociatedIds'), array($app, 'pinRequestId')) as $p) {
+    array($app, 'requestField'), array($app, 'requestHasField'), array($app, 'requestAssociatedIds'), array($app, 'pinRequestId')) as $p) {
   $m = extract_method($p[0], $p[1]);
   if ($m === null) { echo "not ok - no $p[1]() in $p[0]\n"; exit(1); }
   $parts .= $m."\n";

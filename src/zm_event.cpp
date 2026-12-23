@@ -225,6 +225,7 @@ Event::Event(
   dbQueue.push(std::move(sql));
 
   thread_ = std::thread(&Event::Run, this);
+  if (monitor->CPUAffinity()) PinToCaptureCpuSet(thread_);
 }
 
 Event::~Event() {
@@ -307,10 +308,14 @@ Event::~Event() {
         // video_incomplete_file, which would otherwise re-match its own
         // replacement forever.
         if (video_file != video_incomplete_file) {
-          size_t pos;
-          while ((pos = content.find(video_incomplete_file)) != std::string::npos) {
-            content.replace(pos, video_incomplete_file.size(), video_file);
+          std::string rewritten;
+          rewritten.reserve(content.size());
+          size_t offset = 0, pos;
+          while ((pos = content.find(video_incomplete_file, offset)) != std::string::npos) {
+            rewritten.append(content, offset, pos - offset).append(video_file);
+            offset = pos + video_incomplete_file.size();
           }
+          rewritten.append(content, offset, std::string::npos).swap(content);
         }
         fp = fopen(m3u8_path.c_str(), "w");
         if (fp) {

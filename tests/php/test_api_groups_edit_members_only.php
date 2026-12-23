@@ -108,11 +108,12 @@ $controller = $root.'/web/api/app/Controller/GroupsController.php';
 $app = $root.'/web/api/app/Controller/AppController.php';
 $edit = is_file($controller) ? extract_method($controller, 'edit') : null;
 $requestField = is_file($app) ? extract_method($app, 'requestField') : null;
+$requestHasField = is_file($app) ? extract_method($app, 'requestHasField') : null;
 $requestAssociatedIds = is_file($app) ? extract_method($app, 'requestAssociatedIds') : null;
 
-if ($edit === null or $requestField === null or $requestAssociatedIds === null) {
+if ($edit === null or $requestField === null or $requestHasField === null or $requestAssociatedIds === null) {
   $failures++;
-  echo "FAIL - no edit()/requestField()/requestAssociatedIds() in $controller or $app\n";
+  echo "FAIL - no edit()/requestField()/requestHasField()/requestAssociatedIds() in $controller or $app\n";
   echo $failures ? "\n$failures failed\n" : "\nall passed\n";
   exit(1);
 }
@@ -124,7 +125,7 @@ eval('class '.$class.' {
   function flash($message, $url = null) { $this->flashed[] = $message; return "FLASH"; }
   function pinRequestId($model, $id) { $model->id = $id; }
   private function requireMembershipEdit($ids) { $this->membershipChecked[] = $ids; }
-  '.$requestField.' '.$requestAssociatedIds.' '.$edit.' }');
+  '.$requestField.' '.$requestHasField.' '.$requestAssociatedIds.' '.$edit.' }');
 
 # 1: a comma-separated MonitorIds string becomes the Monitor id list and is removed from Group.
 list($r, $h, $w) = run_edit($class, array('Group' => array('MonitorIds' => '3,4')));

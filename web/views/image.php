@@ -628,14 +628,16 @@ if ( $errorText ) {
     ZM\Debug("Doing a scaled image: scale($scale) width($width) height($height)");
     $i = null;
     if ( ! ( $width && $height ) ) {
-      $i = imagecreatefromjpeg($path);
-      if ( !$i ) {
-        # Not decodable (e.g. zmc has not finished writing it): the error image below needs a size
+      # Only the header is read: the full decode is left to the cache miss below
+      $dimensions = getimagesize($path);
+      # The header can give a zero side for a corrupt file that would not decode either
+      if ( !$dimensions || !$dimensions[0] || !$dimensions[1] ) {
+        # Not readable (e.g. zmc has not finished writing it): the error image below needs a size
         if ( !$width ) $width = 320;
         if ( !$height ) $height = 240;
       } else {
-        $oldWidth = imagesx($i);
-        $oldHeight = imagesy($i);
+        $oldWidth = $dimensions[0];
+        $oldHeight = $dimensions[1];
         if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
           // An analysis image from the smaller secondary stream is scaled as a
           // percentage of the event's size, like the frames around it, not of

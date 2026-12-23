@@ -80,6 +80,10 @@ if (isset($_REQUEST['object']) and ($_REQUEST['object'] == 'filter')) {
         $autoTagId = 0;
       }
       $_REQUEST['filter']['AutoTagId'] = $autoTagId;
+      // zmfilter would run an interval of 0 again without pausing
+      if (isset($_REQUEST['filter']['ExecuteInterval']) and ($_REQUEST['filter']['ExecuteInterval'] !== '')) {
+        $_REQUEST['filter']['ExecuteInterval'] = max(1, (int)validCardinal($_REQUEST['filter']['ExecuteInterval']));
+      }
       if (!$autoTagId) $_REQUEST['filter']['AutoTag'] = 0;
       $_REQUEST['filter']['AutoUnarchive'] = empty($_REQUEST['filter']['AutoUnarchive']) ? 0 : 1;
       // The view only renders this checkbox when ZM_OPT_FFMPEG is on, so leave the stored value alone otherwise

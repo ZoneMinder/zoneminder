@@ -72,7 +72,9 @@ zmc processes and provide those streams over rtsp
 #include <condition_variable>
 #include <getopt.h>
 #include <iostream>
+#include <map>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -356,6 +358,30 @@ std::shared_ptr<Monitor> FindLoadedMonitor(
   return nullptr;
 }
 
+// The stream names the authenticator checks requests against, and the monitor
+// behind each. xop serves a name for the first monitor whose session it
+// registers and refuses the others, which need not be the monitor this map
+// would name, so a request could be allowed for one monitor and streamed from
+// another. A name more than one monitor uses maps to monitor 0, which
+// Authenticate() refuses; it is kept in the map rather than left out so that a
+// shorter name that is a prefix of it ("cams" for "cams/garage") cannot match
+// the request instead. The names are returned in shared.
+std::map<std::string, unsigned int> StreamMonitors(
+    const std::unordered_map<unsigned int, std::shared_ptr<Monitor>> &monitors,
+    std::set<std::string> &shared) {
+  std::map<std::string, unsigned int> stream_monitors;
+  shared.clear();
+  for (const auto &entry : monitors) {
+    const std::string name = entry.second->GetRTSPStreamName();
+    if (name.empty()) continue;
+    if (!stream_monitors.emplace(name, entry.second->Id()).second)
+      shared.insert(name);
+  }
+  for (const std::string &name : shared)
+    stream_monitors[name] = 0;
+  return stream_monitors;
+}
+
 void Usage(int status = 1) {
   fprintf(stderr, "zm_rtsp_server -m <monitor_id>\n");
 
@@ -469,6 +495,7 @@ int main(int argc, char *argv[]) {
 
   std::unordered_map<unsigned int, std::unique_ptr<MonitorRtspStream>> streams;
   std::unordered_map<unsigned int, std::shared_ptr<Monitor>> monitors;
+  std::set<std::string> warned_shared;
 
   size_t last_monitor_count = SIZE_MAX;
   while (!zm_terminate) {
@@ -499,12 +526,15 @@ int main(int argc, char *argv[]) {
 
     {
       // Tell the authenticator which stream name belongs to which monitor
-      std::map<std::string, unsigned int> stream_monitors;
-      for (const auto &entry : monitors) {
-        if (!entry.second->GetRTSPStreamName().empty())
-          stream_monitors[entry.second->GetRTSPStreamName()] = entry.second->Id();
+      std::set<std::string> shared;
+      authenticator->SetStreams(StreamMonitors(monitors, shared));
+      // Logged once per name, not on every pass
+      for (const std::string &name : shared) {
+        if (warned_shared.insert(name).second)
+          Warning("More than one monitor has RTSPStreamName '%s'; with authentication on, rtsp requests for it are refused", name.c_str());
       }
-      authenticator->SetStreams(stream_monitors);
+      for (auto it = warned_shared.begin(); it != warned_shared.end(); )
+        it = shared.count(*it) ? std::next(it) : warned_shared.erase(it);
     }
 
     for (auto it = monitors.begin(); it != monitors.end(); ++it) {

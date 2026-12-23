@@ -1,10 +1,11 @@
 #!/usr/bin/perl
 #
-# ZoneMinder::Control::TapoC520WS_ONVIF parseControlAddress with a password
-# that contains a colon.  The userinfo was split on every colon, so
-# admin:pa:ss@host gave the password 'pa' and the WS-Security digest was wrong.
+# ZoneMinder::Control::ONVIF _parse_control_address with a password that
+# contains a colon: the userinfo splits on the first colon only, so
+# admin:pa:ss@host keeps the password 'pa:ss'.  Moved here from the
+# TapoC520WS_ONVIF test when that module was retired.
 #
-# Run as: perl tests/perl/test_tapo_onvif_password_colon.pl
+# Run as: perl tests/perl/test_onvif_password_colon.pl
 #
 use strict;
 use warnings;
@@ -17,7 +18,7 @@ BEGIN {
   }
 }
 
-use ZoneMinder::Control::TapoC520WS_ONVIF;
+use ZoneMinder::Control::ONVIF;
 
 my $failures = 0;
 my $passes = 0;
@@ -35,13 +36,13 @@ sub check {
   }
 }
 
-my $c = bless {}, 'ZoneMinder::Control::TapoC520WS_ONVIF';
-$c->parseControlAddress('admin:pa:ss@192.168.1.10:2020');
+my $c = bless {}, 'ZoneMinder::Control::ONVIF';
+$c->_parse_control_address('admin:pa:ss@192.168.1.10:2020');
 check('username before the first colon', $$c{username}, 'admin');
 check('password keeps its colon', $$c{password}, 'pa:ss');
 
-$c = bless {}, 'ZoneMinder::Control::TapoC520WS_ONVIF';
-$c->parseControlAddress('admin:p%40ss@192.168.1.10:2020');
+$c = bless {}, 'ZoneMinder::Control::ONVIF';
+$c->_parse_control_address('admin:p%40ss@192.168.1.10:2020');
 check('escaped password is unescaped', $$c{password}, 'p@ss');
 
 print "\n$passes passed, $failures failed\n";

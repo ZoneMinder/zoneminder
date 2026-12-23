@@ -113,6 +113,8 @@ ZoneMinder user base.
 %package common
 Summary: Common files for ZoneMinder, not tied to a specific web server
 
+# The post-install script makes the self-signed TLS cert with openssl
+Requires(post): openssl
 Requires: php-mysqli
 Requires: php-common >= 8.0
 Requires: php-gd
@@ -139,6 +141,11 @@ Requires: libavdevice.so.%(pkg-config --modversion libavdevice | cut -d. -f1)
 %endif
 Requires: perl(:MODULE_COMPAT_%(eval "`%{__perl} -V:version`"; echo $version))
 Requires: perl(DBD::mysql)
+# DBD::mysql on Fedora 45 can't log in to MariaDB (its MySQL 9 client has no
+# mysql_native_password); ZoneMinder uses DBD::MariaDB when it is installed.
+%if 0%{?fedora} >= 45
+Requires: perl(DBD::MariaDB)
+%endif
 Requires: perl(Archive::Tar)
 Requires: perl(Archive::Zip)
 Requires: perl(MIME::Entity)
@@ -237,6 +244,7 @@ mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
         -DZM_WEB_USER="%{zmuid_final}" \
         -DZM_WEB_GROUP="%{zmgid_final}" \
         -DZM_TARGET_DISTRO="%{zmtargetdistro}" \
+        -DPERL_EXECUTABLE=%{__perl} \
         -DZM_PATH_ARP="/usr/sbin/ip neigh" \
         -DZM_PATH_ARP_SCAN="/usr/sbin/arp-scan" \
         -DZM_PATH_IP="/usr/sbin/ip" \
@@ -406,6 +414,7 @@ ln -sf %{_sysconfdir}/zm/www/zoneminder.nginx.conf %{_sysconfdir}/zm/www/zonemin
 %{_bindir}/zmonvif-probe.pl
 %{_bindir}/zmonvif-trigger.pl
 %{_bindir}/zmstats.pl
+%{_bindir}/zmneolink.pl
 %{_bindir}/zmrecover.pl
 %{_bindir}/zm_rtsp_server
 

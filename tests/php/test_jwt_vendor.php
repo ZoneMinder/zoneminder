@@ -76,11 +76,21 @@ if (!preg_match('/^function validateToken\(.*?^}$/ms', file_get_contents(__DIR__
 eval('use Firebase\JWT\JWT; use Firebase\JWT\Key; '.$m[0]);
 try {
   $result = validateToken($bad_kid);
+  $message = $result[1];
   $result = $result[0];
 } catch (Throwable $e) {
   $result = get_class($e);
+  $message = $e->getMessage();
 }
 check('validateToken() refuses a token with a non-string kid', $result, false);
+// The reason goes into the API's 401, which needs no login: no file path or line number in it.
+check('its reason for a non-string kid names no source file', preg_match('/\.php|vendor|on line/', $message), 0);
+check('its reason for a non-string kid', $message, 'Invalid token');
+// Clients read php-jwt's reasons (an expired token is renewed), so those stay.
+$reason = validateToken($expired);
+check('its reason for an expired token is php-jwt\'s', $reason, array(false, 'Expired token'));
+$reason = validateToken(JWT::encode(array('user' => 'admin', 'type' => 'access', 'exp' => $now + 60), str_repeat('x', 64), 'HS256'));
+check('its reason for a wrong signature is php-jwt\'s', $reason, array(false, 'Signature verification failed'));
 
 // Every decode in the web code and these tests must use the Key form.
 $v5_calls = array();

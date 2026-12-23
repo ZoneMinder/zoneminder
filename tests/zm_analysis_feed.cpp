@@ -113,11 +113,15 @@ TEST_CASE("AnalysisFeed decodes the stream into numbered, stamped frames", "[ana
   Demuxer demuxer;
   feed->StreamOpened(demuxer.Video()->codecpar, demuxer.Video()->time_base);
   av_packet_ptr packet{av_packet_alloc()};
+  uint64_t sent = 0;
   while (demuxer.Next(packet.get())) {
     feed->StreamPacket(packet.get(), std::chrono::system_clock::now());
     av_packet_unref(packet.get());
+    ++sent;
   }
-  REQUIRE(eventually([&] { return feed->FramesDecoded() >= 5; }));
+  // All of it, so that the newest frame below stays the newest
+  REQUIRE(eventually([&] { return feed->PacketsDecoded() == sent; }));
+  REQUIRE(feed->FramesDecoded() >= 5);
   REQUIRE(feed->Healthy());
 
   auto frame = feed->Select(std::chrono::system_clock::now(), 0);

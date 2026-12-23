@@ -238,7 +238,8 @@ $maxfpsOptions = [
 ];
 
 $headerBtns = [
-  '<button type="button" id="pauseAllBtn" data-on-click-this="wsPauseAllClick" class="btn btn-outline-secondary btn-sm" title="' . validHtmlStr($autoStartStreams ? translate('PauseAll') : translate('StartAll')) . '" data-title-pause-all="' . validHtmlStr(translate('PauseAll')) . '" data-title-play-all="' . validHtmlStr(translate('StartAll')) . '"><i class="material-icons">' . ($autoStartStreams ? 'pause' : 'play_arrow') . '</i></button>',
+  '<button type="button" id="playAllBtn" data-on-click-this="wsPlayAllClick" class="btn btn-outline-secondary btn-sm" title="'.validHtmlStr(translate('StartAll')).'"><i class="material-icons">play_arrow</i></button>',
+  '<button type="button" id="stopAllBtn" data-on-click-this="wsStopAllClick" class="btn btn-outline-secondary btn-sm" disabled="disabled" title="'.validHtmlStr(translate('PauseAll')).'"><i class="material-icons">stop</i></button>',
   '<button type="button" id="toggleWorkspaceToolbarBtn" data-on-click-this="wsToggleToolbarClick" class="btn btn-outline-secondary btn-sm" title="' . validHtmlStr(translate('Toggle toolbar')) . '"><i class="material-icons">expand_less</i></button>',
   '<button type="button" id="fullscreenBtn" class="btn btn-outline-secondary btn-sm" title="' . validHtmlStr(translate('Fullscreen')) . '" data-on-click="watchFullscreen"><i class="material-icons">fullscreen</i></button>',
 ];

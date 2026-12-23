@@ -160,7 +160,7 @@ function selectLayout(new_layout_id) {
 
       const curRatio = (monitor.width > 0 && monitor.height > 0) ? (monitor.height / monitor.width) : 0.5625;
       const estTileW = Math.max(160, (containerW - 40) / Math.max(1, effectiveCols));
-      const estGsH = Math.max(12, Math.ceil((estTileW * curRatio + 30) / 4));
+      const estGsH = Math.max(48, Math.ceil(estTileW * curRatio + 30));
       monitor_wrapper.attr('gs-w', widthFrame).attr('gs-h', estGsH).removeAttr('gs-x').removeAttr('gs-y');
       setRatioForMonitor(getStream(monitors[i].id), monitors[i].id);
     }
@@ -175,6 +175,7 @@ function selectLayout(new_layout_id) {
       if (isKnownOption) {
         setSelected(statusSelect, savedStatusPosition);
         changeMonitorStatusPosition();
+        observeMonitorStatusBars();
       }
     }
     for (let i = 0, length = monitors.length; i < length; i++) {
@@ -270,8 +271,9 @@ function setRatioForMonitor(objStream, id = null) {
   if (!id && objStream) {
     id = stringToNumber(objStream.id);
   }
-  const imageFeedEl = document.getElementById('imageFeed' + id);
-  if (imageFeedEl && imageFeedEl.getAttribute('data-not-display-video') === 'true') {
+  const _imageFeed = document.getElementById('imageFeed' + id);
+  if (_imageFeed && _imageFeed.getAttribute('data-not-display-video') === 'true') {
+    console.debug(`Setting the ratio is not required because the monitor ID=${id} is not displayed.`);
     return;
   }
 
@@ -280,40 +282,33 @@ function setRatioForMonitor(objStream, id = null) {
     return;
   }
   const value = getSelected(ratioSelect);
-  const currentMonitor = monitors.find((o) => parseInt(o.id, 10) === parseInt(id, 10));
+  const currentMonitor = monitors.find((o) => {
+    return parseInt(o['id'], 10) === parseInt(id, 10);
+  });
+
   if (!currentMonitor) {
+    console.log(`Monitor with ID=${id} not found in 'monitors' object.`);
     return;
   }
 
   let ratio;
-  if (value === 'real') {
-    ratio = (currentMonitor.width / currentMonitor.height > 1)
-      ? currentMonitor.width / currentMonitor.height
-      : currentMonitor.height / currentMonitor.width;
+  if (value == 'real') {
+    ratio = (currentMonitor.width / currentMonitor.height > 1) ? currentMonitor.width / currentMonitor.height : currentMonitor.height / currentMonitor.width;
   } else {
     const partsRatio = value.split(':');
-    ratio = (value === 'auto') ? averageMonitorsRatio : partsRatio[0] / partsRatio[1];
+    ratio = (value == 'auto') ? averageMonitorsRatio : partsRatio[0] / partsRatio[1];
   }
 
-  const refWidth = (objStream && objStream.clientWidth > 0)
-    ? objStream.clientWidth
-    : (imageFeedEl ? imageFeedEl.clientWidth : 0);
-  const height = ((currentMonitor.width / currentMonitor.height > 1) ? (refWidth / ratio) : (refWidth * ratio)).toFixed(0);
+  if (!objStream) {
+    return;
+  }
+  const height = ((currentMonitor.width / currentMonitor.height > 1) ? (objStream.clientWidth / ratio) : (objStream.clientWidth * ratio)).toFixed(0);
   const numericHeight = Number(height);
-  if (Number.isFinite(numericHeight) && numericHeight > 0) {
-    if (objStream) {
-      objStream.style.height = (objStream.naturalHeight === undefined || objStream.naturalHeight > 20) ? height + 'px' : 'auto';
-      if (objStream.parentNode) {
-        objStream.parentNode.style.height = height + 'px';
-      }
-    }
-    if (imageFeedEl) {
-      imageFeedEl.style.height = height + 'px';
-    }
-    const evtEl = document.getElementById('evtStream' + id);
-    if (evtEl) {
-      evtEl.style.height = height + 'px';
-    }
+  if (!Number.isFinite(numericHeight) || numericHeight <= 0) {
+    console.log('0 height from ', currentMonitor.width, currentMonitor.height, (currentMonitor.width / currentMonitor.height > 1), objStream.clientWidth / ratio);
+  } else {
+    objStream.style['height'] = (objStream.naturalHeight === undefined || objStream.naturalHeight > 20) ? height + 'px' : 'auto';
+    objStream.parentNode.style['height'] = height + 'px';
   }
 }
 function edit_layout() {
@@ -466,8 +461,11 @@ function setupMonitorCardItem(dataItem, cardEl, {initPanZoom = true, initIdleSna
   if (typeof observerMontage !== 'undefined') {
     const streamEl = getStream(mid);
     if (streamEl) observerMontage.observe(streamEl);
-    const audioEl = cardEl.querySelector('audio-motion');
-    if (audioEl) observerMontage.observe(audioEl);
+    const whatSel = document.getElementById('whatDisplay');
+    if (!whatSel || whatSel.value.indexOf('OnlyVideo') === -1) {
+      const audioEl = cardEl.querySelector('audio-motion');
+      if (audioEl) observerMontage.observe(audioEl);
+    }
   }
 
   if (typeof handleClick === 'function') {
@@ -649,11 +647,14 @@ function wsToggleToolbarClick(btnEl) {
   const icon = btnEl ? btnEl.querySelector('.material-icons') : null;
   if (icon) icon.textContent = 'expand_less';
 }
-function wsPauseAllClick() {
+function wsPlayAllClick() {
   if (workspaceState.pageMode === 'archive') return;
-  const anyRunning = monitors.some((item) => Boolean(item.started));
-  if (anyRunning) stopAllMonitorsClean();
-  else startAllVisibleMonitors();
+  startAllVisibleMonitors();
+  updatePauseAllButtonUI();
+}
+function wsStopAllClick() {
+  if (workspaceState.pageMode === 'archive') return;
+  stopAllMonitorsClean();
   updatePauseAllButtonUI();
 }
 function wsAutoStartToggleClick(btnEl) {
@@ -689,6 +690,8 @@ function updateCardPlayButton(monitorId, isRunning) {
   if (icon) {
     icon.textContent = isRunning ? 'stop' : 'play_arrow';
   }
+  if (!isRunning) syncAlarmVisualState();
+  updatePauseAllButtonUI();
 }
 
 function showStaticIdleSnapshot(monitorObj) {
@@ -731,21 +734,69 @@ function toggleSingleMonitorStream(monitorId, monitorObj) {
 
 
 function triggerForceAlarm(monitorId, alarmBtn) {
-  const monitorObj = monitors.find((item) => parseInt(item.id, 10) === monitorId);
-  if (!monitorObj || typeof monitorObj.alarmCommand !== 'function') return;
   const isActive = alarmBtn.classList.contains('is-triggered');
-  if (isActive) {
-    monitorObj.alarmCommand('cancelForcedAlarm');
-    alarmBtn.classList.remove('is-triggered');
-  } else {
-    monitorObj.alarmCommand('forceAlarm');
-    alarmBtn.classList.add('is-triggered');
-  }
-  setTimeout(function refreshAfterAlarmToggle() {
-    fetchWorkspaceStats([monitorId]);
-  }, 800);
+  const command = isActive ? 'cancelForcedAlarm' : 'forceAlarm';
+  const reqUrl = (typeof zmAuth !== 'undefined' && typeof zmAuth.appendTo === 'function')
+    ? zmAuth.appendTo(thisUrl)
+    : thisUrl;
+  $j.ajax({
+    url: reqUrl,
+    xhrFields: {withCredentials: true},
+    data: {
+      view: 'request',
+      request: 'alarm',
+      command: command,
+      id: monitorId,
+    },
+    dataType: 'json',
+  }).done(function onForceAlarmDone(resp) {
+    if (resp && resp.result === 'Ok') {
+      alarmBtn.classList.toggle('is-triggered', !isActive);
+      const badgeEl = document.getElementById('wsTriggerBadge' + monitorId);
+      const cardEl = document.getElementById('m' + monitorId);
+      const monFrame = document.getElementById('monitor' + monitorId);
+      if (isActive) {
+        const parts = badgeEl
+          ? badgeEl.textContent.split(';').map((part) => part.trim().replace(/:\s*$/, '')).filter((part) => part && part !== 'Forced Web')
+          : [];
+        if (badgeEl) badgeEl.textContent = parts.join('; ');
+        if (parts.length === 0) {
+          if (cardEl) cardEl.classList.remove('is-alarm');
+          if (monFrame) monFrame.classList.remove('alarm');
+        }
+        fetchWorkspaceStats([monitorId]);
+      } else {
+        if (badgeEl) badgeEl.textContent = 'Forced Web';
+        if (cardEl) cardEl.classList.add('is-alarm');
+        if (monFrame) monFrame.classList.add('alarm');
+      }
+      setTimeout(function refreshAfterAlarmToggle() {
+        fetchWorkspaceStats([monitorId]);
+      }, 800);
+    }
+  });
 }
 
+let alarmSyncQueued = false;
+function scheduleAlarmVisualSync() {
+  if (alarmSyncQueued) return;
+  alarmSyncQueued = true;
+  requestAnimationFrame(function runQueuedAlarmSync() {
+    alarmSyncQueued = false;
+    syncAlarmVisualState();
+  });
+}
+const stateAlarmObserver = (typeof window.MutationObserver === 'function')
+  ? new window.MutationObserver(scheduleAlarmVisualSync)
+  : null;
+function initStateAlarmObservers() {
+  if (!stateAlarmObserver) return;
+  stateAlarmObserver.disconnect();
+  for (let idx = 0, length = monitors.length; idx < length; idx++) {
+    const stateValEl = document.getElementById('stateValue' + parseInt(monitors[idx].id, 10));
+    if (stateValEl) stateAlarmObserver.observe(stateValEl, {attributes: true, attributeFilter: ['class']});
+  }
+}
 function syncAlarmVisualState() {
   for (let idx = 0, length = monitors.length; idx < length; idx++) {
     const m = monitors[idx];
@@ -768,10 +819,36 @@ function syncAlarmVisualState() {
     const cardEl = document.getElementById('m' + monitorId);
     if (!monitorFrame || !cardEl) continue;
 
-    const isAlarm = monitorFrame.classList.contains('alarm');
-    const isAlert = monitorFrame.classList.contains('alert');
+    const stateValEl = document.getElementById('stateValue' + monitorId);
+    const isRunningNow = Boolean(monitorObj.started && workspaceState.manualStarted.get(monitorId) !== false);
+    if (!isRunningNow) {
+      monitorFrame.classList.remove('alarm', 'alert');
+      if (stateValEl) {
+        if (stateValEl.classList.contains('alarm') || stateValEl.classList.contains('alert')) {
+          stateValEl.classList.remove('alarm', 'alert');
+        }
+        if (stateValEl.textContent.trim() !== stateStrings[STATE_IDLE] && stateValEl.textContent.trim() !== '') {
+          stateValEl.textContent = stateStrings[STATE_IDLE];
+        }
+      }
+    }
+    const isAlarm = isRunningNow && Boolean(
+      monitorFrame.classList.contains('alarm') ||
+      (stateValEl && stateValEl.classList.contains('alarm'))
+    );
+    const isAlert = isRunningNow && Boolean(
+      monitorFrame.classList.contains('alert') ||
+      (stateValEl && stateValEl.classList.contains('alert'))
+    );
+    const wasAlarm = cardEl.classList.contains('is-alarm');
     cardEl.classList.toggle('is-alarm', isAlarm);
     cardEl.classList.toggle('is-alert', !isAlarm && isAlert);
+    const badgeEl = document.getElementById('wsTriggerBadge' + monitorId);
+    if (!isAlarm) {
+      if (badgeEl) badgeEl.textContent = '';
+    } else if (!wasAlarm || (badgeEl && !badgeEl.textContent.trim())) {
+      fetchWorkspaceStats([monitorId]);
+    }
   }
 }
 
@@ -884,8 +961,24 @@ function fetchWorkspaceStats(specificIds = null) {
           }
 
           const badgeEl = document.getElementById('wsTriggerBadge' + monitorId);
-          if (badgeEl && Array.isArray(info.triggers) && info.triggers.length > 0) {
-            badgeEl.textContent = info.triggers[0].source;
+          const cardEl = document.getElementById('m' + monitorId);
+          const monFrame = document.getElementById('monitor' + monitorId);
+          const stateValEl = document.getElementById('stateValue' + monitorId);
+          const inAlarm = Boolean(
+            (cardEl && cardEl.classList.contains('is-alarm')) ||
+            (monFrame && monFrame.classList.contains('alarm')) ||
+            (stateValEl && stateValEl.classList.contains('alarm'))
+          );
+          if (badgeEl) {
+            const forceBtn = cardEl ? cardEl.querySelector('.btn-force-alarm') : null;
+            const forceActive = Boolean(forceBtn && forceBtn.classList.contains('is-triggered'));
+            if (inAlarm && Array.isArray(info.triggers) && info.triggers.length > 0) {
+              const rawSource = String(info.triggers[0].source || info.triggers[0].cause || '').replace(/:\s*$/, '');
+              const cleanParts = rawSource.split(';').map((part) => part.trim().replace(/:\s*$/, '')).filter((part) => part && (forceActive || part !== 'Forced Web'));
+              badgeEl.textContent = cleanParts.join('; ');
+            } else if (!inAlarm) {
+              badgeEl.textContent = '';
+            }
           }
         }
         syncAlarmVisualState();
@@ -965,16 +1058,16 @@ function startAllVisibleMonitors() {
 }
 
 function updatePauseAllButtonUI() {
-  const btn = document.getElementById('pauseAllBtn');
-  if (!btn) return;
-  const anyRunning = monitors.some((item) => Boolean(item.started));
-  const icon = btn.querySelector('.material-icons');
-  if (icon) {
-    icon.textContent = anyRunning ? 'pause' : 'play_arrow';
-  }
-  btn.setAttribute('title', anyRunning
-    ? (btn.getAttribute('data-title-pause-all') || 'Pause All')
-    : (btn.getAttribute('data-title-play-all') || 'Start All'));
+  const playBtn = document.getElementById('playAllBtn');
+  const stopBtn = document.getElementById('stopAllBtn');
+  const totalCount = monitors.length;
+  const runningCount = monitors.filter((item) => {
+    if (!item) return false;
+    const monitorId = parseInt(item.id, 10);
+    return Boolean(item.started || workspaceState.manualStarted.get(monitorId));
+  }).length;
+  if (playBtn) playBtn.disabled = (totalCount === 0 || runningCount >= totalCount);
+  if (stopBtn) stopBtn.disabled = (runningCount === 0);
 }
 
 function setupGlobalHeaderControls() {
@@ -1153,6 +1246,7 @@ function setupGlobalHeaderControls() {
             if (cEl) cEl.style.minHeight = '';
           });
           changeMonitorStatusPosition();
+        observeMonitorStatusBars();
 
           if (typeof dataOnClick === 'function') dataOnClick();
           if (typeof dataOnClickThis === 'function') dataOnClickThis();
@@ -1188,7 +1282,8 @@ function setupGlobalHeaderControls() {
 
           startWebSiteRefresh();
           setTimeout(on_scroll, 100);
-          fetchWorkspaceStats();
+          initStateAlarmObservers();
+  fetchWorkspaceStats();
         })
         .catch((err) => {
           console.error('Workspace AJAX filter failed:', err);
@@ -1552,6 +1647,7 @@ function updateArchivePlayerForMonitor(monitorId, activeInfo, unixTs) {
       const allowAudioVis = (effDisp.toLowerCase().indexOf('audiovisualization') !== -1);
       if (allowAudioVis && typeof connectAudioMotion === 'function') {
         connectAudioMotion(monitorId);
+        setTimeout(() => configureModernAudioMotion(monitorId), 0);
       } else {
         const amEl = document.getElementById('audioVisualization' + monitorId);
         if (amEl && typeof amEl.hide === 'function') amEl.hide();
@@ -1978,7 +2074,7 @@ function calculateAverageMonitorsRatio(arrRatioMonitors) {
 function initGridStack(grid = null) {
   const opts = {
     margin: '0 1px 0 1px',
-    cellHeight: '4px',
+    cellHeight: '1px',
     sizeToContent: false,
     resizable: {handles: 'all'},
     float: false,
@@ -2056,6 +2152,74 @@ function getEffectiveWhatDisplay(monitorObj) {
   return monWhat || 'VideoAudioVisualization';
 }
 
+/**
+ * Override AudioMotionAnalyzer palette and resize repaint from the modern skin
+ * without modifying the shared audioMotionAnalyzer.js module.
+ *
+ * When the container width changes, audioMotion-analyzer updates canvas.width,
+ * which per the HTML5 Canvas spec immediately clears the backing store to
+ * transparent until the next requestAnimationFrame draw. If the CSS background
+ * under the canvas differs from the analyzer gradient background, that single
+ * cleared frame flashes as visible flickering during window resize.
+ *
+ * Repainting the canvas synchronously inside onCanvasResize with the same
+ * theme token used for the gradient background eliminates the blank frame.
+ */
+function configureModernAudioMotion(monitorId) {
+  const hostEl = document.getElementById('audioVisualization' + monitorId);
+  const instance = hostEl && hostEl.audioMotion && hostEl.audioMotion.audioMotion;
+  if (!instance || instance._modernConfigured) {
+    return;
+  }
+  instance._modernConfigured = true;
+
+  // Read palette colors from active skin CSS variables so dark and light themes
+  // stay in sync without hardcoded hex values.
+  const styles = getComputedStyle(hostEl);
+  const bgColor = styles.getPropertyValue('--zm-elevated').trim();
+  const highColor = styles.getPropertyValue('--zm-alarm').trim();
+  const midColor = styles.getPropertyValue('--zm-alert').trim();
+  const lowColor = styles.getPropertyValue('--zm-success').trim();
+
+  // registerGradient() requires at least two colorStops; vertical order maps
+  // pos: 0 to peak amplitude (top) and pos: 1 to the baseline (bottom).
+  instance.registerGradient('modernTheme', {
+    bgColor,
+    colorStops: [
+      {color: highColor, pos: 0},
+      {color: midColor, pos: 0.45},
+      {color: lowColor, pos: 1},
+    ],
+  });
+
+  // Fill the newly resized canvas immediately before the browser composites
+  // the frame so there is no transparent flash before the next rAF tick.
+  const prevOnResize = instance.onCanvasResize;
+  instance.onCanvasResize = function onModernAudioMotionResize(reason, am) {
+    const ctx = am.canvasCtx;
+    if (ctx && am.canvas) {
+      ctx.save();
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, am.canvas.width, am.canvas.height);
+      ctx.restore();
+    }
+    if (typeof prevOnResize === 'function') {
+      prevOnResize(reason, am);
+    }
+  };
+
+  instance.setOptions({
+    gradient: 'modernTheme',
+    overlay: true,
+    bgAlpha: 1,
+    showBgColor: true,
+  });
+
+  // Recalculate GridStack row height once the analyzer canvas is configured,
+  // avoiding stale extra space below the canvas until the next window resize.
+  const parsedMonId = parseInt(monitorId, 10);
+  if (parsedMonId && mode !== EDITING && !changedMonitors.includes(parsedMonId)) changedMonitors.push(parsedMonId);
+}
 function applyWhatDisplayToMonitor(monitorObj) {
   if (!monitorObj) return;
   const mid = parseInt(monitorObj.id, 10);
@@ -2102,6 +2266,7 @@ function applyWhatDisplayToMonitor(monitorObj) {
         }
         if (typeof connectAudioMotion === 'function') {
           connectAudioMotion(mid);
+          setTimeout(() => configureModernAudioMotion(mid), 0);
         }
       }
     }
@@ -2120,13 +2285,7 @@ function changeWhatDisplay() {
       const mid = parseInt(m.id, 10);
       applyWhatDisplayToMonitor(m);
       const cardEl = document.getElementById('m' + mid);
-      if (cardEl && typeof isElementReallyVisible === 'function' && isElementReallyVisible(cardEl) && objGridStack) {
-        const img = getStream(mid);
-        if (img) setRatioForMonitor(img, mid);
-        objGridStack.resizeToContent(cardEl, true);
-      } else if (!changedMonitors.includes(mid)) {
-        changedMonitors.push(mid);
-      }
+      if (!changedMonitors.includes(mid)) changedMonitors.push(mid);
     }
   }
 }
@@ -2201,36 +2360,70 @@ function waitingMonitorsPlaced(action = null) {
       monitorInitComplete = true;
     } else if (action === 'changeRatio') {
       if (!isPresetLayout(getCurrentNameLayout())) return;
-      if (objGridStack) objGridStack.destroy(false);
-      for (let idx = 0, length = monitors.length; idx < length; idx++) {
-        const monitorFrame = $j('#monitor' + monitors[idx].id);
-        if (monitorFrame.length) {
-          monitorFrame.closest('[gs-id="' + monitors[idx].id + '"]').removeAttr('gs-x');
-        }
-      }
-      initGridStack();
+      setTriggerChangedMonitors();
     }
   }, 100);
 }
 
+const monitorStatusHeights = new WeakMap();
+const observerMonitorStatus = (typeof window.ResizeObserver === 'function')
+  ? new window.ResizeObserver(function onMonitorStatusResize(entries) {
+    const sb = document.getElementById('sidebarMain');
+    if (sb && sb.dataset.zmTransitioning === '1') return;
+    if (!objGridStack) return;
+    for (let i = 0; i < entries.length; i++) {
+      const statusEl = entries[i].target;
+      const nextHeight = Math.round(entries[i].contentRect.height);
+      const prevHeight = monitorStatusHeights.get(statusEl);
+      monitorStatusHeights.set(statusEl, nextHeight);
+      if (prevHeight === undefined || prevHeight === nextHeight) continue;
+      if (statusEl.classList.contains('bottom') || statusEl.classList.contains('hidden')) continue;
+      const cardEl = statusEl.closest('.grid-stack-item');
+      if (cardEl) {
+        const monId = stringToNumber(cardEl.id);
+        if (monId && mode !== EDITING && !changedMonitors.includes(monId)) changedMonitors.push(monId);
+      }
+    }
+  })
+  : null;
+
+function observeMonitorStatusBars(rootEl = document) {
+  if (!observerMonitorStatus || !rootEl) return;
+  rootEl.querySelectorAll('.monitorStatus').forEach((statusEl) => {
+    if (statusEl.dataset.wsStatusObserved === '1') return;
+    statusEl.dataset.wsStatusObserved = '1';
+    observerMonitorStatus.observe(statusEl);
+  });
+}
 function changeMonitorStatusPosition() {
   const posVal = document.getElementById('monitorStatusPosition').value;
   $j('.monitorStatus').each(function updateStatusPos() {
+    const mid = stringToNumber(this.id);
+    const feedEl = document.getElementById('imageFeed' + mid);
+    const monitorEl = document.getElementById('monitor' + mid);
     if (posVal === 'insideImgBottom' || posVal === 'showOnHover') {
+      if (feedEl && this.parentElement !== feedEl) {
+        feedEl.appendChild(this);
+      }
       $j(this).addClass('bottom');
       $j(this).toggleClass('hidden', posVal === 'showOnHover');
     } else if (posVal === 'outsideImgBottom') {
+      if (monitorEl && feedEl && this.parentElement !== monitorEl) {
+        feedEl.after(this);
+      }
       $j(this).removeClass('bottom hidden');
     } else if (posVal === 'hidden') {
       $j(this).addClass('hidden');
     }
-    setTriggerChangedMonitors(stringToNumber(this.id));
+    setTriggerChangedMonitors(mid);
   });
   setCookie('zmMonitorStatusPositionSelected', posVal);
 }
 
+// Updating GridStack resizeToContent, Scale & Ratio
 function processChangedMonitors() {
   if (changedMonitors.length > 0) {
+    let needsReflow = false;
     const pending = changedMonitors.length;
     if (objGridStack && typeof objGridStack.batchUpdate === 'function') {
       objGridStack.batchUpdate();
@@ -2251,13 +2444,66 @@ function processChangedMonitors() {
         if (typeof monitorsSetScale === 'function' && monitors.length > 0) {
           monitorsSetScale(item);
         }
+        needsReflow = true;
       } else {
         changedMonitors.splice(object.length - 1 - index, 1);
       }
     });
+      const whatDisplayEl = document.getElementById('whatDisplay');
+      if (needsReflow && objGridStack && whatDisplayEl && -1 === whatDisplayEl.value.indexOf('OnlyVideo')) {
+        // Experimental setting only if audio visualization is used. Blank spaces will be filled.
+        //objGridStack.column(1, 'compact');
+        //objGridStack.column(layoutColumns, 'compact');
+        // This is likely a bug or a GridStack feature. If this isn't called, the rebuild won't occur.
+        if (objGridStack.engine && Array.isArray(objGridStack.engine.nodes)) {
+          const orderMap = new Map(monitors.map((monItem, monIdx) => [String(monItem.id), monIdx]));
+          const sortedNodes = objGridStack.engine.nodes.slice().sort((nodeA, nodeB) => {
+            const idxA = orderMap.has(String(nodeA.id)) ? orderMap.get(String(nodeA.id)) : Number.MAX_SAFE_INTEGER;
+            const idxB = orderMap.has(String(nodeB.id)) ? orderMap.get(String(nodeB.id)) : Number.MAX_SAFE_INTEGER;
+            return idxA - idxB;
+          });
+          const colBottoms = new Array(layoutColumns).fill(0);
+          let cursorCol = 0;
+          sortedNodes.forEach((gridNode) => {
+            const cardWidth = Math.min(layoutColumns, Math.max(1, gridNode.w || 1));
+            const cardHeight = Math.max(1, gridNode.h || 1);
+            const tolerance = Math.round(cardHeight * 0.45);
+            let bestCol = 0;
+            let minBottom = Infinity;
+            for (let colIdx = 0; colIdx <= layoutColumns - cardWidth; colIdx++) {
+              let spanBottom = 0;
+              for (let offset = 0; offset < cardWidth; offset++) {
+                if (colBottoms[colIdx + offset] > spanBottom) spanBottom = colBottoms[colIdx + offset];
+              }
+              if (spanBottom < minBottom) {
+                minBottom = spanBottom;
+                bestCol = colIdx;
+              }
+            }
+            const nextCol = (cursorCol + cardWidth <= layoutColumns) ? cursorCol : 0;
+            let nextBottom = 0;
+            for (let offset = 0; offset < cardWidth; offset++) {
+              if (colBottoms[nextCol + offset] > nextBottom) nextBottom = colBottoms[nextCol + offset];
+            }
+            const targetCol = ((nextBottom - minBottom) <= tolerance) ? nextCol : bestCol;
+            const targetRow = (targetCol === nextCol) ? nextBottom : minBottom;
+            const newBottom = targetRow + cardHeight;
+            for (let offset = 0; offset < cardWidth; offset++) {
+              colBottoms[targetCol + offset] = newBottom;
+            }
+            cursorCol = (targetCol + cardWidth) % layoutColumns;
+            if (gridNode.el && (gridNode.x !== targetCol || gridNode.y !== targetRow)) {
+              objGridStack.update(gridNode.el, {x: targetCol, y: targetRow});
+            }
+          });
+        }
+      }
+
     if (objGridStack && typeof objGridStack.commit === 'function') {
       objGridStack.commit();
     }
+    // Resized monitors may have moved into or out of the viewport without a scroll,
+    // so start the ones now visible and stop the ones that left.
     if (changedMonitors.length < pending) {
       setTimeout(on_scroll, 100);
     }
@@ -2424,6 +2670,7 @@ function initPage() {
   selectLayout();
   monitorsContainer.removeClass('hidden-shift');
   changeMonitorStatusPosition();
+  observeMonitorStatusBars();
 
   for (let idx = 0, length = monitors.length; idx < length; idx++) {
     const monObj = monitors[idx];
@@ -2436,15 +2683,21 @@ function initPage() {
     zmPanZoom.init();
   }
 
-  $j('[id ^= "liveStream"], audio-motion').each(function observeStream() {
+  const whatDisplayEl = document.getElementById('whatDisplay');
+  const obsSelector = (whatDisplayEl && whatDisplayEl.value.indexOf('OnlyVideo') !== -1)
+    ? '[id ^= "liveStream"]'
+    : '[id ^= "liveStream"], audio-motion';
+  $j(obsSelector).each(function observeStream() {
     observerMontage.observe(this);
   });
 
   waitingMonitorsPlaced('startMonitors');
+  initStateAlarmObservers();
   fetchWorkspaceStats();
   if (typeof workspaceConfig !== 'undefined' && workspaceConfig.refreshTimeout > 0) {
     statsPollInterval = setInterval(function pollStats() {
-      fetchWorkspaceStats();
+      initStateAlarmObservers();
+  fetchWorkspaceStats();
       syncAlarmVisualState();
       refreshIdleSnapshotsSmoothly();
     }, workspaceConfig.refreshTimeout);
@@ -2546,7 +2799,10 @@ function initPage() {
         const captureUnsupported = videoEl && !('captureStream' in videoEl) && !('mozCaptureStreamUntilEnded' in videoEl);
         monObj.volumeControlsHandler((monObj.audioTrack || captureUnsupported) ? 'enable' : 'disable');
       }
-    }, true);
+      if (!isNaN(targetId)) {
+        setTimeout(() => configureModernAudioMotion(targetId), 0);
+      }
+    });
   }
 
   if (!document.body.dataset.wsStatLinkBound) {

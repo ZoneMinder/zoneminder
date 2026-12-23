@@ -478,10 +478,10 @@ final class ModernLayout {
     echo output_link_if_exists(['assets/bootstrap-5.3.9/bootstrap.min.css', 'assets/tabulator-6.7.1/tabulator_bootstrap5.min.css'], true, ['global', 'stylesheet', 'type="text/css"']);
 
     if (in_array($basename, ['montage', 'workspace'], true)) {
-      echo output_link_if_exists([
-        'assets/gridstack-12.3.3/dist/gridstack.css',
-        'assets/gridstack-12.3.3/dist/gridstack-extra.css',
-      ], true);
+      echo output_link([
+        '/assets/gridstack-12.3.3/dist/gridstack.css',
+        '/assets/gridstack-12.3.3/dist/gridstack-extra.css',
+      ]);
     }
 
     $skinStylesheets = [

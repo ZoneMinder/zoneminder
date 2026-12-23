@@ -87,11 +87,6 @@ ONVIF::PTZ::Types::ConfigurationEntity
 Perl data type class for the XML Schema defined complexType
 ConfigurationEntity from the namespace http://www.onvif.org/ver10/schema.
 
-Base type defining the common properties of a configuration.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY
@@ -138,10 +133,6 @@ get_/set_ methods:
 =over
 
 =item * token
-
- Token that uniquely references this configuration. Length up to 64 characters.
-
-
 
 This attribute is of type L<ONVIF::PTZ::Types::ReferenceToken|ONVIF::PTZ::Types::ReferenceToken>.
 

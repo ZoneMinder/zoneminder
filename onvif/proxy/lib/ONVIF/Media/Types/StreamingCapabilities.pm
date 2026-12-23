@@ -141,41 +141,21 @@ get_/set_ methods:
 
 =item * RTPMulticast
 
- Indicates support for RTP multicast.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * RTP_TCP
-
- Indicates support for RTP over TCP.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * RTP_RTSP_TCP
 
- Indicates support for RTP/RTSP/TCP.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * NonAggregateControl
 
- Indicates support for non aggregate RTSP control.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * NoRTSPStreaming
-
-  Indicates the device does not support live media streaming via RTSP.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

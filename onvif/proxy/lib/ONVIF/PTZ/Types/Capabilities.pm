@@ -131,25 +131,13 @@ get_/set_ methods:
 
 =item * EFlip
 
- Indicates whether or not EFlip is supported.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * Reverse
 
- Indicates whether or not reversing of PT control direction is supported.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * GetCompatibleConfigurations
-
- Indicates support for the GetCompatibleConfigurations command.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

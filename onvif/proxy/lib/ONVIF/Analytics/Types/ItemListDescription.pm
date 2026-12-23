@@ -178,11 +178,6 @@ ONVIF::Analytics::Types::ItemListDescription
 Perl data type class for the XML Schema defined complexType
 ItemListDescription from the namespace http://www.onvif.org/ver10/schema.
 
-Describes a list of items. Each item in the list shall have a unique name. The list is designed as linear structure without optional or unbounded elements. Use ElementItems only when complex structures are inevitable. 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

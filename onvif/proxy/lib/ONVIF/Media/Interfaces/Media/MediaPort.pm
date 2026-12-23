@@ -2107,8 +2107,6 @@ hash refs. See the respective class' documentation for additional information.
 
 =head3 GetServiceCapabilities
 
-Returns the capabilities of the media service. The result is returned in a typed answer.
-
 Returns a L<ONVIF::Media::Elements::GetServiceCapabilitiesResponse|ONVIF::Media::Elements::GetServiceCapabilitiesResponse> object.
 
  $response = $interface->GetServiceCapabilities( {
@@ -2116,8 +2114,6 @@ Returns a L<ONVIF::Media::Elements::GetServiceCapabilitiesResponse|ONVIF::Media:
  );
 
 =head3 GetVideoSources
-
-This command lists all available physical video inputs of the device.
 
 Returns a L<ONVIF::Media::Elements::GetVideoSourcesResponse|ONVIF::Media::Elements::GetVideoSourcesResponse> object.
 
@@ -2127,8 +2123,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoSourcesResponse|ONVIF::Media::Elemen
 
 =head3 GetAudioSources
 
-This command lists all available physical audio inputs of the device.
-
 Returns a L<ONVIF::Media::Elements::GetAudioSourcesResponse|ONVIF::Media::Elements::GetAudioSourcesResponse> object.
 
  $response = $interface->GetAudioSources( {
@@ -2137,8 +2131,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioSourcesResponse|ONVIF::Media::Elemen
 
 =head3 GetAudioOutputs
 
-This command lists all available physical audio outputs of the device.
-
 Returns a L<ONVIF::Media::Elements::GetAudioOutputsResponse|ONVIF::Media::Elements::GetAudioOutputsResponse> object.
 
  $response = $interface->GetAudioOutputs( {
@@ -2146,8 +2138,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioOutputsResponse|ONVIF::Media::Elemen
  );
 
 =head3 CreateProfile
-
-This operation creates a new empty media profile. The media profile shall be created in the device and shall be persistent (remain after reboot). A created profile shall be deletable and a device shall set the "fixed" attribute to false in the returned Profile.
 
 Returns a L<ONVIF::Media::Elements::CreateProfileResponse|ONVIF::Media::Elements::CreateProfileResponse> object.
 
@@ -2159,8 +2149,6 @@ Returns a L<ONVIF::Media::Elements::CreateProfileResponse|ONVIF::Media::Elements
 
 =head3 GetProfile
 
-If the profile token is already known, a profile can be fetched through the GetProfile command.
-
 Returns a L<ONVIF::Media::Elements::GetProfileResponse|ONVIF::Media::Elements::GetProfileResponse> object.
 
  $response = $interface->GetProfile( {
@@ -2170,8 +2158,6 @@ Returns a L<ONVIF::Media::Elements::GetProfileResponse|ONVIF::Media::Elements::G
 
 =head3 GetProfiles
 
-Any endpoint can ask for the existing media profiles of a device using the GetProfiles command. Pre-configured or dynamically configured profiles can be retrieved using this command. This command lists all configured profiles in a device. The client does not need to know the media profile in order to use the command.
-
 Returns a L<ONVIF::Media::Elements::GetProfilesResponse|ONVIF::Media::Elements::GetProfilesResponse> object.
 
  $response = $interface->GetProfiles( {
@@ -2179,8 +2165,6 @@ Returns a L<ONVIF::Media::Elements::GetProfilesResponse|ONVIF::Media::Elements::
  );
 
 =head3 AddVideoEncoderConfiguration
-
-This operation adds a VideoEncoderConfiguration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent. A device shall support adding a compatible VideoEncoderConfiguration to a Profile containing a VideoSourceConfiguration and shall support streaming video data of such a profile. 
 
 Returns a L<ONVIF::Media::Elements::AddVideoEncoderConfigurationResponse|ONVIF::Media::Elements::AddVideoEncoderConfigurationResponse> object.
 
@@ -2192,8 +2176,6 @@ Returns a L<ONVIF::Media::Elements::AddVideoEncoderConfigurationResponse|ONVIF::
 
 =head3 AddVideoSourceConfiguration
 
-This operation adds a VideoSourceConfiguration to an existing media profile. If such a configuration exists in the media profile, it will be replaced. The change shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::AddVideoSourceConfigurationResponse|ONVIF::Media::Elements::AddVideoSourceConfigurationResponse> object.
 
  $response = $interface->AddVideoSourceConfiguration( {
@@ -2203,8 +2185,6 @@ Returns a L<ONVIF::Media::Elements::AddVideoSourceConfigurationResponse|ONVIF::M
  );
 
 =head3 AddAudioEncoderConfiguration
-
-This operation adds an AudioEncoderConfiguration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent. A device shall support adding a compatible AudioEncoderConfiguration to a profile containing an AudioSourceConfiguration and shall support streaming audio data of such a profile. 
 
 Returns a L<ONVIF::Media::Elements::AddAudioEncoderConfigurationResponse|ONVIF::Media::Elements::AddAudioEncoderConfigurationResponse> object.
 
@@ -2216,8 +2196,6 @@ Returns a L<ONVIF::Media::Elements::AddAudioEncoderConfigurationResponse|ONVIF::
 
 =head3 AddAudioSourceConfiguration
 
-This operation adds an AudioSourceConfiguration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::AddAudioSourceConfigurationResponse|ONVIF::Media::Elements::AddAudioSourceConfigurationResponse> object.
 
  $response = $interface->AddAudioSourceConfiguration( {
@@ -2227,8 +2205,6 @@ Returns a L<ONVIF::Media::Elements::AddAudioSourceConfigurationResponse|ONVIF::M
  );
 
 =head3 AddPTZConfiguration
-
-This operation adds a PTZConfiguration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent. Adding a PTZConfiguration to a media profile means that streams using that media profile can contain PTZ status (in the metadata), and that the media profile can be used for controlling PTZ movement.
 
 Returns a L<ONVIF::Media::Elements::AddPTZConfigurationResponse|ONVIF::Media::Elements::AddPTZConfigurationResponse> object.
 
@@ -2240,8 +2216,6 @@ Returns a L<ONVIF::Media::Elements::AddPTZConfigurationResponse|ONVIF::Media::El
 
 =head3 AddVideoAnalyticsConfiguration
 
-This operation adds a VideoAnalytics configuration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent. Adding a VideoAnalyticsConfiguration to a media profile means that streams using that media profile can contain video analytics data (in the metadata) as defined by the submitted configuration reference. A profile containing only a video analytics configuration but no video source configuration is incomplete. Therefore, a client should first add a video source configuration to a profile before adding a video analytics configuration. The device can deny adding of a video analytics configuration before a video source configuration.
-
 Returns a L<ONVIF::Media::Elements::AddVideoAnalyticsConfigurationResponse|ONVIF::Media::Elements::AddVideoAnalyticsConfigurationResponse> object.
 
  $response = $interface->AddVideoAnalyticsConfiguration( {
@@ -2251,8 +2225,6 @@ Returns a L<ONVIF::Media::Elements::AddVideoAnalyticsConfigurationResponse|ONVIF
  );
 
 =head3 AddMetadataConfiguration
-
-This operation adds a Metadata configuration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent. Adding a MetadataConfiguration to a Profile means that streams using that profile contain metadata. Metadata can consist of events, PTZ status, and/or video analytics data.
 
 Returns a L<ONVIF::Media::Elements::AddMetadataConfigurationResponse|ONVIF::Media::Elements::AddMetadataConfigurationResponse> object.
 
@@ -2264,8 +2236,6 @@ Returns a L<ONVIF::Media::Elements::AddMetadataConfigurationResponse|ONVIF::Medi
 
 =head3 AddAudioOutputConfiguration
 
-This operation adds an AudioOutputConfiguration to an existing media profile. If a configuration exists in the media profile, it will be replaced. The change shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::AddAudioOutputConfigurationResponse|ONVIF::Media::Elements::AddAudioOutputConfigurationResponse> object.
 
  $response = $interface->AddAudioOutputConfiguration( {
@@ -2275,8 +2245,6 @@ Returns a L<ONVIF::Media::Elements::AddAudioOutputConfigurationResponse|ONVIF::M
  );
 
 =head3 AddAudioDecoderConfiguration
-
-This operation adds an AudioDecoderConfiguration to an existing media profile. If a configuration exists in the media profile, it shall be replaced. The change shall be persistent.
 
 Returns a L<ONVIF::Media::Elements::AddAudioDecoderConfigurationResponse|ONVIF::Media::Elements::AddAudioDecoderConfigurationResponse> object.
 
@@ -2288,8 +2256,6 @@ Returns a L<ONVIF::Media::Elements::AddAudioDecoderConfigurationResponse|ONVIF::
 
 =head3 RemoveVideoEncoderConfiguration
 
-This operation removes a VideoEncoderConfiguration from an existing media profile. If the media profile does not contain a VideoEncoderConfiguration, the operation has no effect. The removal shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::RemoveVideoEncoderConfigurationResponse|ONVIF::Media::Elements::RemoveVideoEncoderConfigurationResponse> object.
 
  $response = $interface->RemoveVideoEncoderConfiguration( {
@@ -2298,8 +2264,6 @@ Returns a L<ONVIF::Media::Elements::RemoveVideoEncoderConfigurationResponse|ONVI
  );
 
 =head3 RemoveVideoSourceConfiguration
-
-This operation removes a VideoSourceConfiguration from an existing media profile. If the media profile does not contain a VideoSourceConfiguration, the operation has no effect. The removal shall be persistent. Video source configurations should only be removed after removing a VideoEncoderConfiguration from the media profile.
 
 Returns a L<ONVIF::Media::Elements::RemoveVideoSourceConfigurationResponse|ONVIF::Media::Elements::RemoveVideoSourceConfigurationResponse> object.
 
@@ -2310,8 +2274,6 @@ Returns a L<ONVIF::Media::Elements::RemoveVideoSourceConfigurationResponse|ONVIF
 
 =head3 RemoveAudioEncoderConfiguration
 
-This operation removes an AudioEncoderConfiguration from an existing media profile. If the media profile does not contain an AudioEncoderConfiguration, the operation has no effect. The removal shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::RemoveAudioEncoderConfigurationResponse|ONVIF::Media::Elements::RemoveAudioEncoderConfigurationResponse> object.
 
  $response = $interface->RemoveAudioEncoderConfiguration( {
@@ -2320,8 +2282,6 @@ Returns a L<ONVIF::Media::Elements::RemoveAudioEncoderConfigurationResponse|ONVI
  );
 
 =head3 RemoveAudioSourceConfiguration
-
-This operation removes an AudioSourceConfiguration from an existing media profile. If the media profile does not contain an AudioSourceConfiguration, the operation has no effect. The removal shall be persistent. Audio source configurations should only be removed after removing an AudioEncoderConfiguration from the media profile.
 
 Returns a L<ONVIF::Media::Elements::RemoveAudioSourceConfigurationResponse|ONVIF::Media::Elements::RemoveAudioSourceConfigurationResponse> object.
 
@@ -2332,8 +2292,6 @@ Returns a L<ONVIF::Media::Elements::RemoveAudioSourceConfigurationResponse|ONVIF
 
 =head3 RemovePTZConfiguration
 
-This operation removes a PTZConfiguration from an existing media profile. If the media profile does not contain a PTZConfiguration, the operation has no effect. The removal shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::RemovePTZConfigurationResponse|ONVIF::Media::Elements::RemovePTZConfigurationResponse> object.
 
  $response = $interface->RemovePTZConfiguration( {
@@ -2342,8 +2300,6 @@ Returns a L<ONVIF::Media::Elements::RemovePTZConfigurationResponse|ONVIF::Media:
  );
 
 =head3 RemoveVideoAnalyticsConfiguration
-
-This operation removes a VideoAnalyticsConfiguration from an existing media profile. If the media profile does not contain a VideoAnalyticsConfiguration, the operation has no effect. The removal shall be persistent.
 
 Returns a L<ONVIF::Media::Elements::RemoveVideoAnalyticsConfigurationResponse|ONVIF::Media::Elements::RemoveVideoAnalyticsConfigurationResponse> object.
 
@@ -2354,8 +2310,6 @@ Returns a L<ONVIF::Media::Elements::RemoveVideoAnalyticsConfigurationResponse|ON
 
 =head3 RemoveMetadataConfiguration
 
-This operation removes a MetadataConfiguration from an existing media profile. If the media profile does not contain a MetadataConfiguration, the operation has no effect. The removal shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::RemoveMetadataConfigurationResponse|ONVIF::Media::Elements::RemoveMetadataConfigurationResponse> object.
 
  $response = $interface->RemoveMetadataConfiguration( {
@@ -2364,8 +2318,6 @@ Returns a L<ONVIF::Media::Elements::RemoveMetadataConfigurationResponse|ONVIF::M
  );
 
 =head3 RemoveAudioOutputConfiguration
-
-This operation removes an AudioOutputConfiguration from an existing media profile. If the media profile does not contain an AudioOutputConfiguration, the operation has no effect. The removal shall be persistent.
 
 Returns a L<ONVIF::Media::Elements::RemoveAudioOutputConfigurationResponse|ONVIF::Media::Elements::RemoveAudioOutputConfigurationResponse> object.
 
@@ -2376,8 +2328,6 @@ Returns a L<ONVIF::Media::Elements::RemoveAudioOutputConfigurationResponse|ONVIF
 
 =head3 RemoveAudioDecoderConfiguration
 
-This operation removes an AudioDecoderConfiguration from an existing media profile. If the media profile does not contain an AudioDecoderConfiguration, the operation has no effect. The removal shall be persistent.
-
 Returns a L<ONVIF::Media::Elements::RemoveAudioDecoderConfigurationResponse|ONVIF::Media::Elements::RemoveAudioDecoderConfigurationResponse> object.
 
  $response = $interface->RemoveAudioDecoderConfiguration( {
@@ -2386,8 +2336,6 @@ Returns a L<ONVIF::Media::Elements::RemoveAudioDecoderConfigurationResponse|ONVI
  );
 
 =head3 DeleteProfile
-
-This operation deletes a profile. This change shall always be persistent. Deletion of a profile is only possible for non-fixed profiles
 
 Returns a L<ONVIF::Media::Elements::DeleteProfileResponse|ONVIF::Media::Elements::DeleteProfileResponse> object.
 
@@ -2398,8 +2346,6 @@ Returns a L<ONVIF::Media::Elements::DeleteProfileResponse|ONVIF::Media::Elements
 
 =head3 GetVideoSourceConfigurations
 
-This operation lists all existing video source configurations for a device. The client need not know anything about the video source configurations in order to use the command.
-
 Returns a L<ONVIF::Media::Elements::GetVideoSourceConfigurationsResponse|ONVIF::Media::Elements::GetVideoSourceConfigurationsResponse> object.
 
  $response = $interface->GetVideoSourceConfigurations( {
@@ -2407,8 +2353,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoSourceConfigurationsResponse|ONVIF::
  );
 
 =head3 GetVideoEncoderConfigurations
-
-This operation lists all existing video encoder configurations of a device. This command lists all configured video encoder configurations in a device. The client need not know anything apriori about the video encoder configurations in order to use the command.
 
 Returns a L<ONVIF::Media::Elements::GetVideoEncoderConfigurationsResponse|ONVIF::Media::Elements::GetVideoEncoderConfigurationsResponse> object.
 
@@ -2418,8 +2362,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoEncoderConfigurationsResponse|ONVIF:
 
 =head3 GetAudioSourceConfigurations
 
-This operation lists all existing audio source configurations of a device. This command lists all audio source configurations in a device. The client need not know anything apriori about the audio source configurations in order to use the command.
-
 Returns a L<ONVIF::Media::Elements::GetAudioSourceConfigurationsResponse|ONVIF::Media::Elements::GetAudioSourceConfigurationsResponse> object.
 
  $response = $interface->GetAudioSourceConfigurations( {
@@ -2427,8 +2369,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioSourceConfigurationsResponse|ONVIF::
  );
 
 =head3 GetAudioEncoderConfigurations
-
-This operation lists all existing device audio encoder configurations. The client need not know anything apriori about the audio encoder configurations in order to use the command.
 
 Returns a L<ONVIF::Media::Elements::GetAudioEncoderConfigurationsResponse|ONVIF::Media::Elements::GetAudioEncoderConfigurationsResponse> object.
 
@@ -2438,8 +2378,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioEncoderConfigurationsResponse|ONVIF:
 
 =head3 GetVideoAnalyticsConfigurations
 
-This operation lists all video analytics configurations of a device. This command lists all configured video analytics in a device. The client need not know anything apriori about the video analytics in order to use the command.
-
 Returns a L<ONVIF::Media::Elements::GetVideoAnalyticsConfigurationsResponse|ONVIF::Media::Elements::GetVideoAnalyticsConfigurationsResponse> object.
 
  $response = $interface->GetVideoAnalyticsConfigurations( {
@@ -2447,8 +2385,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoAnalyticsConfigurationsResponse|ONVI
  );
 
 =head3 GetMetadataConfigurations
-
-This operation lists all existing metadata configurations. The client need not know anything apriori about the metadata in order to use the command.
 
 Returns a L<ONVIF::Media::Elements::GetMetadataConfigurationsResponse|ONVIF::Media::Elements::GetMetadataConfigurationsResponse> object.
 
@@ -2458,8 +2394,6 @@ Returns a L<ONVIF::Media::Elements::GetMetadataConfigurationsResponse|ONVIF::Med
 
 =head3 GetAudioOutputConfigurations
 
-This command lists all existing AudioOutputConfigurations of a device. The NVC need not know anything apriori about the audio configurations to use this command.
-
 Returns a L<ONVIF::Media::Elements::GetAudioOutputConfigurationsResponse|ONVIF::Media::Elements::GetAudioOutputConfigurationsResponse> object.
 
  $response = $interface->GetAudioOutputConfigurations( {
@@ -2468,8 +2402,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioOutputConfigurationsResponse|ONVIF::
 
 =head3 GetAudioDecoderConfigurations
 
-This command lists all existing AudioDecoderConfigurations of a device. The NVC need not know anything apriori about the audio decoder configurations in order to use this command.
-
 Returns a L<ONVIF::Media::Elements::GetAudioDecoderConfigurationsResponse|ONVIF::Media::Elements::GetAudioDecoderConfigurationsResponse> object.
 
  $response = $interface->GetAudioDecoderConfigurations( {
@@ -2477,8 +2409,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioDecoderConfigurationsResponse|ONVIF:
  );
 
 =head3 GetVideoSourceConfiguration
-
-If the video source configuration token is already known, the video source configuration can be fetched through the GetVideoSourceConfiguration command.
 
 Returns a L<ONVIF::Media::Elements::GetVideoSourceConfigurationResponse|ONVIF::Media::Elements::GetVideoSourceConfigurationResponse> object.
 
@@ -2489,8 +2419,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoSourceConfigurationResponse|ONVIF::M
 
 =head3 GetVideoEncoderConfiguration
 
-If the video encoder configuration token is already known, the encoder configuration can be fetched through the GetVideoEncoderConfiguration command.
-
 Returns a L<ONVIF::Media::Elements::GetVideoEncoderConfigurationResponse|ONVIF::Media::Elements::GetVideoEncoderConfigurationResponse> object.
 
  $response = $interface->GetVideoEncoderConfiguration( {
@@ -2499,8 +2427,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoEncoderConfigurationResponse|ONVIF::
  );
 
 =head3 GetAudioSourceConfiguration
-
-The GetAudioSourceConfiguration command fetches the audio source configurations if the audio source configuration token is already known. An
 
 Returns a L<ONVIF::Media::Elements::GetAudioSourceConfigurationResponse|ONVIF::Media::Elements::GetAudioSourceConfigurationResponse> object.
 
@@ -2511,8 +2437,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioSourceConfigurationResponse|ONVIF::M
 
 =head3 GetAudioEncoderConfiguration
 
-The GetAudioEncoderConfiguration command fetches the encoder configuration if the audio encoder configuration token is known.
-
 Returns a L<ONVIF::Media::Elements::GetAudioEncoderConfigurationResponse|ONVIF::Media::Elements::GetAudioEncoderConfigurationResponse> object.
 
  $response = $interface->GetAudioEncoderConfiguration( {
@@ -2521,8 +2445,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioEncoderConfigurationResponse|ONVIF::
  );
 
 =head3 GetVideoAnalyticsConfiguration
-
-The GetVideoAnalyticsConfiguration command fetches the video analytics configuration if the video analytics token is known.
 
 Returns a L<ONVIF::Media::Elements::GetVideoAnalyticsConfigurationResponse|ONVIF::Media::Elements::GetVideoAnalyticsConfigurationResponse> object.
 
@@ -2533,8 +2455,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoAnalyticsConfigurationResponse|ONVIF
 
 =head3 GetMetadataConfiguration
 
-The GetMetadataConfiguration command fetches the metadata configuration if the metadata token is known.
-
 Returns a L<ONVIF::Media::Elements::GetMetadataConfigurationResponse|ONVIF::Media::Elements::GetMetadataConfigurationResponse> object.
 
  $response = $interface->GetMetadataConfiguration( {
@@ -2543,8 +2463,6 @@ Returns a L<ONVIF::Media::Elements::GetMetadataConfigurationResponse|ONVIF::Medi
  );
 
 =head3 GetAudioOutputConfiguration
-
-If the audio output configuration token is already known, the output configuration can be fetched through the GetAudioOutputConfiguration command.
 
 Returns a L<ONVIF::Media::Elements::GetAudioOutputConfigurationResponse|ONVIF::Media::Elements::GetAudioOutputConfigurationResponse> object.
 
@@ -2555,8 +2473,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioOutputConfigurationResponse|ONVIF::M
 
 =head3 GetAudioDecoderConfiguration
 
-If the audio decoder configuration token is already known, the decoder configuration can be fetched through the GetAudioDecoderConfiguration command.
-
 Returns a L<ONVIF::Media::Elements::GetAudioDecoderConfigurationResponse|ONVIF::Media::Elements::GetAudioDecoderConfigurationResponse> object.
 
  $response = $interface->GetAudioDecoderConfiguration( {
@@ -2565,8 +2481,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioDecoderConfigurationResponse|ONVIF::
  );
 
 =head3 GetCompatibleVideoEncoderConfigurations
-
-This operation lists all the video encoder configurations of the device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddVideoEncoderConfiguration command on the media profile. The result will vary depending on the capabilities, configurations and settings in the device.
 
 Returns a L<ONVIF::Media::Elements::GetCompatibleVideoEncoderConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleVideoEncoderConfigurationsResponse> object.
 
@@ -2577,8 +2491,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleVideoEncoderConfigurationsRespo
 
 =head3 GetCompatibleVideoSourceConfigurations
 
-This operation requests all the video source configurations of the device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddVideoSourceConfiguration command on the media profile. The result will vary depending on the capabilities, configurations and settings in the device.
-
 Returns a L<ONVIF::Media::Elements::GetCompatibleVideoSourceConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleVideoSourceConfigurationsResponse> object.
 
  $response = $interface->GetCompatibleVideoSourceConfigurations( {
@@ -2587,8 +2499,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleVideoSourceConfigurationsRespon
  );
 
 =head3 GetCompatibleAudioEncoderConfigurations
-
-This operation requests all audio encoder configurations of a device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddAudioSourceConfiguration command on the media profile. The result varies depending on the capabilities, configurations and settings in the device.
 
 Returns a L<ONVIF::Media::Elements::GetCompatibleAudioEncoderConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleAudioEncoderConfigurationsResponse> object.
 
@@ -2599,8 +2509,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleAudioEncoderConfigurationsRespo
 
 =head3 GetCompatibleAudioSourceConfigurations
 
-This operation requests all audio source configurations of the device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddAudioEncoderConfiguration command on the media profile. The result varies depending on the capabilities, configurations and settings in the device.
-
 Returns a L<ONVIF::Media::Elements::GetCompatibleAudioSourceConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleAudioSourceConfigurationsResponse> object.
 
  $response = $interface->GetCompatibleAudioSourceConfigurations( {
@@ -2609,8 +2517,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleAudioSourceConfigurationsRespon
  );
 
 =head3 GetCompatibleVideoAnalyticsConfigurations
-
-This operation requests all video analytic configurations of the device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddVideoAnalyticsConfiguration command on the media profile. The result varies depending on the capabilities, configurations and settings in the device.
 
 Returns a L<ONVIF::Media::Elements::GetCompatibleVideoAnalyticsConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleVideoAnalyticsConfigurationsResponse> object.
 
@@ -2621,8 +2527,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleVideoAnalyticsConfigurationsRes
 
 =head3 GetCompatibleMetadataConfigurations
 
-This operation requests all the metadata configurations of the device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddMetadataConfiguration command on the media profile. The result varies depending on the capabilities, configurations and settings in the device.
-
 Returns a L<ONVIF::Media::Elements::GetCompatibleMetadataConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleMetadataConfigurationsResponse> object.
 
  $response = $interface->GetCompatibleMetadataConfigurations( {
@@ -2631,8 +2535,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleMetadataConfigurationsResponse|
  );
 
 =head3 GetCompatibleAudioOutputConfigurations
-
-This command lists all audio output configurations of a device that are compatible with a certain media profile. Each returned configuration shall be a valid input for the AddAudioOutputConfiguration command.
 
 Returns a L<ONVIF::Media::Elements::GetCompatibleAudioOutputConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleAudioOutputConfigurationsResponse> object.
 
@@ -2643,8 +2545,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleAudioOutputConfigurationsRespon
 
 =head3 GetCompatibleAudioDecoderConfigurations
 
-This operation lists all the audio decoder configurations of the device that are compatible with a certain media profile. Each of the returned configurations shall be a valid input parameter for the AddAudioDecoderConfiguration command on the media profile.
-
 Returns a L<ONVIF::Media::Elements::GetCompatibleAudioDecoderConfigurationsResponse|ONVIF::Media::Elements::GetCompatibleAudioDecoderConfigurationsResponse> object.
 
  $response = $interface->GetCompatibleAudioDecoderConfigurations( {
@@ -2653,8 +2553,6 @@ Returns a L<ONVIF::Media::Elements::GetCompatibleAudioDecoderConfigurationsRespo
  );
 
 =head3 SetVideoSourceConfiguration
-
-This operation modifies a video source configuration. The ForcePersistence flag indicates if the changes shall remain after reboot of the device. Running streams using this configuration may be immediately updated according to the new settings. The changes are not guaranteed to take effect unless the client requests a new stream URI and restarts any affected stream. NVC methods for changing a running stream are out of scope for this specification.
 
 Returns a L<ONVIF::Media::Elements::SetVideoSourceConfigurationResponse|ONVIF::Media::Elements::SetVideoSourceConfigurationResponse> object.
 
@@ -2678,8 +2576,6 @@ Returns a L<ONVIF::Media::Elements::SetVideoSourceConfigurationResponse|ONVIF::M
  );
 
 =head3 SetVideoEncoderConfiguration
-
-SessionTimeout is provided as a hint for keeping rtsp session by a device. If necessary the device may adapt parameter values for SessionTimeout elements without returning an error. For the time between keep alive calls the client shall adhere to the timeout value signaled via RTSP.
 
 Returns a L<ONVIF::Media::Elements::SetVideoEncoderConfigurationResponse|ONVIF::Media::Elements::SetVideoEncoderConfigurationResponse> object.
 
@@ -2722,8 +2618,6 @@ Returns a L<ONVIF::Media::Elements::SetVideoEncoderConfigurationResponse|ONVIF::
 
 =head3 SetAudioSourceConfiguration
 
-This operation modifies an audio source configuration. The ForcePersistence flag indicates if the changes shall remain after reboot of the device. Running streams using this configuration may be immediately updated according to the new settings. The changes are not guaranteed to take effect unless the client requests a new stream URI and restarts any affected stream NVC methods for changing a running stream are out of scope for this specification.
-
 Returns a L<ONVIF::Media::Elements::SetAudioSourceConfigurationResponse|ONVIF::Media::Elements::SetAudioSourceConfigurationResponse> object.
 
  $response = $interface->SetAudioSourceConfiguration( {
@@ -2735,8 +2629,6 @@ Returns a L<ONVIF::Media::Elements::SetAudioSourceConfigurationResponse|ONVIF::M
  );
 
 =head3 SetAudioEncoderConfiguration
-
-This operation modifies an audio encoder configuration. The ForcePersistence flag indicates if the changes shall remain after reboot of the device. Running streams using this configuration may be immediately updated according to the new settings. The changes are not guaranteed to take effect unless the client requests a new stream URI and restarts any affected streams. NVC methods for changing a running stream are out of scope for this specification.
 
 Returns a L<ONVIF::Media::Elements::SetAudioEncoderConfigurationResponse|ONVIF::Media::Elements::SetAudioEncoderConfigurationResponse> object.
 
@@ -2762,8 +2654,6 @@ Returns a L<ONVIF::Media::Elements::SetAudioEncoderConfigurationResponse|ONVIF::
  );
 
 =head3 SetVideoAnalyticsConfiguration
-
-A video analytics configuration is modified using this command. The ForcePersistence flag indicates if the changes shall remain after reboot of the device or not. Running streams using this configuration shall be immediately updated according to the new settings. Otherwise inconsistencies can occur between the scene description processed by the rule engine and the notifications produced by analytics engine and rule engine which reference the very same video analytics configuration token.
 
 Returns a L<ONVIF::Media::Elements::SetVideoAnalyticsConfigurationResponse|ONVIF::Media::Elements::SetVideoAnalyticsConfigurationResponse> object.
 
@@ -2801,8 +2691,6 @@ Returns a L<ONVIF::Media::Elements::SetVideoAnalyticsConfigurationResponse|ONVIF
  );
 
 =head3 SetMetadataConfiguration
-
-This operation modifies a metadata configuration. The ForcePersistence flag indicates if the changes shall remain after reboot of the device. Changes in the Multicast settings shall always be persistent. Running streams using this configuration may be updated immediately according to the new settings. The changes are not guaranteed to take effect unless the client requests a new stream URI and restarts any affected streams. NVC methods for changing a running stream are out of scope for this specification.
 
 Returns a L<ONVIF::Media::Elements::SetMetadataConfigurationResponse|ONVIF::Media::Elements::SetMetadataConfigurationResponse> object.
 
@@ -2846,8 +2734,6 @@ Returns a L<ONVIF::Media::Elements::SetMetadataConfigurationResponse|ONVIF::Medi
 
 =head3 SetAudioOutputConfiguration
 
-This operation modifies an audio output configuration. The ForcePersistence flag indicates if the changes shall remain after reboot of the device.
-
 Returns a L<ONVIF::Media::Elements::SetAudioOutputConfigurationResponse|ONVIF::Media::Elements::SetAudioOutputConfigurationResponse> object.
 
  $response = $interface->SetAudioOutputConfiguration( {
@@ -2862,8 +2748,6 @@ Returns a L<ONVIF::Media::Elements::SetAudioOutputConfigurationResponse|ONVIF::M
 
 =head3 SetAudioDecoderConfiguration
 
-This operation modifies an audio decoder configuration. The ForcePersistence flag indicates if the changes shall remain after reboot of the device.
-
 Returns a L<ONVIF::Media::Elements::SetAudioDecoderConfigurationResponse|ONVIF::Media::Elements::SetAudioDecoderConfigurationResponse> object.
 
  $response = $interface->SetAudioDecoderConfiguration( {
@@ -2875,8 +2759,6 @@ Returns a L<ONVIF::Media::Elements::SetAudioDecoderConfigurationResponse|ONVIF::
 
 =head3 GetVideoSourceConfigurationOptions
 
-This operation returns the available options (supported values and ranges for video source configuration parameters) when the video source parameters are reconfigured If a video source configuration is specified, the options shall concern that particular configuration. If a media profile is specified, the options shall be compatible with that media profile.
-
 Returns a L<ONVIF::Media::Elements::GetVideoSourceConfigurationOptionsResponse|ONVIF::Media::Elements::GetVideoSourceConfigurationOptionsResponse> object.
 
  $response = $interface->GetVideoSourceConfigurationOptions( {
@@ -2886,8 +2768,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoSourceConfigurationOptionsResponse|O
  );
 
 =head3 GetVideoEncoderConfigurationOptions
-
-This response contains the available video encoder configuration options. If a video encoder configuration is specified, the options shall concern that particular configuration. If a media profile is specified, the options shall be compatible with that media profile. If no tokens are specified, the options shall be considered generic for the device. 
 
 Returns a L<ONVIF::Media::Elements::GetVideoEncoderConfigurationOptionsResponse|ONVIF::Media::Elements::GetVideoEncoderConfigurationOptionsResponse> object.
 
@@ -2899,8 +2779,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoEncoderConfigurationOptionsResponse|
 
 =head3 GetAudioSourceConfigurationOptions
 
-This operation returns the available options (supported values and ranges for audio source configuration parameters) when the audio source parameters are reconfigured. If an audio source configuration is specified, the options shall concern that particular configuration. If a media profile is specified, the options shall be compatible with that media profile.
-
 Returns a L<ONVIF::Media::Elements::GetAudioSourceConfigurationOptionsResponse|ONVIF::Media::Elements::GetAudioSourceConfigurationOptionsResponse> object.
 
  $response = $interface->GetAudioSourceConfigurationOptions( {
@@ -2910,8 +2788,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioSourceConfigurationOptionsResponse|O
  );
 
 =head3 GetAudioEncoderConfigurationOptions
-
-This operation returns the available options (supported values and ranges for audio encoder configuration parameters) when the audio encoder parameters are reconfigured.
 
 Returns a L<ONVIF::Media::Elements::GetAudioEncoderConfigurationOptionsResponse|ONVIF::Media::Elements::GetAudioEncoderConfigurationOptionsResponse> object.
 
@@ -2923,8 +2799,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioEncoderConfigurationOptionsResponse|
 
 =head3 GetMetadataConfigurationOptions
 
-This operation returns the available options (supported values and ranges for metadata configuration parameters) for changing the metadata configuration.
-
 Returns a L<ONVIF::Media::Elements::GetMetadataConfigurationOptionsResponse|ONVIF::Media::Elements::GetMetadataConfigurationOptionsResponse> object.
 
  $response = $interface->GetMetadataConfigurationOptions( {
@@ -2934,8 +2808,6 @@ Returns a L<ONVIF::Media::Elements::GetMetadataConfigurationOptionsResponse|ONVI
  );
 
 =head3 GetAudioOutputConfigurationOptions
-
-This operation returns the available options (supported values and ranges for audio output configuration parameters) for configuring an audio output.
 
 Returns a L<ONVIF::Media::Elements::GetAudioOutputConfigurationOptionsResponse|ONVIF::Media::Elements::GetAudioOutputConfigurationOptionsResponse> object.
 
@@ -2947,8 +2819,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioOutputConfigurationOptionsResponse|O
 
 =head3 GetAudioDecoderConfigurationOptions
 
-This command list the audio decoding capabilities for a given profile and configuration of a device.
-
 Returns a L<ONVIF::Media::Elements::GetAudioDecoderConfigurationOptionsResponse|ONVIF::Media::Elements::GetAudioDecoderConfigurationOptionsResponse> object.
 
  $response = $interface->GetAudioDecoderConfigurationOptions( {
@@ -2959,8 +2829,6 @@ Returns a L<ONVIF::Media::Elements::GetAudioDecoderConfigurationOptionsResponse|
 
 =head3 GetGuaranteedNumberOfVideoEncoderInstances
 
-The GetGuaranteedNumberOfVideoEncoderInstances command can be used to request the minimum number of guaranteed video encoder instances (applications) per Video Source Configuration.
-
 Returns a L<ONVIF::Media::Elements::GetGuaranteedNumberOfVideoEncoderInstancesResponse|ONVIF::Media::Elements::GetGuaranteedNumberOfVideoEncoderInstancesResponse> object.
 
  $response = $interface->GetGuaranteedNumberOfVideoEncoderInstances( {
@@ -2969,8 +2837,6 @@ Returns a L<ONVIF::Media::Elements::GetGuaranteedNumberOfVideoEncoderInstancesRe
  );
 
 =head3 GetStreamUri
-
- For full compatibility with other ONVIF services a device should not generate Uris longer than 128 octets.
 
 Returns a L<ONVIF::Media::Elements::GetStreamUriResponse|ONVIF::Media::Elements::GetStreamUriResponse> object.
 
@@ -2987,8 +2853,6 @@ Returns a L<ONVIF::Media::Elements::GetStreamUriResponse|ONVIF::Media::Elements:
 
 =head3 StartMulticastStreaming
 
-This command starts multicast streaming using a specified media profile of a device. Streaming continues until StopMulticastStreaming is called for the same Profile. The streaming shall continue after a reboot of the device until a StopMulticastStreaming request is received. The multicast address, port and TTL are configured in the VideoEncoderConfiguration, AudioEncoderConfiguration and MetadataConfiguration respectively.
-
 Returns a L<ONVIF::Media::Elements::StartMulticastStreamingResponse|ONVIF::Media::Elements::StartMulticastStreamingResponse> object.
 
  $response = $interface->StartMulticastStreaming( {
@@ -2997,8 +2861,6 @@ Returns a L<ONVIF::Media::Elements::StartMulticastStreamingResponse|ONVIF::Media
  );
 
 =head3 StopMulticastStreaming
-
-This command stop multicast streaming using a specified media profile of a device
 
 Returns a L<ONVIF::Media::Elements::StopMulticastStreamingResponse|ONVIF::Media::Elements::StopMulticastStreamingResponse> object.
 
@@ -3009,8 +2871,6 @@ Returns a L<ONVIF::Media::Elements::StopMulticastStreamingResponse|ONVIF::Media:
 
 =head3 SetSynchronizationPoint
 
-Synchronization points allow clients to decode and correctly use all data after the synchronization point. For example, if a video stream is configured with a large I-frame distance and a client loses a single packet, the client does not display video until the next I-frame is transmitted. In such cases, the client can request a Synchronization Point which enforces the device to add an I-Frame as soon as possible. Clients can request Synchronization Points for profiles. The device shall add synchronization points for all streams associated with this profile. Similarly, a synchronization point is used to get an update on full PTZ or event status through the metadata stream. If a video stream is associated with the profile, an I-frame shall be added to this video stream. If a PTZ metadata stream is associated to the profile, the PTZ position shall be repeated within the metadata stream.
-
 Returns a L<ONVIF::Media::Elements::SetSynchronizationPointResponse|ONVIF::Media::Elements::SetSynchronizationPointResponse> object.
 
  $response = $interface->SetSynchronizationPoint( {
@@ -3019,8 +2879,6 @@ Returns a L<ONVIF::Media::Elements::SetSynchronizationPointResponse|ONVIF::Media
  );
 
 =head3 GetSnapshotUri
-
-A client uses the GetSnapshotUri command to obtain a JPEG snapshot from the device. The returned URI shall remain valid indefinitely even if the profile is changed. The ValidUntilConnect, ValidUntilReboot and Timeout Parameter shall be set accordingly (ValidUntilConnect=false, ValidUntilReboot=false, timeout=PT0S). The URI can be used for acquiring a JPEG image through a HTTP GET operation. The image encoding will always be JPEG regardless of the encoding setting in the media profile. The Jpeg settings (like resolution or quality) may be taken from the profile if suitable. The provided image will be updated automatically and independent from calls to GetSnapshotUri.
 
 Returns a L<ONVIF::Media::Elements::GetSnapshotUriResponse|ONVIF::Media::Elements::GetSnapshotUriResponse> object.
 
@@ -3031,8 +2889,6 @@ Returns a L<ONVIF::Media::Elements::GetSnapshotUriResponse|ONVIF::Media::Element
 
 =head3 GetVideoSourceModes
 
-A device returns the information for current video source mode and settable video source modes of specified video source. A device that indicates a capability of VideoSourceModes shall support this command.
-
 Returns a L<ONVIF::Media::Elements::GetVideoSourceModesResponse|ONVIF::Media::Elements::GetVideoSourceModesResponse> object.
 
  $response = $interface->GetVideoSourceModes( {
@@ -3041,8 +2897,6 @@ Returns a L<ONVIF::Media::Elements::GetVideoSourceModesResponse|ONVIF::Media::El
  );
 
 =head3 SetVideoSourceMode
-
-SetVideoSourceMode changes the media profile structure relating to video source for the specified video source mode. A device that indicates a capability of VideoSourceModes shall support this command. The behavior after changing the mode is not defined in this specification.
 
 Returns a L<ONVIF::Media::Elements::SetVideoSourceModeResponse|ONVIF::Media::Elements::SetVideoSourceModeResponse> object.
 
@@ -3054,8 +2908,6 @@ Returns a L<ONVIF::Media::Elements::SetVideoSourceModeResponse|ONVIF::Media::Ele
 
 =head3 GetOSDs
 
-Get the OSDs.
-
 Returns a L<ONVIF::Media::Elements::GetOSDsResponse|ONVIF::Media::Elements::GetOSDsResponse> object.
 
  $response = $interface->GetOSDs( {
@@ -3064,8 +2916,6 @@ Returns a L<ONVIF::Media::Elements::GetOSDsResponse|ONVIF::Media::Elements::GetO
  );
 
 =head3 GetOSD
-
-Get the OSD.
 
 Returns a L<ONVIF::Media::Elements::GetOSDResponse|ONVIF::Media::Elements::GetOSDResponse> object.
 
@@ -3076,8 +2926,6 @@ Returns a L<ONVIF::Media::Elements::GetOSDResponse|ONVIF::Media::Elements::GetOS
 
 =head3 GetOSDOptions
 
-Get the OSD Options.
-
 Returns a L<ONVIF::Media::Elements::GetOSDOptionsResponse|ONVIF::Media::Elements::GetOSDOptionsResponse> object.
 
  $response = $interface->GetOSDOptions( {
@@ -3086,8 +2934,6 @@ Returns a L<ONVIF::Media::Elements::GetOSDOptionsResponse|ONVIF::Media::Elements
  );
 
 =head3 SetOSD
-
-Set the OSD
 
 Returns a L<ONVIF::Media::Elements::SetOSDResponse|ONVIF::Media::Elements::SetOSDResponse> object.
 
@@ -3129,8 +2975,6 @@ Returns a L<ONVIF::Media::Elements::SetOSDResponse|ONVIF::Media::Elements::SetOS
 
 =head3 CreateOSD
 
-Create the OSD.
-
 Returns a L<ONVIF::Media::Elements::CreateOSDResponse|ONVIF::Media::Elements::CreateOSDResponse> object.
 
  $response = $interface->CreateOSD( {
@@ -3170,8 +3014,6 @@ Returns a L<ONVIF::Media::Elements::CreateOSDResponse|ONVIF::Media::Elements::Cr
  );
 
 =head3 DeleteOSD
-
-Delete the OSD.
 
 Returns a L<ONVIF::Media::Elements::DeleteOSDResponse|ONVIF::Media::Elements::DeleteOSDResponse> object.
 

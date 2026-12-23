@@ -94,6 +94,14 @@ $cases = array(
   // /usr/local/bin/backup.sh-evil, not the listed program.
   array("'/usr/local/bin/backup.sh'-evil", '/usr/local/bin/backup.sh', false,
         'text glued to the closing quote makes a different program'),
+  array("'/usr/local/bin/backup.sh'\vfoo", '/usr/local/bin/backup.sh', false,
+        'a vertical tab after the closing quote stays in the program word'),
+  array("'/usr/local/bin/backup.sh'\ffoo", '/usr/local/bin/backup.sh', false,
+        'a form feed after the closing quote stays in the program word'),
+  array("/usr/local/bin/backup.sh\vfoo", '/usr/local/bin/backup.sh', false,
+        'a vertical tab in an unquoted word makes a different program'),
+  array("'/usr/local/bin/backup.sh'\tfoo", '/usr/local/bin/backup.sh', true,
+        'a tab after the closing quote separates an argument'),
   array('/usr/bin/zmaudit.pl', ' /usr/local/bin/backup.sh , /usr/bin/zmaudit.pl ', true,
         'whitespace around list entries is ignored'),
 

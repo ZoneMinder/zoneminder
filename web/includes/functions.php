@@ -1620,10 +1620,15 @@ function logState() {
       ZM\Logger::WARNING => array( ZM_LOG_ALERT_WAR_COUNT, ZM_LOG_ALARM_WAR_COUNT ),
       );
 
-  # This is an expensive request, as it has to hit every row of the Logs Table
+  # Counting stops at the larger threshold for each level, as more rows cannot change the state.
   # Level >= PANIC excludes AUDIT and below, which are not error conditions
-  $sql = 'SELECT Level, COUNT(Level) AS LevelCount FROM Logs WHERE Level < '.ZM\Logger::INFO.' AND Level >= '.ZM\Logger::PANIC.' AND TimeKey > unix_timestamp(now() - interval '.ZM_LOG_CHECK_PERIOD.' second) GROUP BY Level ORDER BY Level ASC';
-  $counts = dbFetchAll($sql);
+  $selects = array();
+  foreach ( array(ZM\Logger::PANIC => ZM\Logger::FATAL, ZM\Logger::FATAL => ZM\Logger::FATAL, ZM\Logger::ERROR => ZM\Logger::ERROR, ZM\Logger::WARNING => ZM\Logger::WARNING) as $level => $group ) {
+    $limit = (int)max($levelCounts[$group]);
+    if ( $limit < 1 ) continue;
+    $selects[] = '(SELECT '.(int)$level.' AS Level, COUNT(*) AS LevelCount FROM (SELECT 1 FROM Logs WHERE Level = '.(int)$level.' AND TimeKey > unix_timestamp(now() - interval '.ZM_LOG_CHECK_PERIOD.' second) LIMIT '.$limit.') AS capped)';
+  }
+  $counts = $selects ? dbFetchAll(implode(' UNION ALL ', $selects)) : array();
   if ( $counts ) {
     foreach ( $counts as $count ) {
       if ( $count['Level'] <= ZM\Logger::PANIC )

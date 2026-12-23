@@ -246,7 +246,7 @@ class ZM_Object {
           } else {
             $this->{$field} = $value;
           }
-        } else if (is_integer($value)) {
+        } else if (is_integer($value) or is_float($value)) {
           $this->{$field} = $value;
         } else if (is_bool($value)) {
           $this->{$field} = $value;

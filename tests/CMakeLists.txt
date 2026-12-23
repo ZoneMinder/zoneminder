@@ -81,6 +81,7 @@ set(TEST_SOURCES
   zm_pixformat.cpp
   zm_rgb_luma.cpp
   zm_rtsp_auth.cpp
+  zm_rtsp_server_request.cpp
   zm_rtsp_deprecation.cpp
   zm_rtsp_server_keyframe.cpp
   zm_rtsp_server_main.cpp

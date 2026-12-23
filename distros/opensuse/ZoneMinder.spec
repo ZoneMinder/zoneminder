@@ -24,7 +24,7 @@
 # CakePHP-Enum-Behavior is configured as a git submodule
 %global cakephp_commit ea90c0cd7f6e24333a90885e563b5d30b793db29
 # RtspServer is configured as a git submodule
-%global rtspserver_commit 24e6b71
+%global rtspserver_commit cc7549d
 # CxxUrl is configured as a git submodule
 %global cxxurl_commit eaf46c0
 

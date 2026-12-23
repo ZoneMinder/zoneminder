@@ -833,11 +833,11 @@ function syncAlarmVisualState() {
       }
     }
     const isAlarm = isRunningNow && Boolean(
-      monitorFrame.classList.contains('alarm') ||
+        monitorFrame.classList.contains('alarm') ||
       (stateValEl && stateValEl.classList.contains('alarm'))
     );
     const isAlert = isRunningNow && Boolean(
-      monitorFrame.classList.contains('alert') ||
+        monitorFrame.classList.contains('alert') ||
       (stateValEl && stateValEl.classList.contains('alert'))
     );
     const wasAlarm = cardEl.classList.contains('is-alarm');
@@ -965,7 +965,7 @@ function fetchWorkspaceStats(specificIds = null) {
           const monFrame = document.getElementById('monitor' + monitorId);
           const stateValEl = document.getElementById('stateValue' + monitorId);
           const inAlarm = Boolean(
-            (cardEl && cardEl.classList.contains('is-alarm')) ||
+              (cardEl && cardEl.classList.contains('is-alarm')) ||
             (monFrame && monFrame.classList.contains('alarm')) ||
             (stateValEl && stateValEl.classList.contains('alarm'))
           );
@@ -1246,7 +1246,7 @@ function setupGlobalHeaderControls() {
             if (cEl) cEl.style.minHeight = '';
           });
           changeMonitorStatusPosition();
-        observeMonitorStatusBars();
+          observeMonitorStatusBars();
 
           if (typeof dataOnClick === 'function') dataOnClick();
           if (typeof dataOnClickThis === 'function') dataOnClickThis();
@@ -1283,7 +1283,7 @@ function setupGlobalHeaderControls() {
           startWebSiteRefresh();
           setTimeout(on_scroll, 100);
           initStateAlarmObservers();
-  fetchWorkspaceStats();
+          fetchWorkspaceStats();
         })
         .catch((err) => {
           console.error('Workspace AJAX filter failed:', err);
@@ -2284,7 +2284,6 @@ function changeWhatDisplay() {
       if (!m) continue;
       const mid = parseInt(m.id, 10);
       applyWhatDisplayToMonitor(m);
-      const cardEl = document.getElementById('m' + mid);
       if (!changedMonitors.includes(mid)) changedMonitors.push(mid);
     }
   }
@@ -2449,55 +2448,55 @@ function processChangedMonitors() {
         changedMonitors.splice(object.length - 1 - index, 1);
       }
     });
-      const whatDisplayEl = document.getElementById('whatDisplay');
-      if (needsReflow && objGridStack && whatDisplayEl && -1 === whatDisplayEl.value.indexOf('OnlyVideo')) {
-        // Experimental setting only if audio visualization is used. Blank spaces will be filled.
-        //objGridStack.column(1, 'compact');
-        //objGridStack.column(layoutColumns, 'compact');
-        // This is likely a bug or a GridStack feature. If this isn't called, the rebuild won't occur.
-        if (objGridStack.engine && Array.isArray(objGridStack.engine.nodes)) {
-          const orderMap = new Map(monitors.map((monItem, monIdx) => [String(monItem.id), monIdx]));
-          const sortedNodes = objGridStack.engine.nodes.slice().sort((nodeA, nodeB) => {
-            const idxA = orderMap.has(String(nodeA.id)) ? orderMap.get(String(nodeA.id)) : Number.MAX_SAFE_INTEGER;
-            const idxB = orderMap.has(String(nodeB.id)) ? orderMap.get(String(nodeB.id)) : Number.MAX_SAFE_INTEGER;
-            return idxA - idxB;
-          });
-          const colBottoms = new Array(layoutColumns).fill(0);
-          let cursorCol = 0;
-          sortedNodes.forEach((gridNode) => {
-            const cardWidth = Math.min(layoutColumns, Math.max(1, gridNode.w || 1));
-            const cardHeight = Math.max(1, gridNode.h || 1);
-            const tolerance = Math.round(cardHeight * 0.45);
-            let bestCol = 0;
-            let minBottom = Infinity;
-            for (let colIdx = 0; colIdx <= layoutColumns - cardWidth; colIdx++) {
-              let spanBottom = 0;
-              for (let offset = 0; offset < cardWidth; offset++) {
-                if (colBottoms[colIdx + offset] > spanBottom) spanBottom = colBottoms[colIdx + offset];
-              }
-              if (spanBottom < minBottom) {
-                minBottom = spanBottom;
-                bestCol = colIdx;
-              }
-            }
-            const nextCol = (cursorCol + cardWidth <= layoutColumns) ? cursorCol : 0;
-            let nextBottom = 0;
+    const whatDisplayEl = document.getElementById('whatDisplay');
+    if (needsReflow && objGridStack && whatDisplayEl && -1 === whatDisplayEl.value.indexOf('OnlyVideo')) {
+      // Experimental setting only if audio visualization is used. Blank spaces will be filled.
+      //objGridStack.column(1, 'compact');
+      //objGridStack.column(layoutColumns, 'compact');
+      // This is likely a bug or a GridStack feature. If this isn't called, the rebuild won't occur.
+      if (objGridStack.engine && Array.isArray(objGridStack.engine.nodes)) {
+        const orderMap = new Map(monitors.map((monItem, monIdx) => [String(monItem.id), monIdx]));
+        const sortedNodes = objGridStack.engine.nodes.slice().sort((nodeA, nodeB) => {
+          const idxA = orderMap.has(String(nodeA.id)) ? orderMap.get(String(nodeA.id)) : Number.MAX_SAFE_INTEGER;
+          const idxB = orderMap.has(String(nodeB.id)) ? orderMap.get(String(nodeB.id)) : Number.MAX_SAFE_INTEGER;
+          return idxA - idxB;
+        });
+        const colBottoms = new Array(layoutColumns).fill(0);
+        let cursorCol = 0;
+        sortedNodes.forEach((gridNode) => {
+          const cardWidth = Math.min(layoutColumns, Math.max(1, gridNode.w || 1));
+          const cardHeight = Math.max(1, gridNode.h || 1);
+          const tolerance = Math.round(cardHeight * 0.45);
+          let bestCol = 0;
+          let minBottom = Infinity;
+          for (let colIdx = 0; colIdx <= layoutColumns - cardWidth; colIdx++) {
+            let spanBottom = 0;
             for (let offset = 0; offset < cardWidth; offset++) {
-              if (colBottoms[nextCol + offset] > nextBottom) nextBottom = colBottoms[nextCol + offset];
+              if (colBottoms[colIdx + offset] > spanBottom) spanBottom = colBottoms[colIdx + offset];
             }
-            const targetCol = ((nextBottom - minBottom) <= tolerance) ? nextCol : bestCol;
-            const targetRow = (targetCol === nextCol) ? nextBottom : minBottom;
-            const newBottom = targetRow + cardHeight;
-            for (let offset = 0; offset < cardWidth; offset++) {
-              colBottoms[targetCol + offset] = newBottom;
+            if (spanBottom < minBottom) {
+              minBottom = spanBottom;
+              bestCol = colIdx;
             }
-            cursorCol = (targetCol + cardWidth) % layoutColumns;
-            if (gridNode.el && (gridNode.x !== targetCol || gridNode.y !== targetRow)) {
-              objGridStack.update(gridNode.el, {x: targetCol, y: targetRow});
-            }
-          });
-        }
+          }
+          const nextCol = (cursorCol + cardWidth <= layoutColumns) ? cursorCol : 0;
+          let nextBottom = 0;
+          for (let offset = 0; offset < cardWidth; offset++) {
+            if (colBottoms[nextCol + offset] > nextBottom) nextBottom = colBottoms[nextCol + offset];
+          }
+          const targetCol = ((nextBottom - minBottom) <= tolerance) ? nextCol : bestCol;
+          const targetRow = (targetCol === nextCol) ? nextBottom : minBottom;
+          const newBottom = targetRow + cardHeight;
+          for (let offset = 0; offset < cardWidth; offset++) {
+            colBottoms[targetCol + offset] = newBottom;
+          }
+          cursorCol = (targetCol + cardWidth) % layoutColumns;
+          if (gridNode.el && (gridNode.x !== targetCol || gridNode.y !== targetRow)) {
+            objGridStack.update(gridNode.el, {x: targetCol, y: targetRow});
+          }
+        });
       }
+    }
 
     if (objGridStack && typeof objGridStack.commit === 'function') {
       objGridStack.commit();
@@ -2697,7 +2696,7 @@ function initPage() {
   if (typeof workspaceConfig !== 'undefined' && workspaceConfig.refreshTimeout > 0) {
     statsPollInterval = setInterval(function pollStats() {
       initStateAlarmObservers();
-  fetchWorkspaceStats();
+      fetchWorkspaceStats();
       syncAlarmVisualState();
       refreshIdleSnapshotsSmoothly();
     }, workspaceConfig.refreshTimeout);

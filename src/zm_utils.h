@@ -125,6 +125,16 @@ typedef std::chrono::system_clock::time_point SystemTimePoint;
 
 std::string mask_authentication(const std::string &url);
 std::string remove_authentication(const std::string &url);
+// A URL as it may be logged: no user:password@ and no query string (which may
+// carry an auth hash, a token or a password). "?..." marks a removed query.
+std::string url_for_log(const std::string &url);
+// An HTTP or RTSP request as it may be logged: the request target through
+// url_for_log() and the value of any Authorization or Proxy-Authorization
+// header (Basic carries user:password, only base64-encoded) replaced.
+std::string request_for_log(const std::string &request);
+// A message from a library such as ffmpeg as it may be logged: every URL in it
+// through url_for_log(), and a whole HTTP request through request_for_log().
+std::string message_for_log(const std::string &message);
 
 std::string UriDecode(const std::string &encoded);
 

@@ -2,6 +2,7 @@
 
 #include "zm_ffmpeg.h"
 #include "zm_logger.h"
+#include "zm_utils.h"
 
 FFmpeg_Input::FFmpeg_Input() {
   input_format_context = nullptr;
@@ -43,12 +44,14 @@ int FFmpeg_Input::Open(
 
 int FFmpeg_Input::Open(const char *filepath) {
   int error;
+  // The path can be a URL with a password in it
+  const std::string log_path = url_for_log(filepath);
 
   /** Open the input file to read from it. */
   error = avformat_open_input(&input_format_context, filepath, nullptr, nullptr);
   if ( error < 0 ) {
     Error("Could not open input file '%s' (error '%s')",
-        filepath, av_make_error_string(error).c_str());
+        log_path.c_str(), av_make_error_string(error).c_str());
     input_format_context = nullptr;
     return error;
   }
@@ -133,9 +136,9 @@ int FFmpeg_Input::Open(const char *filepath) {
   } // end foreach stream
 
   if (video_stream_id == -1)
-    Debug(1, "Unable to locate video stream in %s", filepath);
+    Debug(1, "Unable to locate video stream in %s", log_path.c_str());
   if (audio_stream_id == -1)
-    Debug(3, "Unable to locate audio stream in %s", filepath);
+    Debug(3, "Unable to locate audio stream in %s", log_path.c_str());
 
   return 1;
 } // end int FFmpeg_Input::Open( const char * filepath )

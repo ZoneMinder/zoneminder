@@ -24,6 +24,7 @@ set(TEST_SOURCES
   zm_rtp_source.cpp
   zm_rtsp_auth.cpp
   zm_stream.cpp
+  zm_stream_url_logging.cpp
   zm_utils.cpp
   zm_vector2.cpp)
 

@@ -23,6 +23,7 @@
 #include "zm_rtp_data.h"
 #include "zm_rtp_ctrl.h"
 #include "zm_db.h"
+#include "zm_utils.h"
 
 #include <algorithm>
 
@@ -40,17 +41,17 @@ bool RtspThread::sendCommand(std::string message) {
   }
   message += stringtf("User-Agent: ZoneMinder/%s\r\n", ZM_VERSION);
   message += stringtf("CSeq: %d\r\n\r\n", ++mSeq);
-  Debug(2, "Sending RTSP message: %s", message.c_str());
+  Debug(2, "Sending RTSP message: %s", request_for_log(message).c_str());
   if ( mMethod == RTP_RTSP_HTTP ) {
     message = Base64Encode(message);
-    Debug(2, "Sending encoded RTSP message: %s", message.c_str());
+    Debug(2, "Sending encoded RTSP message: %zu bytes", message.size());
     if ( mRtspSocket2.send(message.c_str(), message.size()) != (int)message.length() ) {
-      Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+      Error("Unable to send encoded message of %zu bytes: %s", message.size(), strerror(errno));
       return false;
     }
   } else {
     if ( mRtspSocket.send(message.c_str(), message.size()) != (int)message.length() ) {
-      Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+      Error("Unable to send message '%s': %s", request_for_log(message).c_str(), strerror(errno));
       return false;
     }
   }
@@ -166,7 +167,7 @@ RtspThread::RtspThread(
 
   mSsrc = rand();
 
-  Debug(2, "RTSP Local SSRC is %x, url is %s", mSsrc, mUrl.c_str());
+  Debug(2, "RTSP Local SSRC is %x, url is %s", mSsrc, url_for_log(mUrl).c_str());
 
   if ( mMethod == RTP_RTSP_HTTP )
     mHttpSession = stringtf("%d", rand());
@@ -242,9 +243,9 @@ void RtspThread::Run() {
         authTried = true;
       }
       message += "Accept: application/x-rtsp-tunnelled\r\n\r\n";
-      Debug(2, "Sending HTTP message: %s", message.c_str());
+      Debug(2, "Sending HTTP message: %s", request_for_log(message).c_str());
       if ( mRtspSocket.send(message.c_str(), message.size()) != (int)message.length() ) {
-        Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+        Error("Unable to send message '%s': %s", request_for_log(message).c_str(), strerror(errno));
         return;
       }
       if ( mRtspSocket.recv(response) < 0 ) {
@@ -291,9 +292,9 @@ void RtspThread::Run() {
     message += "Content-Length: 32767\r\n";
     message += "Content-Type: application/x-rtsp-tunnelled\r\n";
     message += "\r\n";
-    Debug(2, "Sending HTTP message: %s", message.c_str());
+    Debug(2, "Sending HTTP message: %s", request_for_log(message).c_str());
     if ( mRtspSocket2.send(message.c_str(), message.size()) != (int)message.length() ) {
-      Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+      Error("Unable to send message '%s': %s", request_for_log(message).c_str(), strerror(errno));
       return;
     }
   }  // end if ( mMethod == RTP_RTSP_HTTP )
@@ -357,7 +358,7 @@ void RtspThread::Run() {
       // If the device sends us a url value for Content-Base in the response header, we should use that instead
       if ( ( lines[i].size() > 13 ) && ( lines[i].substr( 0, 13 ) == "Content-Base:" ) ) {
         mUrl = TrimSpaces(lines[i].substr(13));
-        Info("Received new Content-Base in DESCRIBE response header. Updated device Url to: '%s'", mUrl.c_str() );
+        Info("Received new Content-Base in DESCRIBE response header. Updated device Url to: '%s'", url_for_log(mUrl).c_str() );
         break;
       }
     } // end foreach line
@@ -384,7 +385,7 @@ void RtspThread::Run() {
 
   if ( av_open_input_file( &mFormatContext, authUrl.c_str(), nullptr, 0, nullptr ) != 0 )
   {
-    Error( "Unable to open input '%s'", authUrl.c_str() );
+    Error( "Unable to open input '%s'", url_for_log(authUrl).c_str() );
     return( -1 );
   }
 #endif

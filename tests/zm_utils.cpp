@@ -324,3 +324,60 @@ TEST_CASE("zm_strncpy") {
     REQUIRE(buf[0] == '\0');
   }
 }
+
+TEST_CASE("a password with a raw @ or / is masked whole") {
+  REQUIRE(remove_authentication("rtsp://admin:p@ss@192.168.1.1/s") == "rtsp://192.168.1.1/s");
+  REQUIRE(mask_authentication("rtsp://admin:p@ss@192.168.1.1/s") == "rtsp://*****:****@192.168.1.1/s");
+  REQUIRE(remove_authentication("rtsp://admin:p/ss@192.168.1.1/s") == "rtsp://192.168.1.1/s");
+  // An @ in the path or query is not userinfo
+  REQUIRE(remove_authentication("http://192.168.1.1/a@b") == "http://192.168.1.1/a@b");
+  REQUIRE(remove_authentication("http://192.168.1.1/x?mail=a@b") == "http://192.168.1.1/x?mail=a@b");
+}
+
+TEST_CASE("url_for_log") {
+  REQUIRE(url_for_log("rtsp://127.0.0.1:8554/cam") == "rtsp://127.0.0.1:8554/cam");
+  REQUIRE(url_for_log("rtsp://admin:pa?ss@cam/live?x=1") == "rtsp://cam/live?...");
+  REQUIRE(url_for_log("rtsp://127.0.0.1:8554/cam?username=u&password=p") == "rtsp://127.0.0.1:8554/cam?...");
+}
+
+TEST_CASE("request_for_log") {
+  REQUIRE(request_for_log("GET /snap.cgi?user=admin&pwd=CamPw1 HTTP/1.0\r\nHost: 10.0.0.2\r\n"
+                          "Authorization: Basic YWRtaW46Q2FtUHcx\r\n\r\n")
+          == "GET /snap.cgi?... HTTP/1.0\r\nHost: 10.0.0.2\r\nAuthorization: <not logged>\r\n\r\n");
+  REQUIRE(request_for_log("DESCRIBE rtsp://u:pw@10.0.0.2:554/s RTSP/1.0\r\nCSeq: 2\r\n"
+                          "authorization: Digest username=\"u\"\r\n\r\n")
+          == "DESCRIBE rtsp://10.0.0.2:554/s RTSP/1.0\r\nCSeq: 2\r\nauthorization: <not logged>\r\n\r\n");
+}
+
+TEST_CASE("message_for_log") {
+  SECTION("a message with no URL is unchanged") {
+    REQUIRE(message_for_log("") == "");
+    REQUIRE(message_for_log("non monotonically increasing dts: 5 >= 5") == "non monotonically increasing dts: 5 >= 5");
+    REQUIRE(message_for_log("mail a@b, ratio 4:3") == "mail a@b, ratio 4:3");
+  }
+  SECTION("a quoted URL") {
+    REQUIRE(message_for_log("Opening 'http://camuser:CamPw1@10.0.0.2/a' for reading")
+            == "Opening 'http://10.0.0.2/a' for reading");
+    REQUIRE(message_for_log("HLS request for url 'http://10.0.0.2/s.ts?user=u&password=p', offset 0, playlist 0")
+            == "HLS request for url 'http://10.0.0.2/s.ts?...', offset 0, playlist 0");
+  }
+  SECTION("a password with a quote in it") {
+    REQUIRE(message_for_log("Opening 'http://camuser:Cam'Pw1@10.0.0.2/a' for reading")
+            == "Opening 'http://10.0.0.2/a' for reading");
+  }
+  SECTION("a URL with no quotes, and more than one") {
+    REQUIRE(message_for_log("Connection to tcp://10.0.0.2:554?timeout=0 failed: Connection refused")
+            == "Connection to tcp://10.0.0.2:554?... failed: Connection refused");
+    REQUIRE(message_for_log("from rtsp://u:p1@10.0.0.2/a to rtsp://u:p2@10.0.0.3/b")
+            == "from rtsp://10.0.0.2/a to rtsp://10.0.0.3/b");
+  }
+  SECTION("a URL cut off by the log buffer") {
+    REQUIRE(message_for_log("Opening 'http://camuser:CamPw1@10.0.0.2/a?pass") == "Opening 'http://10.0.0.2/a?...");
+    REQUIRE(message_for_log("://") == "://");
+  }
+  SECTION("the HTTP request ffmpeg sends") {
+    REQUIRE(message_for_log("request: GET /a?user=camuser&password=CamPw1 HTTP/1.1\r\n"
+                            "Host: 10.0.0.2\r\nAuthorization: Basic Y2FtdXNlcjpDYW1QdzE=\r\n\r\n")
+            == "request: GET /a?... HTTP/1.1\r\nHost: 10.0.0.2\r\nAuthorization: <not logged>\r\n\r\n");
+  }
+}

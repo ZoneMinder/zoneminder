@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 30;
+use Test::More tests => 36;
 
 # Load the umbrella first. ZoneMinder::Config connects on include, so requiring
 # ZoneMinder::Database on its own re-enters it before its subs are defined.
@@ -32,6 +32,21 @@ my %plain = (ZM_DB_NAME => 'zm', ZM_DB_HOST => 'localhost');
 
 like($dsn->('mysql', \%plain), qr/^DBI:mysql:database=zm;/, 'mysql dsn names DBD::mysql');
 like($dsn->('MariaDB', \%plain), qr/^DBI:MariaDB:database=zm;/, 'MariaDB dsn names DBD::MariaDB');
+
+# --- a DBD::mysql that cannot do TLS -------------------------------------------
+
+my $fallback = ZoneMinder::Database->can('zmDbFallbackDriver');
+ok($fallback, 'zmDbFallbackDriver is available');
+SKIP: {
+  skip 'no zmDbFallbackDriver', 5 if !$fallback;
+  my $no_tls = 'SSL connection error: Enforcing SSL encryption is not supported';
+  is($fallback->('mysql', $no_tls, 1), 'MariaDB', 'a DBD::mysql without TLS gives way to DBD::MariaDB');
+  is($fallback->('mysql', $no_tls, 0), undef, 'if that is installed');
+  is($fallback->('mysql', 'SSL connection error: certificate verify failed', 1), undef,
+    'any other TLS failure is reported, not retried with another driver');
+  is($fallback->('mysql', undef, 1), undef, 'no error text, no change of driver');
+  is($fallback->('MariaDB', $no_tls, 1), undef, 'DBD::MariaDB has nothing to fall back to');
+}
 
 # --- host and port are driver independent, the socket is not -----------------
 

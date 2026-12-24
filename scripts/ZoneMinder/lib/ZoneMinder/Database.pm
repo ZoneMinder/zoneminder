@@ -93,7 +93,17 @@ sub zmDbChooseDriver {
   return $have_mariadb ? 'MariaDB' : 'mysql';
 }
 
-# Cached because the answer cannot change within a process.
+# Debian builds DBD::mysql 4 with MariaDB's client library, and that combination
+# refuses to use TLS at all. It says so before it contacts the server.
+# DBD::MariaDB has no such trouble, so use it instead if we can. Any other
+# failure is the administrator's to fix, not a reason to change driver.
+sub zmDbFallbackDriver {
+  my ($driver, $error, $have_mariadb) = @_;
+  return undef if $driver ne 'mysql' or !$have_mariadb or !defined($error);
+  return $error =~ /Enforcing SSL encryption is not supported/ ? 'MariaDB' : undef;
+}
+
+# Cached, and only changed if zmDbConnect finds that the driver can't do TLS.
 my $db_driver;
 sub zmDbDriver {
   return $db_driver if defined $db_driver;
@@ -166,6 +176,24 @@ sub zmDbConnectAttributes {
   return { ($driver eq 'MariaDB') ? () : (mysql_enable_utf8mb4 => 1) };
 }
 
+# Returns a handle, or undef and an error message. PrintError is off for the
+# attempt because zmDbConnect reports the failure, or tries the other driver.
+sub zmDbOpen {
+  my ($driver, $options) = @_;
+
+  my $handle = eval {
+    DBI->connect(
+      zmDbDsn($driver, \%ZoneMinder::Config::Config, $options)
+      , $ZoneMinder::Config::Config{ZM_DB_USER}
+      , $ZoneMinder::Config::Config{ZM_DB_PASS}
+      , { %{zmDbConnectAttributes($driver)}, PrintError => 0 }
+      );
+  };
+  return (undef, $@ || $DBI::errstr) if !$handle;
+  $handle->{PrintError} = 1;
+  return ($handle, undef);
+}
+
 sub zmDbConnect {
   my $force = shift;
   if ( $force ) {
@@ -175,17 +203,19 @@ sub zmDbConnect {
 
   if ( ( !defined($dbh) ) or ! $dbh->ping() ) {
     my $driver = zmDbDriver();
+    ( $dbh, my $error ) = zmDbOpen($driver, $options);
 
-    eval {
-      $dbh = DBI->connect(
-        zmDbDsn($driver, \%ZoneMinder::Config::Config, $options)
-        , $ZoneMinder::Config::Config{ZM_DB_USER}
-        , $ZoneMinder::Config::Config{ZM_DB_PASS}
-        , zmDbConnectAttributes($driver)
-        );
-    };
-    if ( !$dbh or $@ ) {
-      Error("Error reconnecting to db: errstr:$DBI::errstr error val:$@");
+    if ( !$dbh ) {
+      my $fallback = zmDbFallbackDriver($driver, $error, check_install(module => 'DBD::MariaDB'));
+      if ( $fallback ) {
+        Debug("DBD::$driver can't use TLS here, using DBD::$fallback instead");
+        $db_driver = $fallback;
+        ( $dbh, $error ) = zmDbOpen($fallback, $options);
+      }
+    }
+
+    if ( !$dbh ) {
+      Error('Error reconnecting to db: '.($error // 'unknown error'));
     } else {
       $dbh->{AutoCommit} = 1;
       Error('Can\'t set AutoCommit on in database connection')

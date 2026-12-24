@@ -912,7 +912,7 @@ void Monitor::LoadCamera() {
       Error("Monitor %u (%s): the Remote/RTSP capture method has been removed. "
             "Change this monitor to Type 'Ffmpeg' with Source Path %s",
             id, name.c_str(),
-            remove_authentication(RtspUrlFromRemote(host, port, path, user, pass)).c_str());
+            url_for_log(RtspUrlFromRemote(host, port, path, user, pass)).c_str());
     } else {
       Error("Unexpected remote camera protocol '%s'", protocol.c_str());
     }

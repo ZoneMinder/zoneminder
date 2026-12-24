@@ -968,3 +968,36 @@ TEST_CASE("ParseUint: bounded unsigned number", "[utils]") {
     REQUIRE(parsed == 7);
   }
 }
+
+TEST_CASE("message_for_log") {
+  SECTION("a message with no URL is unchanged") {
+    REQUIRE(message_for_log("") == "");
+    REQUIRE(message_for_log("non monotonically increasing dts: 5 >= 5") == "non monotonically increasing dts: 5 >= 5");
+    REQUIRE(message_for_log("mail a@b, ratio 4:3") == "mail a@b, ratio 4:3");
+  }
+  SECTION("a quoted URL") {
+    REQUIRE(message_for_log("Opening 'http://camuser:CamPw1@10.0.0.2/a' for reading")
+            == "Opening 'http://10.0.0.2/a' for reading");
+    REQUIRE(message_for_log("HLS request for url 'http://10.0.0.2/s.ts?user=u&password=p', offset 0, playlist 0")
+            == "HLS request for url 'http://10.0.0.2/s.ts?...', offset 0, playlist 0");
+  }
+  SECTION("a password with a quote in it") {
+    REQUIRE(message_for_log("Opening 'http://camuser:Cam'Pw1@10.0.0.2/a' for reading")
+            == "Opening 'http://10.0.0.2/a' for reading");
+  }
+  SECTION("a URL with no quotes, and more than one") {
+    REQUIRE(message_for_log("Connection to tcp://10.0.0.2:554?timeout=0 failed: Connection refused")
+            == "Connection to tcp://10.0.0.2:554?... failed: Connection refused");
+    REQUIRE(message_for_log("from rtsp://u:p1@10.0.0.2/a to rtsp://u:p2@10.0.0.3/b")
+            == "from rtsp://10.0.0.2/a to rtsp://10.0.0.3/b");
+  }
+  SECTION("a URL cut off by the log buffer") {
+    REQUIRE(message_for_log("Opening 'http://camuser:CamPw1@10.0.0.2/a?pass") == "Opening 'http://10.0.0.2/a?...");
+    REQUIRE(message_for_log("://") == "://");
+  }
+  SECTION("the HTTP request ffmpeg sends") {
+    REQUIRE(message_for_log("request: GET /a?user=camuser&password=CamPw1 HTTP/1.1\r\n"
+                            "Host: 10.0.0.2\r\nAuthorization: Basic Y2FtdXNlcjpDYW1QdzE=\r\n\r\n")
+            == "request: GET /a?... HTTP/1.1\r\nHost: 10.0.0.2\r\nAuthorization: <not logged>\r\n\r\n");
+  }
+}

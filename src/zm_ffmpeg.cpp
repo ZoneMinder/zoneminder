@@ -792,6 +792,9 @@ void log_libav_callback(void *ptr, int level, const char *fmt, va_list vargs) {
       if (static_cast<size_t>(length) > sizeof(logString)-1) length = sizeof(logString)-1;
       // ffmpeg logs have a carriage return, so replace it with terminator
       logString[length-1] = 0;
+      // ffmpeg names the URLs it opens and the HTTP requests it sends, and those
+      // can hold the camera's login
+      const std::string message = message_for_log(logString);
 
       // Rate limit only repeated diagnostics that land in a persistent sink,
       // never the fatal levels that terminate the process or debug output.
@@ -802,17 +805,17 @@ void log_libav_callback(void *ptr, int level, const char *fmt, va_list vargs) {
         bool print;
         {
           std::lock_guard<std::mutex> lock(repeat_mutex);
-          print = av_log_should_print(repeat, logString, log_level, steady_now_us(),
+          print = av_log_should_print(repeat, message.c_str(), log_level, steady_now_us(),
                                       kAvLogRepeatIntervalUs, &suppressed);
         }
         if (!print) return;
         if (suppressed > 0) {
           log->logPrint(false, __FILE__, __LINE__, log_level, "%s (%ju repeats suppressed)",
-                        logString, static_cast<uintmax_t>(suppressed));
+                        message.c_str(), static_cast<uintmax_t>(suppressed));
           return;
         }
       }
-      log->logPrint(false, __FILE__, __LINE__, log_level, "%s", logString);
+      log->logPrint(false, __FILE__, __LINE__, log_level, "%s", message.c_str());
     } else {
       log->logPrint(false, __FILE__, __LINE__, AV_LOG_ERROR, "Can't encode log from av. fmt was %s", fmt);
     }

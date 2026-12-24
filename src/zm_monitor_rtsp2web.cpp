@@ -134,7 +134,7 @@ int Monitor::RTSP2WebManager::check_RTSP2Web() {
     return 0;
   }
 
-  Warning("RTSP2Web: reply to %s has no status: %zu bytes", endpoint.c_str(), response.size());
+  Warning("RTSP2Web: reply to %s has no status: %zu bytes", url_for_log(endpoint).c_str(), response.size());
   return -1;
 }
 

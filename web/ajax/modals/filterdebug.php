@@ -4,6 +4,10 @@
   // Build the filter first so the request can be authorized against it: this modal shows
   // the filter's SQL and its EXPLAIN, so only someone who may view the filter (its owner
   // or a System viewer) gets it. refs GHSA-28mv-hqxw-qw84
+  if (!canView('Events')) {
+    $view = 'error';
+    return;
+  }
   $fid = validInt($_REQUEST['fid']);
   $filter = null;
   if ($fid) {

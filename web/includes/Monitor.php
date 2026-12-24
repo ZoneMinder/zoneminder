@@ -39,6 +39,7 @@ function getMonitorStatuses() {
 }
 
 class Monitor extends ZM_Object {
+  protected static $setters = array('ViewWidth', 'ViewHeight', 'Storage', 'Groups', 'connKey');
   protected static $table = 'Monitors';
 
   protected $defaults = array(

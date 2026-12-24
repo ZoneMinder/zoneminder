@@ -131,6 +131,7 @@ if (!preg_match('/^  protected function requestPassword\(\) \{.*?^  }\n/ms', $ap
 eval('trait RequestPasswordTrait { '.$rp[0].' }');
 
 class AppController {
+  protected function requireOwnRequest() {} // see test_api_own_request.php
   use RequestPasswordTrait;
   public $Monitor;
   public $request;

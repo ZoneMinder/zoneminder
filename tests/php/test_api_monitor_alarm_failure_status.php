@@ -90,6 +90,7 @@ class FakeResponse {
   }
 }
 class HarnessBase {
+  protected function requireOwnRequest() {} // see test_api_own_request.php
   public $request;
   public $response;
   public $Monitor;

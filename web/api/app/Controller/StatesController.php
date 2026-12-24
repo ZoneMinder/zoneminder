@@ -172,6 +172,7 @@ public function change() {
     throw new BadRequestException(__('A state name is required'));
   }
   $newState = $this->request->params['pass'][0];
+  $this->requireOwnRequest();
   // zmpkg.pl runs the commands it knows and the run states in the table. For any other name it prints
   // its usage and exits with a non-zero status, which is not checked here.
   if ( !in_array($newState, array('start', 'stop', 'restart', 'status', 'logrot', 'version'), true)

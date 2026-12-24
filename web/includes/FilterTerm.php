@@ -158,7 +158,7 @@ class FilterTerm {
         $vals = array($stripped);
       } else {
         // Trim quotes and spaces off each value and drop empty ones, so "a, b" and a trailing comma do not add values
-        $vals = array_values(array_filter(array_map(function($v): string { return trim($v, "\"' \t\r\n"); }, explode(',', $stripped)), 'strlen'));
+        $vals = array_values(array_filter(array_map(function(string $v): string { return trim($v, "\"' \t\r\n"); }, explode(',', $stripped)), 'strlen'));
         if (!count($vals)) $vals = array('');
       }
     }

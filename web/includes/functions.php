@@ -135,10 +135,10 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
     case 'video/mp4' :
       global $rates, $cspNonce;
       $playbackRates = implode(',',
-        array_map(function($r){return $r/100;},
+        array_map(function(int|string $r){return $r/100;},
           array_filter(
             array_keys($rates),
-            function($r): bool{return $r >= 0 ? true : false;}
+            function(int|string $r): bool{return $r >= 0 ? true : false;}
           )));
       
       return '<video id="videoobj" class="video-js"

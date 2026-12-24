@@ -1905,8 +1905,11 @@ function zmsSocketPath($connkey, $owner, $suffix) {
 
 function detaintPath($path) {
 
-  // Strip out :// because php:// is a way to inject code apparently
-  $path = str_replace('://', '', $path);
+  // Strip out :// because php:// is a way to inject code apparently.
+  // Repeated, as one pass over '::////' leaves '://'. refs GHSA-wgqf-6fjf-7gxw
+  do {
+    $path = str_replace('://', '', $path, $count);
+  } while($count);
   // Remove any absolute paths, or relative ones that want to go up
   do {
     $path = str_replace('../', '', $path, $count);

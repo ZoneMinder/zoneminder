@@ -188,6 +188,13 @@ Monitor::Go2RTCManager::~Go2RTCManager() { remove_from_Go2RTC(); }
 int Monitor::Go2RTCManager::check_Go2RTC() {
   Debug(2, "Go2RTC: check_Go2RTC called for monitor %s (%d)", parent->Name(), parent->id);
 
+  // go2rtc keeps streams in its config file, and a zmc that was killed leaves its
+  // own behind. Their sources may differ from the settings now, or be refused.
+  if (!old_streams_removed) {
+    if (remove_from_Go2RTC() < 0) return -1;  // not reachable, try again at the next check
+    old_streams_removed = true;
+  }
+
   // Check if auth_hash needs refreshing (called periodically)
   if (refresh_auth_if_needed()) {
     // Auth was refreshed and streams were re-registered
@@ -410,11 +417,10 @@ int Monitor::Go2RTCManager::remove_from_Go2RTC() {
     id_str + "_h264", id_str + "_ZoneMinderPrimary", id_str + "_CameraDirectPrimary",
     id_str + "_CameraDirectSecondary", id_str};
 
-  int result = 0;
   for (const std::string &name : names) {
-    if (delete_stream(name) < 0) result = -1;
+    if (delete_stream(name) < 0) return -1;  // not reachable, so the others would fail too
   }
-  return result == 0 ? 0 : -1;
+  return 0;
 }
 
 int Monitor::Go2RTCManager::delete_stream(const std::string &name) {
@@ -469,7 +475,7 @@ int Monitor::Go2RTCManager::delete_stream(const std::string &name) {
   }
 
   curl_easy_cleanup(curl);
-  return 0;
+  return res == CURLE_OK ? 0 : -1;
 }
 
 size_t Monitor::Go2RTCManager::ReadCallback(char *ptr, size_t size, size_t nmemb, void *data) {

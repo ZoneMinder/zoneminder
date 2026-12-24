@@ -132,6 +132,8 @@ inline uint64_t SystemClockMicros() {
 // A steady clock time as nanoseconds since that clock's epoch, for keeping a
 // TimePoint in an atomic.
 int64_t SteadyClockNanos(TimePoint tp);
+// A wall-clock time in unix-epoch microseconds.
+int64_t SystemClockMicros(SystemTimePoint tp);
 
 std::string format_absolute_time_iso8601(time_t time);
 std::string SystemTimePointToString(SystemTimePoint tp);

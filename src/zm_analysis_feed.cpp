@@ -102,7 +102,7 @@ void AnalysisFeed::StreamPacket(const AVPacket *packet, SystemTimePoint received
   const bool keyframe = packet->flags & AV_PKT_FLAG_KEY;
   const int64_t camera_us = PacketCameraTimeUs(packet);
   const auto now = std::chrono::steady_clock::now();
-  clock_.AddSecondary(Us(received), camera_us);
+  clock_.AddSecondary(SystemClockMicros(received), camera_us);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ or !thread_.joinable())
@@ -254,7 +254,7 @@ std::shared_ptr<const AnalysisFeed::Frame> AnalysisFeed::Select(SystemTimePoint 
 }
 
 void AnalysisFeed::MainPacket(SystemTimePoint arrival, int64_t camera_us) {
-  clock_.AddMain(Us(arrival), camera_us);
+  clock_.AddMain(SystemClockMicros(arrival), camera_us);
 }
 
 void AnalysisFeed::Run() {

@@ -43,6 +43,13 @@ TEST_CASE("SteadyClockNanos: counts from the steady clock's epoch") {
   REQUIRE(SteadyClockNanos(TimePoint{} + Microseconds(3)) == 3000);
 }
 
+TEST_CASE("SystemClockMicros: a given time counts from the unix epoch") {
+  REQUIRE(SystemClockMicros(SystemTimePoint{}) == 0);
+  REQUIRE(SystemClockMicros(SystemTimePoint{} + Seconds(2)) == 2000000);
+  REQUIRE(SystemClockMicros(SystemTimePoint{} + Microseconds(3)) == 3);
+  REQUIRE(SystemClockMicros(SystemTimePoint{} - Microseconds(3)) == -3);
+}
+
 TEST_CASE("SystemTimePointToMysqlString: whole second has no fractional part") {
   // 1764623999 == 2025-12-01 21:19:59 UTC; exact-second timepoints must format
   // without a fractional component because the Events.StartDateTime column is

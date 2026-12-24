@@ -142,7 +142,7 @@ class AnalysisFeed : public SecondaryStreamSink {
   // the main stream reconnects. MatchMode is for the analysis thread.
   void MainPacket(SystemTimePoint arrival, int64_t camera_us);
   void MainReset() { clock_.ResetMain(); }
-  FeedClockMatch::Decision MatchMode(SystemTimePoint now) { return clock_.Decide(Us(now)); }
+  FeedClockMatch::Decision MatchMode(SystemTimePoint now) { return clock_.Decide(SystemClockMicros(now)); }
   std::string MatchReason() { return clock_.Describe(); }
 
   // The frame as a luma image or in the given colours, turned to the
@@ -173,9 +173,6 @@ class AnalysisFeed : public SecondaryStreamSink {
   void CloseDecoder();
   void Decode(Item &item);
   void Publish(av_frame_ptr frame, const Pending &times);
-  static int64_t Us(SystemTimePoint tp) {
-    return std::chrono::duration_cast<Microseconds>(tp.time_since_epoch()).count();
-  }
   void ResetHealth();
   static void Orient(Image *image, Orientation orientation);
   static bool Turned(Orientation orientation) {

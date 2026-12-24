@@ -454,7 +454,7 @@ function buildMonitorsFilters() {
   $monitor_select_html .= '</span>';
   $html .= $monitor_select_html;
   # Repurpose this variable to be the list of MonitorIds as a result of all the filtering
-  $display_monitor_ids = array_map(function($monitor_row){return $monitor_row['Id'];}, $displayMonitors);
+  $display_monitor_ids = array_map(function(array $monitor_row){return $monitor_row['Id'];}, $displayMonitors);
 
   $html .= '</div>';
 

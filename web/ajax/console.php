@@ -286,7 +286,7 @@ function queryRequest() {
   // Apply MonitorName and Source request filters
   if ($request_filters['MonitorName']) {
     $regexp = monitorNameRegexp($request_filters['MonitorName']);
-    $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($regexp): int|false {
+    $filtered_monitors = array_filter($filtered_monitors, function(array $monitor) use ($regexp): int|false {
       return preg_match($regexp, $monitor['Name']);
     });
   }
@@ -303,7 +303,7 @@ function queryRequest() {
     $monitor_ids = is_array($request_filters['MonitorId']) ? $request_filters['MonitorId'] : array($request_filters['MonitorId']);
     $monitor_ids = array_values(array_filter(array_map('validCardinal', $monitor_ids)));
     if (count($monitor_ids)) {
-      $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($monitor_ids): bool {
+      $filtered_monitors = array_filter($filtered_monitors, function(array $monitor) use ($monitor_ids): bool {
         return in_array($monitor['Id'], $monitor_ids);
       });
     }
@@ -328,7 +328,7 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
+  usort($filtered_monitors, function(array $a, array $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
@@ -348,7 +348,7 @@ function queryRequest() {
   }
   
   // Get group IDs for each monitor
-  $monitor_ids = array_map(function($m) { return $m['Id']; }, $filtered_monitors);
+  $monitor_ids = array_map(function(array $m) { return $m['Id']; }, $filtered_monitors);
   $group_ids_by_monitor_id = array();
   if (count($monitor_ids)) {
     foreach (ZM\Group_Monitor::find(array('MonitorId'=>$monitor_ids)) as $GM) {

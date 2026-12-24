@@ -3,8 +3,9 @@ name: release-source-tarball
 # GitHub's auto-generated "Source code" release assets are plain `git archive`
 # output and do not contain submodules, so they cannot be built (see #3781,
 # #4725). This workflow attaches a complete source tarball, submodules
-# included, to every release. It can also be dispatched manually to backfill
-# the asset onto an existing release tag.
+# included, to every release, with a checksum and a signature made with the key
+# that signs our packages. It can also be dispatched manually to backfill the
+# assets onto an existing release tag.
 
 on:
   release:
@@ -41,7 +42,8 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          # Only ever sign a tag. A bare name would match a branch first.
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
           submodules: recursive
 
       - name: Create tarball
@@ -54,12 +56,13 @@ jobs:
           # Reproducible: fixed mtime from the tagged commit, sorted entries,
           # no owner info, no gzip timestamp. Re-running the workflow for the
           # same tag produces byte-identical output.
+          # The S flag leaves symlink targets alone: ^\. also matches "../".
           COMMIT_TS="$(git log -1 --format=%ct)"
           tar --exclude-vcs \
               --sort=name \
               --mtime="@${COMMIT_TS}" \
               --owner=0 --group=0 --numeric-owner \
-              --transform "s,^\.,zoneminder-${TAG}," \
+              --transform "s,^\.,zoneminder-${TAG},S" \
               -cf - . | gzip -n > "../${TARBALL}"
           mv "../${TARBALL}" .
           sha256sum "${TARBALL}" > "${TARBALL}.sha256"
@@ -75,6 +78,30 @@ jobs:
           tar -tzf "${TARBALL}" | grep -q 'dep/RtspServer/CMakeLists.txt'
           tar -tzf "${TARBALL}" | grep -q 'dep/CxxUrl/CMakeLists.txt'
 
+      - name: Import GPG key
+        id: import-gpg
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
+        with:
+          gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
+          git_user_signingkey: false
+          git_commit_gpgsign: false
+
+      - name: Sign tarball
+        # Inline rather than a script in utils/, because a backfill checks out
+        # an older tag that would not have it.
+        env:
+          TARBALL: ${{ steps.tarball.outputs.tarball }}
+          GPG_FINGERPRINT: ${{ steps.import-gpg.outputs.fingerprint }}
+        run: |
+          set -eux
+          gpg --batch --yes --armor --detach-sign \
+              --local-user "${GPG_FINGERPRINT}" \
+              --output "${TARBALL}.asc" "${TARBALL}"
+          # Check it the way a downloader would, with only our public key
+          gpg --batch --export "${GPG_FINGERPRINT}" > "${RUNNER_TEMP}/zoneminder.gpg"
+          gpgv --keyring "${RUNNER_TEMP}/zoneminder.gpg" "${TARBALL}.asc" "${TARBALL}"
+
       - name: Attach to release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
@@ -82,3 +109,4 @@ jobs:
           files: |
             ${{ steps.tarball.outputs.tarball }}
             ${{ steps.tarball.outputs.tarball }}.sha256
+            ${{ steps.tarball.outputs.tarball }}.asc

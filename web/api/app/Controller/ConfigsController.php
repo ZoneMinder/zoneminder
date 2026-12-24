@@ -217,7 +217,14 @@ class ConfigsController extends AppController {
 			if (!empty($config['Config']['Readonly'])) {
 				throw new ForbiddenException(__('Cannot edit a readonly Config entry'));
 			}
-			if ($this->Config->save($this->request->data)) {
+			// Config.Name is the primary key, so a Name in the body would move the save
+			// to another row than the one checked here. Only the Value is writable.
+			$data = $this->request->data;
+			if (!empty($data['Config'])) $data = $data['Config'];
+			if (!is_array($data) or !isset($data['Value']) or is_array($data['Value'])) {
+				throw new BadRequestException(__('A Value is required'));
+			}
+			if ($this->Config->save(array('Config' => array('Name' => $id, 'Value' => $data['Value'])), true, array('Value'))) {
 				return $this->flash(__('The config has been saved.'), array('action' => 'index'));
 			}
 		} else {

@@ -28,6 +28,7 @@ use 5.006;
 use strict;
 use warnings;
 use version;
+use Module::Load::Conditional qw(check_install);
 
 require Exporter;
 require ZoneMinder::Base;
@@ -75,18 +76,33 @@ require ZoneMinder::Config;
 
 our $dbh = undef;
 
-# Which DBD do we drive the database with? DBD::mysql 5 refuses to connect to a
-# MariaDB server, so prefer DBD::MariaDB when it is installed: it drives both
-# MySQL and MariaDB. Cached because the answer cannot change within a process.
+# Which DBD do we drive the database with? DBD::mysql 4 drives both MySQL and
+# MariaDB, so keep using it where that is what is installed. DBD::mysql 5 does
+# not support MariaDB, so there prefer DBD::MariaDB, which also drives both.
+#
+# This is narrower than master, which prefers DBD::MariaDB whenever it is
+# installed. DBD::MariaDB verifies the server's certificate where DBD::mysql does
+# not, so switching a working host to it can stop it connecting.
 #
 # ZM_DB_TYPE is deliberately not consulted. It also builds the PHP PDO dsn, and
 # PDO has no MariaDB driver, so its only working value is mysql whichever server
 # is in use.
+sub zmDbChooseDriver {
+  my ($mysql_version, $have_mariadb) = @_;
+  return 'mysql' if defined($mysql_version) and version->parse($mysql_version) < version->parse('5');
+  return $have_mariadb ? 'MariaDB' : 'mysql';
+}
+
+# Cached because the answer cannot change within a process.
 my $db_driver;
 sub zmDbDriver {
   return $db_driver if defined $db_driver;
 
-  $db_driver = eval { require DBD::MariaDB; 1 } ? 'MariaDB' : 'mysql';
+  # Reads the version without loading the module, so that only the driver we
+  # settle on, and its client library, ends up in the process.
+  my $mysql = check_install(module => 'DBD::mysql');
+  my $mariadb = check_install(module => 'DBD::MariaDB');
+  $db_driver = zmDbChooseDriver($mysql ? $$mysql{version} : undef, $mariadb);
   Debug("Using DBD::$db_driver to reach the database");
   return $db_driver;
 }

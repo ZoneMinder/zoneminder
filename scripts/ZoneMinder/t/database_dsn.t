@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 24;
+use Test::More tests => 30;
 
 # Load the umbrella first. ZoneMinder::Config connects on include, so requiring
 # ZoneMinder::Database on its own re-enters it before its subs are defined.
@@ -12,6 +12,19 @@ ok($dsn, 'zmDbDsn is available');
 my $attrs = ZoneMinder::Database->can('zmDbConnectAttributes');
 ok($attrs, 'zmDbConnectAttributes is available');
 ok(ZoneMinder::Database->can('zmDbDriver'), 'zmDbDriver is available');
+
+# --- which driver -------------------------------------------------------------
+
+my $choose = ZoneMinder::Database->can('zmDbChooseDriver');
+ok($choose, 'zmDbChooseDriver is available');
+SKIP: {
+  skip 'no zmDbChooseDriver', 5 if !$choose;
+  is($choose->('4.053', 1), 'mysql', 'DBD::mysql 4 drives both servers, so it stays in use');
+  is($choose->('5.014', 1), 'MariaDB', 'DBD::mysql 5 gives way to DBD::MariaDB');
+  is($choose->('5.014', 0), 'mysql', 'DBD::mysql 5 is used when it is all there is');
+  is($choose->(undef, 1), 'MariaDB', 'DBD::MariaDB works on its own');
+  is($choose->(undef, 0), 'mysql', 'with neither, DBI reports DBD::mysql as missing');
+}
 
 my %plain = (ZM_DB_NAME => 'zm', ZM_DB_HOST => 'localhost');
 

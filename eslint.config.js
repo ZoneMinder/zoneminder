@@ -96,7 +96,6 @@ module.exports = defineConfig([{
   "**/*.min.js",
   "web/api/lib",
   "web/includes/csrf/",
-  "web/js/videojs.zoomrotate.js",
   "web/js/video-stream.js",
   "web/js/video-rtc.js",
   "web/js/fontfaceobserver.standalone.js",

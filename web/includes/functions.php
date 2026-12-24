@@ -152,17 +152,13 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
               console.error("videojs is not loaded");
               return;
             }
-            var player = videojs("videoobj", {
+            videojs("videoobj", {
               controls: true,
               autoplay: true,
               preload: "auto",
               fluid: true,
               responsive: true,
               playbackRates: [' . $playbackRates . ']
-            });
-            player.zoomrotate({
-              zoom: 1,
-              rotate: 0
             });
           });
         </script>';

@@ -272,9 +272,13 @@ target_link_libraries(zmbenchmark
 
 # Generate man files for the binaries destined for the bin folder
 if(BUILD_MAN)
-  foreach(CBINARY zmc zmu)
+  set(MAN_BINARIES zma zmc zmu)
+  if(HAVE_RTSP_SERVER)
+    list(APPEND MAN_BINARIES zm_rtsp_server)
+  endif()
+  foreach(CBINARY ${MAN_BINARIES})
     POD2MAN(${CMAKE_CURRENT_SOURCE_DIR}/${CBINARY}.cpp ${CBINARY} 8 ${ZM_MANPAGE_DEST_PREFIX})
-  endforeach(CBINARY zmc zmu)
+  endforeach()
 endif()
 
 install(TARGETS zmc zma zmu RUNTIME DESTINATION "${CMAKE_INSTALL_FULL_BINDIR}" PERMISSIONS OWNER_WRITE OWNER_READ OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

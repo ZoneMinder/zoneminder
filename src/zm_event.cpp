@@ -82,6 +82,7 @@ Event::Event(
   //path(""),
   //snapshit_file(),
   snapshot_file_written(false),
+  snapshot_from_analysis(false),
   //alarm_file(""),
   videoStore(nullptr),
   //video_file(""),
@@ -708,8 +709,15 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
     Debug(1, "No image");
     // Motion found on the secondary stream while the main stream is only
     // decoded at keyframes: this frame has no full picture, only the
-    // analysis image. Write alarm.jpg from that for now; the next frame with
-    // a picture replaces it.
+    // analysis image. Write snapshot.jpg and alarm.jpg from that for now; the
+    // next frame with a picture replaces them.
+    if (packet->analysis_image and !snapshot_file_written and !snapshot_from_analysis) {
+      snapshot_from_analysis = true;
+      Debug(1, "Writing analysis image as the snapshot to %s", snapshot_file.c_str());
+      if (!WriteFrameImage(packet->analysis_image, packet->timestamp, snapshot_file.c_str(), true)) {
+        note_frame_write_failure(stringtf("Failed to write snapshot image to %s", snapshot_file.c_str()));
+      }
+    }
     if (frame_type == ALARM and packet->analysis_image and !alarm_frame_written
         and !alarm_image_pending) {
       alarm_image_pending = true;

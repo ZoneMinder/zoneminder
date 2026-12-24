@@ -177,6 +177,8 @@ class Event {
   std::string path;
   std::string snapshot_file;
   bool snapshot_file_written;
+  // snapshot.jpg holds the analysis image until a frame has a decoded picture
+  bool snapshot_from_analysis;
   std::string alarm_file;
   VideoStore *videoStore;
 

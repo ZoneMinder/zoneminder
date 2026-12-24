@@ -297,9 +297,9 @@ sub sleep
 1;
 __END__
 
-=head1 SPP1802SWPTZ
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for SunEyes SP-P1802SWPTZ
+ZoneMinder::Control::SPP1802SWPTZ - PTZ control for the SunEyes SP-P1802SWPTZ
 
 =head1 SYNOPSIS
 

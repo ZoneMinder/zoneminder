@@ -533,28 +533,44 @@ sub logFile {
 
 sub openFile {
   my $this = shift;
-	
-  if ( open($LOGFILE, '>>', $this->{logFile}) ) {
-    $LOGFILE->autoflush() if $this->{autoFlush};
 
-    my $webUid = (getpwnam($ZoneMinder::Config::Config{ZM_WEB_USER}))[2];
-    Error('Can\'t get uid for '.$ZoneMinder::Config::Config{ZM_WEB_USER}) if ! defined $webUid;
-    my $webGid = (getgrnam($ZoneMinder::Config::Config{ZM_WEB_GROUP}))[2];
-    Error('Can\'t get gid for '.$ZoneMinder::Config::Config{ZM_WEB_USER}) if ! defined $webGid;
-    if ( $> == 0 ) {
-      # If we are root, we want to make sure that www-data or whatever owns the file
-      chown($webUid, $webGid, $this->{logFile} ) or
-        Error("Can't change permissions on log file $$this{logFile}: $!");
-    } # end if are root
+  my $webUid = (getpwnam($ZoneMinder::Config::Config{ZM_WEB_USER}))[2];
+  my $webGid = (getgrnam($ZoneMinder::Config::Config{ZM_WEB_GROUP}))[2];
+
+  my $opened;
+  my $error;
+  if ( $> != 0 ) {
+    $opened = open($LOGFILE, '>>', $this->{logFile});
+    $error = $!;
+  } elsif ( defined $webUid and defined $webGid ) {
+    # We are root, and the web user owns the log directory and can set
+    # ZM_LOG_DEBUG_FILE, so the path may lead to a file or a directory that is
+    # not the web user's to write to. Open it as that user, who then owns the
+    # file too if it is new. Nothing may be logged until we are root again.
+    my $groups = $);
+    $) = "$webGid $webGid";
+    $> = $webUid;
+    $opened = open($LOGFILE, '>>', $this->{logFile}) if $> == $webUid and $) == $webGid;
+    $error = $!;
+    $> = 0;
+    $) = $groups;
+  } else {
+    $error = 'no such user or group';
+  }
+
+  if ( $opened ) {
+    $LOGFILE->autoflush() if $this->{autoFlush};
   } else {
     $this->fileLevel(NOLOG);
     $this->termLevel(INFO);
-    Error("Can't open log file $$this{logFile}: $!");
   }
+  Error('Can\'t get uid for '.$ZoneMinder::Config::Config{ZM_WEB_USER}) if ! defined $webUid;
+  Error('Can\'t get gid for '.$ZoneMinder::Config::Config{ZM_WEB_GROUP}) if ! defined $webGid;
+  Error("Can't open log file $$this{logFile}".($> == 0 ? " as $ZoneMinder::Config::Config{ZM_WEB_USER}" : '').": $error") if ! $opened;
 }
 
 sub closeFile {
-  close($LOGFILE) if fileno($LOGFILE);
+  close($LOGFILE) if defined $LOGFILE and fileno($LOGFILE);
 }
 
 sub logPrint {

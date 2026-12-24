@@ -6,6 +6,8 @@
   # each event its Storage row, whose Url can hold the s3fs key and secret.
   $snapshotData = array(
     'Id' => $snapshot->Id(),
+    # snapshot.js enables Save for the creator, who may not have Events edit
+    'CreatedBy' => $snapshot->CreatedBy(),
     'EventIds' => array_map(function($event) { return $event->Id(); }, $snapshot->Events()),
   );
 ?>

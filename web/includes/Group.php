@@ -143,7 +143,7 @@ class Group extends ZM_Object {
 # This  array is indexed by parent_id
     $children = array();
 
-    foreach ( $Groups as $id=>$Group ) {
+    foreach ( $Groups as $Group ) {
       if ( $Group->ParentId() != null ) {
         if ( ! isset( $children[$Group->ParentId()] ) )
           $children[$Group->ParentId()] = array();
@@ -166,7 +166,7 @@ class Group extends ZM_Object {
     }; # end function get_options
 
     $group_options = array();
-    foreach ( $Groups as $id=>$Group ) {
+    foreach ( $Groups as $Group ) {
       if ( ! $Group->ParentId() ) {
         $group_options += $get_options($Group);
       }

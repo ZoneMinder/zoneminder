@@ -37,7 +37,7 @@ function parentGrpSelect($newGroup) {
   # This  array is indexed by parent_id
   $children = array();
 
-  foreach ( $Groups as $id=>$Group ) {
+  foreach ( $Groups as $Group ) {
     if ( $Group->ParentId() != null ) {
       if ( ! isset( $children[$Group->ParentId()] ) )
         $children[$Group->ParentId()] = array();

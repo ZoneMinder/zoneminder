@@ -34,7 +34,7 @@ foreach ( ZM\Group::find() as $Group ) {
 
 # This  array is indexed by parent_id
 $children = array();
-foreach ( $Groups as $id=>$Group ) {
+foreach ( $Groups as $Group ) {
   // From PHP 8.5, using 'null' as an array offset is deprecated
   $parentID = $Group->ParentId() ?? '';
   if ( ! isset( $children[$parentID] ) )

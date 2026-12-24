@@ -268,6 +268,14 @@ $r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(),
 $size = @getimagesizefromstring($r['body']);
 check('stale cache is regenerated at 32x24', $size && $size[0] == 32 && $size[1] == 24);
 check('stale cache file is rewritten', @getimagesize($r['dir'].'/00003-capture-32x24.jpg') !== false);
+// File times are whole seconds here, and an event can write snapshot.jpg again
+// in the second its thumbnail was made.
+$now = time();
+$r = run_view('image', array('eid' => 5, 'fid' => 'snapshot', 'width' => 32), array('EndDateTime' => ''),
+  array('snapshot.jpg' => true, 'snapshot-32x24.jpg' => 'STALE-THUMBNAIL'),
+  array('touch' => array('snapshot.jpg' => $now, 'snapshot-32x24.jpg' => $now)));
+$size = @getimagesizefromstring($r['body']);
+check('a cached thumbnail from the same second as its source is regenerated', $size && $size[0] == 32 && $size[1] == 24, 'len='.strlen($r['body']));
 $r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), array('00003-capture.jpg' => true), $frames);
 $size = @getimagesizefromstring($r['body']);
 check('absent cache is created at 32x24', $size && $size[0] == 32 && $size[1] == 24 && file_exists($r['dir'].'/00003-capture-32x24.jpg'));

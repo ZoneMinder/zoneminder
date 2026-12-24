@@ -51,6 +51,10 @@ class AppController extends Controller {
     ]
   ];
 
+  # Whether this request carried a password or a token that was checked. A page on another
+  # site doesn't know one, whereas the browser adds the web server's login to any request.
+  private $ownCredentials = false;
+
   // Global beforeFilter function
   //Zoneminder sets the username session variable
   // to the logged in user. If this variable is set
@@ -84,6 +88,7 @@ class AppController extends Controller {
             return;
           } 
           ZM\Debug("Login successful for user \"$username\"");
+          $this->ownCredentials = true;
         }
       }
 
@@ -137,6 +142,7 @@ class AppController extends Controller {
           throw new UnauthorizedException(__($retstatus));
           return;
         } 
+        $this->ownCredentials = true;
       } # end if token
 
       if ( $user and ( $user['APIEnabled'] != 1 ) ) {
@@ -158,6 +164,29 @@ class AppController extends Controller {
       } # end if ! login or logout
 
     } # end if ZM_OPT_AUTH
+
+    # Actions that change something for a GET call requireOwnRequest() themselves.
+    if ( !$this->request->is(array('get', 'head', 'options')) ) {
+      $this->requireOwnRequest();
+    }
+
     // make sure populated user object has APIs enabled
   } # end function beforeFilter()
+
+  # Throw if a web page on another site may have sent this request, unless it carried its
+  # own credentials. Call it before changing anything. refs GHSA-cm32-7xgv-vp5r
+  protected function requireOwnRequest() {
+    require_once __DIR__ .'/../../../includes/Network.php';
+    # Pages on our other servers may call us. Only the web UI has loaded the list.
+    global $Servers;
+    if ( !isset($Servers) ) {
+      require_once __DIR__ .'/../../../includes/Server.php';
+      $Servers = ZM\Server::find();
+    }
+    if ( mayBeForgedRequest($this->ownCredentials) ) {
+      ZM\Warning('Refused an API request to '.$this->request->params['controller'].'/'.$this->request->params['action']
+        .' that may have been sent by a page on another site');
+      throw new ForbiddenException(__('Request may come from another site'));
+    }
+  }
 }

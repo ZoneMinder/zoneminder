@@ -245,6 +245,7 @@ class MonitorsController extends AppController {
       default :
         throw new BadRequestException(__('Invalid command'));
     }
+    if ($cmd != 'status') $this->requireOwnRequest();
 
     // Each value is quoted on its own: escapeshellcmd() on the whole command still let a
     // value add arguments to zmu.
@@ -382,6 +383,7 @@ class MonitorsController extends AppController {
 
   public function daemonControl($id, $command, $daemon=null) {
     $this->assertDaemonAndCommand($daemon, $command);
+    $this->requireOwnRequest();
     $this->monitorForDaemonAction($id, true);
     $status_text = $this->runDaemonControl($id, $command, $daemon);
 

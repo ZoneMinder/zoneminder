@@ -89,7 +89,9 @@ jobs:
         run: |
           cd ../
           ln -sf zoneminder ZoneMinder_ZoneMinder.git
-          curl -s -o do_debian_package.sh https://raw.githubusercontent.com/ZoneMinder/zoneminder/refs/heads/${{ github.event.release.tag_name }}/utils/do_debian_package.sh
+          # Use the checked-out copy. A tag is not under refs/heads, so fetching
+          # the script from there got a 404 page instead.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase

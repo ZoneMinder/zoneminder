@@ -140,7 +140,12 @@ example, ``/etc/zm/conf.d/04-database-ssl.conf``::
    SAN, or set ``ZM_DB_SSL_VERIFY_SERVER_CERT=0``. Likewise a self-signed
    certificate will fail verification; set the option to ``0`` to allow it.
    Disabling verification means the server's identity is no longer checked, so
-   only do this on a trusted network.
+   only do this on a trusted network. The Perl scripts still refuse to use the
+   database if the connection turns out not to be encrypted.
+
+   With ``DBD::MariaDB`` on Debian 13, turning verification off does not get
+   past a certificate that doesn't match; its client library still checks it.
+   There, use a certificate that matches ``ZM_DB_HOST``.
 
    Leaving the value empty (rather than ``1`` or ``0``) leaves the database
    client library's own default in place. Fresh installs default to ``1``;

@@ -966,7 +966,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::Object
+ZoneMinder::Object - base class for ZoneMinder objects
 
 =head1 SYNOPSIS
 

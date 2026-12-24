@@ -231,7 +231,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::Control::SkyIPCam7xx.pm - Module for controlling AirLink101 SkyIPams
+ZoneMinder::Control::SkyIPCam7xx - control for AirLink101 SkyIPCam cameras
 
 =head1 SYNOPSIS
 

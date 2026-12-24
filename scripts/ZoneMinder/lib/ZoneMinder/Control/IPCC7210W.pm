@@ -323,7 +323,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::IPCC-7210W - Perl extension for IPCC-7210W PTZ control
+ZoneMinder::Control::IPCC7210W - PTZ control for the IPCC-7210W
 
 =head1 SYNOPSIS
 

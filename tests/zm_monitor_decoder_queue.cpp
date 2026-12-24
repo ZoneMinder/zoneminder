@@ -21,6 +21,7 @@
 #include "zm_monitor.h"
 
 #include <filesystem>
+#include <set>
 #include <vector>
 
 // Monitor::MatchDecodedFrame(): pairing a decoded frame with the packet it came
@@ -133,11 +134,17 @@ class DecodingMonitor : public Monitor {
   // Runs Decode() until it is done with packet `index`. The packets after it
   // stay queued, so Decode() never waits for one.
   void DecodeThrough(size_t index) {
-    for (int i = 0; i < 1000 and !packets[index]->decoded; i++) Decode();
+    for (int i = 0; i < 1000 and !packets[index]->decoded; i++) {
+      Decode();
+      // Decode() puts a packet here once the codec has taken it, and takes it
+      // out in a later call.
+      for (const auto &lock : decoder_queue) sent.insert(lock.packet_->image_index);
+    }
     REQUIRE(packets[index]->decoded);
   }
 
   std::vector<std::shared_ptr<ZMPacket>> packets;
+  std::set<int> sent;   // the packets the codec was given, by index
 
  private:
   SharedData data_ = {};
@@ -291,7 +298,8 @@ TEST_CASE("Monitor decoder queue: after a skipped packet nothing is sent until a
 }
 
 // hevc-gop.mp4: 40 frames of HEVC, keyframes at 0 and 20. Without the frames it
-// refers to, an HEVC decoder makes up grey ones and returns the result as good.
+// refers to, an HEVC decoder may make up grey ones and return the result as
+// good, or return nothing. So this checks what the codec was given as well.
 TEST_CASE("Monitor::Decode waits for a keyframe when it goes back to decoding everything", "[Monitor][decoder]") {
   EnsureConfig();
   const std::filesystem::path file = std::filesystem::path(ZM_SOURCE_DIR) / "tests" / "data" / "mp4" / "hevc-gop.mp4";
@@ -311,10 +319,12 @@ TEST_CASE("Monitor::Decode waits for a keyframe when it goes back to decoding ev
 
   for (int i = 11; i < 20; i++) {
     INFO("packet " << i);
+    CHECK(monitor->sent.count(i) == 0);
     CHECK(packets[i]->image == nullptr);
   }
   for (int i = 20; i <= 35; i++) {
     INFO("packet " << i);
+    CHECK(monitor->sent.count(i) == 1);
     CHECK(packets[i]->image != nullptr);
   }
 }

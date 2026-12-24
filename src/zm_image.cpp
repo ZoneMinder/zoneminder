@@ -2003,11 +2003,11 @@ bool Image::DecodeJpeg(const JOCTET *inbuffer, int inbuffer_size, unsigned int p
   return true;
 }
 
-bool Image::EncodeJpeg(JOCTET *outbuffer, size_t *outbuffer_size, int quality_override) const {
+bool Image::EncodeJpeg(JOCTET *outbuffer, size_t outbuffer_capacity, size_t *outbuffer_size, int quality_override) const {
   if ( config.colour_jpeg_files && (imagePixFormat == AV_PIX_FMT_GRAY8) ) {
     Image temp_image(*this);
     temp_image.Colourise(ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
-    return temp_image.EncodeJpeg(outbuffer, outbuffer_size, quality_override);
+    return temp_image.EncodeJpeg(outbuffer, outbuffer_capacity, outbuffer_size, quality_override);
   }
 
   std::unique_lock<std::mutex> lck(jpeg_mutex);
@@ -2024,7 +2024,7 @@ bool Image::EncodeJpeg(JOCTET *outbuffer, size_t *outbuffer_size, int quality_ov
     jpeg_create_compress(cinfo);
   }
 
-  zm_jpeg_mem_dest(cinfo, outbuffer, outbuffer_size);
+  zm_jpeg_mem_dest(cinfo, outbuffer, outbuffer_capacity, outbuffer_size);
 
   cinfo->image_width = width;   /* image width and height, in pixels */
   cinfo->image_height = height;
@@ -2131,6 +2131,12 @@ bool Image::EncodeJpeg(JOCTET *outbuffer, size_t *outbuffer_size, int quality_ov
 
   jpeg_finish_compress(cinfo);
 
+  if (zm_jpeg_mem_dest_overflowed(cinfo)) {
+    // A large scale or a detailed frame can make a JPEG bigger than the buffer.
+    Error("EncodeJpeg: a %ux%u JPEG does not fit in the %zu byte buffer", width, height, outbuffer_capacity);
+    *outbuffer_size = 0;
+    return false;
+  }
   return true;
 }
 

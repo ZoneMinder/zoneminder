@@ -109,3 +109,30 @@ TEST_CASE("A frame JPEG that will not decode is not sent as the previous frame",
   CHECK_FALSE(first.empty());
   CHECK(second != first);
 }
+
+TEST_CASE("A frame whose JPEG does not fit its buffer is sent as an empty part", "[EventStreamFrame]") {
+  // The send buffer is sized to the raw image, and an 8x8 frame's JPEG headers
+  // alone are larger. EncodeJpeg then reports 0 bytes, and fwrite of 0 bytes
+  // returns 0, which sendFrame took for a dropped connection: playback ended
+  // at the first such frame instead of skipping it.
+  config.font_file_location = "data/fonts/04_valid.zmfnt";
+  staticConfig.capture_file_format = "%s/%05d-capture.jpg";
+
+  char dir[] = "/tmp/zm_test_event_XXXXXX";
+  REQUIRE(mkdtemp(dir) != nullptr);
+  const std::string tiny = std::string(dir) + "/00001-capture.jpg";
+  Image frame(16, 16, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  frame.Clear();
+  REQUIRE(frame.WriteJpeg(tiny.c_str(), 90));
+
+  FrameEventStream stream;
+  stream.load(dir, 1);  // scale 50: an 8x8 frame, 192 bytes raw
+  stream.at(1);
+  bool sent = false;
+  const std::string out = CaptureStdout([&] { sent = stream.sendFrame(Microseconds(0)); });
+  unlink(tiny.c_str());
+  rmdir(dir);
+
+  CHECK(sent);
+  CHECK(out.find("Content-Length: 0\r\n\r\n") != std::string::npos);
+}

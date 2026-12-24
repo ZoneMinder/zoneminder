@@ -30,6 +30,8 @@ namespace ZM {
     public $id;
     function __construct($id = null) { $this->id = $id; }
     function Id() { return $this->id == 5 ? 5 : null; }
+    // The report view lists only filters the user may view.
+    function canView() { return true; }
     function addTerm($t) { return $this; }
     static function find() { return array(5 => new Filter(5)); }
     function Events() {

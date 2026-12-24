@@ -453,7 +453,8 @@ bool MonitorStream::sendFrame(Image *image, SystemTimePoint timestamp) {
 
     switch (type) {
     case STREAM_JPEG :
-      encodeJpeg(*send_image, img_buffer, &img_buffer_size);
+      if (!encodeJpeg(*send_image, img_buffer, temp_img_buffer_size, &img_buffer_size))
+        Debug(1, "Frame does not fit in %zu bytes as a JPEG, sending an empty part", temp_img_buffer_size);
       fputs("Content-Type: image/jpeg\r\n", stdout);
       break;
     case STREAM_RAW :
@@ -483,7 +484,9 @@ bool MonitorStream::sendFrame(Image *image, SystemTimePoint timestamp) {
       (0 > fprintf(stdout, "Content-Length: %zu\r\nX-Timestamp: %.6f\r\n\r\n",
                    img_buffer_size, std::chrono::duration_cast<FPSeconds>(timestamp.time_since_epoch()).count()))
       ||
-      (fwrite(img_buffer, img_buffer_size, 1, stdout) != 1)
+      // fwrite of 0 bytes returns 0, so an empty part (a JPEG that did not fit)
+      // would read as a failed write and end the stream.
+      (img_buffer_size && fwrite(img_buffer, img_buffer_size, 1, stdout) != 1)
     ) {
       // If the browser disconnected, SIGPIPE (handled by zm_pipe_handler in
       // zms) sets zm_terminate; the fwrite above also returned an error with
@@ -1153,7 +1156,10 @@ void MonitorStream::SingleImage(int scale) {
     scaled_image.Scale(scale);
     snap_image = &scaled_image;
   }
-  encodeJpeg(*snap_image, img_buffer, &img_buffer_size);
+  if (!encodeJpeg(*snap_image, img_buffer, sizeof(img_buffer), &img_buffer_size)) {
+    sendTextFrame("Image too large at this scale");
+    return;
+  }
 
   fprintf(stdout,
           "Content-Length: %zu\r\n"

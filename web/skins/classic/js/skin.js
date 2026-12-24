@@ -3179,18 +3179,27 @@ function resetSelectElement(el) {
 }
 
 function getMonitorStream(mid) { // RENAME to getStream(), but it is already in montage.js, so merge!!!
-  let monitorStream_ = null;
-  if (typeof monitors !== 'undefined' && Array.isArray(monitors)) {
+  let liveStreamObj = null;
+  const hasMonitorsArray = (typeof monitors !== 'undefined' && monitors && typeof monitors.find === 'function');
+  if (hasMonitorsArray) {
     // Multi-stream and zone setup pages using a `monitors` array (e.g., montage, zones, zone)
-    monitorStream_ = monitors.find((o) => parseInt(o['id'], 10) === parseInt(mid, 10)) || null;
+    liveStreamObj = monitors.find((o) => parseInt(o['id'], 10) === parseInt(mid, 10)) || null;
   } else if (typeof monitorStream !== 'undefined' && monitorStream) {
     // Single-stream live view pages using a single `monitorStream` instance (e.g., watch)
-    monitorStream_ = monitorStream;
-  } else {
-    // Recorded event playback pages using a DOM player container instead of MonitorStream (e.g., event)
-    monitorStream_ = document.querySelector('[id ^= "videoFeedStream"]');
+    liveStreamObj = monitorStream;
   }
-  return monitorStream_;
+
+  // Recorded event playback container for this monitor (supports both single-event and multi-stream pages)
+  const hasMid = (mid !== undefined && mid !== null && mid !== '');
+  let recordedStreamEl = hasMid ? document.getElementById('videoFeedStream' + mid) : null;
+  if (!recordedStreamEl && !hasMonitorsArray && !(typeof monitorStream !== 'undefined' && monitorStream)) {
+    recordedStreamEl = document.querySelector('[id ^= "videoFeedStream"]');
+  }
+
+  if (recordedStreamEl && (!liveStreamObj || (liveStreamObj.started === false && !liveStreamObj.starting && typeof recordedStreamEl.querySelector === 'function' && recordedStreamEl.querySelector('video, img')))) {
+    return recordedStreamEl;
+  }
+  return liveStreamObj || recordedStreamEl;
 }
 
 function initPageGeneral() {
@@ -3728,12 +3737,10 @@ async function getTracksFromStream(videoFeedStream) {
   // Without captureStream (Safari) the tracks cannot be seen, so there may be audio
   videoFeedStream.audioPossible = !!(videoFeedStream.audioTrack || streamCaptureNotSupported);
   console.debug(`videoTrack for ID=${mid}:`, videoFeedStream.videoTrack);
-  if (currentView == 'watch' || currentView == 'montage') {
-    (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
-    if (currentView == 'montage') updateMontageGlobalVolumeControls();
-  } else if (currentView == 'event') {
-
+  if (typeof videoFeedStream.volumeControlsHandler === 'function') {
+    videoFeedStream.volumeControlsHandler(videoFeedStream.audioPossible ? 'enable' : 'disable');
   }
+  updateMontageGlobalVolumeControls();
 
   if (videoFeedStream.started === false) {
     console.debug(`RACE [${playbackSessionId}] activePlayer: "${videoFeedStream.activePlayer || "not defined"}" skip tracksReceived because stream for monitor ID=${mid} stopped`);
@@ -3987,13 +3994,38 @@ const getIconMute = function(mid=null) {
   return (mid && !isNaN(mid)) ? document.getElementById('controlMute'+mid) : document.getElementById('controlMute');
 };
 
+/**
+ * Resolves the underlying HTML media element (<video>, <img>, or <video-stream>)
+ * for the specified monitor ID across both live and recorded playback modes.
+ *
+ * Player DOM structures:
+ * - Go2RTC renders `<video-stream id="liveStreamXX"><video></video></video-stream>`
+ * - RTSP2Web renders `<video id="liveStreamXX"></video>`
+ * - Recorded event / archive playback renders `#evtStreamXX` or `#videoFeedStreamXX video`
+ *
+ * Note: `this.getElement()` on MonitorStream may eventually be unified with this helper,
+ * though the broader implications across stream lifecycle callers need separate analysis.
+ *
+ * Algorithm:
+ * 1. Locates both the live stream node (`#liveStream<mid> video` or `#liveStream<mid>`)
+ *    and the recorded playback node (`#evtStream<mid>` or `#videoFeedStream<mid> video`).
+ * 2. Queries `getMonitorStream(mid)` to check which stream context is currently active.
+ *    If the active stream corresponds to or wraps the recorded playback node, returns
+ *    that recorded element so volume/mute controls bind to the active recording even when
+ *    a stopped `#liveStream<mid>` remains in the DOM.
+ * 3. Otherwise falls back to the live element, or the recorded element if no live node exists.
+ *
+ * @param {number|string} mid Monitor ID
+ * @return {HTMLElement|null}
+ */
 const getAVStream = function(mid) {
-  /*
-  Go2RTC uses <video-stream id='liveStreamXX'><video></video></video-stream>,
-  RTSP2Web uses <video id='liveStreamXX'></video>
-  This.getElement() may need to be changed, but the implications of such a change need to be analyzed
-  */
-  return (document.querySelector('#liveStream'+mid + ' video') || document.getElementById('liveStream'+mid));
+  const liveEl = document.querySelector('#liveStream' + mid + ' video') || document.getElementById('liveStream' + mid);
+  const evtEl = document.getElementById('evtStream' + mid) || document.querySelector('#videoFeedStream' + mid + ' video');
+  const activeStream = (typeof getMonitorStream === 'function') ? getMonitorStream(mid) : null;
+  if (activeStream && evtEl && (activeStream === evtEl || (typeof activeStream.contains === 'function' && activeStream.contains(evtEl)))) {
+    return evtEl;
+  }
+  return liveEl || evtEl;
 };
 
 const setVolumeControlsEnabled = function(mid, enabled) {
@@ -4018,7 +4050,10 @@ const setVolumeControlsEnabled = function(mid, enabled) {
 const updateMontageGlobalVolumeControls = function() {
   if (typeof monitors === 'undefined') return;
   const hasAudio = monitors.some(function(monitor) {
-    return monitor && monitor.audioPossible;
+    if (!monitor) return false;
+    if (monitor.audioPossible) return true;
+    const activeStream = (typeof getMonitorStream === 'function') ? getMonitorStream(monitor.id) : null;
+    return !!(activeStream && activeStream.audioPossible);
   });
   const volumeControls = getVolumeControls();
   if (volumeControls && hasAudio && volumeControls.classList.contains('disabled')) {

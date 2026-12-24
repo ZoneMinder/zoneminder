@@ -85,6 +85,7 @@ namespace {
 
   function level($area) { return $GLOBALS['perms'][$area] ?? 'None'; }
   function canView($area, $mid = false) { return in_array(level($area), array('View', 'Edit'), true); }
+  function mayBeForgedRequest($ownCredentials=false) { return false; } // see test_video_delete_own_request.php
   function canEdit($area, $mid = false) { return level($area) === 'Edit'; }
   // monitor_visible is the event's monitor; monitor 2 stands for another one the user can view
   function visibleMonitor($mid) { return ((string)$mid === '2') or $GLOBALS['monitor_visible']; }

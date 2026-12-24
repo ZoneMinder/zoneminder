@@ -21,16 +21,16 @@
 
 =head1 NAME
 
-zm_rtsp_server - The ZoneMinder Server
+zm_rtsp_server - The ZoneMinder RTSP server
 
 =head1 SYNOPSIS
 
- zmc -m <monitor_id>
- zmc --monitor <monitor_id>
- zmc -h
- zmc --help
- zmc -v
- zmc --version
+ zm_rtsp_server -m <monitor_id>
+ zm_rtsp_server --monitor <monitor_id>
+ zm_rtsp_server -h
+ zm_rtsp_server --help
+ zm_rtsp_server -v
+ zm_rtsp_server --version
 
 =head1 DESCRIPTION
 
@@ -39,7 +39,7 @@ and provide that stream over rtsp
 
 =head1 OPTIONS
 
- -m, --monitor_id           - ID of a monitor to stream
+ -m, --monitor <monitor_id>     - ID of a monitor to stream (default: all of them)
  -h, --help                 - Display usage information
  -v, --version              - Print the installed version of ZoneMinder
 

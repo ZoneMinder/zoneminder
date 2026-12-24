@@ -177,6 +177,9 @@ std::string url_for_log(const std::string &url);
 // url_for_log() and the value of any Authorization or Proxy-Authorization
 // header (Basic carries user:password, only base64-encoded) replaced.
 std::string request_for_log(const std::string &request);
+// A message from a library such as ffmpeg as it may be logged: every URL in it
+// through url_for_log(), and a whole HTTP request through request_for_log().
+std::string message_for_log(const std::string &message);
 
 std::string UriEncode(const std::string &value);
 // The go2rtc API base for a ZM_GO2RTC_PATH. go2rtc serves its API under /api, so

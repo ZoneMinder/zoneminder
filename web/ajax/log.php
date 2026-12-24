@@ -438,7 +438,7 @@ function queryRequest() {
   $order = (isset($_REQUEST['order']) and is_string($_REQUEST['order']) and (strtolower($_REQUEST['order']) == 'asc')) ? 'ASC' : 'DESC';
 
   if ($nameMainQuery !== '' && $nameSubQuery !== '') {
-    array_walk($columnsContext, function(&$value, $key, $nameMainQuery) {
+    array_walk($columnsContext, function(&$value, $key, $nameMainQuery): void {
       $value = $nameMainQuery . '.' . $value;
     }, $nameMainQuery);
   }

@@ -77,7 +77,7 @@ if ( is_readable($filename_path) and pathWithinExportDir($filename_path, ZM_DIR_
   set_time_limit(0);
   # A client that disconnects mid-download aborts the script, so delete in a
   # shutdown function to keep the archive from being left behind.
-  register_shutdown_function(function() use ($filename_path) {
+  register_shutdown_function(function() use ($filename_path): void {
     @unlink($filename_path);
   });
   if ( !@readfile($filename_path) ) {

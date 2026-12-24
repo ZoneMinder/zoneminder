@@ -224,6 +224,12 @@ if(TARGET V4L2::videodev2)
       V4L2::videodev2)
 endif()
 
+if(HAVE_LIBV4L2)
+  target_link_libraries(zm
+    PRIVATE
+      V4L2::libv4l2)
+endif()
+
 add_executable(zmc zmc.cpp)
 add_executable(zma zma.cpp)
 add_executable(zms zms.cpp)

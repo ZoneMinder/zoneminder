@@ -56,12 +56,13 @@ jobs:
           # Reproducible: fixed mtime from the tagged commit, sorted entries,
           # no owner info, no gzip timestamp. Re-running the workflow for the
           # same tag produces byte-identical output.
+          # The S flag leaves symlink targets alone: ^\. also matches "../".
           COMMIT_TS="$(git log -1 --format=%ct)"
           tar --exclude-vcs \
               --sort=name \
               --mtime="@${COMMIT_TS}" \
               --owner=0 --group=0 --numeric-owner \
-              --transform "s,^\.,zoneminder-${TAG}," \
+              --transform "s,^\.,zoneminder-${TAG},S" \
               -cf - . | gzip -n > "../${TARBALL}"
           mv "../${TARBALL}" .
           sha256sum "${TARBALL}" > "${TARBALL}.sha256"

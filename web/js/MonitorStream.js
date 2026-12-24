@@ -956,10 +956,6 @@ function MonitorStream(monitorData) {
     this.streamCmdTimer = clearInterval(this.streamCmdTimer);
     // A pending reconnect would otherwise start a new zms on the stopped stream.
     this.authRefreshTimer = clearTimeout(this.authRefreshTimer);
-    this.mediaStream = this.audioTrack = this.videoTrack = null;
-    this.audioPossible = false;
-    // The montage toolbar control follows what is still playing
-    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     if (-1 !== this.activePlayer.indexOf('zms')) {
       // Icon: My current thought is to just tell zms to stop. Don't go to single.
@@ -1021,7 +1017,7 @@ function MonitorStream(monitorData) {
     this.mediaStream = this.audioTrack = this.videoTrack = null;
     this.audioPossible = false;
     // The montage toolbar control follows what is still playing
-    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
+    if (typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     // ZMS MJPEG uses <img>, which doesn't implement pause() or load()
     stream.pause?.();
@@ -2107,6 +2103,12 @@ function MonitorStream(monitorData) {
       webrtcUrl.protocol = (url.protocol=='https:') ? 'wss:' : 'ws';
       webrtcUrl.pathname += "/ws";
       webrtcUrl.search = 'src=' + streamName;
+      // Browsers reject a WebSocket URL that carries credentials -- the WebSocket
+      // constructor throws "URL contains embedded credentials" and never connects --
+      // so drop any userinfo that ZM_GO2RTC_PATH carried through go2rtcApiUrl(). The
+      // credentials are for zmc; the browser is authorised by the web server instead.
+      webrtcUrl.username = '';
+      webrtcUrl.password = '';
       if (!this.isActive) {
         this.kill();
         return;

@@ -150,11 +150,13 @@ height: 100%;
    row under the video.  #replayStatus stays the last child because scaleToFit()
    measures its bottom edge to size the video. */
 #eventControls {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    /* Equal side columns keep the buttons centred under the video whatever the
+       monitor name and the status line measure. */
+    grid-template-columns: 1fr auto 1fr;
     align-items: stretch;
-    justify-content: space-between;
     column-gap: 0.5rem;
+    container-type: inline-size;
 }
 
 #eventControls > .monitorStatus,
@@ -181,6 +183,21 @@ height: 100%;
 #eventControls > #replayStatus {
     flex: 1 1 auto;
     justify-content: flex-end;
+}
+
+/* Too narrow for the status line beside the buttons: it gets a line of its own
+   under them.  Narrower still, the name and the buttons get one each too. */
+@container (max-width: 900px) {
+  #eventControls > #replayStatus {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 560px) {
+  #eventControls > .monitorStatus,
+  #eventControls > #dvrControls {
+    grid-column: 1 / -1;
+  }
 }
 
 #monitorStatus {
@@ -400,6 +417,28 @@ svg.zones {
 #videoobj {
   width: 100%;
   height: 100%;
+}
+/* codec=auto (regression #6612): js/EventStream.js builds the player and the
+   #eventPlaceholder frame as siblings of #zoompan.  Without this they lay out
+   in normal flow and stack vertically — the placeholder appears on top with the
+   playing video underneath.  Overlay them in a single grid cell (the same
+   grid-area:1/1 idiom #videoFeed already uses) so the placeholder sits over the
+   player and removing it on player-ready leaves no gap.  Scoped to .zoompan-auto
+   so the forced-native (<video> server-rendered), zms and zmPanZoom layouts are
+   untouched. */
+.zoompan-auto {
+  display: grid;
+}
+.zoompan-auto > #eventPlaceholder,
+.zoompan-auto > #videoobj,
+.zoompan-auto > #evtStream {
+  grid-area: 1/1;
+}
+.zoompan-auto > #eventPlaceholder {
+  z-index: 6;
+  max-width: 100%;
+  height: auto;
+  pointer-events: none;
 }
 #downloadBtn {
   line-height: 1;

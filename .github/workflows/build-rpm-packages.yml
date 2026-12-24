@@ -23,9 +23,6 @@ concurrency:
 
 
 env:
-  GPG_KEY_ID: ${{ secrets.ZMREPO_GPG_KEY_ID }}
-  GPG_PASSPHRASE: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
-  GPG_PRIVATE_KEY_B64: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY_B64 }}
   TZ: America/New_York
 
 jobs:
@@ -113,6 +110,7 @@ jobs:
           dnf -y install \
             git \
             rpm-build \
+            rpm-sign \
             rpmdevtools \
             rpmlint \
             gnupg2 \
@@ -135,6 +133,7 @@ jobs:
           fetch-depth: 0
 
       - name: Import GPG key
+        id: import-gpg
         uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
         with:
           gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
@@ -143,14 +142,13 @@ jobs:
           git_commit_gpgsign: false
 
       - name: Configure RPM signing
+        # Only the key is set. The arguments rpm passes to gpg differ between
+        # rpm 4 (EL) and rpm 6 (Fedora), so leave %__gpg_sign_cmd to rpm.
+        env:
+          GPG_FINGERPRINT: ${{ steps.import-gpg.outputs.fingerprint }}
         run: |
           set -eux
-          cat > ~/.rpmmacros << EOF
-          %_signature gpg
-          %_gpg_name ${GPG_KEY_ID}
-          %__gpg /usr/bin/gpg2
-          %__gpg_sign_cmd %{__gpg} gpg --batch --verbose --no-armor --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}'
-          EOF
+          echo "%_gpg_name ${GPG_FINGERPRINT}" > ~/.rpmmacros
 
       - name: Install build dependencies
         run: |
@@ -241,18 +239,7 @@ jobs:
           ls -la ~/rpmbuild/RPMS/
 
       - name: Sign RPMs
-        run: |
-          set -eux
-          # Sign all RPM packages
-          echo "${GPG_PASSPHRASE}" | gpg2 --batch --yes --passphrase-fd 0 \
-            --pinentry-mode loopback -ab ~/rpmbuild/SRPMS/*.src.rpm || true
-
-          for rpm in ~/rpmbuild/RPMS/*/*.rpm; do
-            echo "${GPG_PASSPHRASE}" | rpm --addsign "$rpm" || echo "Warning: Failed to sign $rpm"
-          done
-
-          # Verify signatures
-          rpm -K ~/rpmbuild/RPMS/*/*.rpm || true
+        run: utils/sign_rpms.sh ~/rpmbuild/SRPMS/*.src.rpm ~/rpmbuild/RPMS/*/*.rpm
 
       - name: Collect RPM artifacts
         run: |
@@ -322,6 +309,6 @@ jobs:
           path: dist
 
       - name: Create release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           files: dist/**/*

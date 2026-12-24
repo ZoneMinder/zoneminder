@@ -2027,7 +2027,8 @@ function monitorFormUncheckedDefaults() {
       'RTSPServer' => 0,
       'SectionLengthWarn' => 0,
       'SOAP_wsa_compl' => 0,
-      'ONVIF_Event_Tags' => 0
+      'ONVIF_Event_Tags' => 0,
+      'CPUAffinity' => 0
       );
 
   # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on
@@ -2725,6 +2726,8 @@ if (!function_exists('mb_lcfirst')) { // Available in PHP >= 8.4
 
 function findVideoEventFile ($Event, $ext="*") {
   $dir = $Event->Path();
+  # Path() is '' when the event's path can't be built; every lookup below would be in /.
+  if ($dir === '') return '';
   $eventDefaultVideo = to_string($Event->DefaultVideo());
   $path = '';
   if ($eventDefaultVideo !== '' &&
@@ -2759,7 +2762,8 @@ function dnsmasqConfText($config) {
   ];
   $unsafe = function($text) { return preg_match('/[\r\n\0]/', (string)$text); };
   foreach ($config as $name=>$value) {
-    if (!preg_match('/^[a-z0-9-]+$/', (string)$name) or in_array($name, $denied)) return false;
+    # D: without it $ also matches before a final newline, and "dhcp-script\n" is not in $denied.
+    if (!preg_match('/^[a-z0-9-]+$/D', (string)$name) or in_array($name, $denied)) return false;
     if (is_array($value)) {
       foreach ($value as $k=>$v) {
         if ($unsafe($k) or (is_array($v) ? true : $unsafe($v))) return false;

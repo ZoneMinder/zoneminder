@@ -1133,6 +1133,13 @@ void ONVIF::cleanup_subscription() {
 
   Debug(2, "ONVIF: Cleaning up existing subscription");
 
+  // The WS-Security header does not survive the previous response, so add it
+  // again. Without it cameras refuse the Unsubscribe (401 or "Sender not
+  // Authorized") and keep the subscription, which on a camera that allows one
+  // pull point blocks every new subscription until it expires.
+  soap->header = nullptr;
+  set_credentials(soap);
+
   _wsnt__Unsubscribe wsnt__Unsubscribe;
   _wsnt__UnsubscribeResponse wsnt__UnsubscribeResponse;
 

@@ -625,18 +625,26 @@ class Event extends ZM_Object {
 
       $thumbFile = $thumbPath;
       if ( $overwrite || ! file_exists($thumbFile) || ! filesize($thumbFile) ) {
-        // Get new dimensions
-        list($imageWidth, $imageHeight) = getimagesize($imagePath);
-        $thumbWidth = $imageWidth * $fraction;
-        $thumbHeight = $imageHeight * $fraction;
+        // Get new dimensions. A header that can't be read or gives a zero side,
+        // or a file that doesn't decode, gets no thumbnail: the frame keeps its
+        // full size image instead of throwing.
+        $size = @getimagesize($imagePath);
+        $image = ($size && $size[0] && $size[1]) ? @imagecreatefromjpeg($imagePath) : false;
+        if ( !$image ) {
+          Error("Can't read '$imagePath' to create thumbnail '$thumbPath'");
+          $thumbPath = $thumbFile = $imagePath;
+        } else {
+          list($imageWidth, $imageHeight) = $size;
+          $thumbWidth = max(1, (int)round($imageWidth * $fraction));
+          $thumbHeight = max(1, (int)round($imageHeight * $fraction));
 
-        // Resample
-        $thumbImage = imagecreatetruecolor($thumbWidth, $thumbHeight);
-        $image = imagecreatefromjpeg($imagePath);
-        imagecopyresampled($thumbImage, $image, 0, 0, 0, 0, $thumbWidth, $thumbHeight, $imageWidth, $imageHeight);
+          // Resample
+          $thumbImage = imagecreatetruecolor($thumbWidth, $thumbHeight);
+          imagecopyresampled($thumbImage, $image, 0, 0, 0, 0, $thumbWidth, $thumbHeight, $imageWidth, $imageHeight);
 
-        if ( !imagejpeg($thumbImage, $thumbPath) )
-          Error("Can't create thumbnail '$thumbPath'");
+          if ( !imagejpeg($thumbImage, $thumbPath) )
+            Error("Can't create thumbnail '$thumbPath'");
+        }
       }
     } # Create thumbnails
 

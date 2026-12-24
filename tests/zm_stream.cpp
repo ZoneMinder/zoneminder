@@ -676,7 +676,7 @@ TEST_CASE("StreamBase: a stream's JPEGs are encoded at its quality", "[StreamBas
     stream.setStreamQuality(quality);
     std::vector<unsigned char> out(1 << 20);
     size_t size = out.size();
-    REQUIRE(stream.encodeJpeg(image, out.data(), &size));
+    REQUIRE(stream.encodeJpeg(image, out.data(), out.size(), &size));
     return size;
   };
 

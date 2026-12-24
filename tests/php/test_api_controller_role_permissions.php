@@ -113,7 +113,18 @@ class AppController {
   public function beforeFilter() {}
   public function set($vars) {}
   protected function pinRequestId($model, $id) { $model->id = $id; }
-  protected function requestField($alias, $field) { return null; }
+  // As AppController's: ZonesController reads the MonitorId to check through it.
+  protected function requestField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) $data = is_array($data[$alias]) ? $data[$alias] : array();
+    return isset($data[$field]) ? $data[$field] : null;
+  }
+  // As AppController's: GroupsController asks whether a ParentId was sent at all.
+  protected function requestHasField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) $data = is_array($data[$alias]) ? $data[$alias] : array();
+    return is_array($data) and array_key_exists($field, $data);
+  }
   protected function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) { return null; }
   protected function requireMonitorEdit($monitorId) {}
   protected function requireEventsView($eventIds) {}

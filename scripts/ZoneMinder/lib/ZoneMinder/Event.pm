@@ -312,28 +312,54 @@ sub GenerateVideo {
 
     my $width = $self->{Width};
     my $height = $self->{Height};
-    my $video_size = " ${width}x${height}";
+    my $video_size = "${width}x${height}";
 
     if ( $scale ) {
       if ( $scale != 1.0 ) {
         $width = int($width*$scale);
         $height = int($height*$scale);
-        $video_size = " ${width}x${height}";
+        $video_size = "${width}x${height}";
       }
     } elsif ( $size ) {
       $video_size = $size;
     }
-    my $command = $Config{ZM_PATH_FFMPEG}
-    ." -y -r $frame_rate "
-      .$Config{ZM_FFMPEG_INPUT_OPTIONS}
-    .' -i ' . ( $$self{DefaultVideo} ? $$self{DefaultVideo} : '%0'.$Config{ZM_EVENT_IMAGE_DIGITS} .'d-capture.jpg' )
-#. " -f concat -i /tmp/event_files.txt"
-      ." -s $video_size "
-      .$Config{ZM_FFMPEG_OUTPUT_OPTIONS}
-    ." '$video_file' > ffmpeg.log 2>&1"
-      ;
-    Debug($command);
-    my $output = qx($command);
+    # Built as a list and run without a shell. DefaultVideo and the event name behind
+    # $video_file can both be set by a user with Events=Edit, so neither may reach a
+    # shell. See GHSA-pfph-4j9j-7cv7 and GHSA-pxq8-5c8j-xf3r.
+    my $input_file = $$self{DefaultVideo}
+      ? $$self{DefaultVideo}
+      : '%0'.$Config{ZM_EVENT_IMAGE_DIGITS}.'d-capture.jpg';
+
+    # The configured option strings are admin-set and hold several options each, so
+    # they are split on whitespace rather than passed as one word.
+    my @input_options = grep { $_ ne '' } split(/\s+/, $Config{ZM_FFMPEG_INPUT_OPTIONS} // '');
+    my @output_options = grep { $_ ne '' } split(/\s+/, $Config{ZM_FFMPEG_OUTPUT_OPTIONS} // '');
+    my @command = (
+      $Config{ZM_PATH_FFMPEG},
+      '-y', '-r', $frame_rate,
+      @input_options,
+      '-i', $input_file,
+      '-s', $video_size,
+      @output_options,
+      $video_file,
+    );
+    Debug('Executing: '.join(' ', @command));
+
+    my $pid = fork();
+    if ( !defined $pid ) {
+      Error("Unable to fork for video generation: $!");
+      return;
+    }
+    if ( !$pid ) {
+      # ffmpeg's own output still goes to the log file the error message below
+      # points the operator at. _exit, so the child runs none of the parent's
+      # END blocks or destructors, which would close its database connection.
+      open(STDOUT, '>', 'ffmpeg.log') or POSIX::_exit(127);
+      open(STDERR, '>&', \*STDOUT) or POSIX::_exit(127);
+      { no warnings 'exec'; exec { $command[0] } @command; }
+      POSIX::_exit(127);
+    }
+    waitpid($pid, 0);
 
     my $status = $? >> 8;
     if ( $status ) {

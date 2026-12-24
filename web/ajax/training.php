@@ -308,7 +308,7 @@ function getTrainingStats() {
   foreach ($labels as $i => $label) {
     $stats['images_per_class'][$label] = $classCounts[$i];
   }
-  $stats['total_classes'] = count(array_filter($classCounts, function($c) { return $c > 0; }));
+  $stats['total_classes'] = count(array_filter($classCounts, function($c): bool { return $c > 0; }));
 
   return $stats;
 }

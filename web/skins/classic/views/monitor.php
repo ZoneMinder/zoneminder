@@ -1577,7 +1577,7 @@ echo htmlSelect('newMonitor[DefaultPlayer]', $players, $monitor->DefaultPlayer()
   $defaultRate = $monitor->DefaultRate();
   if (!is_scalar($defaultRate) or !isset($rates[(string)$defaultRate]) or $defaultRate < 0)
     $defaultRate = $monitor->getDefaults()['DefaultRate'];
-  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
+  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate): bool { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
 ?>
             </li>
             <li>

@@ -95,7 +95,7 @@ function createRequest() {
   // forge additional lines in the text log file, and so non-scalar input (e.g.
   // message[]=x) cannot trip a TypeError in logPrint(). A log message is a
   // single line; the Log view stores it as one Message column regardless.
-  $sanitize = function($value) {
+  $sanitize = function($value): ?string {
     return is_scalar($value) ? preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$value) : '';
   };
 

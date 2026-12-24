@@ -123,7 +123,7 @@ function getFilteredMonitorIds() {
       continue;
     $column = '`'.$filter.'`';
     if (is_array($filterValue)) {
-      $conditions[] = $column.' IN ('.implode(',', array_map(function() {return '?';}, $filterValue)).')';
+      $conditions[] = $column.' IN ('.implode(',', array_map(function(): string {return '?';}, $filterValue)).')';
       $values = array_merge($values, $filterValue);
     } else {
       $conditions[] = $column.'=?';
@@ -253,7 +253,7 @@ function buildMonitorsFilters() {
     if ( $filterValue ) {
       $column = '`'.$filter.'`';
       if ( is_array($filterValue) ) {
-        $conditions[] = $column.' IN ('.implode(',', array_map(function(){return '?';}, $filterValue)).')';
+        $conditions[] = $column.' IN ('.implode(',', array_map(function(): string{return '?';}, $filterValue)).')';
         $values = array_merge($values, $filterValue);
       } else {
         $conditions[] = $column.'=?';
@@ -271,7 +271,7 @@ function buildMonitorsFilters() {
   if (count($user->unviewableMonitorIds()) ) {
     $ids = $user->viewableMonitorIds();
     // IN () is a syntax error, so a user who can view no monitor matches nothing
-    $conditions[] = 'M.Id IN ('.(count($ids) ? implode(',',array_map(function(){return '?';}, $ids)) : '0').')';
+    $conditions[] = 'M.Id IN ('.(count($ids) ? implode(',',array_map(function(): string{return '?';}, $ids)) : '0').')';
     $values = array_merge($values, $ids);
   }
 

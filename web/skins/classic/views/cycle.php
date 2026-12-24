@@ -96,7 +96,7 @@ if ( !$monitor ) {
 
 zm_session_start();
 
-$sanitizeScale = function($scale) use ($scales) {
+$sanitizeScale = function($scale) use ($scales): string {
   if ( is_array($scale) ) {
     return '0';
   }

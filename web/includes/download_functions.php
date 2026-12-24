@@ -186,7 +186,7 @@ function downloadEvents(
       continue;
     }
 
-    usort($events_by_monitor_id[$mid], function($a, $b) {
+    usort($events_by_monitor_id[$mid], function($a, $b): int {
       return strtotime($a->StartDateTime) <=> strtotime($b->StartDateTime);
     });
 

@@ -290,7 +290,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
   /* Highlighting the active menu section */
   $isActive = ($view == $viewItemName);
   if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
-    $isLinkActive = function($url) use ($view) {
+    $isLinkActive = function($url) use ($view): bool {
       $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
       if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
       if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
@@ -934,7 +934,7 @@ function getStorageHTML() {
   $result = '';
   if ( !canView('System') ) return $result;
 
-  $func = function($S, $class='') {
+  $func = function($S, $class=''): string {
     if ( $S->disk_usage_percent() > 98 ) {
       $class .= 'text-danger';
     } else if ( $S->disk_usage_percent() > 95 ) {
@@ -990,7 +990,7 @@ function getRamHTML() {
   if (file_exists('/proc') && file_exists('/proc/meminfo')) {
     $contents = file_get_contents('/proc/meminfo');
     preg_match_all('/(\w+):\s+(\d+)\s/', $contents, $matches);
-    $meminfo = array_combine($matches[1], array_map(function($v){return 1024*$v;}, $matches[2]));
+    $meminfo = array_combine($matches[1], array_map(function($v): int|float{return 1024*$v;}, $matches[2]));
     if (!isset($meminfo['MemTotal'])) {
       ZM\Debug(print_r($meminfo, true));
       return '';
@@ -1818,7 +1818,7 @@ function getStatsTableHTML($eid, $fid, $row='') {
         // Convert to pixel area for percentage calculations since Stats values are pixel counts.
         $pixelArea = $stat['Area'] / 10000.0 * $stat['Width'] * $stat['Height'];
 
-        $pct = function($n) use ($pixelArea) {
+        $pct = function($n) use ($pixelArea): string {
           return $pixelArea > 0 ? sprintf('%d (%d%%)', $n, 100*$n/$pixelArea) : sprintf('%d', $n);
         };
 

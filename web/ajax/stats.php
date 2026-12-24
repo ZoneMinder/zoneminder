@@ -31,7 +31,7 @@ if ($raw) {
     $stat['PixelDiff'] = validHtmlStr($stat['PixelDiff']);
     // Zone Area is in the 0-10000 percentage coordinate space, the pixel counts are not.
     $area = floatval($stat['Area']) / 10000.0 * floatval($stat['Width']) * floatval($stat['Height']);
-    $px = function($n) use ($area) {
+    $px = function($n) use ($area): string {
       return $area > 0 ? sprintf('%d (%.1f%%)', $n, 100*$n/$area) : sprintf('%d', $n);
     };
     $stat['AlarmPixels'] = $px($stat['AlarmPixels']);

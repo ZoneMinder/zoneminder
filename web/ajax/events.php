@@ -123,14 +123,19 @@ ajaxResponse($data);
 
 function archiveRequest($task, $eid) {
   $archiveVal = ($task == 'archive') ? 1 : 0;
-  // 1.36's archiveRequest updates the Archived flag by id directly and builds
-  // no ZM\Event, so the forged-row sink is not present here; still reduce a
-  // possibly-array request element to a plain id before it reaches the query
-  // (refs GHSA-6h8f-gx4m-qqw4).
+  // The request may hold an array here. Only a plain id is used.
   $eid = validCardinal($eid);
+  $event = new ZM\Event($eid);
+  # Anyone who can view an event may archive it, unarchiving needs edit. Either way
+  # that is checked on the event itself so that its monitor's permission applies.
+  # refs GHSA-34x2-mw89-c52f
+  if (!$event->Id() or !($archiveVal ? $event->canView() : $event->canEdit())) {
+    ZM\Warning('No permission to '.$task.' event '.$eid);
+    return;
+  }
   dbQuery(
     'UPDATE Events SET Archived = ? WHERE Id = ?',
-    array($archiveVal, $eid)
+    array($archiveVal, $event->Id())
   );
 }
 

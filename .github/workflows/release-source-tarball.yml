@@ -42,7 +42,8 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          # Only ever sign a tag. A bare name would match a branch first.
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
           submodules: recursive
 
       - name: Create tarball

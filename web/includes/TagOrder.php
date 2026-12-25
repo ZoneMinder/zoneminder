@@ -35,7 +35,7 @@ class TagOrder {
     if (!is_array($decoded)) return array();
 
     $ids = array_map('intval', $decoded);
-    $ids = array_filter($ids, function($id) { return $id > 0; });
+    $ids = array_filter($ids, function($id): bool { return $id > 0; });
     return array_values($ids);
   }
 

@@ -432,7 +432,7 @@ if ($force_native) {
                         array_map(function($r){return $r/100;},
                           array_filter(
                             array_keys($rates),
-                            function($r){return $r >= 0 ? true : false;}
+                            function($r): bool{return $r >= 0 ? true : false;}
                           ))) ?>];
                       var player = videojs('videoobj', {
                         controls: true,

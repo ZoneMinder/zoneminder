@@ -252,7 +252,7 @@ function queryRequest($filter, $search, $advsearch, $sort, $offset, $order, $lim
     $order = strtoupper(trim($order));
     // Resolve a whitelisted event column name to its SQL (alias), or null.
     $whitelist = array_merge($columns, $col_alt);
-    $resolve = function($col) use ($whitelist) {
+    $resolve = function($col) use ($whitelist): ?string {
       if ($col == 'MonitorName') $col = 'Monitor';
       if (!in_array($col, $whitelist)) return null;
       if ($col == 'Tags') return 'Tags';

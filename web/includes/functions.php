@@ -135,10 +135,10 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
     case 'video/mp4' :
       global $rates, $cspNonce;
       $playbackRates = implode(',',
-        array_map(function($r){return $r/100;},
+        array_map(function(int|string $r){return $r/100;},
           array_filter(
             array_keys($rates),
-            function($r){return $r >= 0 ? true : false;}
+            function(int|string $r): bool{return $r >= 0 ? true : false;}
           )));
       
       return '<video id="videoobj" class="video-js"
@@ -1278,7 +1278,7 @@ function linesIntersect($line1, $line2) {
   $orientation = function($p, $q, $r) {
     return ($q['x'] - $p['x']) * ($r['y'] - $p['y']) - ($q['y'] - $p['y']) * ($r['x'] - $p['x']);
   };
-  $within = function($p, $q, $r) {
+  $within = function($p, $q, $r): bool {
     return min($p['x'], $q['x']) <= $r['x'] && $r['x'] <= max($p['x'], $q['x']) &&
       min($p['y'], $q['y']) <= $r['y'] && $r['y'] <= max($p['y'], $q['y']);
   };
@@ -1498,7 +1498,7 @@ function getLanguages() {
     $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($locale, $locale) ?: $lang) : translate($lang);
   }
   // big5_big5 shares the locale of zh_tw: tell the two apart by the code.
-  foreach ( array_keys(array_filter(array_count_values($langs), function($n) { return $n > 1; })) as $name ) {
+  foreach ( array_keys(array_filter(array_count_values($langs), function($n): bool { return $n > 1; })) as $name ) {
     foreach ( array_keys($langs, $name, true) as $lang ) {
       if ( langLocale($lang) !== $lang ) $langs[$lang] .= ' ('.$lang.')';
     }
@@ -1892,7 +1892,7 @@ function cache_bust($file) {
       $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
       $webRoot = realpath(ZM_PATH_WEB);
       $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
-      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix) {
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix): string {
         $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
         if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
           return $matches[0];
@@ -2287,7 +2287,7 @@ function getAffectedIds( $name ) {
 		$id = is_scalar($id) ? validCardinal($id) : '';
 	}
 	unset($id);
-	return array_values(array_filter($ids, function($id) { return $id !== ''; }));
+	return array_values(array_filter($ids, function($id): bool { return $id !== ''; }));
 }
 
 function format_duration($time, $separator=':') {
@@ -2378,7 +2378,7 @@ function html_radio($name, $values, $selected=null, $options=array(), $attrs=arr
       $html .= $options['container'][0];
     }
     $attributes = array_map(
-          function($attr, $value){return $attr.'="'.$value.'"';},
+          function($attr, $value): string{return $attr.'="'.$value.'"';},
           array_keys($attrs),
           array_values($attrs)
         );
@@ -2765,7 +2765,7 @@ function dnsmasqConfText($config) {
     'hostsdir', 'dhcp-hostsfile', 'dhcp-optsfile', 'dhcp-hostsdir', 'dhcp-optsdir', 'dhcp-leasefile',
     'user', 'group', 'pid-file', 'log-facility', 'tftp-root',
   ];
-  $unsafe = function($text) { return preg_match('/[\r\n\0]/', (string)$text); };
+  $unsafe = function($text): int|false { return preg_match('/[\r\n\0]/', (string)$text); };
   foreach ($config as $name=>$value) {
     # D: without it $ also matches before a final newline, and "dhcp-script\n" is not in $denied.
     if (!preg_match('/^[a-z0-9-]+$/D', (string)$name) or in_array($name, $denied)) return false;

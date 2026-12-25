@@ -108,7 +108,7 @@ $storage_areas = $resultMonitorFilters['storage_areas'];
 $StorageById = $resultMonitorFilters['StorageById'];
 $colAllAvailableMonitors = $resultMonitorFilters['selected_monitor_ids'];
 
-$displayMonitorIds = array_map(function($m){return $m['Id'];}, $displayMonitors);
+$displayMonitorIds = array_map(function(array $m){return $m['Id'];}, $displayMonitors);
 
 $show_storage_areas = (count($storage_areas) > 1) && canEdit('System');
 $zoneCount = 0;

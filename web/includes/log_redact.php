@@ -87,7 +87,7 @@ function logKeyKind($key) {
 // A query string (a=1&b=2) with the values of credential parameters replaced,
 // for a string that carries one: postLoginQuery, a redirect target.
 function redactQueryString($query) {
-  return preg_replace_callback('/(^|[?&;])([^=&?#;]+)=((?:[^&?#;]|;(?![^=&?#;]+=))*)/', function ($m) {
+  return preg_replace_callback('/(^|[?&;])([^=&?#;]+)=((?:[^&?#;]|;(?![^=&?#;]+=))*)/', function ($m): string {
     $kind = logKeyKind(urldecode($m[2]));
     if ($kind === null) return $m[0];
     $value = ($kind === 'secret') ? '[redacted]' : logFingerprint(urldecode($m[3]));

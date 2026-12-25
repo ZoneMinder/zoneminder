@@ -13,7 +13,7 @@ require_once('includes/Monitor.php');
 $mid = validInt($_REQUEST['mid']);
 $args = ' -m ' . escapeshellarg($mid);
 $data = ['controls'=>[]];
-$runZmu = function($zmuCommand, $control) use (&$data, $mid) {
+$runZmu = function($zmuCommand, $control) use (&$data, $mid): void {
   $output = [];
   $rc = 0;
   $zmuOutput = exec($zmuCommand, $output, $rc);

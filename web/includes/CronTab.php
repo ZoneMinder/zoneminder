@@ -162,7 +162,7 @@ function cronSpliceBlock($existing, $lines) {
     $before = explode("\n", $existing);
     $after = array();
     // Strip the orphaned marker so it cannot accumulate.
-    $before = array_values(array_filter($before, function($l) {
+    $before = array_values(array_filter($before, function($l): bool {
       return trim($l) !== ZM_CRONTAB_BEGIN;
     }));
   }

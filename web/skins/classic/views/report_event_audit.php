@@ -205,12 +205,12 @@ for ( $monitor_i = 0; $monitor_i < count($displayMonitors); $monitor_i += 1 ) {
               <a href="<?php echo $montagereview_link ?>"><?php echo validHtmlStr($monitor['Name']) ?></a><br/>
               <div class="small text-nowrap text-muted">
               <?php echo implode('<br/>',
-                  array_map(function($group_id){
+                  array_map(function($group_id): string{
                     $Group = ZM\Group::find_one(array('Id'=>$group_id));
                     if ( !$Group ) return '';
                     $Groups = $Group->Parents();
                     array_push( $Groups, $Group );
-                    return implode(' &gt; ', array_map(function($Group){ return '<a href="?view=montagereview&amp;GroupId='.$Group->Id().'">'.validHtmlStr($Group->Name()).'</a>'; }, $Groups ));
+                    return implode(' &gt; ', array_map(function($Group): string{ return '<a href="?view=montagereview&amp;GroupId='.$Group->Id().'">'.validHtmlStr($Group->Name()).'</a>'; }, $Groups ));
                     }, $Monitor->GroupIds())); 
 
 ?>

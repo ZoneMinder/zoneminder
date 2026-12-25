@@ -552,4 +552,8 @@ private:
     AVPacket *packet;
 };
 
+// Reads a monitor's encoder parameters into *opts, leaving out any that could make the
+// encoder write a file. Returns < 0 when part of the text could not be read.
+int zm_parse_encoder_options(AVDictionary **opts, const std::string &options);
+
 #endif // ZM_FFMPEG_H

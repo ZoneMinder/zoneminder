@@ -23,6 +23,12 @@ permissions:
 jobs:
   tarball:
     name: Build full source tarball
+    # Every workflow that uploads to a release shares this group, so they take
+    # turns. Uploading at the same time can fail the job. Without queue: max,
+    # GitHub keeps only one waiting job and cancels the others.
+    concurrency:
+      group: github-release-${{ inputs.tag || github.event.release.tag_name }}
+      queue: max
     if: github.repository == 'ZoneMinder/zoneminder' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:

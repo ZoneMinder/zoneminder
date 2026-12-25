@@ -201,7 +201,8 @@ class Server extends ZM_Object {
       return $this->{'PathToIndex'};
     }
     // We can't trust PHP_SELF to not include an XSS vector. See note in skin.js.php.
-    return preg_replace('/\.php.*$/i', '.php', $_SERVER['PHP_SELF']);
+    // The s modifier matters: without it the match stops at a newline (%0A) in the path.
+    return preg_replace('/\.php.*$/is', '.php', $_SERVER['PHP_SELF']);
   }
 
   public function UrlToIndex( $port=null ) {

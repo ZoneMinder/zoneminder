@@ -31,6 +31,31 @@ App::uses('Model', 'Model');
  */
 class AppModel extends Model {
 
+  // A row of a many-to-many list holds the id of the other record, and may hold other columns
+  // of the link. CakePHP adds the id of the record being saved, but a link row nested in the
+  // row replaced that, and an id in the row made it overwrite whichever link has that id. A
+  // request could so link records it has no access to. Keep only plain columns.
+  // refs GHSA-vwcj-xwrx-6r6g
+  protected function _saveMulti($joined, $id, $db) {
+    foreach ($joined as $assoc => $rows) {
+      if (!isset($this->hasAndBelongsToMany[$assoc]) or !is_array($rows)) continue;
+      $habtm = $this->hasAndBelongsToMany[$assoc];
+      list($join) = $this->joinModel($habtm['with']);
+      foreach ($rows as $i => $row) {
+        if (!is_array($row)) continue;
+        if (!isset($row[$habtm['associationForeignKey']]) and isset($row[$join]) and is_array($row[$join])) {
+          $row = $row[$join];
+        }
+        $joined[$assoc][$i] = array();
+        foreach ($row as $column => $value) {
+          if (is_array($value) or is_object($value) or strtolower($column) == 'id') continue;
+          $joined[$assoc][$i][$column] = $value;
+        }
+      }
+    }
+    parent::_saveMulti($joined, $id, $db);
+  }
+
   // Columns the model's beforeSave() sets itself, so a null or empty list sent for one is not refused.
   public $serverSetColumns = array();
 

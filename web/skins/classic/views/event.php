@@ -448,10 +448,6 @@ if ($force_native) {
                           trackingThreshold: 0
                         }
                       });
-                      player.zoomrotate({
-                        zoom: 1,
-                        rotate: 0
-                      });
 <?php if ($has_hls && !$Event->EndDateTime()): ?>
                       // Live HLS: retry on errors — the manifest grows as recording continues.
                       // Errors are expected when the event just started (no fragments yet)
@@ -613,7 +609,6 @@ if (defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) echo '
   </div><!--page-->
   <link href="skins/<?php echo $skin ?>/js/video-js.css" rel="stylesheet">
   <script src="skins/<?php echo $skin ?>/js/video.min.js"></script>
-  <script src="./js/videojs.zoomrotate.js"></script>
   <script src="<?php echo cache_bust('skins/classic/views/js/event-zms-hints.js') ?>"></script>
   <script src="<?php echo cache_bust('js/EventStream.js') ?>"></script>
 <?php

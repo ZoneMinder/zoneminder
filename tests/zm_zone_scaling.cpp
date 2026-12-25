@@ -23,6 +23,7 @@
 #include "zm_rgb.h"
 #include "zm_zone.h"
 
+#include <climits>
 #include <memory>
 #include <vector>
 
@@ -214,6 +215,18 @@ TEST_CASE("Zone::Build scales pixel zones to a smaller analysis frame", "[Zone][
     REQUIRE(copy.getRanges()[119].hi_x == 159);
     REQUIRE(copy.getRanges()[0].lo_x == 0);
   }
+}
+
+TEST_CASE("Zone::ScaleLimit keeps a limit set and within an int", "[Zone][AnalysisZones]") {
+  REQUIRE(Zone::ScaleLimit(0, 0.25) == 0);
+  REQUIRE(Zone::ScaleLimit(-5, 0.25) == 0);
+  REQUIRE(Zone::ScaleLimit(100, 0.25) == 25);
+  REQUIRE(Zone::ScaleLimit(10, 0.25) == 3);
+  REQUIRE(Zone::ScaleLimit(1, 0.0625) == 1);
+  REQUIRE(Zone::ScaleLimit(INT_MAX, 1.0) == INT_MAX);
+  REQUIRE(Zone::ScaleLimit(INT_MAX - 0.4, 1.0) == INT_MAX);
+  // Too big for std::lround to round
+  REQUIRE(Zone::ScaleLimit(1e300, 0.25) == INT_MAX);
 }
 
 TEST_CASE("Zone::Build redraws percent zones at the analysis size", "[Zone][AnalysisZones]") {

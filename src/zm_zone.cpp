@@ -1108,6 +1108,16 @@ int Zone::PercentToPixels(double percent, int area) {
   return std::max(static_cast<int>(pixels), 1);
 }
 
+// A pixel count or length scaled to a smaller frame. A limit that was set stays
+// set: rounding it to 0 would switch the check off. The clamp comes before the
+// rounding, which can't represent a value past the integer range.
+int Zone::ScaleLimit(double value, double factor) {
+  if (value <= 0) return 0;
+  const double scaled = value * factor;
+  if (scaled >= static_cast<double>(INT_MAX)) return INT_MAX;
+  return std::max(1, static_cast<int>(std::lround(scaled)));
+}
+
 // Number of zones Load() would produce, without constructing them.
 size_t Zone::Count(const std::shared_ptr<Monitor> &monitor) {
   std::string sql = stringtf("SELECT Id,Name,Coords FROM Zones WHERE MonitorId = %d", monitor->Id());
@@ -1225,19 +1235,6 @@ Zone::Spec Zone::SpecFromRow(const char *const *dbrow) {
   Debug(5, "Zone %u polygon %s (Units=%s)", spec.id, spec.coords.c_str(), Units ? Units : "");
   return spec;
 }
-
-namespace {
-
-// A pixel count or length scaled to a smaller frame. A limit that was set stays
-// set: rounding it to 0 would switch the check off.
-int ScaleLimit(double value, double factor) {
-  if (value <= 0) return 0;
-  const double scaled = std::lround(value * factor);
-  if (scaled >= static_cast<double>(INT_MAX)) return INT_MAX;
-  return std::max(1, static_cast<int>(scaled));
-}
-
-}  // namespace
 
 bool Zone::Build(const std::shared_ptr<Monitor> &monitor, const Spec &spec, Dimensions size,
                  std::vector<Zone> &zones) {

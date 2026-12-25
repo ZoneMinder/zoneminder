@@ -292,6 +292,7 @@ class Zone {
   static bool ParseCoords(const char *Coords, unsigned int width, unsigned int height, Polygon &polygon, bool &clamped);
   static int RasterArea(const Polygon &polygon, unsigned int width, unsigned int height);
   static int PercentToPixels(double percent, int area);
+  static int ScaleLimit(double value, double factor);
   static size_t Count(const std::shared_ptr<Monitor> &monitor);
   static std::vector<Zone> Load(const std::shared_ptr<Monitor> &monitor);
   // The columns Load selects, in the order LoadRow reads them. zma uses these

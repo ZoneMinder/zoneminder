@@ -309,7 +309,11 @@ if ( $command =~ /^(?:start|restart)$/ ) {
        else {
              $cmd = $cmd . ' --alarm=n';
           }
-       runCommand($cmd);
+       if ( $Config{ZM_OPT_ALS_PORT} =~ /\A\d{1,5}\z/a ) {
+         runCommand($cmd);
+       } else {
+         Error("Not starting zmalarm-server.py, ZM_OPT_ALS_PORT '$Config{ZM_OPT_ALS_PORT}' is not a port number");
+       }
     }
   } else {
     $retval = 1;

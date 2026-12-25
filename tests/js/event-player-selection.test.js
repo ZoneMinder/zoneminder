@@ -96,7 +96,6 @@ function installVideojs() {
     calls.push({id: id, opts: opts, handlers: handlers});
     const player = {
       disposed: false,
-      zoomrotate: function() {},
       on: function(type, fn) {
         (handlers[type] = handlers[type] || []).push(fn);
       },

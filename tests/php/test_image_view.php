@@ -26,6 +26,11 @@ if (PHP_SAPI === 'cli-server') {
     file_put_contents($cfgFile.'.errors', $str."\n", FILE_APPEND);
     return true;
   });
+  // The server runs with imagecreatefromjpeg disabled so this stand-in can count full decodes.
+  function imagecreatefromjpeg($path) {
+    file_put_contents($GLOBALS['ZMT']['decodeLog'], "1\n", FILE_APPEND);
+    return imagecreatefromstring(file_get_contents($path));
+  }
   function canView($what) { return in_array($what, $GLOBALS['ZMT']['canView']); }
   function canEdit($what) { return false; }
   function validInt($input) {
@@ -122,7 +127,7 @@ chmod($tmp.'/ffmpeg', 0700);
 
 $port = 20000 + (getmypid() % 20000);
 $base = 'http://127.0.0.1:'.$port;
-$server = proc_open(array(PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log='.$tmp.'/php.log', '-S', '127.0.0.1:'.$port, __FILE__),
+$server = proc_open(array(PHP_BINARY, '-d', 'disable_functions=imagecreatefromjpeg', '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log='.$tmp.'/php.log', '-S', '127.0.0.1:'.$port, __FILE__),
   array(0 => array('file', '/dev/null', 'r'), 1 => array('file', '/dev/null', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
 for ($i = 0; $i < 50; $i++) {
   $c = @fsockopen('127.0.0.1', $port);
@@ -141,6 +146,7 @@ function run_view($view, $request, $eventOver = array(), $files = array(), $opts
   }
   if (isset($opts['touch'])) foreach ($opts['touch'] as $name => $when) touch($dir.'/'.$name, $when);
   @unlink($ffmpegLog);
+  @unlink($tmp.'/decodes'.$scn);
   $event = array_merge(array(
     'Id' => 5, 'Path' => $dir, 'SaveJPEGs' => 0, 'DefaultVideo' => '',
     'Frames' => 30, 'EndDateTime' => '2026-01-01 00:00:00',
@@ -150,7 +156,7 @@ function run_view($view, $request, $eventOver = array(), $files = array(), $opts
     'frames' => isset($opts['frames']) ? $opts['frames'] : array(),
     'canView' => isset($opts['canView']) ? $opts['canView'] : array('Events', 'Snapshots'),
     'stubdir' => $tmp.'/inc', 'ffmpeg' => $tmp.'/ffmpeg',
-    'root' => $root,
+    'root' => $root, 'decodeLog' => $tmp.'/decodes'.$scn,
   );
   file_put_contents($tmp.'/cfg'.$scn.'.json', json_encode($cfg));
   $errFile = $tmp.'/cfg'.$scn.'.json.errors';
@@ -164,6 +170,7 @@ function run_view($view, $request, $eventOver = array(), $files = array(), $opts
   $res['fatal'] = $res['status'] >= 500;
   $res['raw'] = $res['body'];
   $res['dir'] = $dir;
+  $res['decodes'] = file_exists($tmp.'/decodes'.$scn) ? count(file($tmp.'/decodes'.$scn)) : 0;
   $res['ffmpeg'] = file_exists($ffmpegLog) ? trim(file_get_contents($ffmpegLog)) : '';
   return $res;
 }
@@ -292,6 +299,26 @@ check('a cached thumbnail from the same second as its source is regenerated', $s
 $r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), array('00003-capture.jpg' => true), $frames);
 $size = @getimagesizefromstring($r['body']);
 check('absent cache is created at 32x24', $size && $size[0] == 32 && $size[1] == 24 && file_exists($r['dir'].'/00003-capture-32x24.jpg'));
+
+echo "image.php counts full decodes of the source\n";
+// The source is 64x48, so each of these requests means a 32x24 thumbnail.
+$fresh = array_merge($frames, array('touch' => array('00003-capture.jpg' => time() - 100, '00003-capture-32x24.jpg' => time())));
+foreach (array('width' => 32, 'height' => 24, 'scale' => 50) as $key => $value) {
+  $r = run_view('image', array('eid' => 5, 'fid' => 3, $key => $value), array(),
+    array('00003-capture.jpg' => true, '00003-capture-32x24.jpg' => 'CACHED-THUMBNAIL'), $fresh);
+  check("fresh cached thumbnail, $key only: served", $r['body'] === 'CACHED-THUMBNAIL', 'status='.$r['status']);
+  check("fresh cached thumbnail, $key only: source not decoded", $r['decodes'] === 0, 'decodes='.$r['decodes']);
+}
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), array('00003-capture.jpg' => true), $frames);
+check('cache miss decodes the source once', $r['decodes'] === 1, 'decodes='.$r['decodes']);
+check('cache miss writes the thumbnail it sent', $r['body'] !== '' && $r['body'] === @file_get_contents($r['dir'].'/00003-capture-32x24.jpg'));
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'scale' => 50), array(), array('00003-capture.jpg' => true), $frames);
+$size = @getimagesize($r['dir'].'/00003-capture-32x24.jpg');
+check('scale-only cache miss decodes once and writes the 32x24 thumbnail', $r['decodes'] === 1 && $size && $size[0] == 32, 'decodes='.$r['decodes']);
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(),
+  array('00003-capture.jpg' => true, '00003-capture-32x24.jpg' => 'STALE-THUMBNAIL'),
+  array_merge($frames, array('touch' => array('00003-capture.jpg' => time(), '00003-capture-32x24.jpg' => time() - 100))));
+check('source newer than the thumbnail decodes once and regenerates it', $r['decodes'] === 1 && @getimagesize($r['dir'].'/00003-capture-32x24.jpg') !== false, 'decodes='.$r['decodes']);
 
 echo "image.php source whose header gives a zero height\n";
 // getimagesize() reads the size from the SOF marker without decoding, so a

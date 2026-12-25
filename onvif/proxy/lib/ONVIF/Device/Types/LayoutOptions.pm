@@ -67,11 +67,6 @@ ONVIF::Device::Types::LayoutOptions
 Perl data type class for the XML Schema defined complexType
 LayoutOptions from the namespace http://www.onvif.org/ver10/schema.
 
-The options supported for a display layout.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

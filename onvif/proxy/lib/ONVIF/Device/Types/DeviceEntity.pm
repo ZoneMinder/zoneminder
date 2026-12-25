@@ -61,11 +61,6 @@ ONVIF::Device::Types::DeviceEntity
 Perl data type class for the XML Schema defined complexType
 DeviceEntity from the namespace http://www.onvif.org/ver10/schema.
 
-Base class for physical entities like inputs and outputs.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY
@@ -103,10 +98,6 @@ get_/set_ methods:
 =over
 
 =item * token
-
- Unique identifier referencing the physical entity.
-
-
 
 This attribute is of type L<ONVIF::Device::Types::ReferenceToken|ONVIF::Device::Types::ReferenceToken>.
 

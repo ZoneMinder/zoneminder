@@ -290,7 +290,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
   /* Highlighting the active menu section */
   $isActive = ($view == $viewItemName);
   if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
-    $isLinkActive = function($url) use ($view) {
+    $isLinkActive = function($url) use ($view): bool {
       $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
       if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
       if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
@@ -934,7 +934,7 @@ function getStorageHTML() {
   $result = '';
   if ( !canView('System') ) return $result;
 
-  $func = function($S, $class='') {
+  $func = function($S, $class=''): string {
     if ( $S->disk_usage_percent() > 98 ) {
       $class .= 'text-danger';
     } else if ( $S->disk_usage_percent() > 95 ) {
@@ -990,7 +990,7 @@ function getRamHTML() {
   if (file_exists('/proc') && file_exists('/proc/meminfo')) {
     $contents = file_get_contents('/proc/meminfo');
     preg_match_all('/(\w+):\s+(\d+)\s/', $contents, $matches);
-    $meminfo = array_combine($matches[1], array_map(function($v){return 1024*$v;}, $matches[2]));
+    $meminfo = array_combine($matches[1], array_map(function($v): int|float{return 1024*$v;}, $matches[2]));
     if (!isset($meminfo['MemTotal'])) {
       ZM\Debug(print_r($meminfo, true));
       return '';
@@ -1818,7 +1818,7 @@ function getStatsTableHTML($eid, $fid, $row='') {
         // Convert to pixel area for percentage calculations since Stats values are pixel counts.
         $pixelArea = $stat['Area'] / 10000.0 * $stat['Width'] * $stat['Height'];
 
-        $pct = function($n) use ($pixelArea) {
+        $pct = function($n) use ($pixelArea): string {
           return $pixelArea > 0 ? sprintf('%d (%d%%)', $n, 100*$n/$pixelArea) : sprintf('%d', $n);
         };
 
@@ -1877,6 +1877,21 @@ function fixAmps(&$html) {
   $html = preg_replace('/&(?!#[0-9]+;|#x[0-9a-f]+;|[a-z][a-z0-9]*;)/i', '&amp;', $html);
 }
 
+// The Bootstrap Table locale file for the page language (what i18n() puts in data-locale),
+// or '' when the core English strings apply (English, or no vendor file for the language).
+// A bare language falls back the way the table does: "es" is the es-ES file, "zh" zh-CN.
+function bootstrapTableLocaleFile($tag) {
+  $lang = strtolower(strtok($tag, '-'));
+  if ($lang === 'en') return '';
+  $bare = array('es' => 'es-ES', 'zh' => 'zh-CN');
+  foreach (array($tag, isset($bare[$lang]) ? $bare[$lang] : '') as $try) {
+    if (!preg_match('/^[A-Za-z]+(-[A-Za-z]+)*$/', $try)) continue;
+    $file = 'assets/bootstrap-table/locale/bootstrap-table-'.$try.'.min.js';
+    if (getSkinFile($file)) return $file;
+  }
+  return '';
+}
+
 function xhtmlFooter() {
   global $css;
   global $cspNonce;
@@ -1908,10 +1923,10 @@ function xhtmlFooter() {
     echo output_script_if_exists(array('js/panzoom.js'));
   }
 
-  echo output_script_if_exists(array(
+  echo output_script_if_exists(array_values(array_filter(array(
   'js/tableExport.min.js',
   'assets/bootstrap-table/bootstrap-table.min.js',
-  'assets/bootstrap-table/bootstrap-table-locale-all.min.js',
+  bootstrapTableLocaleFile(i18n()),
   'assets/bootstrap-table/extensions/export/bootstrap-table-export.min.js',
   'assets/bootstrap-table/extensions/page-jump-to/bootstrap-table-page-jump-to.min.js',
   'assets/bootstrap-table/extensions/cookie/bootstrap-table-cookie.js',
@@ -1925,7 +1940,7 @@ function xhtmlFooter() {
   'js/table-helpers.js',
   'js/LevelGraph.js',
   'js/Server.js',
-), true );
+))), true );
 ?>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php
@@ -1933,8 +1948,8 @@ function xhtmlFooter() {
   <script nonce="<?php echo $cspNonce; ?>">
     var $j = jQuery.noConflict();
     var DateTime = luxon.DateTime;
-    // locale-all leaves its last locale (zh-TW) as the default. Restore en-US so
-    // tables whose data-locale has no match (dk, no, se, ...) don't fall back to it.
+    // A locale file leaves its own language as the default. Restore en-US so
+    // tables whose data-locale has no match (ba, ...) don't fall back to it.
     if (jQuery.fn.bootstrapTable) jQuery.extend(jQuery.fn.bootstrapTable.defaults, jQuery.fn.bootstrapTable.locales['en-US']);
 <?php
   $skinJsPhpFile = getSkinFile('js/skin.js.php');

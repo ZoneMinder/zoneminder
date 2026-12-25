@@ -308,7 +308,7 @@ function getTrainingStats() {
   foreach ($labels as $i => $label) {
     $stats['images_per_class'][$label] = $classCounts[$i];
   }
-  $stats['total_classes'] = count(array_filter($classCounts, function($c) { return $c > 0; }));
+  $stats['total_classes'] = count(array_filter($classCounts, function($c): bool { return $c > 0; }));
 
   return $stats;
 }
@@ -691,7 +691,7 @@ switch ($action) {
     $hadImage = file_exists($paths['img']);
     $oldImage = $hadImage ? file_get_contents($paths['img']) : false;
     $oldLabel = is_file($paths['lbl']) ? file_get_contents($paths['lbl']) : false;
-    $discardSave = function() use ($paths, $hadImage, $oldImage, $oldLabel) {
+    $discardSave = function() use ($paths, $hadImage, $oldImage, $oldLabel): void {
       if ($hadImage and $oldImage !== false) {
         file_put_contents($paths['img'], $oldImage, LOCK_EX);
       } else if (!$hadImage and file_exists($paths['img'])) {

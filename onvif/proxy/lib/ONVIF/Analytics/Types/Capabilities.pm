@@ -131,25 +131,13 @@ get_/set_ methods:
 
 =item * RuleSupport
 
- Indication that the device supports the rules interface and the rules syntax.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * AnalyticsModuleSupport
 
- Indication that the device supports the scene analytics module interface.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * CellBasedSceneDescriptionSupported
-
- Indication that the device produces the cell based scene description
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

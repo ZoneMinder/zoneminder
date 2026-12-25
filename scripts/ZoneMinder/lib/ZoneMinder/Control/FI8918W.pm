@@ -304,9 +304,9 @@ sub sleep
 1;
 __END__
 
-=head1 FI8918W
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for FOSCAM FI8918W
+ZoneMinder::Control::FI8918W - PTZ control for the Foscam FI8918W
 
 =head1 SYNOPSIS
 

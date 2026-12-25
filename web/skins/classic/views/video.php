@@ -102,7 +102,7 @@ if ($dir = opendir($event_path)) {
 // recording, then <Id>-video.<codec>.<ext>, kept in DefaultVideo). Deleting the
 // recording needs Events edit; a generated video can be made again from it, so
 // anyone who may generate one (Events view) may delete one.
-$canDeleteVideo = function($file) use ($event) {
+$canDeleteVideo = function($file) use ($event): bool {
   if (canEdit('Events')) return true;
   $name = basename($file);
   $isRecording = ($event->DefaultVideo() && $name == $event->DefaultVideo())
@@ -114,7 +114,7 @@ $canDeleteVideo = function($file) use ($event) {
 // A link names a file by its position in the list and by its name. The list changes when a
 // video is made or removed, so a position alone can reach a different file than the one
 // the link was drawn for.
-$namesFile = function($file, $key, $source) {
+$namesFile = function($file, $key, $source): bool {
   return !isset($source[$key]) || (is_scalar($source[$key]) && basename($file) === (string)$source[$key]);
 };
 
@@ -318,5 +318,4 @@ if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['show
   </div>
   <link href="skins/<?php echo $skin ?>/js/video-js.css" rel="stylesheet">
   <script src="skins/<?php echo $skin ?>/js/video.min.js"></script>
-  <script src="./js/videojs.zoomrotate.js"></script>
 <?php xhtmlFooter() ?>

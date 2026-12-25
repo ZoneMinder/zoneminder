@@ -140,17 +140,9 @@ get_/set_ methods:
 
 =item * Columns
 
- Number of columns of the cell grid (x dimension)
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::integer|SOAP::WSDL::XSD::Typelib::Builtin::integer>.
 
 =item * Rows
-
- Number of rows of the cell grid (y dimension)
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::integer|SOAP::WSDL::XSD::Typelib::Builtin::integer>.
 

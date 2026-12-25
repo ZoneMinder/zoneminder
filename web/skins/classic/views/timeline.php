@@ -839,7 +839,7 @@ foreach ( array_keys($monEventSlots) as $monitorId ) {
   echo "<div class=\"event monitorColour{$slot['event']['MonitorId']}\"
             style=\"left:{$left}%; width: {$width}%;\"
   data-event-id=\"{$slot['event']['Id']}\" data-frame-id=\"".getSlotFrame($slot)."\"".
-  ( isset($slot['units']) ? ' data-slot-targets="'.implode(',', array_map(function($u) { return (int)$u[0].':'.(int)$u[1]; }, $slot['units'])).'"' : '' ).
+  ( isset($slot['units']) ? ' data-slot-targets="'.implode(',', array_map(function(array $u): string { return (int)$u[0].':'.(int)$u[1]; }, $slot['units'])).'"' : '' ).
   ( $mouseover ? ' data-on-mouseover-this="previewEvent" data-on-click-this="showEvent"' : ' data-on-click-this="previewEvent"').
   '></div>';
       unset( $slot );

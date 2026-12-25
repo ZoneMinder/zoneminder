@@ -21,7 +21,7 @@
 
 =head1 NAME
 
-zmc - The ZoneMinder Utility
+zmu - The ZoneMinder Utility
 
 =head1 SYNOPSIS
 

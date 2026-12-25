@@ -90,6 +90,15 @@ function saveMonitorSequence($monitor_ids) {
   return $ok;
 }
 
+// The status the console shows. A deleted monitor has no daemons, so whatever
+// Monitor_Status row it left behind is stale - report it as Deleted instead of a
+// status the row cannot actually be in. No row means no daemon has run.
+function consoleMonitorStatus($monitor) {
+  if ($monitor['Deleted']) return 'Deleted';
+  if ($monitor['Status']) return $monitor['Status'];
+  return $monitor['Type'] == 'WebSite' ? 'Running' : 'NotRunning';
+}
+
 // The legacy Function column is skipped: nothing maintains it any more.
 function monitorMatchesSearch($monitor, $search) {
   foreach (array('Name', 'Device', 'Id', 'Status') as $field) {
@@ -277,7 +286,7 @@ function queryRequest() {
   // Apply MonitorName and Source request filters
   if ($request_filters['MonitorName']) {
     $regexp = monitorNameRegexp($request_filters['MonitorName']);
-    $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($regexp) {
+    $filtered_monitors = array_filter($filtered_monitors, function(array $monitor) use ($regexp): int|false {
       return preg_match($regexp, $monitor['Name']);
     });
   }
@@ -294,7 +303,7 @@ function queryRequest() {
     $monitor_ids = is_array($request_filters['MonitorId']) ? $request_filters['MonitorId'] : array($request_filters['MonitorId']);
     $monitor_ids = array_values(array_filter(array_map('validCardinal', $monitor_ids)));
     if (count($monitor_ids)) {
-      $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($monitor_ids) {
+      $filtered_monitors = array_filter($filtered_monitors, function(array $monitor) use ($monitor_ids): bool {
         return in_array($monitor['Id'], $monitor_ids);
       });
     }
@@ -319,7 +328,7 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
+  usort($filtered_monitors, function(array $a, array $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
@@ -339,7 +348,7 @@ function queryRequest() {
   }
   
   // Get group IDs for each monitor
-  $monitor_ids = array_map(function($m) { return $m['Id']; }, $filtered_monitors);
+  $monitor_ids = array_map(function(array $m) { return $m['Id']; }, $filtered_monitors);
   $group_ids_by_monitor_id = array();
   if (count($monitor_ids)) {
     foreach (ZM\Group_Monitor::find(array('MonitorId'=>$monitor_ids)) as $GM) {
@@ -376,6 +385,7 @@ function queryRequest() {
     'total_fps' => 0,
     'total_analysis_fps' => 0,
     'total_zones' => 0,
+    'status_counts' => array(),
     'event_totals' => array(
       'Total' => array('events' => 0, 'diskspace' => 0),
       'Hour' => array('events' => 0, 'diskspace' => 0),
@@ -391,6 +401,10 @@ function queryRequest() {
     $footer_totals['total_fps'] += isset($monitor['CaptureFPS']) ? floatval($monitor['CaptureFPS']) : 0;
     $footer_totals['total_analysis_fps'] += isset($monitor['AnalysisFPS']) ? floatval($monitor['AnalysisFPS']) : 0;
     $footer_totals['total_zones'] += isset($monitor['ZoneCount']) ? intval($monitor['ZoneCount']) : 0;
+    $status = consoleMonitorStatus($monitor);
+    if (!isset($footer_totals['status_counts'][$status]))
+      $footer_totals['status_counts'][$status] = 0;
+    $footer_totals['status_counts'][$status] += 1;
     
     foreach (array('Total', 'Hour', 'Day', 'Week', 'Month', 'Archived') as $period) {
       $footer_totals['event_totals'][$period]['events'] += isset($monitor[$period.'Events']) ? intval($monitor[$period.'Events']) : 0;
@@ -411,18 +425,8 @@ function queryRequest() {
     $row['Model'] = $monitor['Model'];
     $row['Sequence'] = isset($monitor['Sequence']) ? $monitor['Sequence'] : 0;
     
-    // Status. A deleted monitor has no daemons, so whatever Monitor_Status row
-    // it left behind is stale - report it as Deleted instead of a status the
-    // row cannot actually be in.
     $row['Deleted'] = $monitor['Deleted'] ? 1 : 0;
-    if ($monitor['Deleted']) {
-      $monitor['Status'] = 'Deleted';
-    } else if (!$monitor['Status']) {
-      if ($monitor['Type'] == 'WebSite')
-        $monitor['Status'] = 'Running';
-      else
-        $monitor['Status'] = 'NotRunning';
-    }
+    $monitor['Status'] = consoleMonitorStatus($monitor);
     $row['Status'] = $monitor['Status'];
     
     // Server
@@ -519,7 +523,7 @@ function queryRequest() {
     // Groups
     if (canView('Groups')) {
       $groups_html = implode('<br/>',
-        array_map(function($group_id) {
+        array_map(function($group_id): string {
           $Group = ZM\Group::find_one(array('Id'=>$group_id));
           if ($Group) {
             $Groups = $Group->Parents();
@@ -656,6 +660,26 @@ function queryRequest() {
                        round($footer_totals['total_analysis_fps'], 2).' fps',
     'total_zones' => $footer_totals['total_zones']
   );
+
+  // The status breakdown above the buttons, over every monitor the filters
+  // select, in a fixed order so the line doesn't reshuffle between refreshes.
+  $data['statusCounts'] = array();
+  $status_order = array('Connected', 'Running', 'NotRunning', 'Unknown', 'Deleted');
+  $statuses = array_keys($footer_totals['status_counts']);
+  usort($statuses, function($a, $b) use ($status_order) {
+    $ai = array_search($a, $status_order);
+    $bi = array_search($b, $status_order);
+    if ($ai === false) $ai = count($status_order);
+    if ($bi === false) $bi = count($status_order);
+    return $ai == $bi ? strcmp($a, $b) : $ai - $bi;
+  });
+  foreach ($statuses as $status) {
+    $data['statusCounts'][] = array(
+      'status' => $status,
+      'label' => translate('Status'.$status),
+      'count' => $footer_totals['status_counts'][$status],
+    );
+  }
 
   // Build filter querystrings for footer event totals (matching header behavior)
   $eventCountsFooter = array(

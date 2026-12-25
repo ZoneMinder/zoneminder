@@ -873,7 +873,7 @@ sub substituteTags {
 
   my $html = exists $$options{html} ? $$options{html} : (($text =~ /<html/ ? !undef : undef));
 # Do we need the image information too?
-  my $need_images = $text =~ /%(?:EPF1|EPFM|EPI1|EPIM|EPISNAP|EI1|EIM|EI1A|EIMA|EISNAP|EIMOD|EIMODG)%/;
+  my $need_images = $text =~ /%(?:EPF1|EPFM|EPI1|EPIM|EI1|EIM|EI1A|EIMA)%/;
   my $first_alarm_frame = '';
   my $max_alarm_frame = '';
   my $max_alarm_score = 0;

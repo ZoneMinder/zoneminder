@@ -64,6 +64,7 @@ set(TEST_SOURCES
   zm_image_encodejpeg.cpp
   zm_image_readjpeg.cpp
   zm_logger_reload.cpp
+  zm_libvnc_loader.cpp
   zm_zone_blobs.cpp)
 
 add_executable(tests main.cpp ${TEST_SOURCES})

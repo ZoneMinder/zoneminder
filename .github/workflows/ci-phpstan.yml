@@ -1,0 +1,26 @@
+name: CI PHPStan
+
+on:
+  push:
+    branches:
+      - '*'
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  phpstan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # web/vendor is committed, so PHPStan is not a Composer dependency;
+      # the release is pinned by its checksum instead
+      - name: Download PHPStan
+        run: |
+          curl -sSL -o phpstan.phar https://github.com/phpstan/phpstan/releases/download/2.4.1/phpstan.phar
+          echo "cffaef13a39181cf196706da6540a9a987430306716044860cb04677d5406690  phpstan.phar" | sha256sum --check
+      - name: Run PHPStan
+        run: php phpstan.phar analyse --no-progress

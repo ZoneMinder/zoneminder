@@ -360,7 +360,7 @@ if ( $action == 'delete' ) {
   if (!canEdit('System')) {
     ZM\Warning('Need System permission to delete menu items');
   } else if (!empty($_REQUEST['deleteIds']) && is_array($_REQUEST['deleteIds'])) {
-    $ids = array_values(array_filter(array_map('intval', array_filter($_REQUEST['deleteIds'], 'is_scalar')), function($v) { return $v > 0; }));
+    $ids = array_values(array_filter(array_map('intval', array_filter($_REQUEST['deleteIds'], 'is_scalar')), function($v): bool { return $v > 0; }));
     if (count($ids)) {
       $placeholders = implode(',', array_fill(0, count($ids), '?'));
       if (dbQuery('DELETE FROM `Menu_Items` WHERE `Id` IN ('.$placeholders.')', $ids) === null) {

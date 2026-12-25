@@ -3,8 +3,10 @@ Description=go2rtc for use with ZoneMinder
 After=network.target
 
 [Service]
-# Does not have to be www-data.  Could also be an unprivileged user
-User=root
+# An unprivileged user that owns WorkingDirectory, not root: an exec: source in
+# go2rtc's config runs as this user. Listen addresses, password and allowed API
+# paths go in /etc/zm/go2rtc.yaml (docs/installationguide/go2rtc.rst).
+User=go2rtc
 Type=simple
 #Where ever you put go2rtc
 WorkingDirectory=/opt/go2rtc

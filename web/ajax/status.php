@@ -108,7 +108,7 @@ $statusData = array(
       'MaxEventId' => array( 'sql' => '(SELECT max(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       'TotalEvents' => array( 'sql' => '(SELECT count(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       // Read from shared memory, as zmu -s does, rather than starting zmu on every poll
-      'Status' => (isset($_REQUEST['id'])?array( 'func' => function() {
+      'Status' => (isset($_REQUEST['id'])?array( 'func' => function(): string {
         $monitor = ZM\Monitor::find_one(['Id'=>validInt($_REQUEST['id'])]);
         $state = $monitor ? $monitor->GetState() : false;
         return ($state === false) ? '' : (string)$state;
@@ -124,6 +124,8 @@ $statusData = array(
     'table' => 'Events',
     'defaultLimit' => 100,
     'selector' => 'Events.MonitorId',
+    # A list of events: only those on monitors the user can view, see collectData().
+    'monitorFilter' => 'Events.MonitorId',
     'elements' => array(
       'Id' => true,
       'MonitorId' => true,
@@ -342,6 +344,21 @@ function collectData() {
     }
   }
 
+  # An entity that lists rows of many monitors keeps to the monitors the user can
+  # view: a monitor named by id must be viewable, and the query is limited to the
+  # viewable ones. The global permission checked above does not look at monitors.
+  $viewableMonitorIds = null;
+  if (!empty($entitySpec['monitorFilter'])) {
+    global $user;
+    if ($user and count($user->unviewableMonitorIds())) {
+      if ($id and !visibleMonitor(validInt($id[0]))) {
+        ajaxError('Insufficient permissions for monitor '.validInt($id[0]));
+        return;
+      }
+      $viewableMonitorIds = array_map('intval', $user->viewableMonitorIds());
+    }
+  }
+
   if ( !isset($_REQUEST['element']) )
     $_REQUEST['element'] = array_keys($elements);
   else if ( !is_array($_REQUEST['element']) )
@@ -391,9 +408,9 @@ function collectData() {
     $sql = 'SELECT '.join(', ', $fieldSql).' FROM '.$entitySpec['table'];
     if ( $joinSql )
       $sql .= ' '.join(' ', array_unique($joinSql));
+    $where = array();
     if ( $id && !empty($entitySpec['selector']) ) {
       $index = 0;
-      $where = array();
       foreach ( $entitySpec['selector'] as $selIndex => $selector ) {
         $selectorParamName = ':selector' . $selIndex;
         if ( is_array($selector) ) {
@@ -405,8 +422,21 @@ function collectData() {
         }
         $index++;
       }
-      $sql .= ' WHERE '.join(' AND ', $where);
     }
+    if ( $viewableMonitorIds !== null ) {
+      if ( count($viewableMonitorIds) ) {
+        $params = array();
+        foreach ( $viewableMonitorIds as $index => $monitorId ) {
+          $params[] = ':viewable'.$index;
+          $values[':viewable'.$index] = $monitorId;
+        }
+        $where[] = $entitySpec['monitorFilter'].' IN ('.join(',', $params).')';
+      } else {
+        $where[] = '0 = 1'; # no viewable monitor, so no rows
+      }
+    }
+    if ( $where )
+      $sql .= ' WHERE '.join(' AND ', $where);
     if ( $groupSql )
       $sql .= ' GROUP BY '.join(',', array_unique($groupSql));
     if ( !empty($_REQUEST['sort']) && is_string($_REQUEST['sort']) ) {

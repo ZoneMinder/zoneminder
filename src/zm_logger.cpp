@@ -37,7 +37,16 @@
 
 
 bool Logger::smInitialised = false;
-Logger *Logger::smInstance = nullptr;
+std::atomic<Logger *> Logger::smInstance(nullptr);
+
+// Serialises creating and replacing the instance. Without it two threads making
+// the first log call together each built a Logger: both filled smCodes at once
+// and the second constructor panicked on finding the first.
+static std::mutex instance_mutex;
+// The Logger this thread is creating or deleting while it holds instance_mutex.
+// initialise() logs, and so can the destructor (closeFile), while smInstance is
+// null; those calls use this one instead of waiting on the mutex they hold.
+static thread_local Logger *instance_held_here = nullptr;
 
 Logger::StringMap Logger::smCodes;
 Logger::IntMap Logger::smSyslogPriorities;
@@ -66,14 +75,25 @@ void Logger::usrHandler(int sig) {
 }
 
 Logger *Logger::fetchSlow() {
-  if (!smInstance) {
-    smInstance = new Logger();
-    Options options;
-    smInstance->initialise("undef", options);
+  Logger *instance = smInstance.load(std::memory_order_acquire);
+  if (!instance) {
+    if (instance_held_here) return instance_held_here;
+    std::lock_guard<std::mutex> lock(instance_mutex);
+    // Another thread may have created it while this one waited
+    instance = smInstance.load(std::memory_order_acquire);
+    if (!instance) {
+      instance = new Logger();
+      instance_held_here = instance;
+      Options options;
+      instance->initialise("undef", options);
+      instance_held_here = nullptr;
+      // Published only once initialised, so no thread logs through a half-built one
+      smInstance.store(instance, std::memory_order_release);
+    }
   }
   if (smLevelChange.load(std::memory_order_relaxed))
-    smInstance->applyLevelChange();
-  return smInstance;
+    instance->applyLevelChange();
+  return instance;
 }
 
 void Logger::applyLevelChange() {
@@ -356,29 +376,37 @@ const std::string &Logger::id(const std::string &id) {
 }
 
 Logger::Level Logger::level(Logger::Level level) {
+  std::lock_guard<std::recursive_mutex> lck(log_mutex);
   if (level > NOOPT) {
-    mLevel = limit(level);
+    level = limit(level);
 
-    mEffectiveLevel = NOLOG;
-    if (mTerminalLevel > mEffectiveLevel)
-      mEffectiveLevel = mTerminalLevel;
-    if (mDatabaseLevel > mEffectiveLevel)
-      mEffectiveLevel = mDatabaseLevel;
-    if (mFileLevel > mEffectiveLevel)
-      mEffectiveLevel = mFileLevel;
-    if (mSyslogLevel > mEffectiveLevel)
-      mEffectiveLevel = mSyslogLevel;
-    if (mEffectiveLevel > mLevel)
-      mEffectiveLevel = mLevel;
+    // Worked out before it is stored: other threads read it with no lock, and
+    // building it in place showed them NOLOG part way through, so a line logged
+    // during a reload could be dropped.
+    Level effective = NOLOG;
+    if (mTerminalLevel > effective)
+      effective = mTerminalLevel;
+    if (mDatabaseLevel > effective)
+      effective = mDatabaseLevel;
+    if (mFileLevel > effective)
+      effective = mFileLevel;
+    if (mSyslogLevel > effective)
+      effective = mSyslogLevel;
+    if (effective > level)
+      effective = level;
+
+    mLevel.store(level, std::memory_order_relaxed);
+    mEffectiveLevel.store(effective, std::memory_order_relaxed);
 
     // DEBUG levels should flush
-    if (mLevel > INFO)
+    if (level > INFO)
       mFlush = true;
   }
-  return mLevel;
+  return mLevel.load(std::memory_order_relaxed);
 }
 
 Logger::Level Logger::terminalLevel(Logger::Level terminalLevel) {
+  std::lock_guard<std::recursive_mutex> lck(log_mutex);
   if ( terminalLevel > NOOPT ) {
     if ( !mHasTerminal )
       terminalLevel = NOLOG;
@@ -388,6 +416,7 @@ Logger::Level Logger::terminalLevel(Logger::Level terminalLevel) {
 }
 
 Logger::Level Logger::databaseLevel(Logger::Level databaseLevel) {
+  std::lock_guard<std::recursive_mutex> lck(log_mutex);
   if (databaseLevel > NOOPT) {
     databaseLevel = limit(databaseLevel);
     if (mDatabaseLevel != databaseLevel) {
@@ -404,6 +433,7 @@ Logger::Level Logger::databaseLevel(Logger::Level databaseLevel) {
 }
 
 Logger::Level Logger::fileLevel(Logger::Level fileLevel) {
+  std::lock_guard<std::recursive_mutex> lck(log_mutex);
   if (fileLevel > NOOPT) {
     fileLevel = limit(fileLevel);
     // Always close, because we may have changed file names
@@ -416,6 +446,7 @@ Logger::Level Logger::fileLevel(Logger::Level fileLevel) {
 }
 
 Logger::Level Logger::syslogLevel(Logger::Level syslogLevel) {
+  std::lock_guard<std::recursive_mutex> lck(log_mutex);
   if (syslogLevel > NOOPT) {
     syslogLevel = limit(syslogLevel);
     if (mSyslogLevel != syslogLevel) {
@@ -509,7 +540,7 @@ std::string LogRowSql(time_t sec, int64 usec, const std::string &component, unsi
 }
 
 void Logger::logPrint(bool hex, const char *filepath, int line, int level, const char *fstring, ...) {
-  if (level > mEffectiveLevel) return;
+  if (level > mEffectiveLevel.load(std::memory_order_relaxed)) return;
   if (level < AUDIT || level > DEBUG9)
     Panic("Invalid logger level %d", level);
 
@@ -652,30 +683,42 @@ void Logger::logPrint(bool hex, const char *filepath, int line, int level, const
   }
 }  // end logPrint
 
+// Other threads find no instance while the old one is deleted and the new one
+// set up, and wait in fetchSlow(); anything this thread logs meanwhile goes to
+// the instance it holds. The new one is published only once initialised, so no
+// thread logs through it while initialise() is still setting its levels.
 void logInit(const char *name, const Logger::Options &options) {
-  if (Logger::smInstance) {
-    delete Logger::smInstance;
-    Logger::smInstance = nullptr;
-  }
+  std::lock_guard<std::mutex> lock(instance_mutex);
+  instance_held_here = Logger::smInstance.exchange(nullptr);
+  delete instance_held_here;
 
-  Logger::smInstance = new Logger();
-  Logger::smInstance->initialise(name, options);
+  Logger *instance = new Logger();
+  instance_held_here = instance;
+  instance->initialise(name, options);
+  instance_held_here = nullptr;
+  Logger::smInstance.store(instance, std::memory_order_release);
 }
 
 void logReload(const char *name, const Logger::Options &options) {
-  if (!Logger::smInstance) {
+  Logger *instance = Logger::smInstance.load(std::memory_order_acquire);
+  if (!instance) {
     logInit(name, options);
     return;
   }
   // Other threads keep logging through the instance Logger::fetch() gave them
   // (the dbQueue thread, the stream socket threads), so re-initialise it in
   // place instead of deleting it.
-  Logger::smInstance->reinitialise(name, options);
+  instance->reinitialise(name, options);
 }
 
 void logTerm() {
-  if (Logger::smInstance) {
-    delete Logger::smInstance;
-    Logger::smInstance = nullptr;
-  }
+  // A Fatal() while this thread creates the Logger (initialise() failing
+  // sigaction) lands here holding instance_mutex, with initialise() still
+  // running on the instance. Locking again would deadlock and deleting it would
+  // pull it out from under initialise(); the caller is about to exit anyway.
+  if (instance_held_here) return;
+  std::lock_guard<std::mutex> lock(instance_mutex);
+  instance_held_here = Logger::smInstance.exchange(nullptr);
+  delete instance_held_here;
+  instance_held_here = nullptr;
 }

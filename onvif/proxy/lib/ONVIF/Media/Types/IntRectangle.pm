@@ -76,11 +76,6 @@ ONVIF::Media::Types::IntRectangle
 Perl data type class for the XML Schema defined complexType
 IntRectangle from the namespace http://www.onvif.org/ver10/schema.
 
-Rectangle defined by lower left corner position and size. Units are pixel.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

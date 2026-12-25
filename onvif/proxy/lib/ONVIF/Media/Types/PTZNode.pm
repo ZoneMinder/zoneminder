@@ -258,10 +258,6 @@ get_/set_ methods:
 
 =item * FixedHomePosition
 
- Indication whether the HomePosition of a Node is fixed or it can be changed via the SetHomePosition command. 
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 

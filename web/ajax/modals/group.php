@@ -37,7 +37,7 @@ function parentGrpSelect($newGroup) {
   # This  array is indexed by parent_id
   $children = array();
 
-  foreach ( $Groups as $id=>$Group ) {
+  foreach ( $Groups as $Group ) {
     if ( $Group->ParentId() != null ) {
       if ( ! isset( $children[$Group->ParentId()] ) )
         $children[$Group->ParentId()] = array();
@@ -47,7 +47,7 @@ function parentGrpSelect($newGroup) {
 
   $kids = get_children($newGroup);
   if ( $newGroup->Id() ) $kids[] = $newGroup->Id();
-  $sql = 'SELECT Id,Name FROM `Groups`'.(count($kids)?' WHERE Id NOT IN ('.implode(',',array_map(function(){return '?';}, $kids)).')' : '').' ORDER BY Name';
+  $sql = 'SELECT Id,Name FROM `Groups`'.(count($kids)?' WHERE Id NOT IN ('.implode(',',array_map(function(): string{return '?';}, $kids)).')' : '').' ORDER BY Name';
   $options = array(''=>'None');
 
   foreach ( dbFetchAll($sql, null, $kids) as $option ) {

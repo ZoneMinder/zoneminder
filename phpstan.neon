@@ -1,0 +1,25 @@
+# checks the native types of closures in web/, nothing else yet;
+# to check more, replace "customRulesetUsed" and "rules" with a "level"
+parameters:
+    customRulesetUsed: true
+
+    paths:
+        - web
+
+    excludePaths:
+        - web/api
+        - web/vendor
+
+rules:
+    - PHPStan\Rules\Functions\ClosureReturnTypeRule
+    - PHPStan\Rules\Functions\ArrowFunctionReturnTypeRule
+    - PHPStan\Rules\Functions\ExistingClassesInClosureTypehintsRule
+
+services:
+    -
+        class: PHPStan\Rules\Missing\MissingReturnRule
+        arguments:
+            checkExplicitMixedMissingReturn: false
+            checkPhpDocMissingReturn: false
+        tags:
+            - phpstan.rules.rule

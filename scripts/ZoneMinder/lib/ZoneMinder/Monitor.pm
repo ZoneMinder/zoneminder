@@ -461,11 +461,12 @@ sub suspendMotionDetection {
     usleep(100000);
     $count -= 1;
   }
-  if (!$count) {
+  my $analysing = ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1);
+  if (!$count and (!defined $analysing or $analysing != ANALYSING_NONE)) {
     ZoneMinder::Logger::Error('Unable to suspend motion detection after 5 seconds.');
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   } else {
-    ZoneMinder::Logger::Debug(1, 'shared_data:analysing='.ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1));
+    ZoneMinder::Logger::Debug(1, 'shared_data:analysing='.$analysing);
   }
 }
 
@@ -482,6 +483,8 @@ sub resumeMotionDetection {
     $count -= 1;
   }
   if (!$count) {
+    my $analysing = ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1);
+    return 1 if defined $analysing and $analysing != ANALYSING_NONE;
     ZoneMinder::Logger::Error('Unable to resume motion detection after 5 seconds.');
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   }

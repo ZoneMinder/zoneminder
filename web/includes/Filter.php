@@ -260,7 +260,7 @@ class Filter extends ZM_Object {
     if (count($conditions)) $sql .= "\n    WHERE ".implode("\n    AND ", $conditions);
 
     // Id and Name are columns of both Events and Monitors, so they have to be qualified.
-    $order = self::buildSortSql($this->sort_field(), $this->sort_asc() ? 'ASC' : 'DESC', function($col) {
+    $order = self::buildSortSql($this->sort_field(), $this->sort_asc() ? 'ASC' : 'DESC', function($col): string {
       if ($col == 'MonitorName') return 'M.Name';
       if ($col == 'Tags') return '(SELECT GROUP_CONCAT(Name) FROM Tags WHERE Id IN (SELECT TagId FROM Events_Tags WHERE Events_Tags.EventId=E.Id))';
       return 'E.'.$col;
@@ -998,7 +998,7 @@ class Filter extends ZM_Object {
     if (!$sort_field) return '';
     $parts = array();
     foreach (explode(',', $sort_field) as $part) {
-      $parts[] = preg_replace_callback('/^\s*([A-Za-z][A-Za-z0-9_]*)/', function($m) {
+      $parts[] = preg_replace_callback('/^\s*([A-Za-z][A-Za-z0-9_]*)/', function($m): string {
         switch ($m[1]) {
         case 'MonitorName': return 'M.Name';
         case 'Tags': return '(SELECT GROUP_CONCAT(Name) FROM Tags WHERE Id IN (SELECT TagId FROM Events_Tags WHERE Events_Tags.EventId=E.Id))';
@@ -1728,7 +1728,7 @@ class Filter extends ZM_Object {
       if (!isset($term['attr']) or $term['attr'] != 'Monitor') continue;
       $op = empty($term['op']) ? '=' : $term['op'];
       if (!in_array($op, ['=', '=[]', 'IN'])) continue;
-      $ids = array_filter(self::decode_multi($term['val'] ?? ''), function($v) { return $v !== '' and $v !== null; });
+      $ids = array_filter(self::decode_multi($term['val'] ?? ''), function($v): bool { return $v !== '' and $v !== null; });
       if (!count($ids)) continue;
       $ok = true;
       foreach ($ids as $id) {

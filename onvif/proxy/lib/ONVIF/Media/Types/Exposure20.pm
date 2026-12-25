@@ -117,11 +117,6 @@ ONVIF::Media::Types::Exposure20
 Perl data type class for the XML Schema defined complexType
 Exposure20 from the namespace http://www.onvif.org/ver10/schema.
 
-Type describing the exposure settings.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

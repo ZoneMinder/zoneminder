@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 ReferenceToken from the namespace http://www.onvif.org/ver10/schema.
 
-Unique identifier for a physical or logical resource. Tokens should be assigned such that they are unique within a device. Tokens must be at least unique within its class. Length up to 64 characters.
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::string
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

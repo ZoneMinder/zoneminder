@@ -1916,7 +1916,12 @@ AnnotationEditor.prototype.browseTrainingData = function() {
                   self._render();
                 }
                 // Always refresh stats after delete
-                self._loadStats();
+                if (resp.stats) {
+                  self.trainingStats = resp.stats;
+                  self._renderStats();
+                } else {
+                  self._loadStats();
+                }
                 // Invalidate objects cache
                 objectsData = null;
                 backgroundsData = null;

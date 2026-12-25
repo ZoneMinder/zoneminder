@@ -173,10 +173,6 @@ get_/set_ methods:
 
 =item * IsProperty
 
- Default is false.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 

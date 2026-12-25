@@ -27,6 +27,9 @@
 #include <unistd.h>
 
 #if ZM_HAS_V4L2
+#if HAVE_LIBV4L2
+#include <libv4l2.h>
+#endif
 
 /* Workaround for GNU/kFreeBSD and FreeBSD */
 #if defined(__FreeBSD_kernel__) || defined(__FreeBSD__)
@@ -38,11 +41,71 @@
 static unsigned int BigEndian;
 static bool primed;
 
+// With libv4l2, a device it has taken on (see vidopen()) gets its format
+// conversion: it reports, sets and delivers formats the driver itself can't,
+// which makes cameras such as gspca webcams usable. The v4l2_* calls pass
+// anything else straight through to the system call.
 static int default_ioctl(int fd, unsigned long request, void *arg) {
+#if HAVE_LIBV4L2
+  return v4l2_ioctl(fd, request, arg);
+#else
   return ioctl(fd, request, arg);
+#endif
 }
 // Indirection so the unit tests can substitute a fake V4L2 driver
 int (*zm_v4l2_ioctl)(int, unsigned long, void *) = default_ioctl;
+
+static int default_attach(int fd) {
+#if HAVE_LIBV4L2
+  return v4l2_fd_open(fd, 0);
+#else
+  (void)fd;
+  return -1;
+#endif
+}
+// Hands an open device to libv4l2. Tests replace it: libv4l2 refuses their
+// stand-in device, and says so on stderr.
+int (*zm_v4l2_attach)(int) = default_attach;
+
+// Opens a video device, through libv4l2 when ZoneMinder was built with it.
+// v4l2_open() would refuse a device libv4l2 can't take on, so the device is
+// opened as usual and handed over, and used directly when libv4l2 refuses it.
+static int vidopen(const char *path) {
+  const int fd = open(path, O_RDWR);
+  if (fd < 0) {
+    return fd;
+  }
+#if HAVE_LIBV4L2
+  if (zm_v4l2_attach(fd) < 0) {
+    Debug(1, "libv4l2 did not take on %s; using it without format conversion", path);
+  }
+#endif
+  return fd;
+}
+
+static int vidclose(int fd) {
+#if HAVE_LIBV4L2
+  return v4l2_close(fd);
+#else
+  return close(fd);
+#endif
+}
+
+static void *vidmmap(size_t length, int fd, off_t offset) {
+#if HAVE_LIBV4L2
+  return v4l2_mmap(nullptr, length, PROT_READ|PROT_WRITE, MAP_SHARED, fd, offset);
+#else
+  return mmap(nullptr, length, PROT_READ|PROT_WRITE, MAP_SHARED, fd, offset);
+#endif
+}
+
+static int vidmunmap(void *start, size_t length) {
+#if HAVE_LIBV4L2
+  return v4l2_munmap(start, length);
+#else
+  return munmap(start, length);
+#endif
+}
 
 static int vidioctl(int fd, int request, void *arg) {
   int result = -1;
@@ -513,7 +576,7 @@ int LocalCamera::Close() {
 
 int LocalCamera::Initialise() {
   Debug(3, "Opening video device %s", device.c_str());
-  if ((vid_fd = open(device.c_str(), O_RDWR, 0)) < 0) {
+  if ((vid_fd = vidopen(device.c_str())) < 0) {
     Error("Failed to open video device %s: %s", device.c_str(), strerror(errno));
     return -1;
   }
@@ -796,7 +859,7 @@ int LocalCamera::Initialise() {
     }
 
     v4l2_data.buffers[i].length = vid_buf.length;
-    v4l2_data.buffers[i].start = mmap(nullptr, vid_buf.length, PROT_READ|PROT_WRITE, MAP_SHARED, vid_fd, vid_buf.m.offset);
+    v4l2_data.buffers[i].start = vidmmap(vid_buf.length, vid_fd, vid_buf.m.offset);
 
     if (v4l2_data.buffers[i].start == MAP_FAILED) {
       Error("Can't map video buffer %u (%u bytes) to memory: %s(%d)",
@@ -834,7 +897,7 @@ void LocalCamera::UnmapBuffers(V4L2MappedBuffer *buffers, unsigned int count) {
   for (unsigned int i = 0; i < count; i++) {
     if (!buffers[i].start || buffers[i].start == MAP_FAILED)
       continue;
-    if (munmap(buffers[i].start, buffers[i].length) < 0)
+    if (vidmunmap(buffers[i].start, buffers[i].length) < 0)
       Error("Failed to munmap buffer %d: %s", i, strerror(errno));
     buffers[i].start = nullptr;
   }
@@ -863,7 +926,7 @@ void LocalCamera::Terminate() {
     capturePictures = nullptr;
   }
 
-  close(vid_fd);
+  vidclose(vid_fd);
   vid_fd = -1;
   primed = mIsPrimed = false;
 } // end LocalCamera::Terminate
@@ -873,13 +936,14 @@ uint32_t LocalCamera::AutoSelectFormat(int p_colours) {
   uint32_t selected_palette = 0;
   char fmt_desc[64][32];
   uint32_t fmt_fcc[64];
+  bool fmt_emulated[64];
   v4l2_fmtdesc fmtinfo;
   unsigned int nIndex = 0;
   //int nRet = 0; // compiler say it isn't used
   int enum_fd;
 
   /* Open the device */
-  if ( (enum_fd = open(device.c_str(), O_RDWR, 0)) < 0 ) {
+  if ( (enum_fd = vidopen(device.c_str())) < 0 ) {
     if (errno == ENOENT) {
       Error("Automatic format selection failed to open video device %s: %s."
             " If running under Apache, check for systemd PrivateDevices=yes"
@@ -905,6 +969,7 @@ uint32_t LocalCamera::AutoSelectFormat(int p_colours) {
     /* Got a format. Copy it to the array */
     strcpy(fmt_desc[nIndex], (const char*)(fmtinfo.description));
     fmt_fcc[nIndex] = fmtinfo.pixelformat;
+    fmt_emulated[nIndex] = (fmtinfo.flags & V4L2_FMT_FLAG_EMULATED) != 0;
 
     Debug(3, "Got format: %s (0x%02hhx%02hhx%02hhx%02hhx) at index %d",
           fmt_desc[nIndex],
@@ -938,30 +1003,40 @@ uint32_t LocalCamera::AutoSelectFormat(int p_colours) {
     preferedformats = prefered_rgb24_formats;
     n_preferedformats = sizeof(prefered_rgb24_formats) / sizeof(uint32_t);
   }
-  for ( unsigned int i=0; i < n_preferedformats && nIndexUsed < 0; i++ ) {
-    for ( unsigned int j=0; j < nIndex; j++ ) {
-      if ( preferedformats[i] == fmt_fcc[j] ) {
-        Debug(6, "Choosing format: %s (0x%02hhx%02hhx%02hhx%02hhx) at index %u",
-              fmt_desc[j],
-              static_cast<uint8>(fmt_fcc[j] & 0xff),
-              static_cast<uint8>((fmt_fcc[j] >> 8) & 0xff),
-              static_cast<uint8>((fmt_fcc[j] >> 16) & 0xff),
-              static_cast<uint8>((fmt_fcc[j] >> 24) & 0xff),
-              j);
-        /* Found a format! */
-        nIndexUsed = j;
-        break;
-      } else {
-        Debug(6, "No match for format: %s (0x%02hhx%02hhx%02hhx%02hhx) at index %u",
-              fmt_desc[j],
-              static_cast<uint8>(fmt_fcc[j] & 0xff),
-              static_cast<uint8>((fmt_fcc[j] >> 8) & 0xff),
-              static_cast<uint8>((fmt_fcc[j] >> 16) & 0xff),
-              static_cast<uint8>((fmt_fcc[j] >> 24) & 0xff),
-              j);
+  // libv4l2 adds formats it converts to in software, BGR24 and RGB24 among
+  // them, which would otherwise win over the MJPEG or YUYV the camera sends.
+  // Those are only taken when none of the camera's own formats will do.
+  for (int pass = 0; (pass < 2) && (nIndexUsed < 0); pass++) {
+    const bool emulated = (pass == 1);
+    for ( unsigned int i=0; i < n_preferedformats && nIndexUsed < 0; i++ ) {
+      for ( unsigned int j=0; j < nIndex; j++ ) {
+        if (fmt_emulated[j] != emulated)
+          continue;
+        if ( preferedformats[i] == fmt_fcc[j] ) {
+          Debug(6, "Choosing format: %s (0x%02hhx%02hhx%02hhx%02hhx) at index %u",
+                fmt_desc[j],
+                static_cast<uint8>(fmt_fcc[j] & 0xff),
+                static_cast<uint8>((fmt_fcc[j] >> 8) & 0xff),
+                static_cast<uint8>((fmt_fcc[j] >> 16) & 0xff),
+                static_cast<uint8>((fmt_fcc[j] >> 24) & 0xff),
+                j);
+          /* Found a format! */
+          nIndexUsed = j;
+          if (emulated)
+            Debug(1, "Using %s, converted by libv4l2: none of the camera's own formats will do", fmt_desc[j]);
+          break;
+        } else {
+          Debug(6, "No match for format: %s (0x%02hhx%02hhx%02hhx%02hhx) at index %u",
+                fmt_desc[j],
+                static_cast<uint8>(fmt_fcc[j] & 0xff),
+                static_cast<uint8>((fmt_fcc[j] >> 8) & 0xff),
+                static_cast<uint8>((fmt_fcc[j] >> 16) & 0xff),
+                static_cast<uint8>((fmt_fcc[j] >> 24) & 0xff),
+                j);
+        }
       }
     }
-  }
+  }  // end for pass
 
   /* Have we found a match? */
   if ( nIndexUsed >= 0 ) {
@@ -971,7 +1046,7 @@ uint32_t LocalCamera::AutoSelectFormat(int p_colours) {
   }
 
   /* Close the device */
-  close(enum_fd);
+  vidclose(enum_fd);
 
   return selected_palette;
 } //uint32_t LocalCamera::AutoSelectFormat(int p_colours)
@@ -996,7 +1071,7 @@ bool LocalCamera::GetCurrentSettings(
       queryDevice = stringtf("/dev/video%d", devIndex);
     }
 
-    if ((vid_fd = open(queryDevice.c_str(), O_RDWR)) <= 0) {
+    if ((vid_fd = vidopen(queryDevice.c_str())) < 0) {
       if (!device.empty()) {
         Error("Failed to open video device %s: %s", queryDevice.c_str(), strerror(errno));
         if (verbose) {
@@ -1028,7 +1103,7 @@ bool LocalCamera::GetCurrentSettings(
           output_ptr += sprintf(output_ptr, "error%d\n", errno);
         }
         if (!device.empty()) {
-          close(vid_fd);
+          vidclose(vid_fd);
           vid_fd = -1;
           return false;
         }
@@ -1092,7 +1167,7 @@ bool LocalCamera::GetCurrentSettings(
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
             // Why return? Why not continue trying other things?
-            close(vid_fd);
+            vidclose(vid_fd);
             vid_fd = -1;
             return false;
           }
@@ -1121,7 +1196,7 @@ bool LocalCamera::GetCurrentSettings(
               output_ptr += sprintf(output_ptr, "Error, failed to enumerate format %d: %s\n", format.index, strerror(errno));
             else
               output_ptr += sprintf(output_ptr, "error%d\n", errno);
-            close(vid_fd);
+            vidclose(vid_fd);
             vid_fd = -1;
             return false;
           }
@@ -1215,7 +1290,7 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to enumerate input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
-          close(vid_fd);
+          vidclose(vid_fd);
           vid_fd = -1;
           return false;
         }
@@ -1238,7 +1313,7 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to enumerate input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
-          close(vid_fd);
+          vidclose(vid_fd);
           vid_fd = -1;
           return false;
         }
@@ -1249,7 +1324,7 @@ bool LocalCamera::GetCurrentSettings(
             output_ptr += sprintf(output_ptr, "Error, failed to switch to input %d: %s\n", input.index, strerror(errno));
           else
             output_ptr += sprintf(output_ptr, "error%d\n", errno);
-          close(vid_fd);
+          vidclose(vid_fd);
           vid_fd = -1;
           return false;
         }
@@ -1291,7 +1366,7 @@ bool LocalCamera::GetCurrentSettings(
         *(output_ptr-1) = '\n';
     }
 
-    close(vid_fd);
+    vidclose(vid_fd);
     vid_fd = -1;
     if (!device.empty()) {
       break;

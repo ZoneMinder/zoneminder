@@ -143,7 +143,7 @@ class Group extends ZM_Object {
 # This  array is indexed by parent_id
     $children = array();
 
-    foreach ( $Groups as $id=>$Group ) {
+    foreach ( $Groups as $Group ) {
       if ( $Group->ParentId() != null ) {
         if ( ! isset( $children[$Group->ParentId()] ) )
           $children[$Group->ParentId()] = array();
@@ -166,7 +166,7 @@ class Group extends ZM_Object {
     }; # end function get_options
 
     $group_options = array();
-    foreach ( $Groups as $id=>$Group ) {
+    foreach ( $Groups as $Group ) {
       if ( ! $Group->ParentId() ) {
         $group_options += $get_options($Group);
       }
@@ -178,14 +178,14 @@ class Group extends ZM_Object {
     if ( !$group_id ) return array();
     $selected = is_array($group_id) ? array_values($group_id) : array($group_id);
     if ( !count($selected) ) return array();
-    $group_id = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `Id` IN ('.implode(',', array_map(function(){return '?';}, $selected)).')', 'Id', $selected);
+    $group_id = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `Id` IN ('.implode(',', array_map(function(): string{return '?';}, $selected)).')', 'Id', $selected);
     if ( !$group_id ) return array();
 
     $all_ids = array_values($group_id);
     $seen = array_flip($all_ids);
     $parent_ids = $all_ids;
     while (count($parent_ids)) {
-      $child_ids = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `ParentId` IN ('.implode(',', array_map(function(){return '?';}, $parent_ids)).')', 'Id', $parent_ids);
+      $child_ids = dbFetchAll('SELECT `Id` FROM `Groups` WHERE `ParentId` IN ('.implode(',', array_map(function(): string{return '?';}, $parent_ids)).')', 'Id', $parent_ids);
       $parent_ids = array();
       foreach ($child_ids as $child_id) {
         if (isset($seen[$child_id])) continue;
@@ -202,7 +202,7 @@ class Group extends ZM_Object {
     if ( $group_id ) {
       $all_ids = self::get_group_ids($group_id);
       if ( $all_ids ) {
-        $MonitorIds = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId` IN ('.implode(',', array_map(function(){return '?';}, $all_ids)).')', 'MonitorId', $all_ids);
+        $MonitorIds = dbFetchAll('SELECT `MonitorId` FROM `Groups_Monitors` WHERE `GroupId` IN ('.implode(',', array_map(function(): string{return '?';}, $all_ids)).')', 'MonitorId', $all_ids);
         $groupSql = " find_in_set( M.Id, '".implode(',', $MonitorIds)."' )";
       }
     }

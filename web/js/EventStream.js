@@ -685,7 +685,6 @@ EventStream.buildMp4Player = function(playerData, eventData, onUnplayable) {
     liveui: false,
     liveTracker: {trackingThreshold: 0}
   });
-  player.zoomrotate({zoom: 1, rotate: 0});
 
   // Live HLS: retry on errors while the manifest is still growing.
   if (playerData.hasHls && playerData.isLive) {

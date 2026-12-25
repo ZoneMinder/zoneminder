@@ -54,7 +54,7 @@ if ($action == 'delete') {
     }
     $refreshParent = true;
     if (!$error_message)
-      $redirect = '?view=zones'.(isset($_REQUEST['mids']) ? '&'.implode('&', array_map(function($mid){ return 'mids[]='.validCardinal($mid); }, array_filter((array)$_REQUEST['mids'], 'is_scalar'))): '');
+      $redirect = '?view=zones'.(isset($_REQUEST['mids']) ? '&'.implode('&', array_map(function($mid): string{ return 'mids[]='.validCardinal($mid); }, array_filter((array)$_REQUEST['mids'], 'is_scalar'))): '');
   } else {
     $error_message .= 'No Zones marked for deletion.<br/>';
   } // end if isset($_REQUEST['markZids'])

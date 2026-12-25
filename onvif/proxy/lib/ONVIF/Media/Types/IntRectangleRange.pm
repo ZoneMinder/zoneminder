@@ -77,11 +77,6 @@ ONVIF::Media::Types::IntRectangleRange
 Perl data type class for the XML Schema defined complexType
 IntRectangleRange from the namespace http://www.onvif.org/ver10/schema.
 
-Range of a rectangle. The rectangle itself is defined by lower left corner position and size. Units are pixel.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

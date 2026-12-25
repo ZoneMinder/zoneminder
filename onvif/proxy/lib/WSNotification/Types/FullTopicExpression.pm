@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 FullTopicExpression from the namespace http://docs.oasis-open.org/wsn/t-1.
 
-TopicPathExpression ::= TopicPath ( '|' TopicPath )* TopicPath ::= RootTopic ChildTopicExpression* RootTopic ::= NamespacePrefix? ('//')? (NCName | '*') NamespacePrefix ::= NCName ':' ChildTopicExpression ::= '/' '/'? (QName | NCName | '*'| '.') 
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::token
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

@@ -77,11 +77,6 @@ ONVIF::Media::Types::MediaAttributes
 Perl data type class for the XML Schema defined complexType
 MediaAttributes from the namespace http://www.onvif.org/ver10/schema.
 
-A set of media attributes valid for a recording at a point in time or for a time interval.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

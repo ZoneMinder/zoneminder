@@ -144,73 +144,37 @@ get_/set_ methods:
 
 =item * IPFilter
 
- Indicates support for IP filtering.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * ZeroConfiguration
-
- Indicates support for zeroconf.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * IPVersion6
 
- Indicates support for IPv6.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * DynDNS
-
- Indicates support for dynamic DNS configuration.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * Dot11Configuration
 
- Indicates support for IEEE 802.11 configuration.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * Dot1XConfigurations
-
- Indicates the maximum number of Dot1X configurations supported by the device
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::int|SOAP::WSDL::XSD::Typelib::Builtin::int>.
 
 =item * HostnameFromDHCP
 
- Indicates support for retrieval of hostname from DHCP.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * NTP
 
- Maximum number of NTP servers supported by the devices SetNTP command.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::int|SOAP::WSDL::XSD::Typelib::Builtin::int>.
 
 =item * DHCPv6
-
- Indicates support for Stateful IPv6 DHCP.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

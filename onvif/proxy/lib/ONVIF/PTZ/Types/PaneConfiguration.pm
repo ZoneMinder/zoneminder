@@ -87,11 +87,6 @@ ONVIF::PTZ::Types::PaneConfiguration
 Perl data type class for the XML Schema defined complexType
 PaneConfiguration from the namespace http://www.onvif.org/ver10/schema.
 
-Configuration of the streaming and coding settings of a Video window.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

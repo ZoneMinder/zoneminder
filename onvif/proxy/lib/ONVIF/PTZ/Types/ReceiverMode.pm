@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 ReceiverMode from the namespace http://www.onvif.org/ver10/schema.
 
-Specifies a receiver connection mode. 
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::string
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

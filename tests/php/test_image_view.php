@@ -81,6 +81,8 @@ class Event {
   public function DefaultVideo() { return $this->d['DefaultVideo']; }
   public function MaxScore() { return 0; }
   public function Frames() { return $this->d['Frames']; }
+  public function Width() { return isset($this->d['Width']) ? $this->d['Width'] : 0; }
+  public function Height() { return isset($this->d['Height']) ? $this->d['Height'] : 0; }
   public function EndDateTime() { return $this->d['EndDateTime']; }
   public function DiskSpace($v) {}
   public function find_virtual_frame($fid) {
@@ -248,6 +250,17 @@ foreach (array('snapshot', 'alarm') as $fid) {
   $exp = strtotime((string)header_of($r, 'Expires'));
   check("$fid of a finished event: Expires matches max-age", $exp !== false && abs($exp - (time() + 86400)) < 120, (string)header_of($r, 'Expires'));
 }
+
+echo "image.php scale of an analysis image smaller than its event\n";
+// The source is 64x48. In a 128x96 event, 50% is 64x48, the size the full frames get.
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'scale' => 50), array('Width' => 128, 'Height' => 96),
+  array('00003-capture.jpg' => true), array('frames' => array(array('EventId' => 5, 'FrameId' => 3, 'Delta' => 0.3))));
+$size = @getimagesizefromstring($r['body']);
+check('scaled from the size of the event', $size && $size[0] == 64 && $size[1] == 48, 'status='.$r['status'].' '.json_encode($size ? array_slice($size, 0, 2) : $size));
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'scale' => 50), array('Width' => 64, 'Height' => 48),
+  array('00003-capture.jpg' => true), array('frames' => array(array('EventId' => 5, 'FrameId' => 3, 'Delta' => 0.3))));
+$size = @getimagesizefromstring($r['body']);
+check('a frame of the size of the event is scaled from its own size', $size && $size[0] == 32 && $size[1] == 24, 'status='.$r['status']);
 
 echo "image.php cached thumbnail with only a width\n";
 // The source is a truncated jpeg: its header gives the size but it cannot be

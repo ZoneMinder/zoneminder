@@ -88,6 +88,12 @@ override_dh_auto_install:
 	#chown root:www-data $(CURDIR)/debian/zoneminder/etc/zm/zm.conf
 	#chmod 640 $(CURDIR)/debian/zoneminder/etc/zm/zm.conf
 
+override_dh_installdocs:
+	dh_installdocs
+	for p in $$(dh_listpackages); do \
+	  install -D -m 644 COPYRIGHT debian/$$p/usr/share/doc/$$p/copyright || exit 1; \
+	done
+
 override_dh_installinit:
 	dh_installinit --no-start
 

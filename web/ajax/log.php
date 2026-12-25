@@ -467,9 +467,12 @@ function queryRequest() {
 
   if ($where) $where = ' WHERE '.$where;
 
-  $data['totalNotFiltered'] = dbFetchOne('SELECT count(*) AS Total FROM `' .$table.'`', 'Total');
+  # The embedded panel has no Available total, so it skips counting every log row.
+  $scopedCount = $where && !empty($_REQUEST['embedded']);
+  if (!$scopedCount) $data['totalNotFiltered'] = dbFetchOne('SELECT count(*) AS Total FROM `' .$table.'`', 'Total');
   if ($where) {
     $data['total'] = dbFetchOne('SELECT count(*) AS Total FROM `' .$table.'` '.$where, 'Total', $query['values']);
+    if ($scopedCount) $data['totalNotFiltered'] = $data['total'];
   } else {
     $data['total'] = $data['totalNotFiltered'];
   }

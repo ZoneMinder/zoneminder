@@ -247,8 +247,6 @@ hash refs. See the respective class' documentation for additional information.
 
 =head3 GetServiceCapabilities
 
-Returns the capabilities of the analytics service. The result is returned in a typed answer.
-
 Returns a L<ONVIF::Analytics::Elements::GetServiceCapabilitiesResponse|ONVIF::Analytics::Elements::GetServiceCapabilitiesResponse> object.
 
  $response = $interface->GetServiceCapabilities( {
@@ -256,8 +254,6 @@ Returns a L<ONVIF::Analytics::Elements::GetServiceCapabilitiesResponse|ONVIF::An
  );
 
 =head3 GetSupportedAnalyticsModules
-
-List all analytics modules that are supported by the given VideoAnalyticsConfiguration. The result of this method may depend on the overall Video analytics configuration of the device, which is available via the current set of profiles. 
 
 Returns a L<ONVIF::Analytics::Elements::GetSupportedAnalyticsModulesResponse|ONVIF::Analytics::Elements::GetSupportedAnalyticsModulesResponse> object.
 
@@ -267,8 +263,6 @@ Returns a L<ONVIF::Analytics::Elements::GetSupportedAnalyticsModulesResponse|ONV
  );
 
 =head3 CreateAnalyticsModules
-
-The device shall ensure that a corresponding analytics engine starts operation when a client subscribes directly or indirectly for events produced by the analytics or rule engine or when a client requests the corresponding scene description stream. An analytics module must be attached to a Video source using the media profiles before it can be used. In case differing analytics configurations are attached to the same profile it is undefined which of the analytics module configuration becomes active if no stream is activated or multiple streams with different profiles are activated at the same time. 
 
 Returns a L<ONVIF::Analytics::Elements::CreateAnalyticsModulesResponse|ONVIF::Analytics::Elements::CreateAnalyticsModulesResponse> object.
 
@@ -300,8 +294,6 @@ Returns a L<ONVIF::Analytics::Elements::DeleteAnalyticsModulesResponse|ONVIF::An
 
 =head3 GetAnalyticsModules
 
-List the currently assigned set of analytics modules of a VideoAnalyticsConfiguration. 
-
 Returns a L<ONVIF::Analytics::Elements::GetAnalyticsModulesResponse|ONVIF::Analytics::Elements::GetAnalyticsModulesResponse> object.
 
  $response = $interface->GetAnalyticsModules( {
@@ -310,8 +302,6 @@ Returns a L<ONVIF::Analytics::Elements::GetAnalyticsModulesResponse|ONVIF::Analy
  );
 
 =head3 ModifyAnalyticsModules
-
-Modify the settings of one or more analytics modules of a VideoAnalyticsConfiguration. The modules are referenced by their names. It is allowed to pass only a subset to be modified. 
 
 Returns a L<ONVIF::Analytics::Elements::ModifyAnalyticsModulesResponse|ONVIF::Analytics::Elements::ModifyAnalyticsModulesResponse> object.
 

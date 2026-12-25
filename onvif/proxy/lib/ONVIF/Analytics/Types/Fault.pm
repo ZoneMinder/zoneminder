@@ -77,11 +77,6 @@ ONVIF::Analytics::Types::Fault
 Perl data type class for the XML Schema defined complexType
 Fault from the namespace http://schemas.xmlsoap.org/soap/envelope/.
 
-Fault reporting structure 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

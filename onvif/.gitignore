@@ -1,3 +1,5 @@
 Makefile.in
 proxy/blib
 modules/blib
+# The specifications can't be committed, see README
+wsdl/

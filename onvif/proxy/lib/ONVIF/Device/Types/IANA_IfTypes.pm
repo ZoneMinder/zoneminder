@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 IANA-IfTypes from the namespace http://www.onvif.org/ver10/schema.
 
-For valid numbers, please refer to http://www.iana.org/assignments/ianaiftype-mib. 
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::int
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

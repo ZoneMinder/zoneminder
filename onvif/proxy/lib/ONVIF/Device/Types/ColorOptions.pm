@@ -67,11 +67,6 @@ ONVIF::Device::Types::ColorOptions
 Perl data type class for the XML Schema defined complexType
 ColorOptions from the namespace http://www.onvif.org/ver10/schema.
 
-http://www.onvif.org/ver10/colorspace/HSV - HSV colourspace 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

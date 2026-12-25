@@ -220,8 +220,6 @@ hash refs. See the respective class' documentation for additional information.
 
 =head3 GetSupportedRules
 
-List all rules that are supported by the given VideoAnalyticsConfiguration. The result of this method may depend on the overall Video analytics configuration of the device, which is available via the current set of profiles. 
-
 Returns a L<ONVIF::Analytics::Elements::GetSupportedRulesResponse|ONVIF::Analytics::Elements::GetSupportedRulesResponse> object.
 
  $response = $interface->GetSupportedRules( {
@@ -230,8 +228,6 @@ Returns a L<ONVIF::Analytics::Elements::GetSupportedRulesResponse|ONVIF::Analyti
  );
 
 =head3 CreateRules
-
-GetCompatibleVideoAnalyticsConfigurations. 
 
 Returns a L<ONVIF::Analytics::Elements::CreateRulesResponse|ONVIF::Analytics::Elements::CreateRulesResponse> object.
 
@@ -251,8 +247,6 @@ Returns a L<ONVIF::Analytics::Elements::CreateRulesResponse|ONVIF::Analytics::El
 
 =head3 DeleteRules
 
-Remove one or more rules from a VideoAnalyticsConfiguration. 
-
 Returns a L<ONVIF::Analytics::Elements::DeleteRulesResponse|ONVIF::Analytics::Elements::DeleteRulesResponse> object.
 
  $response = $interface->DeleteRules( {
@@ -263,8 +257,6 @@ Returns a L<ONVIF::Analytics::Elements::DeleteRulesResponse|ONVIF::Analytics::El
 
 =head3 GetRules
 
-List the currently assigned set of rules of a VideoAnalyticsConfiguration. 
-
 Returns a L<ONVIF::Analytics::Elements::GetRulesResponse|ONVIF::Analytics::Elements::GetRulesResponse> object.
 
  $response = $interface->GetRules( {
@@ -273,8 +265,6 @@ Returns a L<ONVIF::Analytics::Elements::GetRulesResponse|ONVIF::Analytics::Eleme
  );
 
 =head3 ModifyRules
-
-Modify one or more rules of a VideoAnalyticsConfiguration. The rules are referenced by their names. 
 
 Returns a L<ONVIF::Analytics::Elements::ModifyRulesResponse|ONVIF::Analytics::Elements::ModifyRulesResponse> object.
 

@@ -24,7 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ["debian:sid", "debian:13", "debian:12", "ubuntu:25.10", "ubuntu:devel", "ubuntu:24.04", "ubuntu:22.04"]
+        # 1.36 only gets security fixes, so build it only for supported releases
+        # that shipped 1.36. Ubuntu 26.04 did too, but is left to 1.38.
+        distro: ["debian:13", "debian:12", "ubuntu:24.04", "ubuntu:22.04"]
     # Pin the arch: x64 self-hosted runners (fw2) also serve this repo.
     runs-on: [self-hosted, Linux, ARM64]
 
@@ -105,13 +107,18 @@ jobs:
           git config --global --add safe.directory /__w/zoneminder/ZoneMinder_ZoneMinder.git/.git
           #git submodule init
           #git submodule update --init --recursive
-          curl -s -o do_debian_package.sh https://raw.githubusercontent.com/ZoneMinder/zoneminder/refs/heads/${{ github.event.release.tag_name }}/utils/do_debian_package.sh
+          # Self-hosted runners keep files between jobs, and the script stops
+          # without building if this folder is left over from a failed one.
+          rm -rf ZoneMinder_zoneminder_release
+          # Use the checked-out copy. A tag is not under refs/heads, so fetching
+          # the script from there got a 404 page instead.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase
           export GPG_TTY=$(tty || true)
           ls -l /bin/bash
-          ./do_debian_package.sh -r=${{ github.event.release.tag_name }} -t=binary -v1
+          ./do_debian_package.sh -r=${{ github.event.release.tag_name }} -t=binary -v=1
       - name: Collect .deb artifacts (incl. signed metadata & public key)
         run: |
           set -eux

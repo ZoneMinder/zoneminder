@@ -21,6 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # 1.36 only gets security fixes, so do not add new releases here. They
+        # get 1.38. Fedora 41 to 43 were removed at end of life.
         include:
           - distro: "rockylinux:9"
             releasever: "9"
@@ -28,15 +30,6 @@ jobs:
           - distro: "rockylinux:8"
             releasever: "8"
             family: "el"
-          - distro: "fedora:43"
-            releasever: "43"
-            family: "fedora"
-          - distro: "fedora:42"
-            releasever: "42"
-            family: "fedora"
-          - distro: "fedora:41"
-            releasever: "41"
-            family: "fedora"
     container:
       image: ${{ matrix.distro }}
 

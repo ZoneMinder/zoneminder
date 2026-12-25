@@ -23,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ["debian:sid", "debian:13", "debian:12", "ubuntu:25.10", "ubuntu:devel", "ubuntu:24.04", "ubuntu:22.04"]
+        # 1.36 only gets security fixes, so build it only for supported releases
+        # that shipped 1.36. Ubuntu 26.04 did too, but is left to 1.38.
+        distro: ["debian:13", "debian:12", "ubuntu:24.04", "ubuntu:22.04"]
     container:
       image: ${{ matrix.distro }}
 

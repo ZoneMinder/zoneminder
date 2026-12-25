@@ -90,9 +90,14 @@ bool zmDbConnect() {
   }
 
   if ( !staticConfig.DB_SSL_CA_CERT.empty() ) {
-    mysql_options(&dbconn, MYSQL_OPT_SSL_KEY,    staticConfig.DB_SSL_CLIENT_KEY.c_str());
-    mysql_options(&dbconn, MYSQL_OPT_SSL_CERT,   staticConfig.DB_SSL_CLIENT_CERT.c_str());
-    mysql_options(&dbconn, MYSQL_OPT_SSL_CA,     staticConfig.DB_SSL_CA_CERT.c_str());
+    mysql_options(&dbconn, MYSQL_OPT_SSL_CA, staticConfig.DB_SSL_CA_CERT.c_str());
+
+    // Only for mutual TLS. The client library tries to load an empty path and
+    // then fails to connect, so leave out what is not set.
+    if ( !staticConfig.DB_SSL_CLIENT_KEY.empty() )
+      mysql_options(&dbconn, MYSQL_OPT_SSL_KEY, staticConfig.DB_SSL_CLIENT_KEY.c_str());
+    if ( !staticConfig.DB_SSL_CLIENT_CERT.empty() )
+      mysql_options(&dbconn, MYSQL_OPT_SSL_CERT, staticConfig.DB_SSL_CLIENT_CERT.c_str());
 
     // Whether to verify the server certificate. When enabled this is full
     // identity verification (the certificate must chain to the CA and its

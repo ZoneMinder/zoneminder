@@ -32,6 +32,17 @@ function dbMysqlAttr($name) {
   return defined('Pdo\\Mysql::ATTR_'.$name) ? constant('Pdo\\Mysql::ATTR_'.$name) : constant('PDO::MYSQL_ATTR_'.$name);
 }
 
+// The PDO options for a TLS connection. The client key and certificate are only
+// for mutual TLS. PDO tries to load an empty path and then fails to connect, so
+// leave out what is not set.
+function dbTlsOptions($ca, $key, $cert) {
+  if ( !$ca ) return array();
+  $options = array(dbMysqlAttr('SSL_CA') => $ca);
+  if ( $key ) $options[dbMysqlAttr('SSL_KEY')] = $key;
+  if ( $cert ) $options[dbMysqlAttr('SSL_CERT')] = $cert;
+  return $options;
+}
+
 // Build the PDO dsn from the database type, host and name. The host may carry
 // a port or socket, as before. A bracketed IPv6 literal keeps its colons and
 // loses the brackets, because the client library takes the bare address; a
@@ -88,11 +99,7 @@ function dbConnect() {
       $dbOptions[dbMysqlAttr('MULTI_STATEMENTS')] = false;
     }
     if ( defined('ZM_DB_SSL_CA_CERT') and ZM_DB_SSL_CA_CERT ) {
-      $dbOptions += array(
-        dbMysqlAttr('SSL_CA')   => ZM_DB_SSL_CA_CERT,
-        dbMysqlAttr('SSL_KEY')  => ZM_DB_SSL_CLIENT_KEY,
-        dbMysqlAttr('SSL_CERT') => ZM_DB_SSL_CLIENT_CERT,
-      );
+      $dbOptions += dbTlsOptions(ZM_DB_SSL_CA_CERT, ZM_DB_SSL_CLIENT_KEY, ZM_DB_SSL_CLIENT_CERT);
       // Identity-verify the server certificate when ZM_DB_SSL_VERIFY_SERVER_CERT
       // is set: truthy verifies, false-y (0/false/no/off) allows a self-signed
       // or non-matching cert. An empty/unset value leaves PDO's default in place

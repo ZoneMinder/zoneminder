@@ -150,6 +150,23 @@ sub Sql {
     }
 
     my $filter_expr = ZoneMinder::General::jsonDecode($self->{Query_json});
+
+    # The sort field and limit are concatenated into the statement too. The sort
+    # field takes the same expressions as isValidSortExpression() in
+    # web/includes/Filter.php.
+    if ( $filter_expr->{sort_field} ) {
+      foreach my $part ( split(/,/, $filter_expr->{sort_field}, -1) ) {
+        if ( $part !~ /\A\s*[A-Za-z][A-Za-z0-9_]*(?:\s+IS\s+(?:NOT\s+)?NULL)?(?:\s+(?:ASC|DESC))?\s*\z/i ) {
+          Error("Invalid sort field '$$filter_expr{sort_field}' in filter '$$self{Name}', skipping filter");
+          return;
+        }
+      }
+    }
+    if ( $filter_expr->{limit} and $filter_expr->{limit} !~ /\A[0-9]+\z/ ) {
+      Error("Invalid limit '$$filter_expr{limit}' in filter '$$self{Name}', skipping filter");
+      return;
+    }
+
     my $sql = 'SELECT E.*, unix_timestamp(E.StartDateTime) as Time
          FROM Events as E';
 

@@ -97,6 +97,19 @@ for my $c (
 }
 my $t = term('Archived', '=', '0');
 for my $c (
+  [ 'a sort carrying SQL', { sort_field => 'Id,(SELECT 1)' } ],
+  [ 'a second sort part carrying SQL', { sort_field => 'Id IS NULL, SLEEP(1)' } ],
+  [ 'an empty sort part', { sort_field => 'Id,' } ],
+  [ 'a limit carrying SQL', { limit => '1 UNION SELECT 1' } ],
+  [ 'a negative limit', { limit => '-1' } ],
+) {
+  my $got = sql($t, %{$c->[1]});
+  check("refused: $c->[0]", !defined $got, $got);
+}
+for my $c (
+  [ 'no sort', { sort_field => '' }, qr/\)$/ ],
+  [ 'a sort with its own direction', { sort_field => 'Id IS NOT NULL DESC, Id' }, qr/ORDER BY E\.Id IS NOT NULL DESC, Id DESC$/ ],
+  [ 'a sort by length', { sort_field => 'Secs', sort_asc => 1 }, qr/ORDER BY E\.Length ASC$/ ],
   [ 'a plain sort', { sort_field => 'StartDateTime', sort_asc => 1 }, qr/ORDER BY E\.StartDateTime ASC$/ ],
   [ 'a sort with IS NULL', { sort_field => 'EndDateTime IS NULL, EndDateTime' }, qr/ORDER BY E\.EndDateTime IS NULL, EndDateTime DESC$/ ],
   [ 'a limit', { limit => '100' }, qr/LIMIT 0,100$/ ],

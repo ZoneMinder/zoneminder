@@ -35,10 +35,9 @@ foreach ($expect as $lang => $tag) {
 $user = null;
 check(i18n() === 'en-GB', 'no user: the system language en_gb gives en-GB');
 
-$tableLocales = array();
-foreach (glob($root.'/skins/classic/assets/bootstrap-table-1.28.0/locale/bootstrap-table-*.js') as $f) {
-  if (substr($f, -7) !== '.min.js') $tableLocales[] = substr(basename($f, '.js'), strlen('bootstrap-table-'));
-}
+$src = file_get_contents($root.'/skins/classic/assets/bootstrap-table/bootstrap-table-locale-all.js');
+preg_match_all("/bootstrapTable\.locales\['([\w-]+)'\] = /", $src, $m);
+$tableLocales = $m[1];
 foreach (array('dk_dk', 'no_nb', 'se_se', 'big5_big5') as $lang) {
   $user = new FakeUser($lang);
   check(in_array(i18n(), $tableLocales, true), "bootstrap-table has a locale for $lang (".i18n().')');

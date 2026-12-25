@@ -263,6 +263,12 @@ sub runCommand {
   }
 
   my $command = shift;
+  # This goes through a shell, often as root, and holds values from the database.
+  # The quotes are for the device path of a local camera.
+  if ( $command !~ m{\A[\w/.,:=\@+%' -]+\z}a ) {
+    Error("Refusing to run \"$command\", it has characters that no ZoneMinder command needs");
+    return '';
+  }
   $command = $Config{ZM_PATH_BIN}.'/'.$command;
   if ( $cmdPrefix ) {
     $command = $cmdPrefix.$command.$cmdSuffix;

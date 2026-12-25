@@ -278,8 +278,8 @@ function buildControlCommand($monitor) {
     }
   } elseif ( isset($_REQUEST['x']) && isset($_REQUEST['y']) ) {
     if ( $_REQUEST['control'] == 'moveMap' ) {
-      $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
-      $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
+      $x = deScale( intval($_REQUEST['x']), $_REQUEST['scale'] );
+      $y = deScale( intval($_REQUEST['y']), $_REQUEST['scale'] );
       switch ( $monitor->Orientation() ) {
       case 'ROTATE_0' :
       case 'ROTATE_180' :
@@ -319,8 +319,8 @@ function buildControlCommand($monitor) {
       //$ctrlCommand .= " --xcoord=$x --ycoord=$y --width=$width --height=$height";
       $ctrlCommand .= " --xcoord=$x --ycoord=$y";
     } elseif ( $_REQUEST['control'] == 'movePseudoMap' ) {
-      $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
-      $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
+      $x = deScale( intval($_REQUEST['x']), $_REQUEST['scale'] );
+      $y = deScale( intval($_REQUEST['y']), $_REQUEST['scale'] );
 
       $halfWidth = $monitor->ViewWidth() / 2;
       $halfHeight = $monitor->ViewHeight() / 2;
@@ -418,8 +418,8 @@ function buildControlCommand($monitor) {
         }
       }
     } elseif ( $_REQUEST['control'] == 'moveConMap' ) {
-      $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
-      $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
+      $x = deScale( intval($_REQUEST['x']), $_REQUEST['scale'] );
+      $y = deScale( intval($_REQUEST['y']), $_REQUEST['scale'] );
 
       $halfWidth = $monitor->ViewWidth() / 2;
       $halfHeight = $monitor->ViewHeight() / 2;

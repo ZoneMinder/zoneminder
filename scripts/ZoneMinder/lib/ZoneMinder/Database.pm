@@ -142,10 +142,14 @@ sub zmDbDsn {
   if ( $$config{ZM_DB_SSL_CA_CERT} ) {
     $dsn .= join(';', '',
         $prefix.'_ssl=1',
-        $prefix.'_ssl_ca_file='.$$config{ZM_DB_SSL_CA_CERT},
-        $prefix.'_ssl_client_key='.$$config{ZM_DB_SSL_CLIENT_KEY},
-        $prefix.'_ssl_client_cert='.$$config{ZM_DB_SSL_CLIENT_CERT}
+        $prefix.'_ssl_ca_file='.$$config{ZM_DB_SSL_CA_CERT}
         );
+    # Only for mutual TLS. The drivers try to load an empty path and then fail to
+    # connect, so leave out what is not set.
+    $dsn .= ';'.$prefix.'_ssl_client_key='.$$config{ZM_DB_SSL_CLIENT_KEY}
+      if $$config{ZM_DB_SSL_CLIENT_KEY};
+    $dsn .= ';'.$prefix.'_ssl_client_cert='.$$config{ZM_DB_SSL_CLIENT_CERT}
+      if $$config{ZM_DB_SSL_CLIENT_CERT};
     # Identity-verify the server certificate when ZM_DB_SSL_VERIFY_SERVER_CERT
     # is set: truthy verifies, false-y (0/false/no/off) allows a self-signed or
     # non-matching cert. An empty/unset value leaves the driver default so

@@ -27,6 +27,17 @@ $GLOBALS['dbLogLevel'] = DB_LOG_OFF;
 $GLOBALS['dbConn'] = false;
 require_once('logger.php');
 
+// The PDO options for a TLS connection. The client key and certificate are only
+// for mutual TLS. PDO tries to load an empty path and then fails to connect, so
+// leave out what is not set.
+function dbTlsOptions($ca, $key, $cert) {
+  if ( !$ca ) return array();
+  $options = array(PDO::MYSQL_ATTR_SSL_CA => $ca);
+  if ( $key ) $options[PDO::MYSQL_ATTR_SSL_KEY] = $key;
+  if ( $cert ) $options[PDO::MYSQL_ATTR_SSL_CERT] = $cert;
+  return $options;
+}
+
 function dbConnect() {
   global $dbConn;
 
@@ -51,11 +62,7 @@ function dbConnect() {
   try {
     $dbOptions = null;
     if ( defined('ZM_DB_SSL_CA_CERT') and ZM_DB_SSL_CA_CERT ) {
-      $dbOptions = array(
-        PDO::MYSQL_ATTR_SSL_CA   => ZM_DB_SSL_CA_CERT,
-        PDO::MYSQL_ATTR_SSL_KEY  => ZM_DB_SSL_CLIENT_KEY,
-        PDO::MYSQL_ATTR_SSL_CERT => ZM_DB_SSL_CLIENT_CERT,
-      );
+      $dbOptions = dbTlsOptions(ZM_DB_SSL_CA_CERT, ZM_DB_SSL_CLIENT_KEY, ZM_DB_SSL_CLIENT_CERT);
       $dbConn = new PDO($dsn, ZM_DB_USER, ZM_DB_PASS, $dbOptions);
     } else {
       $dbConn = new PDO($dsn, ZM_DB_USER, ZM_DB_PASS);

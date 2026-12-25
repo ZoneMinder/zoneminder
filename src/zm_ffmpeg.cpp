@@ -40,6 +40,7 @@ extern "C" {
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <set>
 
 /*
       AVCodecID codec_id;
@@ -529,8 +530,141 @@ static enum AVPixelFormat find_fmt_by_hw_type(const enum AVHWDeviceType type) {
 // Encoder options can name files the encoder then creates or overwrites as the
 // zmc user (two-pass stats, csv logs, reconstructed frames). The options come
 // from the monitor's EncoderParameters, so an account that can edit monitors
-// must not be able to point them at arbitrary paths. Returns the value to use,
-// empty when the whole option has to go.
+// must not be able to point them at arbitrary paths.
+//
+// x264-params and its like hold a list of the encoder library's own options. These are the ones
+// that neither name a file nor belong to the command line tool. A library that gains an option
+// that writes a file is safe until someone adds that here.
+static const std::set<std::string> kX264Params = {
+  "8x8dct", "alternative-transfer", "analyse", "annexb", "aq-mode", "aq-strength", "asm", "aud",
+  "avcintra-class", "avcintra-flavor", "b-adapt", "b-bias", "b-pyramid", "bff", "bframes", "bitrate",
+  "bluray-compat", "cabac", "cabac-idc", "chroma-me", "chroma-qp-offset", "chromaloc", "cll", "colormatrix",
+  "colorprim", "constrained-intra", "cplx-blur", "cplxblur", "cpu-independent", "cqm", "cqm4", "cqm4ic",
+  "cqm4p", "cqm8", "crf", "crf-max", "crop-rect", "dct-decimate", "deadzone-inter", "deadzone-intra",
+  "deblock", "direct", "direct-pred", "dpb-size", "fake-interlaced", "fast-pskip", "filler", "filter",
+  "force-cfr", "fps", "frame-packing", "frameref", "fullrange", "global-header", "intra-refresh", "ip-factor",
+  "ipratio", "keyint", "keyint-min", "level", "level-idc", "log", "lookahead-threads", "mastering-display",
+  "mbtree", "me", "me-range", "merange", "min-keyint", "mixed-refs", "mv-range", "mv-range-thread", "mvrange",
+  "mvrange-thread", "n-deterministic", "nal-hrd", "non-deterministic", "nr", "open-gop", "overscan",
+  "partitions", "pb-factor", "pbratio", "pic-struct", "psnr", "psy", "psy-rd", "qblur", "qcomp", "qp",
+  "qp-max", "qp-min", "qp-step", "qpmax", "qpmin", "qpstep", "range", "ratetol", "rc-lookahead", "ref",
+  "repeat-headers", "sar", "scenecut", "slice-max-mbs", "slice-max-size", "slice-min-mbs", "sliced-threads",
+  "slices", "slices-max", "sps-id", "ssim", "stitchable", "subme", "subq", "sync-lookahead", "tff",
+  "thread-input", "threads", "transfer", "trellis", "vbv-bufsize", "vbv-init", "vbv-maxrate", "videoformat",
+  "weight-b", "weightb", "weightp"};
+static const std::set<std::string> kX265Params = {
+  "allow-non-conformance", "amp", "analysis-load-reuse-level", "analysis-reuse-level",
+  "analysis-save-reuse-level", "analyze-src-pics", "aq-mode", "aq-motion", "aq-strength", "asm", "atc-sei",
+  "aud", "b-adapt", "b-intra", "b-pyramid", "bframe-bias", "bframes", "bitrate", "cbqpoffs", "chromaloc",
+  "chunk-end", "chunk-start", "cll", "colormatrix", "colorprim", "const-vbv", "constrained-intra", "copy-pic",
+  "cra-nal", "crf", "crf-max", "crf-min", "crqpoffs", "ctu", "ctu-info", "cu-lossless", "cutree", "deblock",
+  "display-window", "dither", "dolby-vision-profile", "dup-threshold", "dynamic-rd", "dynamic-refine",
+  "early-skip", "fades", "fast-intra", "field", "force-flush", "fps", "frame-dup", "frame-rc",
+  "frame-threads", "gop-lookahead", "hash", "hdr-opt", "hdr10", "hdr10-opt", "hevc-aq", "high-tier",
+  "hist-scenecut", "hme", "hme-range", "hme-search", "hrd", "idr-recovery-sei", "info", "input-csp",
+  "input-depth", "interlace", "intra-refresh", "ipratio", "keyint", "level", "level-idc", "limit-modes",
+  "limit-refs", "limit-sao", "limit-tu", "log", "log-level", "log2-max-poc-lsb", "lookahead-slices",
+  "lookahead-threads", "lossless", "lowpass-dct", "masking-strength", "master-display", "max-ausize-factor",
+  "max-cll", "max-luma", "max-merge", "max-tu-size", "max-vbv-fullness", "mcstf", "me", "merange",
+  "min-cu-size", "min-keyint", "min-luma", "min-vbv-fullness", "nr-inter", "nr-intra", "open-gop",
+  "opt-cu-delta-qp", "opt-qp-pps", "opt-ref-list-length-pps", "overscan", "pbratio", "pic-struct", "pme",
+  "pmode", "pools", "psnr", "psy-rd", "psy-rdoq", "qcomp", "qg-size", "qp", "qp-adaptation-range", "qpmax",
+  "qpmin", "qpstep", "radl", "range", "rc-grain", "rc-lookahead", "rd", "rd-refine", "rdoq-level",
+  "rdpenalty", "rect", "ref", "refine-analysis-type", "refine-ctu-distortion", "refine-inter", "refine-intra",
+  "refine-mv", "repeat-headers", "rskip", "rskip-edge-threshold", "sao", "sao-non-deblock", "sar", "sbrc",
+  "scale-factor", "scenecut", "scenecut-aware-qp", "scenecut-bias", "selective-sao", "signhide", "slices",
+  "splitrd-skip", "ssim", "ssim-rd", "strict-cbr", "strong-intra-smoothing", "subme", "temporal-layers",
+  "temporal-mvp", "total-frames", "transfer", "tskip", "tskip-fast", "tu-inter-depth", "tu-intra-depth",
+  "uhd-bd", "vbv-bufsize", "vbv-end", "vbv-end-fr-adj", "vbv-init", "vbv-live-multi-pass", "vbv-maxrate",
+  "video-signal-type-preset", "videoformat", "vui-hrd-info", "vui-timing-info", "weightb", "weightp", "wpp"};
+static const std::set<std::string> kSvtAv1Params = {
+  "aq-mode", "asm", "buf-initial-sz", "buf-optimal-sz", "buf-sz", "chroma-qindex-offsets",
+  "chroma-sample-position", "chroma-u-ac-qindex-offset", "chroma-u-dc-qindex-offset",
+  "chroma-v-ac-qindex-offset", "chroma-v-dc-qindex-offset", "color-format", "color-primaries", "color-range",
+  "content-light", "crf", "enable-cdef", "enable-dg", "enable-dlf", "enable-hdr", "enable-mfmv",
+  "enable-overlays", "enable-qm", "enable-restoration", "enable-tf", "enable-tpl-la", "enable-variance-boost",
+  "fast-decode", "film-grain", "film-grain-denoise", "force-key-frames", "forced-max-frame-height",
+  "forced-max-frame-width", "fps-denom", "fps-num", "frame-resz-denoms", "frame-resz-events",
+  "frame-resz-kf-denoms", "gop-constraint-rc", "hierarchical-levels", "irefresh-type",
+  "key-frame-chroma-qindex-offset", "key-frame-qindex-offset", "keyint", "lambda-scale-factors", "level",
+  "lookahead", "lp", "luma-y-dc-qindex-offset", "mastering-display", "matrix-coefficients", "max-qp",
+  "maxsection-pct", "mbr", "mbr-overshoot-pct", "min-qp", "minsection-pct", "no-progress", "overshoot-pct",
+  "pin", "pred-struct", "preset", "qindex-offsets", "qm-max", "qm-min", "qp", "rc", "recode-loop",
+  "resize-denom", "resize-kf-denom", "resize-mode", "rmv", "scd", "scm", "sframe-dist", "sframe-mode",
+  "startup-mg-size", "superres-denom", "superres-kf-denom", "superres-kf-qthres", "superres-mode",
+  "superres-qthres", "tbr", "tile-columns", "tile-rows", "transfer-characteristics", "tune", "undershoot-pct",
+  "use-fixed-qindex-offsets", "variance-boost-strength", "variance-octile"};
+static const std::set<std::string> kAomParams = {
+  "annexb", "aq-mode", "arnr-maxframes", "arnr-strength", "auto-alt-ref", "auto-intra-tools-off",
+  "auto-tiles", "bias-pct", "buf-initial-sz", "buf-optimal-sz", "buf-sz", "cdf-update-mode",
+  "chroma-sample-position", "coeff-cost-upd-freq", "color-primaries", "cpu-used", "cq-level", "delta-lf-mode",
+  "deltaq-mode", "deltaq-strength", "denoise-block-size", "denoise-noise-level", "disable-kf",
+  "disable-trellis-quant", "dist-metric", "drop-frame", "dv-cost-upd-freq", "enable-1to4-partitions",
+  "enable-ab-partitions", "enable-angle-delta", "enable-cdef", "enable-cfl-intra", "enable-chroma-deltaq",
+  "enable-diagonal-intra", "enable-diff-wtd-comp", "enable-directional-intra", "enable-dist-wtd-comp",
+  "enable-dnl-denoising", "enable-dual-filter", "enable-filter-intra", "enable-flip-idtx", "enable-fwd-kf",
+  "enable-global-motion", "enable-interinter-wedge", "enable-interintra-comp", "enable-interintra-wedge",
+  "enable-intra-edge-filter", "enable-intrabc", "enable-keyframe-filtering", "enable-masked-comp",
+  "enable-obmc", "enable-onesided-comp", "enable-order-hint", "enable-overlay", "enable-paeth-intra",
+  "enable-palette", "enable-qm", "enable-rate-guide-deltaq", "enable-rect-partitions", "enable-rect-tx",
+  "enable-ref-frame-mvs", "enable-restoration", "enable-smooth-interintra", "enable-smooth-intra",
+  "enable-tpl-model", "enable-tx-size-search", "enable-tx64", "enable-warped-motion", "end-usage",
+  "error-resilient", "film-grain-test", "force-video-mode", "fp-mt", "frame-parallel", "fwd-kf-dist",
+  "gf-cbr-boost", "gf-max-pyr-height", "gf-min-pyr-height", "global-error-resilient",
+  "input-chroma-subsampling-x", "input-chroma-subsampling-y", "kf-max-dist", "kf-max-pyr-height",
+  "kf-min-dist", "lag-in-frames", "loopfilter-control", "lossless", "matrix-coefficients", "max-gf-interval",
+  "max-inter-rate", "max-intra-rate", "max-partition-size", "max-q", "max-reference-frames", "maxsection-pct",
+  "min-cr", "min-gf-interval", "min-partition-size", "min-q", "minsection-pct", "mode-cost-upd-freq",
+  "monochrome", "mtu-size", "mv-cost-upd-freq", "noise-sensitivity", "num-tile-groups", "overshoot-pct",
+  "psnr", "qm-max", "qm-min", "quant-b-adapt", "reduced-reference-set", "reduced-tx-type-set",
+  "resize-denominator", "resize-kf-denominator", "resize-mode", "row-mt", "sb-qp-sweep", "sb-size",
+  "set-tier-mask", "sframe-dist", "sframe-mode", "sharpness", "static-thresh", "strict-level-conformance",
+  "superres-denominator", "superres-kf-denominator", "superres-kf-qthresh", "superres-mode",
+  "superres-qthresh", "target-bitrate", "target-seq-level-idx", "threads", "tile-columns", "tile-rows",
+  "timing-info", "transfer-characteristics", "tune", "tune-content", "undershoot-pct", "use-inter-dct-only",
+  "use-intra-dct-only", "use-intra-default-tx-only", "vbr-corpus-complexity-lap"};
+
+// Returns the entries of an encoder's option list that are in allowed.
+static std::string zm_filter_option_list(const std::string &key, const std::string &value, const std::set<std::string> &allowed) {
+  std::string out;
+  for (size_t pos = 0, end; pos <= value.size(); pos = end + 1) {
+    end = value.find(':', pos);
+    if (end == std::string::npos) end = value.size();
+    const std::string item = value.substr(pos, end - pos);
+    const size_t eq = item.find('=');
+    // libavcodec ignores the space around a name and a value.
+    const std::string given = Trim(item.substr(0, eq), " \t\r\n");
+    const std::string setting = eq == std::string::npos ? "" : Trim(item.substr(eq + 1), " \t\r\n");
+    if (given.empty() and setting.empty()) continue;
+
+    // The libraries read '_' as '-', x265 drops a leading "--", and both take "no-" or "no" in
+    // front of the name of a switch.
+    std::string name = given;
+    if (name.compare(0, 2, "--") == 0) name.erase(0, 2);
+    std::replace(name.begin(), name.end(), '_', '-');
+    bool ok = allowed.count(name)
+      or (name.compare(0, 3, "no-") == 0 and allowed.count(name.substr(3)))
+      or (name.compare(0, 2, "no") == 0 and allowed.count(name.substr(2)));
+    // scaling-list takes a file or the name of a built-in preset
+    if (name == "scaling-list") {
+      ok = setting == "off" or setting == "none" or setting == "flat" or setting == "jvt" or setting == "default";
+    }
+    // libavcodec takes these out of the text, so what it reads is not what was checked. A quote
+    // also hides a ':'.
+    if (item.find_first_of("'\\") != std::string::npos or setting.find_first_of(" \t\r\n") != std::string::npos) ok = false;
+
+    if (!ok) {
+      Warning("Ignoring '%s' in encoder option %s, it is not an option ZoneMinder allows there", given.c_str(), key.c_str());
+      continue;
+    }
+    if (!out.empty()) out += ':';
+    out += given;
+    if (eq != std::string::npos) out += '=' + setting;
+  }
+  return out;
+}
+
+// Returns the value to use, empty when the whole option has to go.
 static std::string zm_filter_file_option(const std::string &key, const std::string &value) {
   static const char *const file_keys[] = {"passlogfile", "stats", "dump-yuv", "recon", nullptr};
   for (const char *const *k = file_keys; *k; k++) {
@@ -539,44 +673,12 @@ static std::string zm_filter_file_option(const std::string &key, const std::stri
   if ((key == "flags" or key == "flags2") and (value.find("pass1") != std::string::npos or value.find("pass2") != std::string::npos)) {
     return "";
   }
-  if (key == "x264-params" or key == "x265-params" or key == "x264opts") {
-    static const char *const param_keys[] = {
-      "stats", "pass", "csv", "csv-log-level", "analysis-load", "analysis-save", "analysis-reuse-file",
-      "scaling-list", "recon", "recon-y4m-exec", "dump-yuv", "qpfile", "lambda-file", "zonefile",
-      "multi-pass-opt-analysis", "multi-pass-opt-distortion", nullptr};
-    std::string out;
-    size_t pos = 0;
-    while (pos <= value.size()) {
-      size_t end = value.find(':', pos);
-      if (end == std::string::npos) end = value.size();
-      const std::string item = value.substr(pos, end - pos);
-      // libx264 and libx265 read '_' as '-' and x265 also drops a leading "--",
-      // so compare the name in the form the library will use.
-      std::string name = item.substr(0, item.find('='));
-      if (name.compare(0, 2, "--") == 0) name.erase(0, 2);
-      std::replace(name.begin(), name.end(), '_', '-');
-      bool deny = false;
-      for (const char *const *k = param_keys; *k; k++) {
-        if (name == *k) deny = true;
-      }
-      // scaling-list also accepts built-in presets, which do not name a file
-      if (deny and name == "scaling-list") {
-        const size_t eq = item.find('=');
-        if (eq != std::string::npos) {
-          const std::string preset = item.substr(eq + 1);
-          if (preset == "off" or preset == "none" or preset == "flat" or preset == "jvt" or preset == "default") deny = false;
-        }
-      }
-      if (deny) {
-        Warning("Ignoring file option '%s' in encoder option %s", name.c_str(), key.c_str());
-      } else if (!item.empty()) {
-        if (!out.empty()) out += ':';
-        out += item;
-      }
-      pos = end + 1;
-    }
-    return out;
-  }
+  if (key == "x264-params" or key == "x264opts") return zm_filter_option_list(key, value, kX264Params);
+  if (key == "x265-params") return zm_filter_option_list(key, value, kX265Params);
+  if (key == "svtav1-params") return zm_filter_option_list(key, value, kSvtAv1Params);
+  if (key == "aom-params") return zm_filter_option_list(key, value, kAomParams);
+  // The option list of an encoder that we have no list for
+  if (key.size() > 7 and key.compare(key.size() - 7, 7, "-params") == 0) return "";
   return value;
 }
 
@@ -613,7 +715,7 @@ int zm_parse_options(AVDictionary **pm, const std::string &options, const char *
     }
     const std::string safe = (*key and value and *value) ? zm_filter_file_option(key, value) : std::string();
     if (*key and value and *value and safe.empty()) {
-      Warning("Ignoring option '%s' as it would write a file", key);
+      Warning("Ignoring option '%s' as nothing in it is allowed, it could write a file", key);
     } else if (*key) {
       if (value and *value) {
         int ret = av_dict_set(pm, key, safe.c_str(), 0);

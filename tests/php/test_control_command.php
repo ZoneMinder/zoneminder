@@ -5,6 +5,8 @@
 //   modules (FOSCAMR2C) looked it up in SQL and sent the result to the camera.
 // * It must refuse a control name that is not a plain method name: zmcontrol calls it as a
 //   method, and the command string is split back into options on spaces.
+// * The map moves must send whole numbers. x and y went into the command as they came, so
+//   "1 --protocol=..." added an option to zmcontrol. refs GHSA-34jr-9rgv-mj6m
 // * On 1.36, canView()/canEdit() with a monitor id ALREADY require the area permission
 //   ($user[$area] is checked alongside visibleMonitor()), so the master/1.38 auth.php change
 //   is not needed here. This test extracts 1.36's canView()/canEdit() from the source and
@@ -37,6 +39,10 @@ require_once __DIR__.'/../../web/includes/control_functions.php';
 class StubMonitor {
   public function Control() { return null; }
   public function Id() { return 1; }
+  public function Orientation() { return $this->orientation; }
+  public function Width() { return 640; }
+  public function Height() { return 480; }
+  public $orientation = 'ROTATE_0';
 }
 
 function command_for(array $request) {
@@ -59,6 +65,36 @@ check('qualified method name is refused',
 check('control with spaces is refused',
   command_for(array('control' => 'wake --preset=1')), '');
 check('missing control is refused', command_for(array()), '');
+
+// ---- x and y of the map moves ----------------------------------------------
+
+define('SCALE_BASE', 100);
+$functions = file_get_contents(__DIR__.'/../../web/includes/functions.php');
+if (!preg_match('/^function deScale\(.*?^}\n/ms', $functions, $m)) {
+  echo "FAIL - could not find deScale in functions.php\n";
+  exit(1);
+}
+eval($m[0]);
+
+function map_command_for($x, $y, $scale, $orientation = 'ROTATE_0') {
+  $_REQUEST = array('control' => 'moveMap', 'x' => $x, 'y' => $y, 'scale' => $scale);
+  $monitor = new StubMonitor();
+  $monitor->orientation = $orientation;
+  return buildControlCommand($monitor);
+}
+
+check('moveMap sends x and y',
+  map_command_for('12', '34', '100'), ' --xcoord=12 --ycoord=34 --command=moveMap');
+check('moveMap scales x and y',
+  map_command_for('12', '34', '50'), ' --xcoord=24 --ycoord=68 --command=moveMap');
+check('moveMap turns x and y with the picture',
+  map_command_for('12', '34', '100', 'ROTATE_180'), ' --xcoord=628 --ycoord=446 --command=moveMap');
+foreach (array('100', '0', '') as $scale) {
+  check("moveMap at scale '$scale' drops an option added to x",
+    map_command_for('12 --protocol=Netcat', '34', $scale), ' --xcoord=12 --ycoord=34 --command=moveMap');
+  check("moveMap at scale '$scale' drops an option added to y",
+    map_command_for('12', '34 --address=192.0.2.1', $scale), ' --xcoord=12 --ycoord=34 --command=moveMap');
+}
 
 // ---- canView()/canEdit() with a monitor id (1.36 already gates on the area) ----
 

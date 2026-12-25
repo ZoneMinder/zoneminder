@@ -13,7 +13,10 @@ if [ "$1" = "configure" ]; then
 	chown www-data:root /var/log/zm
 	chown www-data:www-data /var/lib/zm
 	if [ -z "$2" ]; then
-        chown www-data:www-data /var/cache/zoneminder /var/cache/zoneminder/*
+        # The web user owns this folder. Take only real folders in it, so that a link it put
+        # there can't pass on what the link leads to.
+        chown www-data:www-data /var/cache/zoneminder
+        find /var/cache/zoneminder/ -mindepth 1 -maxdepth 1 -type d -exec chown -h www-data:www-data {} +
 	fi
 
     # Do this every time the package is installed or upgraded

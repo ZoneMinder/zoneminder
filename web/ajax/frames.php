@@ -11,10 +11,7 @@ if ( !canView('Events') ) $message = 'Insufficient permissions to view frames fo
 // task must be set
 if ( empty($_REQUEST['task']) ) {
   $message = 'This request requires a task to be set';
-// query is the only supported task at the moment
-} else if ( $_REQUEST['task'] != 'query' ) {
-  $message = 'Unrecognised task '.$_REQUEST['task'];
-  } else {
+} else {
   $task = $_REQUEST['task'];
 }
 
@@ -82,7 +79,7 @@ switch ( $task ) {
     $data = queryRequest($eid, $search, $advsearch, $sort, $offset, $order, $limit);
     break;
   default :
-    ZM\Fatal("Unrecognised task '$task'");
+    ajaxError("Unrecognised task '".validHtmlStr($task)."'");
 } // end switch task
 
 ajaxResponse($data);

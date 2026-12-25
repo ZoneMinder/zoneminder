@@ -193,7 +193,6 @@ ZoneMinder::Control::Toshiba_IK_WB11A - Zoneminder PTZ control module the Toshib
 =head1 SYNOPSIS
 
   use ZoneMinder::Control::Toshiba_IK_WB11A;
-  blah blah blah
 
 =head1 DESCRIPTION
 

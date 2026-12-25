@@ -318,6 +318,9 @@ class EventsController extends AppController {
       }
       $this->requireMonitorView($monitorId);
       $this->pinRequestId($this->Event, null);
+      # An event's groups come from its monitor. This association saves the event's id as a
+      # monitor id, so a Group list here would put an unrelated monitor into a group.
+      unset($this->request->data['Group']);
       $this->Event->create();
       if ( $this->Event->save($this->request->data) ) {
         return $this->flash(__('The event has been saved.'), array('action' => 'index'));
@@ -366,6 +369,9 @@ class EventsController extends AppController {
       $this->requireMonitorView($monitorId);
     }
 
+    # An event's groups come from its monitor. This association saves the event's id as a
+    # monitor id, so a Group list here would put an unrelated monitor into a group.
+    unset($this->request->data['Group']);
     if ( $this->Event->save($this->request->data) ) {
       $message = 'Saved';
     } else {

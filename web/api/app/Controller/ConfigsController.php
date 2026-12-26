@@ -61,6 +61,15 @@ class ConfigsController extends AppController {
   private function redactSecret($config, $name = null) {
     if ($this->isSecretConfig($config, $name)) {
       $config['Value'] = '';
+    } else if (isset($config['Value'])) {
+      // A URL option (ZM_GO2RTC_PATH) may carry credentials for zmc. System=View may
+      // read the options, but the credentials are for those who can change them, as
+      // on the Options page.
+      global $user;
+      if ($user and !$user->canEdit('System')) {
+        if (!function_exists('ZM\\configValueWithoutCredentials')) require_once __DIR__ .'/../../../includes/log_redact.php';
+        $config['Value'] = ZM\configValueWithoutCredentials($config['Value']);
+      }
     }
     return $config;
   }

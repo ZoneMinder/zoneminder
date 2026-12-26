@@ -371,6 +371,9 @@ if ($forceCssEntry !== null) {
               // still shows as set.
               if ($fileSet)
                 $value['Value'] = $secret ? '<set in config file>' : configFileValue($fileConfig[$name]['Value'], $value['Type']);
+              // A URL option (ZM_GO2RTC_PATH) may carry credentials for zmc: shown
+              // without them to those who can't change it.
+              if (!$canEdit) $value['Value'] = ZM\configValueWithoutCredentials($value['Value']);
               if ($optionCanEdit && !empty($value['Requires'])) {
                 // Requires can be compound: "ZM_A=1;ZM_B=hashed" (all must be true)
                 $requiresMet = true;

@@ -20,12 +20,15 @@
 #include "zm_config.h"
 #include "zm_eventstream.h"
 #include "zm_image.h"
+#include "zm_monitor.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
+#include <utility>
 
 #include <unistd.h>
 
@@ -51,6 +54,29 @@ class FrameEventStream : public EventStream {
     scale = 50;
   }
   void at(int id) { curr_frame_id = id; }
+
+  // One second of video from a file, recorded at the given size by a monitor
+  // whose size is now something else.
+  void loadVideo(const char *file, unsigned int event_width, unsigned int event_height,
+                 std::shared_ptr<Monitor> now) {
+    load("", 1);
+    event_data->Orientation = Monitor::ROTATE_0;
+    event_data->width = event_width;
+    event_data->height = event_height;
+    monitor = now;
+    ffmpeg_input = new FFmpeg_Input();
+    REQUIRE(ffmpeg_input->Open(file) > 0);
+    scale = 100;
+  }
+  using EventStream::loadFrameImage;
+};
+
+class SizedMonitor : public Monitor {
+ public:
+  SizedMonitor(unsigned int w, unsigned int h) : Monitor() {
+    width = w;
+    height = h;
+  }
 };
 
 // What a call writes to stdout, through a temporary file.
@@ -135,4 +161,32 @@ TEST_CASE("A frame whose JPEG does not fit its buffer is sent as an empty part",
 
   CHECK(sent);
   CHECK(out.find("Content-Length: 0\r\n\r\n") != std::string::npos);
+}
+
+TEST_CASE("An event plays at the size it was recorded at", "[EventStreamFrame]") {
+  using Size = std::pair<int, int>;
+  CHECK(EventStream::PlaybackSize(640, 480, 1920, 1080) == Size(640, 480));
+  // Events from before the size was stored fall back to the monitor's.
+  CHECK(EventStream::PlaybackSize(0, 0, 1920, 1080) == Size(1920, 1080));
+  CHECK(EventStream::PlaybackSize(640, 0, 1920, 1080) == Size(1920, 1080));
+}
+
+TEST_CASE("A video frame is not stretched to the monitor's new size", "[EventStreamFrame]") {
+  // zms scaled every video frame to the monitor's current size, so after a
+  // resolution change the older events played squashed or stretched.
+  if (!config.font_file_location) config.font_file_location = "";
+  if (!config.event_close_mode) config.event_close_mode = "idle";
+
+  FrameEventStream stream;
+  stream.loadVideo("data/mp4/video-only.mp4", 160, 120, std::make_shared<SizedMonitor>(320, 180));
+  stream.at(1);
+
+  std::unique_ptr<Image> owned;
+  int pre_scaled_by = 0;
+  bool failed = false;
+  Image *image = stream.loadFrameImage(owned, pre_scaled_by, failed);
+  REQUIRE_FALSE(failed);
+  REQUIRE(image != nullptr);
+  CHECK(image->Width() == 160);
+  CHECK(image->Height() == 120);
 }

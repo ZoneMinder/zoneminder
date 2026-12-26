@@ -1133,6 +1133,15 @@ Vector2 Monitor::PublishedSize() const {
 #endif
 }
 
+void Monitor::CheckDecodedSize(const Vector2 &size) {
+  if (!auto_resolution or decoded_size_changed) return;
+  if (decoded_size == Vector2()) decoded_size = size;
+  if (size == decoded_size) return;
+  Warning("%s: decoded pictures changed from %dx%d to %dx%d, reconnecting", name.c_str(),
+          decoded_size.x_, decoded_size.y_, size.x_, size.y_);
+  decoded_size_changed = true;
+}
+
 void Monitor::RebuildResizedCamera() {
   pending_size = {};
   refused_size = {};
@@ -3655,7 +3664,7 @@ int Monitor::Capture() {
   packet->image_index = shared_data->image_count;
   packet->timestamp = std::chrono::system_clock::now();
   shared_data->heartbeat_time = std::chrono::system_clock::to_time_t(packet->timestamp);
-  int captureResult = camera->Capture(packet);
+  int captureResult = decoded_size_changed ? -1 : camera->Capture(packet);
   Debug(4, "Back from capture result=%d image count %d timestamp %" PRId64, captureResult, shared_data->image_count.load(),
       static_cast<int64>(std::chrono::duration_cast<Microseconds>(packet->timestamp.time_since_epoch()).count())
       );
@@ -4316,6 +4325,8 @@ bool Monitor::Decode() {
       }
       return false;
     }
+
+    CheckDecodedSize({packet->in_frame->width, packet->in_frame->height});
 
     if (!packet->image) {
       // Pick the most pipeline-friendly format Image can represent. If the
@@ -5526,6 +5537,8 @@ int Monitor::PrimeCapture() {
   }
   // Safe now that the only thread holding this pointer has been joined.
   CloseDecoder();
+  decoded_size = {};
+  decoded_size_changed = false;
 
   // The new stream may carry a different audio codec, which the old decoder would reject.
   audio_detector.Close();

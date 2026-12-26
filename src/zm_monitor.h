@@ -686,6 +686,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool   auto_resolution = false;     // Take the size from the camera rather than from whoever typed it
   Vector2 pending_size;               // Sent by the camera, to be taken before the next connect()
   Vector2 refused_size;               // Could not be taken, so capture goes on without it this time
+  Vector2 decoded_size;               // Of the first frame decoded since the camera was primed
+  std::atomic<bool> decoded_size_changed{false};  // Set by the decoder, makes Capture() fail
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;
@@ -1021,6 +1023,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void SetCameraSize(const Vector2 &size);
   // Size of the pictures zmc is writing now. 0x0 if it isn't running.
   Vector2 PublishedSize() const;
+  // Compares a decoded frame with the first one. For codecs whose size can't be
+  // read from a keyframe's headers, such as MJPEG.
+  void CheckDecodedSize(const Vector2 &size);
   // Rebuilds the camera if its size isn't the monitor's any more.
   void RebuildResizedCamera();
   // Zones stored in pixels, which don't follow a change of size.

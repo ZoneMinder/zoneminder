@@ -71,6 +71,7 @@ class SizeMonitor : public Monitor {
     height = swap ? camera_width : camera_height;
   }
   void SetType(CameraType p_type) { type = p_type; }
+  void SetManual() { auto_resolution = false; }
   void SetPath(const char *p_path) {
     path = p_path;
     camera = nullptr;
@@ -355,11 +356,12 @@ class CapturingMonitor : public SizeMonitor {
       count++;
       if (decoding == DECODING_NONE) continue;
       WaitFor(std::chrono::milliseconds(100),
-              [&]() { return decoding_image_count >= count; });
+              [&]() { return decoded_size_changed or decoding_image_count >= count; });
     }
     return count;
   }
   int Pictures() const { return decoding_image_count; }
+  bool SawDecodedChange() const { return decoded_size_changed; }
 
   static void WaitFor(std::chrono::milliseconds limit, const std::function<bool()> &done) {
     const auto deadline = std::chrono::steady_clock::now() + limit;
@@ -431,6 +433,36 @@ TEST_CASE("A monitor follows its camera through a resolution change", "[MonitorR
   REQUIRE(viewer->connect());
   CHECK(Vector2(viewer->Width(), viewer->Height()) == after);
   CHECK(viewer->PictureSize() == after);
+}
+
+TEST_CASE("A size change the camera's packets don't show is seen once decoded", "[MonitorResolution]") {
+  // MJPEG has no parser that reads the size, so the camera hands all 20 pictures on.
+  MapDir dir;
+  const auto monitor = std::make_shared<CapturingMonitor>("data/size-change/change-mjpeg.mp4");
+
+  SECTION("on an Auto monitor") {
+    monitor->Start();
+    CHECK(monitor->Stored() == kLargeSize);
+    // The first picture at the new size is what shows it, before the file ends
+    const int captured = monitor->CaptureAtPace();
+    CHECK(monitor->SawDecodedChange());
+    CHECK((captured >= 10 and captured < 19));
+
+    // Opened again, it starts from what it is sent then
+    monitor->Stop();
+    monitor->Start();
+    CHECK_FALSE(monitor->SawDecodedChange());
+    monitor->CaptureAtPace();
+    CHECK(monitor->SawDecodedChange());
+  }
+  SECTION("but not on a manual one") {
+    monitor->SetManual();
+    monitor->SetStored(kLargeSize, Monitor::ROTATE_0);
+    monitor->Start();
+    CHECK(monitor->CaptureAtPace() >= 19);
+    CHECK(monitor->Pictures() > 11);
+    CHECK_FALSE(monitor->SawDecodedChange());
+  }
 }
 
 TEST_CASE("A viewer uses the size zmc is capturing at", "[MonitorResolution]") {

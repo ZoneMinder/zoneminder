@@ -88,7 +88,7 @@ jobs:
         run: |
           cd ../
           ln -sf zoneminder ZoneMinder_ZoneMinder.git
-          curl -s -o do_debian_package.sh https://raw.githubusercontent.com/ZoneMinder/zoneminder/refs/heads/master/utils/do_debian_package.sh
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase
@@ -100,7 +100,9 @@ jobs:
           set -eux
           mkdir -p artifacts/deb
           ls -l ../
-          mv ../*.deb ../*.buildinfo ../*.changes ../*.dsc ../*.tar.xz ../*.tar.gz artifacts/deb/ || true
+          # Leave the source files out. Every build makes its own tarball with
+          # the same name, and mini-dinstall can't take them all.
+          mv ../*.deb ../*.buildinfo ../*.changes artifacts/deb/ || true
           # quick verify signatures (non-fatal)
           gpg --verify artifacts/deb/*.changes || true
           gpg --verify artifacts/deb/*.buildinfo || true

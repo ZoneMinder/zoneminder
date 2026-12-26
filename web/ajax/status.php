@@ -261,10 +261,14 @@ $statusData = array(
 // Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part or credentials given as URL parameters, and no ControlDevice.
 function statusHideMonitorCredentials(array $row) {
   if (!isset($row['Id']) || editableMonitor($row['Id'])) return $row;
-  foreach (array('Host', 'Path', 'ControlAddress') as $field) {
-    if (isset($row[$field]) && $row[$field] !== '') $row[$field] = ZM\removeUrlCredentials($row[$field]);
+  // The request may name an element in any case, and the row has the name as requested.
+  foreach ($row as $field=>$value) {
+    if ($value === null or $value === '') continue;
+    $name = strtolower($field);
+    if ($name == 'controldevice') $row[$field] = '';
+    else if (in_array($name, array('host', 'path', 'controladdress')))
+      $row[$field] = ZM\removeUrlCredentials($value);
   }
-  if (isset($row['ControlDevice'])) $row['ControlDevice'] = '';
   return $row;
 }
 

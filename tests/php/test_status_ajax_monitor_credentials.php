@@ -49,7 +49,16 @@ namespace {
   function editableMonitor($id) { return in_array($id, $GLOBALS['editable']); }
   // collectData() binds the selector as :selector0, so reset($values) is the monitor id.
   function dbFetchOne($sql, $col = NULL, $values = array()) {
-    return $GLOBALS['rows'][(int)reset($values)] ?? false;
+    $row = $GLOBALS['rows'][(int)reset($values)] ?? false;
+    if (!$row or empty($GLOBALS['as_requested'])) return $row;
+    // Like MySQL, which names a column as the query wrote it.
+    $selected = array();
+    preg_match('/^select (.*?) from /is', $sql, $m);
+    foreach (explode(',', $m[1]) as $column) {
+      $name = trim(preg_replace('/^.*(?:\.| as )/i', '', trim($column)), '` ');
+      foreach ($row as $k => $v) if (strcasecmp($k, $name) == 0) $selected[$name] = $v;
+    }
+    return $selected;
   }
 }
 
@@ -100,6 +109,26 @@ namespace {
   check('id 2 Path unchanged', $result['Path'], 'rtsp://admin:hunter2@10.0.0.9/live');
   check('id 2 ControlAddress unchanged', $result['ControlAddress'], 'root:camsecret@10.0.0.9:80');
   check('id 2 ControlDevice unchanged', $result['ControlDevice'], 'usr=admin&pwd=ptzsecret');
+
+  $GLOBALS['rows'][1]['ControlDevice'] = null;
+  $GLOBALS['rows'][1]['ControlAddress'] = null;
+  $_REQUEST = array('entity' => 'monitor', 'id' => 1);
+  $result = collectData();
+  check('id 1 ControlDevice that is not set stays null', $result['ControlDevice'], null);
+  check('id 1 ControlAddress that is not set stays null', $result['ControlAddress'], null);
+  $GLOBALS['rows'][1] = array('Id' => 1) + $row;
+
+  // Element names are taken in any case.
+  $GLOBALS['as_requested'] = true;
+  $_REQUEST = array('entity' => 'monitor', 'id' => 1, 'element' => array('id', 'path', 'HOST', 'controladdress', 'controldevice'));
+  $result = collectData();
+  check('id 1 path in lower case without userinfo', $result['path'] ?? null, 'rtsp://10.0.0.9/live');
+  check('id 1 HOST in upper case without userinfo', $result['HOST'] ?? null, '10.0.0.9');
+  check('id 1 controladdress in lower case without userinfo', $result['controladdress'] ?? null, '10.0.0.9:80');
+  check('id 1 controldevice in lower case empty', $result['controldevice'] ?? null, '');
+  $_REQUEST['id'] = 2;
+  $result = collectData();
+  check('id 2 path in lower case unchanged', $result['path'] ?? null, 'rtsp://admin:hunter2@10.0.0.9/live');
 
   exit($failures ? 1 : 0);
 }

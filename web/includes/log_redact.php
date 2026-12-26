@@ -68,19 +68,23 @@ function removeUserinfo($value) {
 // name reads as a user name, password, key or token is emptied. Cameras take
 // those in the query string (snapshot.cgi?user=admin&pwd=secret) and some in
 // the path (rtsp://host/user=admin&password=secret&channel=1&stream=0.sdp).
-// The names stay, and so do the other parameters (channel=1&subtype=0).
+// The names stay, and so do the other parameters (channel=1&subtype=0). Names match
+// by substring, so keyframe= is emptied too, as are u= and p=. A value runs over a '#', a space,
+// and a ';' that no name= follows: a password may hold any of them.
 function removeUrlCredentials($value) {
   return preg_replace(
-    '#(?:^|(?<=[/?&;]))([^=/?&;\#\s]*(?:pass|pwd|secret|user|usr|login|account|auth|token|key|cred)[^=/?&;\#\s]*)=[^&;\#\s]*#i',
+    '#(?:^|(?<=[/?&;]))((?:[^=/?&;\#\s]*(?:pass|pwd|psw|secret|user|usr|login|account|auth|token|key|cred)[^=/?&;\#\s]*)|u|p|pw|sid)=(?:[^&;]|;(?![^=&?\#;]+=))*#i',
     '$1=', removeUserinfo($value));
 }
 
 // An option value for someone who may not change the options: an option that holds
 // a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry credentials for the server
 // side (zmc), as user:password@ or as parameters, and only those who can edit System
-// need them. Other values are returned as they are.
+// need them. ZM_RTSP2WEB_PATH may have no scheme (user:password@host:port).
+// Parameters are only emptied after a scheme or a user:password@. Other values are
+// returned as they are.
 function configValueWithoutCredentials($value) {
-  if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value)) return removeUrlCredentials($value);
+  if (is_string($value) and preg_match('#^(?:[a-z][a-z0-9+.-]*://|[^\s/:@]+:[^\s@]*@[a-z0-9\[])#i', $value)) return removeUrlCredentials($value);
   return $value;
 }
 

@@ -67,7 +67,6 @@ class ConfigsController extends AppController {
       // on the Options page.
       global $user;
       if ($user and !$user->canEdit('System')) {
-        if (!function_exists('ZM\\configValueWithoutCredentials')) require_once __DIR__ .'/../../../includes/log_redact.php';
         $config['Value'] = ZM\configValueWithoutCredentials($config['Value']);
       }
     }
@@ -117,10 +116,11 @@ class ConfigsController extends AppController {
     // ZM_AUTH_HASH_SECRET one character at a time. When the filter tests Value,
     // drop the secret rows so their presence reveals nothing; a filter on any
     // other column is unaffected. refs GHSA-8g63-hqg8-82cv
+    // The same goes for a row whose Value this user gets without its credentials.
     if ($filters_value) {
       $visible = array();
       foreach ($configs as $c) {
-        if (!$this->isSecretConfig($c['Config'])) $visible[] = $c;
+        if (!$this->isSecretConfig($c['Config']) and $this->redactSecret($c['Config']) === $c['Config']) $visible[] = $c;
       }
       $configs = $visible;
     }

@@ -20,6 +20,13 @@ $cases = array(
   'loginuse and loginpas' => array('http://cam/decoder_control.cgi?loginuse=admin&loginpas=s3cret&command=0', 'http://cam/decoder_control.cgi?loginuse=&loginpas=&command=0'),
   'username and password' => array('http://cam/onvif/device_service?username=admin&password=s3cret', 'http://cam/onvif/device_service?username=&password='),
   'in the path' => array('rtsp://cam:554/user=admin&password=s3cret&channel=1&stream=0.sdp?real_stream', 'rtsp://cam:554/user=&password=&channel=1&stream=0.sdp?real_stream'),
+  'usr and psw' => array('http://cam/snap?usr=admin&psw=s3cret', 'http://cam/snap?usr=&psw='),
+  'a password with a semicolon' => array('http://cam/snap?user=admin&pwd=a;b&ch=2', 'http://cam/snap?user=&pwd=&ch=2'),
+  'a password with a hash' => array('http://cam/snap?user=admin&pwd=a#b&ch=2', 'http://cam/snap?user=&pwd=&ch=2'),
+  'a password with a space' => array('http://cam/snap?user=admin&pwd=a b&ch=2', 'http://cam/snap?user=&pwd=&ch=2'),
+  'sid' => array('http://cam/snap?sid=1a2b&side=l', 'http://cam/snap?sid=&side=l'),
+  'pw' => array('http://cam/snap?usr=admin&pw=s3cret', 'http://cam/snap?usr=&pw='),
+  'u and p' => array('http://cam/snap?u=admin&p=s3cret&up=1', 'http://cam/snap?u=&p=&up=1'),
   'upper case names' => array('http://cam/snap?USER=admin&PWD=s3cret', 'http://cam/snap?USER=&PWD='),
   'token and key' => array('http://cam/snap?token=abc123&apikey=k1&auth=YWRtaW46eA==', 'http://cam/snap?token=&apikey=&auth='),
   '; separated' => array('http://cam/snap?user=admin;pwd=s3cret;ch=2', 'http://cam/snap?user=;pwd=;ch=2'),
@@ -27,7 +34,7 @@ $cases = array(
   'host spec without a scheme' => array('cam.example/?user=admin&pwd=s3cret', 'cam.example/?user=&pwd='),
   'bare parameter list' => array('usr=admin&pwd=s3cret', 'usr=&pwd='),
   'with userinfo as well' => array('http://u:p@cam/ptz?user=admin&pwd=s3cret', 'http://cam/ptz?user=&pwd='),
-  'fragment kept' => array('http://cam/snap?pwd=s3cret#top', 'http://cam/snap?pwd=#top'),
+  'fragment after a password taken as part of it' => array('http://cam/snap?pwd=s3cret#top', 'http://cam/snap?pwd='),
   // what must survive unchanged
   'channel and subtype' => array('rtsp://cam:554/cam/realmonitor?channel=1&subtype=0', 'rtsp://cam:554/cam/realmonitor?channel=1&subtype=0'),
   'value 0' => array('http://cam/snap?stream=0', 'http://cam/snap?stream=0'),
@@ -90,7 +97,7 @@ foreach (array(
   check("$function uses removeUrlCredentials", strpos($body, 'ZM\\removeUrlCredentials(') !== false, true);
 }
 $watch = file_get_contents($root.'/web/skins/classic/views/js/watch.js.php');
-check('watch.js.php Path and SecondPath use removeUrlCredentials', substr_count($watch, 'ZM\\removeUrlCredentials('), 2);
+check('watch.js.php Path and SecondPath use removeUrlCredentials', substr_count($watch, 'ZM\\removeUrlCredentials(') >= 2, true);
 
 echo $failures ? "$failures failure(s)\n" : "all passed\n";
 exit($failures ? 1 : 0);

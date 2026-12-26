@@ -19,6 +19,7 @@
  * @license       https://www.opensource.org/licenses/mit-license.php MIT License
  */
 App::uses('Controller', 'Controller');
+require_once __DIR__ .'/../../../includes/log_redact.php';
 App::uses('CrudControllerTrait', 'Crud.Lib');
 
 /**
@@ -186,7 +187,6 @@ class AppController extends Controller {
     global $user;
     if (!is_array($row) or empty($row['Url'])) return $row;
     if (!$user or $user->canEdit('System')) return $row;
-    require_once __DIR__ .'/../../../includes/log_redact.php';
     $row['Url'] = ZM\removeUserinfo($row['Url']);
     return $row;
   }
@@ -221,7 +221,6 @@ class AppController extends Controller {
   # Camera credentials are for users who can edit the monitor.
   protected function hideCredentials($row, $zm_monitor) {
     if ($zm_monitor->canEdit()) return $row;
-    if (!function_exists('ZM\\removeUrlCredentials')) require_once __DIR__ .'/../../../includes/log_redact.php';
     foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
       if (isset($row[$field])) $row[$field] = '';
     }

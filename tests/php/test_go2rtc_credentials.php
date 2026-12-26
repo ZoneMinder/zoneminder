@@ -93,13 +93,13 @@ namespace {
   preg_match_all('/ZM_(?:GO2RTC|RTSP2WEB|JANUS)_PATH(?![\'=])/', $console, $uses, PREG_OFFSET_CAPTURE);
   $raw = array();
   foreach ($uses[0] as $use) {
-    $before = substr($console, max(0, $use[1] - 25), 25);
-    // A use as a value must go through removeUserinfo(); conditions (&& ZM_X, ? ZM_X) don't output it.
+    $before = substr($console, max(0, $use[1] - 40), min(40, $use[1]));
+    // A use as a value must go through configValueWithoutCredentials(); conditions (&& ZM_X, ? ZM_X) don't output it.
     $after = substr($console, $use[1] + strlen($use[0]), 2);
     $is_condition = preg_match('/(&&|and|\?)\s*$/', $before) && preg_match('/^\s*[?)]/', $after);
-    if (!$is_condition and !preg_match('/removeUserinfo\($/', $before)) $raw[] = trim($before).$use[0];
+    if (!$is_condition and !preg_match('/configValueWithoutCredentials\($/', $before)) $raw[] = trim($before).$use[0];
   }
-  check('console.php outputs stream server URLs only through removeUserinfo()', $raw, array());
+  check('console.php outputs stream server URLs only through configValueWithoutCredentials()', $raw, array());
 
   echo "\n".($failures ? "FAILURES: $failures\n" : "All passed\n");
   exit($failures ? 1 : 0);

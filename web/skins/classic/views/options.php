@@ -475,6 +475,18 @@ if ($forceCssEntry !== null) {
             </div><!-- End .form-group -->
 <?php
             } # end foreach config entry in the category
+            if ($tab == 'cloud') {
+?>
+            <div class="form-group form-row CloudStatus">
+              <label for="cloudTestBtn" class="col-md-4 control-label text-md-right"><?php echo translate('CloudConnection') ?></label>
+              <div class="col-md">
+                <button type="button" id="cloudTestBtn" data-on-click-this="testCloudConnection"<?php echo $canEdit ? '' : ' disabled="disabled"' ?>><?php echo translate('TestConnection') ?></button>
+                <span class="form-text"><?php echo translate('CloudTestHint') ?></span>
+                <div id="cloudStatus" class="mt-2" aria-live="polite"></div>
+              </div>
+            </div>
+<?php
+            } # end if tab == cloud
         } # end if category exists
 ?>
           </div>

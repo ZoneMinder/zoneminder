@@ -2916,6 +2916,49 @@ our @options = (
     category    => 'hidden',
   },
   {
+    name        => 'ZM_CLOUD_URL',
+    default     => 'https://cloud.zoneminder.com',
+    description => 'Address of the ZoneMinder+ cloud service',
+    help        => q`
+      ZoneMinder+ is a subscription service at cloud.zoneminder.com
+      for training custom detection models from your annotations,
+      curated annotation sets, auto-annotation of event video and
+      plugins. This is the address ZoneMinder connects to for it.
+      Leave it as it is unless you run your own.
+      `,
+    type        => $types{string},
+    category    => 'cloud',
+  },
+  {
+    name        => 'ZM_CLOUD_API_KEY',
+    default     => '',
+    description => 'API key for your ZoneMinder+ account',
+    help        => q`
+      Create a key for this server on your account page at
+      cloud.zoneminder.com (Account > ZoneMinder+) and paste it here.
+      It starts with zmp_. Each server should have its own key, so you
+      can revoke one without affecting the others. Leave it empty to
+      not connect.
+      `,
+    type        => $types{string},
+    private     => 1,
+    category    => 'cloud',
+  },
+  {
+    name        => 'ZM_CLOUD_MODEL_DIR',
+    default     => '/var/lib/zmeventnotification/models',
+    description => 'Directory ZoneMinder+ models are installed in',
+    help        => q`
+      Models trained on ZoneMinder+ are installed here from the
+      training view, each in its own directory named zmplus_ and the
+      training job's number. pyzm, which zm_detect and the event
+      notification server use, finds models in the subdirectories of
+      this directory. The web server must be able to write to it.
+      `,
+    type        => $types{abs_path},
+    category    => 'cloud',
+  },
+  {
     name        => 'ZM_UPDATE_CHECK_PROXY',
     default     => '',
     description => 'Proxy url if required to access zoneminder.com',

@@ -76,6 +76,37 @@ getBodyTopHTML();
               </ul>
               <div id="annotationStats" class="annotation-stats">
               </div>
+<?php
+// Uploading and training use the ZoneMinder+ key, which only those who may change the options use.
+if (canEdit('System') && defined('ZM_CLOUD_API_KEY') && trim(ZM_CLOUD_API_KEY) !== '') {
+?>
+              <div id="cloudUpload" class="cloud-upload">
+                <button id="cloudUploadToggle" class="btn btn-normal btn-sm" type="button" title="<?php echo translate('CloudUploadHint') ?>"><i class="fa fa-cloud-upload"></i> <?php echo translate('CloudUploadTitle') ?></button>
+                <div id="cloudUploadForm" class="cloud-upload-form" style="display:none">
+                  <input type="text" id="cloudUploadName" class="form-control form-control-sm" maxlength="100" placeholder="<?php echo translate('CloudUploadName') ?>"/>
+                  <label class="cloud-upload-share"><input type="checkbox" id="cloudUploadShare"/> <?php echo translate('CloudUploadShare') ?></label>
+                  <button id="cloudUploadStart" class="btn btn-primary btn-sm" type="button"><?php echo translate('CloudUploadStart') ?></button>
+                </div>
+                <div id="cloudUploadStatus" class="cloud-upload-status"></div>
+              </div>
+              <div id="cloudModels" class="cloud-upload cloud-models">
+                <button id="cloudModelsToggle" class="btn btn-normal btn-sm" type="button" title="<?php echo translate('CloudModelsHint') ?>"><i class="fa fa-cubes"></i> <?php echo translate('CloudModels') ?></button>
+                <div id="cloudModelsPanel" style="display:none">
+                  <div id="cloudTrainForm" class="cloud-upload-form" style="display:none">
+                    <label for="cloudTrainDataset"><?php echo translate('CloudTrainDataset') ?></label>
+                    <select id="cloudTrainDataset" class="form-control form-control-sm"></select>
+                    <label for="cloudTrainBaseModel"><?php echo translate('CloudTrainBaseModel') ?></label>
+                    <select id="cloudTrainBaseModel" class="form-control form-control-sm"></select>
+                    <label for="cloudTrainEpochs"><?php echo translate('CloudTrainEpochs') ?></label>
+                    <input type="number" id="cloudTrainEpochs" class="form-control form-control-sm" min="1" max="300" value="50"/>
+                    <button id="cloudTrainStart" class="btn btn-primary btn-sm" type="button"><?php echo translate('CloudTrain') ?></button>
+                  </div>
+                  <div id="cloudModelsStatus" class="cloud-upload-status"></div>
+                  <ul id="cloudJobList" class="cloud-job-list"></ul>
+                  <button id="cloudModelsRefresh" class="btn btn-normal btn-sm" type="button"><i class="fa fa-refresh"></i> <?php echo translate('CloudModelsRefresh') ?></button>
+                </div>
+              </div>
+<?php } ?>
             </div>
             <div id="annotationStatus" class="annotation-status"></div>
           </div>

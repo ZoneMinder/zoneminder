@@ -795,12 +795,12 @@ sub commandProgram {
   if ($command =~ /^(["'])/) {
     my $quote = $1;
     # An unterminated quote is not a program name we can read.
-    return undef if $command !~ /^\Q$quote\E([^\Q$quote\E]*)\Q$quote\E/;
+    return undef if $command !~ /^\Q$quote\E([^\Q$quote\E]*)\Q$quote\E(?:[ \t]|$)/;
     my $program = $1;
     return ($program eq '') ? undef : $program;
   }
 
-  my ($program) = split(/\s+/, $command, 2);
+  my ($program) = split(/[ \t]+/, $command, 2);
   return undef if !defined $program or $program eq '';
   return ($program eq '') ? undef : $program;
 }

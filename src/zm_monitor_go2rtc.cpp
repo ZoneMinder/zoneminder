@@ -210,11 +210,7 @@ int Monitor::Go2RTCManager::check_Go2RTC() {
   CURLcode res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("Go2RTC: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -428,11 +424,7 @@ int Monitor::Go2RTCManager::delete_stream(const std::string &name) {
   CURLcode res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("Go2RTC: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -500,11 +492,7 @@ std::pair<CURLcode, std::string> Monitor::Go2RTCManager::CURL_PUT(const std::str
   CURLcode res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("Go2RTC: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);

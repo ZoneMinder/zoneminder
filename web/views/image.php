@@ -150,6 +150,19 @@ if (!empty($_REQUEST['proxy'])) {
   $username = isset($url_parts['user']) ? $url_parts['user'] : '';
   $password = isset($url_parts['pass']) ? $url_parts['pass'] : '';
 
+  // The camera's TLS certificate is checked only when its monitor asks for it
+  // (Monitors.VerifyTLS, off by default: cameras usually ship a self-signed
+  // certificate). add_monitors passes mid for a camera that already has a
+  // monitor; a camera without one is fetched as before.
+  $verify_tls = false;
+  $verify_mid = isset($_REQUEST['mid']) ? validCardinal($_REQUEST['mid']) : '';
+  if ($verify_mid) {
+    $verify_monitor = ZM\Monitor::find_one(array('Id'=>$verify_mid));
+    if ($verify_monitor and $verify_monitor->canView()) {
+      $verify_tls = (bool)$verify_monitor->VerifyTLS();
+    }
+  }
+
   $method = 'GET';
   // preparing http options:
   $opts = array(
@@ -164,8 +177,8 @@ if (!empty($_REQUEST['proxy'])) {
       #"Cookie: foo=bar\r\n"
     ),
     'ssl'=>array(
-      "verify_peer"=>false,
-      "verify_peer_name"=>false,
+      "verify_peer"=>$verify_tls,
+      "verify_peer_name"=>$verify_tls,
       "peer_name"=>$host_ip,
     )
   );
@@ -230,6 +243,9 @@ if (!empty($_REQUEST['proxy'])) {
         $opts['http']['header'] = array($host_header, $request);
         $context = stream_context_create($opts);
         $fp = @fopen($fetch_url, 'r', false, $context);
+        // The camera can refuse the authenticated request (out of sessions,
+        // rebooting). Answer with the Authentication Failed image below.
+        if (!$fp) break;
         $meta_data = stream_get_meta_data($fp);
         ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
       } # end if have auth
@@ -237,7 +253,7 @@ if (!empty($_REQUEST['proxy'])) {
 
     # Read in until we either stop reading or have a second Content-Length
     $r = '';
-    while (substr_count($r, 'Content-Length') != 2) {
+    while ($fp and substr_count($r, 'Content-Length') != 2) {
       $new = fread($fp, 512);
       if (!$new) break;
       $r .= $new;
@@ -272,9 +288,13 @@ if (!empty($_REQUEST['proxy'])) {
       imagejpeg($img);
     }
 
-    fclose($fp);
+    if ($fp) fclose($fp);
   } else {
     ZM\Debug('Failed to open '.ZM\urlForLog($url));
+    if ($verify_tls) {
+      ZM\Warning('Image proxy could not open '.$host.' for monitor '.$verify_mid.
+        ' with its certificate checked (Verify TLS is on): is the certificate trusted on this server?');
+    }
     $img = imagecreate(320, 200);
 
     $textbgcolor = imagecolorallocate($img, 0, 0, 0);

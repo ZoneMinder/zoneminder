@@ -81,6 +81,8 @@ function decorateStreams(streams) {
     if (ZM_WEB_LIST_THUMBS && stream.camera && stream.camera.mjpegstream) {
       // The image proxy requires the CSRF token since it is exempt from the POST check.
       let src = '?view=image&proxy='+encodeURIComponent(stream.camera.mjpegstream);
+      // A camera that already has a monitor is fetched with its Verify TLS setting.
+      if (stream.Monitor && stream.Monitor.Id) src += '&mid='+encodeURIComponent(stream.Monitor.Id);
       if (ZM_ENABLE_CSRF_MAGIC === '1') src += '&'+csrfMagicName+'='+encodeURIComponent(csrfMagicToken);
       stream.Thumbnail = '<img src="'+src+'" width="'+ZM_WEB_LIST_THUMB_WIDTH+'"/>';
     }

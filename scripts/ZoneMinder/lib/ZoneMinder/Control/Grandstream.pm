@@ -109,7 +109,7 @@ sub open {
   use LWP::UserAgent;
   $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
   $self->{ua}->agent('ZoneMinder Control Agent/'.ZoneMinder::Base::ZM_VERSION);
-  $self->{ua}->ssl_opts(verify_hostname => 0, SSL_verify_mode => 0x00);
+  $self->{ua}->ssl_opts(verify_hostname => 0, SSL_verify_mode => 0x00) unless $self->verifyTLS();
   $self->{ua}->cookie_jar( {} );
 
   # Use the shared URI-based parser (Control.pm) instead of a hand-rolled regex.

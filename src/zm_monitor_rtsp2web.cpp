@@ -97,11 +97,7 @@ int Monitor::RTSP2WebManager::check_RTSP2Web() {
   CURLcode res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("RTSP2Web: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -180,11 +176,7 @@ int Monitor::RTSP2WebManager::add_to_RTSP2Web() {
   res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("RTSP2Web: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
@@ -244,11 +236,7 @@ int Monitor::RTSP2WebManager::remove_from_RTSP2Web() {
   CURLcode res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("RTSP2Web: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  if (!ssl_verification_failed && retry_unverified(res, endpoint)) {
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);

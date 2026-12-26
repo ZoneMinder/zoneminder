@@ -842,6 +842,7 @@ $SLANG = array(
     'SortDesc'              => 'Desc',
     'SourceColours'         => 'Source Colours',
     'SourcePath'            => 'Source Path',
+    'VerifyTLS'             => 'Verify TLS certificate',
     'SourceSecondPath'      => 'Source Second Path',
     'SourceType'            => 'Source Type',
     'SOAP WSA COMPLIANCE'   => 'SOAP WSA Compliance',
@@ -1269,6 +1270,9 @@ $OLANG = array(
         UDP Multicast - Use UDP Multicast as transport protocol~~
         HTTP - Use HTTP tunneling as transport protocol, which is useful for passing proxies.~~
       '
+	),
+	'OPTIONS_VERIFYTLS' => array(
+		'Help' => 'Check the camera\'s TLS certificate when the web interface itself fetches from it over https: the Add Monitors thumbnail and the network probe for a camera that already has this monitor. Off by default, because cameras usually ship a self-signed certificate. Turn it on only once the camera\'s certificate, or the CA that signed it, is trusted on the ZoneMinder server; an untrusted certificate is then refused instead of accepted. Video capture is not affected by this setting.'
 	),
 	'OPTIONS_EXIF' => array(
 		'Help' => 'Enable this option to embed EXIF data into each jpeg frame.'

@@ -179,6 +179,24 @@ std::string TriggerState_Strings[] = {
   "Cancel", "On", "Off"
 };
 
+#if HAVE_LIBCURL
+bool zm_curl_retry_unverified(CURLcode res, bool verify_tls, const char *server, const char *option,
+                              const std::string &endpoint) {
+  if (res != CURLE_SSL_CACERT && res != CURLE_SSL_PEER_CERTIFICATE && res != CURLE_SSL_CACERT_BADFILE &&
+      res != CURLE_SSL_CERTPROBLEM && res != CURLE_PEER_FAILED_VERIFICATION) {
+    return false;
+  }
+  if (verify_tls) {
+    Error("%s: SSL certificate verification failed for %s (%s), not retrying without verification because %s is on",
+          server, url_for_log(endpoint).c_str(), curl_easy_strerror(res), option);
+    return false;
+  }
+  Warning("%s: SSL certificate verification failed for %s (%s), retrying without verification",
+          server, url_for_log(endpoint).c_str(), curl_easy_strerror(res));
+  return true;
+}
+#endif  // HAVE_LIBCURL
+
 Monitor::Monitor() :
   id(0),
   name(""),

@@ -2029,7 +2029,8 @@ function monitorFormUncheckedDefaults() {
       'SectionLengthWarn' => 0,
       'SOAP_wsa_compl' => 0,
       'ONVIF_Event_Tags' => 0,
-      'CPUAffinity' => 0
+      'CPUAffinity' => 0,
+      'VerifyTLS' => 0
       );
 
   # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on

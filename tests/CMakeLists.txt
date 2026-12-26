@@ -156,6 +156,7 @@ set(TEST_SOURCES
   zm_janus_ids.cpp
   zm_janus_refresh.cpp
   zm_janus_errors.cpp
+  zm_stream_verify_tls.cpp
   zm_rtsp2web_check.cpp
   zm_local_camera.cpp
   zm_libvnc_loader.cpp

@@ -485,6 +485,22 @@ our @options = (
     category    => 'system',
   },
   {
+    name        => 'ZM_RTSP2WEB_VERIFY_TLS',
+    default     => '0',
+    description => 'Require a trusted TLS certificate from RTSP2Web',
+    help        => q`When ZM_RTSP2WEB_PATH is an https URL, ZoneMinder checks
+      the certificate RTSP2Web presents. With this option off, a request
+      that fails the check is sent again without it, so that RTSP2Web
+      behind a self-signed certificate keeps working. Those requests
+      carry the RTSP2Web login and the cameras' RTSP
+      credentials. Turn this on when the certificate is trusted by
+      this server: ZoneMinder then refuses to talk to RTSP2Web if the
+      check fails.
+      `,
+    type        => $types{boolean},
+    category    => 'system',
+  },
+  {
     name        => 'ZM_GO2RTC_PATH',
     default     => '',
     description => 'URL for Go2RTC API.',
@@ -497,6 +513,22 @@ our @options = (
     described in the installation guide's go2rtc page.
     `,
     type        => $types{string},
+    category    => 'system',
+  },
+  {
+    name        => 'ZM_GO2RTC_VERIFY_TLS',
+    default     => '0',
+    description => 'Require a trusted TLS certificate from go2rtc',
+    help        => q`When ZM_GO2RTC_PATH is an https URL, ZoneMinder checks
+      the certificate go2rtc presents. With this option off, a request
+      that fails the check is sent again without it, so that go2rtc
+      behind a self-signed certificate keeps working. Those requests
+      carry the go2rtc login and the cameras' RTSP
+      credentials. Turn this on when the certificate is trusted by
+      this server: ZoneMinder then refuses to talk to go2rtc if the
+      check fails.
+      `,
+    type        => $types{boolean},
     category    => 'system',
   },
   {
@@ -520,6 +552,22 @@ our @options = (
       useful for putting janus behind a reverse proxy.
       `,
     type        => $types{string},
+    category    => 'system',
+  },
+  {
+    name        => 'ZM_JANUS_VERIFY_TLS',
+    default     => '0',
+    description => 'Require a trusted TLS certificate from Janus',
+    help        => q`When ZM_JANUS_PATH is an https URL, ZoneMinder checks
+      the certificate Janus presents. With this option off, a request
+      that fails the check is sent again without it, so that Janus
+      behind a self-signed certificate keeps working. Those requests
+      carry ZM_JANUS_SECRET and the cameras' RTSP
+      credentials. Turn this on when the certificate is trusted by
+      this server: ZoneMinder then refuses to talk to Janus if the
+      check fails.
+      `,
+    type        => $types{boolean},
     category    => 'system',
   },
   {

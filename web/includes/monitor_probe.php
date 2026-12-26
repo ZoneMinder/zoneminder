@@ -130,13 +130,13 @@ function probe_userinfo($username, $password) {
   return rawurlencode((string)$username).':'.rawurlencode((string)$password);
 }
 
-function probeAxisCommunicationsAB($ip, $username, $password) {
-  return probeAxis($ip, $username, $password);
+function probeAxisCommunicationsAB($ip, $username, $password, $verify_tls=false) {
+  return probeAxis($ip, $username, $password, $verify_tls);
 }
 
 // Probe Network Cameras
 //
-function probeAxis($ip, $username, $password) {
+function probeAxis($ip, $username, $password, $verify_tls=false) {
   if (!$username) $username = 'root';
   if (!$password) $password = 'password';
   $cameras = [];
@@ -154,7 +154,7 @@ function probeAxis($ip, $username, $password) {
   );
 
   $url = 'http://'.$ip.'/axis-cgi/admin/param.cgi?action=list';
-  $content = curl('GET', $url, $username, $password);
+  $content = curl('GET', $url, $username, $password, $verify_tls);
   #ZM\Debug($content);
 
   if ($content) {
@@ -260,7 +260,10 @@ function wget($method, $url, $username, $password) {
   return implode("\n", $output);
 }
 
-function curl($method, $url, $username, $password) {
+// $verify_tls comes from the camera's monitor (Monitors.VerifyTLS). Off, the
+// certificate is checked first and a failure is retried without the check, as
+// self-signed camera certificates need. On, a failure is not retried.
+function curl($method, $url, $username, $password, $verify_tls=false) {
   if (function_exists('curl_version')) {
     $ch = curl_init();
     #curl_setopt($ch, CURLOPT_FORBID_REUSE, 1);
@@ -286,9 +289,13 @@ function curl($method, $url, $username, $password) {
       $errno = curl_errno($ch);
       // SSL certificate problem errors
       // Note: CURLE_PEER_FAILED_VERIFICATION (51) may not be defined in all PHP versions
-      if ($errno == CURLE_SSL_CACERT || $errno == CURLE_SSL_PEER_CERTIFICATE || 
+      $ssl_error = ($errno == CURLE_SSL_CACERT || $errno == CURLE_SSL_PEER_CERTIFICATE ||
           $errno == CURLE_SSL_CACERT_BADFILE || $errno == CURLE_SSL_CERTPROBLEM ||
-          $errno == 51 || strpos($error, 'SSL') !== false) {
+          $errno == 51 || strpos($error, 'SSL') !== false);
+      if ($ssl_error and $verify_tls) {
+        $host = parse_url($url, PHP_URL_HOST);
+        ZM\Warning("Certificate check failed for $host ($error); not retrying without it because Verify TLS is on for this camera's monitor");
+      } else if ($ssl_error) {
         ZM\Warning('SSL certificate verification failed for '.ZM\urlForLog($url)." ($error), retrying without verification");
         
         // Retry without SSL verification
@@ -524,11 +531,11 @@ function probeHikvision($ip, $username, $password) {
   return $cameras;
 }
 
-function probeZhejiangUniviewTechnologiesCoLtd($ip, $username, $password) {
-  return probeUniview($ip, $username, $password);
+function probeZhejiangUniviewTechnologiesCoLtd($ip, $username, $password, $verify_tls=false) {
+  return probeUniview($ip, $username, $password, $verify_tls);
 }
 
-function probeUniview($ip, $username, $password) {
+function probeUniview($ip, $username, $password, $verify_tls=false) {
   if (!$username) $username = 'admin';
   if (!$password) $password = '123456';
   $cameras = [];
@@ -549,7 +556,7 @@ function probeUniview($ip, $username, $password) {
   );
 
   $device_url = 'http://'.$ip.'/LAPI/V1.0/System/DeviceBasicInfo';
-  $json_str = curl('GET', $device_url, $username, $password);
+  $json_str = curl('GET', $device_url, $username, $password, $verify_tls);
   if ($json_str) {
     $device_info = json_decode($json_str, true);
     if ($device_info && isset($device_info['Response'])) {
@@ -570,7 +577,7 @@ function probeUniview($ip, $username, $password) {
   }
 
   $streams_url = 'http://'.$ip.'/LAPI/V1.0/Channels/0/Media/Video/Streams';
-  $json_str = curl('GET', $streams_url, $username, $password);
+  $json_str = curl('GET', $streams_url, $username, $password, $verify_tls);
   if ($json_str) {
     $streams_info = json_decode($json_str, true);
     if ($streams_info && isset($streams_info['Response']['Data']['StreamInfos'])) {
@@ -966,10 +973,13 @@ function probeNetwork() {
         ZM\Debug("Not Continuing because offilter $filter_manufacturer != ".$macBase['type']);
       }
       if (function_exists('probe'.$macBase['type'])) {
+        // A camera that already has a monitor is probed with that monitor's
+        // Verify TLS setting; one without a monitor as before (not checked).
+        $verify_tls = (isset($monitors[$ip]) and $monitors[$ip]->VerifyTLS());
         if (!$username and isset($monitors[$ip])) {
           $monitor = $monitors[$ip];
           ZM\Debug("Using auth from monitor $ip for user ".$monitor->User());
-          $new_cameras = call_user_func('probe'.$macBase['type'], $ip, $monitors[$ip]->User(), $monitors[$ip]->Pass());
+          $new_cameras = call_user_func('probe'.$macBase['type'], $ip, $monitors[$ip]->User(), $monitors[$ip]->Pass(), $verify_tls);
           if (!$new_cameras) {
             ZM\Warning('probe'.$macBase['type'].' returned nothing');
           } else {
@@ -977,7 +987,7 @@ function probeNetwork() {
           }
         } else {
           ZM\Debug("Not Using auth from monitor $ip, user $username");
-          $cameras[$mac] = call_user_func('probe'.$macBase['type'], $ip, $username, $password);
+          $cameras[$mac] = call_user_func('probe'.$macBase['type'], $ip, $username, $password, $verify_tls);
         }
       } else {
         ZM\Debug("No probe function for {$macBase['type']}");
@@ -1013,12 +1023,13 @@ function probeNetwork() {
           }
           if ($macBase['type'] != 'Unknown' and function_exists('probe'.$macBase['type'])) {
             ZM\Debug("Calling ".$macBase['type']);
+            $verify_tls = (isset($monitors[$ip]) and $monitors[$ip]->VerifyTLS());
             $found_cameras = [];
             if (!$username and isset($monitors[$ip])) {
-              $found_cameras = call_user_func('probe'.$macBase['type'], $ip, $monitors[$ip]->User(), $monitors[$ip]->Pass());
+              $found_cameras = call_user_func('probe'.$macBase['type'], $ip, $monitors[$ip]->User(), $monitors[$ip]->Pass(), $verify_tls);
             } else {
               ZM\Debug("Not Using auth from monitor $ip, user $username");
-              $found_cameras = call_user_func('probe'.$macBase['type'], $ip, $username, $password);
+              $found_cameras = call_user_func('probe'.$macBase['type'], $ip, $username, $password, $verify_tls);
             }
             if (count($found_cameras)) {
               $cameras[$mac] += $found_cameras;

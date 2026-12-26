@@ -708,6 +708,7 @@ CREATE TABLE `Monitors` (
   `Options` varchar(255),
   `User` varchar(64),
   `Pass` varchar(64),
+  `VerifyTLS` tinyint(1) unsigned NOT NULL default '0',
   `Width` smallint(5) unsigned NOT NULL default '0',
   `Height` smallint(5) unsigned NOT NULL default '0',
   `Colours` tinyint(3) unsigned NOT NULL default '1',

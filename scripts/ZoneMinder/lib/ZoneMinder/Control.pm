@@ -354,6 +354,27 @@ sub fullUrl {
   return $base.'/'.$url;
 }
 
+# Whether the monitor asks for the camera's TLS certificate to be checked
+# (Monitors.VerifyTLS). False without a monitor, as when a module probes.
+sub verifyTLS {
+  my $self = shift;
+  return ($self->{Monitor} and $self->{Monitor}->{VerifyTLS}) ? 1 : 0;
+}
+
+# Whether a request that failed with $status_line failed on the camera's TLS
+# certificate and may be sent again without the check. Cameras usually ship a
+# self-signed certificate, so it may, unless Verify TLS is on for the monitor:
+# the retry would carry the camera's credentials.
+sub tlsRetryAllowed {
+  my ($self, $status_line) = @_;
+  return 0 if !defined($status_line) or $status_line !~ /SSL|certificate|verify/i;
+  if ($self->verifyTLS()) {
+    Error('SSL certificate verification failed ('.$status_line.'), not retrying without verification because Verify TLS is on for monitor '.$self->{Monitor}->{Id});
+    return 0;
+  }
+  return 1;
+}
+
 # Uses LWP get command and adds debugging
 # if $$self{BaseURL} is defined then it will be prepended
 sub get {
@@ -366,7 +387,7 @@ sub get {
   $url = $self->fullUrl($url);
   my $response = $self->{ua}->get($url);
 
-  if (!$response->is_success && !$self->{ssl_verify_disabled} && $response->status_line =~ /SSL|certificate|verify/i) {
+  if (!$response->is_success && !$self->{ssl_verify_disabled} && $self->tlsRetryAllowed($response->status_line)) {
     Warning('SSL certificate verification failed (' . $response->status_line . '), retrying without verification');
     $self->{ua}->ssl_opts(
       verify_hostname => 0,
@@ -412,7 +433,7 @@ sub put {
 
   my $res = $self->{ua}->request($req);
 
-  if (!$res->is_success && !$self->{ssl_verify_disabled} && $res->status_line =~ /SSL|certificate|verify/i) {
+  if (!$res->is_success && !$self->{ssl_verify_disabled} && $self->tlsRetryAllowed($res->status_line)) {
     Warning('SSL certificate verification failed (' . $res->status_line . '), retrying without verification');
     $self->{ua}->ssl_opts(
       verify_hostname => 0,
@@ -460,7 +481,7 @@ sub post {
 
   my $res = $self->{ua}->request($req);
 
-  if (!$res->is_success && !$self->{ssl_verify_disabled} && $res->status_line =~ /SSL|certificate|verify/i) {
+  if (!$res->is_success && !$self->{ssl_verify_disabled} && $self->tlsRetryAllowed($res->status_line)) {
     Warning('SSL certificate verification failed (' . $res->status_line . '), retrying without verification');
     $self->{ua}->ssl_opts(
       verify_hostname => 0,

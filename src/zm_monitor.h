@@ -53,6 +53,14 @@ inline void zm_curl_set_timeouts(CURL *curl) {
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
   curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
 }
+
+// Whether a request to a streaming server (Janus, go2rtc, RTSP2Web) that failed
+// on the server's TLS certificate is sent again without the check. With the
+// server's ZM_*_VERIFY_TLS option off (the default) it is: these servers often
+// run behind a self-signed certificate. With it on it is not: the requests
+// carry the server's secret and the cameras' RTSP credentials.
+bool zm_curl_retry_unverified(CURLcode res, bool verify_tls, const char *server, const char *option,
+                              const std::string &endpoint);
 #endif  // HAVE_LIBCURL
 
 #include "zm_monitor_onvif.h"
@@ -516,6 +524,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
    public:
     explicit RTSP2WebManager(Monitor *parent_);
+    static bool retry_unverified(CURLcode res, const std::string &endpoint) {
+      return zm_curl_retry_unverified(res, config.rtsp2web_verify_tls, "RTSP2Web", "ZM_RTSP2WEB_VERIFY_TLS", endpoint);
+    }
     ~RTSP2WebManager();
     void load_from_monitor();
     int add_to_RTSP2Web();
@@ -558,6 +569,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
     public:
       explicit Go2RTCManager(Monitor *parent_);
+      static bool retry_unverified(CURLcode res, const std::string &endpoint) {
+        return zm_curl_retry_unverified(res, config.go2rtc_verify_tls, "Go2RTC", "ZM_GO2RTC_VERIFY_TLS", endpoint);
+      }
       ~Go2RTCManager();
       void load_from_monitor();
       int add_to_Go2RTC();
@@ -599,6 +613,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
    public:
     explicit JanusManager(Monitor *parent_);
+    static bool retry_unverified(CURLcode res, const std::string &endpoint) {
+      return zm_curl_retry_unverified(res, config.janus_verify_tls, "JANUS", "ZM_JANUS_VERIFY_TLS", endpoint);
+    }
     ~JanusManager();
     void load_from_monitor();
     int add_to_janus();

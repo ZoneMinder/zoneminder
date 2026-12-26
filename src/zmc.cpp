@@ -346,7 +346,7 @@ int main(int argc, char *argv[]) {
       // by now. There is no shared memory yet, and so no heartbeat to keep fresh.
       Seconds resolve_delay = Seconds(0);
       int resolve_log_count = 0;
-      while (!zm_terminate and !monitor->ResolveCameraSize()) {
+      while (!zm_terminate and !zm_reload and !monitor->ResolveCameraSize()) {
         if (resolve_log_count % 60 == 0) {
           logPrintf(Logger::ERROR + monitor->Importance(), "Unable to find out the camera resolution of monitor %d %s",
               monitor->Id(), monitor->Name());
@@ -358,9 +358,14 @@ int main(int argc, char *argv[]) {
           resolve_delay++;
         }
         InterruptibleSleep(std::chrono::duration_cast<std::chrono::milliseconds>(resolve_delay),
-                           []() { return zm_terminate.load(); }, []() {});
+                           []() { return zm_terminate.load() or zm_reload.load(); }, []() {});
       }
       if (zm_terminate) break;
+      if (zm_reload) {
+        // The camera may stay away for days, so don't make the reload wait for it
+        result = -1;
+        break;
+      }
 
       bool connection_failed = false;
       while (!monitor->connect() and !zm_terminate) {

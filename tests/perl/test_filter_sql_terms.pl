@@ -117,7 +117,7 @@ for my $c (
   [ 'no limit', { limit => '' }, qr/\)$/ ],
 ) {
   my $got = sql($t, %{$c->[1]});
-  check("kept: $c->[0]", (defined $got and $got =~ $c->[2]), $got);
+  check("kept: $c->[0]", scalar(defined $got and $got =~ $c->[2]), $got);
 }
 
 exit($failures ? 1 : 0);

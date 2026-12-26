@@ -31,6 +31,13 @@ jobs:
     name: Release build with -Werror (gcc)
     runs-on: ubuntu-24.04
 
+    env:
+      # CMake uses ccache when it is installed. Compare the compiler by its content, as
+      # a new runner image can carry a different one with the same date.
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 250M
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -41,7 +48,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config gcc-multilib g++-multilib \
-            catch2 \
+            catch2 ccache \
             libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
             libswresample-dev libswscale-dev \
             default-libmysqlclient-dev \
@@ -59,6 +66,13 @@ jobs:
       - name: Check SharedData 32bit/64bit ABI
         run: python3 utils/check-shareddata-abi.py
 
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-werror-${{ github.sha }}
+          restore-keys: ccache-werror-
+
       - name: Configure
         # -Wno-error=cpp and -Wno-error=conditionally-supported keep third-party
         # code from failing the build: system mosquittopp.h carries a #warning,
@@ -75,4 +89,18 @@ jobs:
             -DCMAKE_CXX_FLAGS="-Wno-error=cpp -Wno-error=conditionally-supported"
 
       - name: Build
-        run: cmake --build build -j"$(nproc)"
+        id: build
+        run: |
+          ccache --zero-stats
+          cmake --build build -j"$(nproc)"
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" {print $2}')" >> "$GITHUB_OUTPUT"
+
+      # Pull requests can read master's cache but not each other's, so only master
+      # saves one, and only when it compiled something new.
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/master' && steps.build.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-werror-${{ github.sha }}

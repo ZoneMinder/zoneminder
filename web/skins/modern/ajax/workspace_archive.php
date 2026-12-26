@@ -49,7 +49,7 @@ $rows = dbFetchAll(
    FROM Events
    WHERE MonitorId IN ($inList)
      AND StartDateTime <= ?
-     AND (EndDateTime >= ? OR EndDateTime IS NULL)
+     AND COALESCE(EndDateTime, DATE_ADD(StartDateTime, INTERVAL FLOOR(COALESCE(Length, 0)) SECOND)) >= ?
    ORDER BY StartDateTime ASC",
   null,
   [$endStr, $startStr]
@@ -100,7 +100,9 @@ if ($rows) {
     $eid = (int)$row['Id'];
     $mid = (int)$row['MonitorId'];
     $sTs = strtotime($row['StartDateTime']);
-    $eTs = !empty($row['EndDateTime']) ? strtotime($row['EndDateTime']) : max(time(), $sTs + (int)round((float)$row['Length']));
+    $eTs = !empty($row['EndDateTime'])
+      ? strtotime($row['EndDateTime'])
+      : $sTs + (int)round((float)$row['Length']);
     if ($eTs <= $sTs) {
       $eTs = $sTs + 1;
     }

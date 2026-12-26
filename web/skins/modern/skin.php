@@ -52,5 +52,6 @@ ModernLayout::init([
   'isStickyHeader' => $isStickyHeader,
   'bandwidthOptions' => $bandwidth_options ?? [],
 ]);
+// Only selects header and asset paths for fallback views, ?request= calls, and empty views.
 if (!file_exists(__DIR__.'/views/'.$view.'.php')) { $skin = 'classic'; }
 ?>

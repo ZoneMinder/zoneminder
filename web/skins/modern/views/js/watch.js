@@ -170,17 +170,16 @@ function refresh_events_table() {
 
 function handleDeleteEvent(event, eid) {
   if (!eid) return;
-  const authQuery = (typeof authRelay !== 'undefined' && authRelay) ? '&' + authRelay : '';
 
   if (event && event.shiftKey) {
-    $j.getJSON(thisUrl + '?request=events&task=delete&eids[]=' + eid + authQuery)
+    $j.getJSON(zmAuth.appendTo(thisUrl + '?request=events&task=delete&eids[]=' + eid))
         .done(function(data) {
           reportUndeletedEvents(data);
           refresh_events_table();
         })
         .fail(logAjaxFail);
   } else {
-    $j.getJSON(thisUrl + '?request=modal&modal=delconfirm' + authQuery)
+    $j.getJSON(zmAuth.appendTo(thisUrl + '?request=modal&modal=delconfirm'))
         .done(function(data) {
           insertModalHtml('deleteConfirm', data.html);
           manageDelConfirmModalBtns();

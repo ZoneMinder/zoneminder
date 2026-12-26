@@ -123,5 +123,4 @@ module.exports = defineConfig([{
   "web/js/dms.js",
   "web/skins/classic/includes/export_functions.php",
   "web/skins/classic/views/events.php",
-  "web/skins/modern/assets",
 ])]);

@@ -328,6 +328,13 @@ sub Sql {
       } # end foreach term
     } # end if terms
 
+    # The sort needs the Monitors join. Set it before the conditions are added, or
+    # they are lost and the filter matches every event.
+    if ( $filter_expr->{sort_field} and $filter_expr->{sort_field} eq 'MonitorName' ) {
+      $sql = 'SELECT E.*, unix_timestamp(E.StartDateTime) as Time, M.Name as MonitorName
+        FROM Events as E INNER JOIN Monitors as M on M.Id = E.MonitorId';
+    }
+
     if ( $self->{Sql} ) {
 # Include all events, including events that are still ongoing
 # and have no EndTime yet
@@ -358,13 +365,11 @@ sub Sql {
       push @auto_terms, 'E.Executed = 0';
     }
     if ( @auto_terms ) {
-      $sql .= ' AND ( '.join(' or ', @auto_terms).' )';
+      $sql .= ($self->{Sql} ? ' AND' : ' WHERE').' ( '.join(' or ', @auto_terms).' )';
     }
     if ($filter_expr->{sort_field}) {
       my $sort_column = '';
       if ( $filter_expr->{sort_field} eq 'MonitorName' ) {
-        $sql = 'SELECT E.*, unix_timestamp(E.StartDateTime) as Time, M.Name as MonitorName
-        FROM Events as E INNER JOIN Monitors as M on M.Id = E.MonitorId';
         $sort_column = 'M.Name';
       } elsif ( $filter_expr->{sort_field} eq 'StartTime' ) {
         $sort_column = 'E.StartDateTime';

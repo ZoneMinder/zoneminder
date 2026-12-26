@@ -7,6 +7,8 @@ const onvifStatusLabels = [
   '<?php echo addslashes(translate('OnvifStatusNotSubscribed')) ?>',
   '<?php echo addslashes(translate('OnvifStatusSubscribed')) ?>',
 ];
+const resolutionPlaceholder = '<?php echo addslashes(translate('Auto')) ?>';
+const ramAfterDetection = '<?php echo addslashes(translate('RamAfterDetection')) ?>';
 const onvifStatusUnavailable = '<?php echo addslashes(translate('OnvifStatusUnavailable')) ?>';
 const audioMotionVersionOK = '<?php echo translate('AudioMotionVersionOK') ?>';
 const audioMotionVersionNotInstalled = '<?php echo translate('AudioMotionVersionNotInstalled') ?>';
@@ -150,10 +152,12 @@ function validateForm(form) {
     const colours = form.elements['newMonitor[Colours]'];
     if (!colours || !colours.value || (parseInt(colours.value) != 1 && parseInt(colours.value) != 3 && parseInt(colours.value) != 4))
       errors[errors.length] = "<?php echo translate('BadColours') ?>";
-    if ( !form.elements['newMonitor[Width]'].value || !(parseInt(form.elements['newMonitor[Width]'].value) > 0 ) )
-      errors[errors.length] = "<?php echo translate('BadWidth') ?>";
-    if ( !form.elements['newMonitor[Height]'].value || !(parseInt(form.elements['newMonitor[Height]'].value) > 0 ) )
-      errors[errors.length] = "<?php echo translate('BadHeight') ?>";
+    if (!autoResolution(form)) {
+      if ( !form.elements['newMonitor[Width]'].value || !(parseInt(form.elements['newMonitor[Width]'].value) > 0 ) )
+        errors[errors.length] = "<?php echo translate('BadWidth') ?>";
+      if ( !form.elements['newMonitor[Height]'].value || !(parseInt(form.elements['newMonitor[Height]'].value) > 0 ) )
+        errors[errors.length] = "<?php echo translate('BadHeight') ?>";
+    }
     if ( form.elements['newMonitor[LabelX]'] && (!form.elements['newMonitor[LabelX]'].value || !(parseInt(form.elements['newMonitor[LabelX]'].value) >= 0 )) )
       errors[errors.length] = "<?php echo translate('BadLabelX') ?>";
     if ( form.elements['newMonitor[LabelY]'] && (!form.elements['newMonitor[LabelY]'].value || !(parseInt(form.elements['newMonitor[LabelY]'].value) >= 0 )) )

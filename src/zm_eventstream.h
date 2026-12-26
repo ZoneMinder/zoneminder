@@ -34,6 +34,7 @@ extern "C" {
 
 #include <memory>
 #include <mutex>
+#include <utility>
 
 class EventStream : public StreamBase {
  public:
@@ -74,6 +75,9 @@ class EventStream : public StreamBase {
     Storage::Schemes  scheme;
     int             SaveJPEGs;
     Monitor::Orientation Orientation;
+    // The size the event was recorded at, after rotation. 0 when not stored.
+    unsigned int    width = 0;
+    unsigned int    height = 0;
   };
 
  public:
@@ -195,6 +199,7 @@ class EventStream : public StreamBase {
   // from the event's video and rotated as recorded. Returns nullptr when there is
   // neither; failed is then set if the video exists but the frame would not decode.
   Image *loadFrameImage(std::unique_ptr<Image> &owned_image, int &pre_scaled_by, bool &failed);
+  FFmpeg_Input  *ffmpeg_input;
 
  public:
   EventStream() :
@@ -210,8 +215,8 @@ class EventStream : public StreamBase {
     advanced_to(0),
     send_frame(false),
     event_data(nullptr),
-    storage(nullptr),
-    ffmpeg_input(nullptr)
+    ffmpeg_input(nullptr),
+    storage(nullptr)
   {}
 
   ~EventStream() {
@@ -226,11 +231,14 @@ class EventStream : public StreamBase {
   bool seek(SystemTimePoint event_time);
   void runStream() override;
   Image *getImage();
+  // The size to play a video frame at: the event's own, or the monitor's when
+  // the event has none. The monitor may have been resized since.
+  static std::pair<int, int> PlaybackSize(int event_width, int event_height,
+                                          int monitor_width, int monitor_height);
  private:
   bool send_file(const std::string &filepath);
   bool send_buffer(uint8_t * buffer, int size);
   Storage *storage;
-  FFmpeg_Input  *ffmpeg_input;
   std::string reuse_filepath_;  // reused across sendFrame calls to avoid per-frame heap alloc
   Image reuse_image_;  // reused JPEG decode target; ReadJpeg reuses its buffer when dimensions match
 };

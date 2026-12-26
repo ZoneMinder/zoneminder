@@ -298,6 +298,11 @@ class MonitorsController extends AppController {
           'conditions' => array('Id' => $id)
         ))['Monitor'];
         $this->resizeZones($id, $monitor, $savedRow);
+        if (!empty($savedRow['AutoResolution']) and empty($monitor['AutoResolution'])) {
+          // zmc changes the size from now on, and only percentages follow it
+          require_once __DIR__ .'/../../../includes/functions.php';
+          convertLegacyPixelZones($id, $savedRow['Width'], $savedRow['Height']);
+        }
 
         // Restart the daemons the way the console's save does
         // (includes/actions/monitor.php): zmc, and the control server of a

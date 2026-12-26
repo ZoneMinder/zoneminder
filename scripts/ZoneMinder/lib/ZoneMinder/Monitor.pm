@@ -99,6 +99,7 @@ $serial = $primary_key = 'Id';
   Pass
   Width
   Height
+  AutoResolution
   Colours
   Palette
   Orientation
@@ -225,6 +226,7 @@ $fields{model} = undef;
     Pass  =>  undef,
     Width => 0,
     Height => 0,
+    AutoResolution => 0,
     Colours => 4,
     Palette =>  0,
     Orientation => q`'ROTATE_0'`,
@@ -489,6 +491,13 @@ sub resumeMotionDetection {
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   }
   return 1;
+}
+
+# True for a monitor that takes its size from the camera and has not seen the
+# camera yet. zmc has no shared memory until it has.
+sub WaitingForResolution {
+  my $self = shift;
+  return ($$self{AutoResolution} and $$self{Type} eq 'Ffmpeg' and !($$self{Width} and $$self{Height})) ? 1 : 0;
 }
 
 # How long zmwatch lets a capture daemon go without a first image after it set

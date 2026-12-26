@@ -74,6 +74,7 @@ function run(omit, overrides) {
     monitorNames: {},
     rtspStreamNames: {},
     ZM_FfmpegOptions: {badEntries: () => []},
+    autoResolution: () => false,
     alert: (m) => alerts.push(m),
     confirm: () => true,
   });

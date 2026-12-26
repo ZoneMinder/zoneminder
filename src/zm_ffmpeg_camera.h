@@ -109,6 +109,16 @@ class FfmpegCamera : public Camera {
   int stream_width;   /* What the camera is actually sending */
   int stream_height;
 
+  // Read the size out of each keyframe's headers without decoding it. Only set for
+  // a monitor on Auto resolution, and for a codec that has a parser.
+  AVCodecParserContext *size_parser;
+  AVCodecContext       *size_context;
+  Vector2              keyframe_size;  // of the first keyframe since the stream was opened
+
+  void OpenSizeParser();
+  // True when this packet is a keyframe of another size than the first one.
+  bool KeyframeSizeChanged(const AVPacket *pkt);
+
  public:
   FfmpegCamera(
     const Monitor *monitor,
@@ -134,6 +144,7 @@ class FfmpegCamera : public Camera {
   const std::string &Options() const { return mOptions; }
   const std::string &Method() const { return mMethod; }
 
+  Vector2 SourceSize() const override { return {stream_width, stream_height}; }
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

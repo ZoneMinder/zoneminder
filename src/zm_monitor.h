@@ -677,6 +677,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   int    camera_width;
   int    camera_height;
+  bool   auto_resolution = false;     // Take the size from the camera rather than from whoever typed it
+  Vector2 pending_size;               // Sent by the camera, to be taken before the next connect()
+  Vector2 refused_size;               // Could not be taken, so capture goes on without it this time
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;
@@ -1004,14 +1007,36 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   Rgb colour_val; /* RGB32 color */
   int usedsubpixorder;
 
+  // Whether the camera, just primed, sends a size this monitor should take.
+  bool SourceSizeChanged();
+  // Checks, stores and applies a size. False if it can't be used.
+  bool TakeCameraSize(const Vector2 &detected);
+  // Rebuilds the camera if its size isn't the monitor's any more.
+  void RebuildResizedCamera();
+  // Zones stored in pixels, which don't follow a change of size.
+  std::vector<std::string> PixelZoneNames();
+  // Returns the size the database holds afterwards, which isn't the one given if
+  // someone saved the monitor meanwhile. 0x0 on failure. Tests replace it.
+  virtual Vector2 StoreCameraSize(const Vector2 &detected);
+  // Room for shared memory. Tests replace it.
+  virtual uint64_t ShmBytesAvailable() const;
+
  public:
   explicit Monitor();
 
-  ~Monitor();
+  virtual ~Monitor();
 
   void AddPrivacyBitmask();
 
   void LoadCamera();
+  // On Auto, makes sure the size is known and matches what the camera last sent,
+  // and that the database holds it, since every reader of shared memory takes the
+  // size from there. Call it before connect(). Opens the camera only when the size
+  // is unknown. False when it is still unknown, and connect() can't be called.
+  bool ResolveCameraSize();
+  // The camera sends another size than this monitor's. PrimeCapture() and Play()
+  // return -1 for it, and ResolveCameraSize() deals with it.
+  bool ResizePending() const { return pending_size != Vector2(); }
   const std::shared_ptr<Camera> getCamera() { return camera; }
   static int SanitiseImageBufferCount(int count);
   bool connect();
@@ -1181,6 +1206,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   inline bool RTSPServer() const { return rtsp_server; }
   inline bool RecordAudio() const { return record_audio; }
   inline bool CPUAffinity() const { return cpu_affinity; }
+  inline bool AutoResolution() const { return auto_resolution; }
   inline bool WallClockTimestamps() const { return wallclock_timestamps; }
 
   /*

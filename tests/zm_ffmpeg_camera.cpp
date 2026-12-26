@@ -24,6 +24,7 @@
 #include "zm_utils.h"
 
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -235,6 +236,131 @@ TEST_CASE("FfmpegCamera: video packets from the secondary input are not delivere
     }
   }
   REQUIRE(delivered > 0);
+}
+
+namespace {
+
+class ResolutionMonitor : public Monitor {
+ public:
+  explicit ResolutionMonitor(bool automatic) : Monitor() { auto_resolution = automatic; }
+};
+
+std::unique_ptr<Camera> MakeCameraAt(const Monitor *monitor, const char *path, int width, int height) {
+  return std::make_unique<FfmpegCamera>(monitor, path, "", "", "", "", "",
+                                        width, height, ZM_COLOUR_RGB24, -1, -1, -1, -1, true, true);
+}
+
+// Captures until the source fails or ends. Returns how many video packets came out.
+int CaptureAll(Camera &camera) {
+  int delivered = 0;
+  for (int i = 0; i < 100; i++) {
+    auto packet = std::make_shared<ZMPacket>();
+    const int ret = camera.Capture(packet);
+    if (ret < 0) break;
+    if (ret > 0 and packet->codec_type == AVMEDIA_TYPE_VIDEO) delivered++;
+  }
+  return delivered;
+}
+
+}  // namespace
+
+TEST_CASE("FfmpegCamera reports the source's size, not its own") {
+  ResolutionMonitor monitor(true);
+  auto camera = MakeCameraAt(&monitor, kVideoOnly, 320, 240);
+  CHECK(camera->SourceSize() == Vector2());
+
+  REQUIRE(camera->PrimeCapture() == 1);
+  CHECK(camera->SourceSize() == Vector2(160, 120));
+
+  camera->Close();
+  CHECK(camera->SourceSize() == Vector2());
+}
+
+TEST_CASE("FfmpegCamera stops at a size change on an Auto monitor") {
+  // The rest of the file is at another size. Handing it on would put both sizes
+  // in one passthrough recording. There are ten packets of each size; the camera
+  // opens with AVFMT_FLAG_NOBUFFER, so ffmpeg may drop the first, which it probed.
+  // The .ts files hold start-code packets, as RTSP cameras send, and the mp4s
+  // length-prefixed ones.
+  const char *path = GENERATE("data/size-change/change-h264.ts", "data/size-change/change-hevc.ts",
+                              "data/size-change/change-h264.mp4", "data/size-change/change-hevc.mp4");
+  CAPTURE(path);
+
+  ResolutionMonitor manual(false);
+  auto manual_camera = MakeCameraAt(&manual, path, 160, 120);
+  REQUIRE(manual_camera->PrimeCapture() == 1);
+  const int all = CaptureAll(*manual_camera);
+  CHECK((all == 19 or all == 20));
+
+  ResolutionMonitor automatic(true);
+  auto camera = MakeCameraAt(&automatic, path, 160, 120);
+  REQUIRE(camera->PrimeCapture() == 1);
+  CHECK(CaptureAll(*camera) == all - 10);
+
+  // Primed again, it starts from the size it opens at.
+  REQUIRE(camera->PrimeCapture() == 1);
+  CHECK(CaptureAll(*camera) == all - 10);
+}
+
+TEST_CASE("FfmpegCamera on an Auto monitor accepts a new size once it has reconnected") {
+  // Judged by the size it had before, the source would be refused for ever.
+  const std::filesystem::path source = "data/size-change/reconnect.mp4";
+  const auto serve = [&source](const char *path) {
+    std::filesystem::copy_file(path, source, std::filesystem::copy_options::overwrite_existing);
+  };
+  ResolutionMonitor monitor(true);
+  auto camera = MakeCameraAt(&monitor, source.c_str(), 160, 120);
+
+  // Both have more than one keyframe, so losing the first while probing still
+  // leaves some to compare.
+  serve("data/mp4/hevc-gop.mp4");
+  REQUIRE(camera->PrimeCapture() == 1);
+  CHECK(CaptureAll(*camera) > 20);
+
+  serve("data/mp4/bframes.mp4");
+  REQUIRE(camera->PrimeCapture() == 1);
+  CHECK(camera->SourceSize() == Vector2(64, 48));
+  CHECK(CaptureAll(*camera) > 20);
+
+  camera->Close();
+  std::filesystem::remove(source);
+}
+
+TEST_CASE("FfmpegCamera delivers all of a steady stream on an Auto monitor") {
+  const auto count = [](const std::string &path, bool automatic) {
+    ResolutionMonitor monitor(automatic);
+    auto camera = MakeCameraAt(&monitor, path.c_str(), 160, 120);
+    REQUIRE(camera->PrimeCapture() == 1);
+    return CaptureAll(*camera);
+  };
+
+  SECTION("whose codec has a parser") {
+    const char *path = GENERATE("data/mp4/video-only.mp4", "data/mp4/hevc-gop.mp4", "data/mp4/bframes.mp4");
+    CAPTURE(path);
+    const int manual = count(path, false);
+    CHECK(manual > 0);
+    CHECK(count(path, true) == manual);
+  }
+
+  SECTION("whose codec has none") {
+    const std::string path = "data/mp4/raw-video.y4m";
+    {
+      std::ofstream out(path, std::ios::binary);
+      out << "YUV4MPEG2 W16 H16 F10:1 Ip A1:1 C420jpeg\n";
+      for (int i = 0; i < 5; i++) out << "FRAME\n" << std::string(16 * 16 * 3 / 2, static_cast<char>(i * 20));
+    }
+    const int manual = count(path, false);
+    CHECK(manual > 0);
+    CHECK(count(path, true) == manual);
+    std::filesystem::remove(path);
+  }
+}
+
+TEST_CASE("A camera with no size yet has empty buffers") {
+  ResolutionMonitor monitor(true);
+  auto camera = MakeCameraAt(&monitor, kVideoOnly, 0, 0);
+  CHECK(camera->ImageSize() == 0);
+  CHECK(camera->LineSize() == 0);
 }
 
 TEST_CASE("FfmpegCamera: priming a v4l2 path twice opens it as v4l2 both times") {

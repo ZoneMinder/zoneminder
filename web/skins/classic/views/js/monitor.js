@@ -215,7 +215,10 @@ function initPage() {
   document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('change', window['buffer_setting_oninput'].bind(el));
   });
-  update_estimated_ram_use();
+  document.querySelectorAll('input[type="checkbox"][name="newMonitor[AutoResolution]"]').forEach(function(el) {
+    el.addEventListener('change', updateAutoResolution);
+  });
+  updateAutoResolution();
 
   document.querySelectorAll('select[name="newMonitor[VideoWriter]"]').forEach(function(el) {
     el.onchange = function() {
@@ -851,6 +854,27 @@ function buffer_setting_oninput(e) {
   }
   update_estimated_ram_use();
 }
+
+// Whether the size comes from the camera. Types that don't support it have no
+// checkbox, only a hidden field that carries the value along.
+function autoResolution(form) {
+  const box = form.elements['newMonitor[AutoResolution]'];
+  return !!box && box.type == 'checkbox' && box.checked;
+}
+
+function updateAutoResolution() {
+  const form = document.getElementById('contentForm');
+  const box = form.elements['newMonitor[AutoResolution]'];
+  if (box && box.type == 'checkbox') {
+    for (const name of ['newMonitor[Width]', 'newMonitor[Height]']) {
+      form.elements[name].readOnly = box.checked;
+      form.elements[name].placeholder = box.checked ? resolutionPlaceholder : '';
+    }
+    form.elements['dimensions_select'].disabled = box.checked;
+  }
+  update_estimated_ram_use();
+}
+
 function update_estimated_ram_use() {
   const form = document.getElementById('contentForm');
   if (form.elements['newMonitor[Type]'].value == 'WebSite') return;
@@ -858,6 +882,11 @@ function update_estimated_ram_use() {
   const width = document.querySelectorAll('input[name="newMonitor[Width]"]')[0].value;
   const height = document.querySelectorAll('input[name="newMonitor[Height]"]')[0].value;
   const colours = document.querySelectorAll('select[name="newMonitor[Colours]"]')[0].value;
+
+  if (autoResolution(form) && !(width > 0 && height > 0)) {
+    document.getElementById('estimated_ram_use').innerHTML = ramAfterDetection;
+    return;
+  }
 
   let min_buffer_count = parseInt(document.querySelectorAll('input[name="newMonitor[ImageBufferCount]"]')[0].value);
   min_buffer_count += parseInt(document.getElementById('newMonitor[PreEventCount]').value);

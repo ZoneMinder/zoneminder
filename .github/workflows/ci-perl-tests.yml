@@ -55,21 +55,25 @@ jobs:
           # PERL5LIB rather than -I, so the scripts and modules a test starts
           # as a subprocess see the generated modules too.
           export PERL5LIB="$PWD/build/scripts/ZoneMinder/lib:$PWD/scripts/ZoneMinder/lib"
-          failed=0
-          for t in tests/perl/*.pl scripts/ZoneMinder/t/*.t; do
-            # The step runs under bash -e, so take the exit code without letting
-            # a failing test end the loop.
-            rc=0; out=$(timeout 120 perl "$t" 2>&1) || rc=$?
+          run_test() {
+            local rc=0 out
+            out=$(timeout 120 perl "$1" 2>&1) || rc=$?
+            # Several tests run at once, so print each result in one piece.
+            exec 9>"$RUNNER_TEMP/perl-tests.lock"
+            flock 9
             if [ $rc -eq 0 ]; then
-              echo "--- $t: ok"
+              echo "--- $1: ok"
             elif echo "$out" | grep -q "Can't connect to local MySQL server\|ZoneMinder configuration file found but is not readable"; then
               # The generated ZoneMinder::Config reads zm.conf and the Config
               # table as it loads, so these need an installed database.
-              echo "--- $t: skipped, needs a configured install and database"
+              echo "--- $1: skipped, needs a configured install and database"
             else
-              echo "--- $t: FAILED (exit $rc)"
+              echo "--- $1: FAILED (exit $rc)"
               echo "$out"
-              failed=1
+              return 1
             fi
-          done
-          exit $failed
+          }
+          export -f run_test
+          # Every file runs even after one fails, and then xargs exits non-zero.
+          printf '%s\0' tests/perl/*.pl scripts/ZoneMinder/t/*.t |
+            xargs -0 -n 1 -P "$(nproc)" bash -c 'run_test "$1"' _

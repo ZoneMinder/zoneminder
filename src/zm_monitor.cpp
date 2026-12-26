@@ -1082,6 +1082,8 @@ bool Monitor::TakeCameraSize(CameraSize detected) {
     Error("%s: could not store camera resolution %ux%u", name.c_str(), detected.width, detected.height);
     return false;
   }
+  // Auto was turned off meanwhile, at the size already in use
+  if (stored == CameraSize{static_cast<unsigned int>(camera_width), static_cast<unsigned int>(camera_height)}) return true;
 
   if (camera_width > 0 and camera_height > 0) {
     Warning("%s: resolution changed from %dx%d to %ux%u",

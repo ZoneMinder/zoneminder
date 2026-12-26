@@ -320,6 +320,7 @@ int main(int argc, char *argv[]) {
   // which is after the first successful prime; observable on every reconnect).
   std::vector<bool> monitor_faulted(monitors.size(), false);
   Seconds reconnect_delay = Seconds(0);
+  bool resized_last_time = false;
 
   while (!zm_terminate) {
     result = 0;
@@ -340,6 +341,26 @@ int main(int argc, char *argv[]) {
       // events until the first HELLO).
       monitor->StartStreamSocket();
       monitor->StartSecondaryStream();
+
+      // connect() sizes shared memory, so an Auto monitor has to know its size
+      // by now. There is no shared memory yet, and so no heartbeat to keep fresh.
+      Seconds resolve_delay = Seconds(0);
+      int resolve_log_count = 0;
+      while (!zm_terminate and !monitor->ResolveCameraSize()) {
+        if (resolve_log_count % 60 == 0) {
+          logPrintf(Logger::ERROR + monitor->Importance(), "Unable to find out the camera resolution of monitor %d %s",
+              monitor->Id(), monitor->Name());
+        } else {
+          Debug(1, "Unable to find out the camera resolution");
+        }
+        resolve_log_count++;
+        if (resolve_delay < Seconds(static_cast<int>(config.watch_max_delay))) {
+          resolve_delay++;
+        }
+        InterruptibleSleep(std::chrono::duration_cast<std::chrono::milliseconds>(resolve_delay),
+                           []() { return zm_terminate.load(); }, []() {});
+      }
+      if (zm_terminate) break;
 
       bool connection_failed = false;
       while (!monitor->connect() and !zm_terminate) {
@@ -374,6 +395,7 @@ int main(int argc, char *argv[]) {
       Seconds sleep_time = Seconds(0);
       bool priming_failed = false;
       while ((monitor->PrimeCapture() <= 0) and !zm_terminate) {
+        if (monitor->ResizePending()) break;
         if (prime_capture_log_count % 60 == 0) {
           logPrintf(Logger::ERROR + monitor->Importance(), "Failed to prime capture of initial monitor");
         } else {
@@ -397,6 +419,11 @@ int main(int argc, char *argv[]) {
                            [&monitor]() { monitor->SetHeartbeatTime(std::chrono::system_clock::now()); });
       }
       if (zm_terminate) break;
+      if (monitor->ResizePending()) {
+        // Shared memory has to be mapped again at the new size
+        result = -1;
+        break;
+      }
       monitor->ResetFPSBaseline();
       if (priming_failed)
         monitor->SendStreamHealthEvent(zm::stream_socket::kEventPrimeCaptureRestored,
@@ -423,7 +450,8 @@ int main(int argc, char *argv[]) {
     std::vector<TimePoint> last_capture_times(monitors.size());
     std::vector<CapturePacer> capture_pacers(monitors.size());
 
-    while (!zm_terminate) {
+    // Skipped when a monitor above has to be resized first
+    while (!zm_terminate and result == 0) {
       for (size_t i = 0; i < monitors.size(); i++) {
         monitors[i]->CheckAction();
 
@@ -538,8 +566,16 @@ int main(int argc, char *argv[]) {
       monitor->disconnect();
     }
 
+    const auto resized = std::find_if(monitors.begin(), monitors.end(),
+        [](const std::shared_ptr<Monitor> &monitor) { return monitor->ResizePending(); });
+    const bool resizing = resized != monitors.end();
+
     if ((result < 0) and !zm_reload and !zm_terminate) {
-      if (capture_duration < Seconds(10)) {
+      if (resizing and !resized_last_time) {
+        // Not a failure, so no wait. A camera that changes size again before
+        // anything is captured does get one.
+        Info("Monitor %d camera resolution changed, reconnecting", (*resized)->Id());
+      } else if (capture_duration < Seconds(10)) {
         Seconds max_delay = std::max(Seconds(1), Seconds(static_cast<int>(config.watch_max_delay)));
         if (reconnect_delay == Seconds(0)) {
           reconnect_delay = Seconds(1);
@@ -547,7 +583,8 @@ int main(int argc, char *argv[]) {
           reconnect_delay = std::min(reconnect_delay * 2, max_delay);
         }
         Warning("Monitor %d capture failed %.1fs after connecting, waiting %ds before reconnecting",
-                failed_monitor_id, capture_duration.count(), static_cast<int>(reconnect_delay.count()));
+                resizing ? (*resized)->Id() : failed_monitor_id, capture_duration.count(),
+                static_cast<int>(reconnect_delay.count()));
 
         auto wait_until = std::chrono::steady_clock::now() + reconnect_delay;
         while (!zm_terminate and !zm_reload and (std::chrono::steady_clock::now() < wait_until)) {
@@ -558,6 +595,8 @@ int main(int argc, char *argv[]) {
         reconnect_delay = Seconds(0);
       }
     }
+
+    resized_last_time = resizing;
 
     if (zm_reload) {
       // Clear first so a SIGHUP that arrives while reloading is not lost.

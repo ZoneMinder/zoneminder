@@ -29,6 +29,11 @@ jobs:
       # and cleanup buys nothing on a throwaway runner.
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # CMake uses ccache when it is installed. Compare the compiler by its content, as
+      # a new runner image can carry a different one with the same date.
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 250M
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -42,6 +47,7 @@ jobs:
         run: |
           brew install \
             catch2 \
+            ccache \
             ffmpeg \
             gsoap \
             jpeg-turbo \
@@ -50,6 +56,13 @@ jobs:
             nlohmann-json \
             openssl@3 \
             pcre2
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
+          restore-keys: ccache-macos-
 
       - name: Configure
         # mysql-client is keg-only, so it is neither on the default include path
@@ -68,7 +81,21 @@ jobs:
             -DCMAKE_CXX_FLAGS="-I${MYSQL_PREFIX}/include"
 
       - name: Build
-        run: cmake --build build -j"$(sysctl -n hw.ncpu)"
+        id: build
+        run: |
+          ccache --zero-stats
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" {print $2}')" >> "$GITHUB_OUTPUT"
+
+      # Pull requests can read master's cache but not each other's, so only master
+      # saves one, and only when it compiled something new.
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/master' && steps.build.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
 
       # Run the binary rather than ctest, for the reasons ci-cpp-tests.yml
       # gives: catch_discover_tests does not map Catch2 tags onto ctest labels,

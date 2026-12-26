@@ -24,6 +24,13 @@ jobs:
     name: Catch2 suite (gcc, Debug)
     runs-on: ubuntu-24.04
 
+    env:
+      # CMake uses ccache when it is installed. Compare the compiler by its content, as
+      # a new runner image can carry a different one with the same date.
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 250M
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -34,7 +41,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config gcc-multilib g++-multilib \
-            catch2 \
+            catch2 ccache \
             libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
             libswresample-dev libswscale-dev \
             default-libmysqlclient-dev \
@@ -44,6 +51,13 @@ jobs:
             libmosquitto-dev libmosquittopp-dev \
             gsoap libgsoap-dev
 
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-cpp-tests-${{ github.sha }}
+          restore-keys: ccache-cpp-tests-
+
       - name: Configure
         run: |
           cmake -S . -B build \
@@ -52,7 +66,21 @@ jobs:
             -DBUILD_MAN=0
 
       - name: Build
-        run: cmake --build build --target tests -j"$(nproc)"
+        id: build
+        run: |
+          ccache --zero-stats
+          cmake --build build --target tests -j"$(nproc)"
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" {print $2}')" >> "$GITHUB_OUTPUT"
+
+      # Pull requests can read master's cache but not each other's, so only master
+      # saves one, and only when it compiled something new.
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/master' && steps.build.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-cpp-tests-${{ github.sha }}
 
       # Run the binary rather than ctest. Two reasons: the [notCI] tag marks the
       # cases that need a reachable database or a listening socket, and

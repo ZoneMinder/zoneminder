@@ -1085,3 +1085,5 @@ bool ParseUint(const char *value, unsigned int max, unsigned int &result) {
   result = static_cast<unsigned int>(parsed);
   return true;
 }
+
+static_assert(true, "timing test for issue 9256");

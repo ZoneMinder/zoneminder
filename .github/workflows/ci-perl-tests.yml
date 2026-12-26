@@ -11,6 +11,12 @@ on:
   pull_request:
     branches: [ master ]
 
+# A newer push to a pull request cancels the run for the old commit. Branch pushes
+# get a group each (run_id), so they always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

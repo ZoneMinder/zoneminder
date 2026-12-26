@@ -22,6 +22,35 @@ on:
       - '*'
   pull_request:
     branches: [ master ]
+    # Skip the job when nothing it uses has changed. The last pattern that matches
+    # decides, so the ones without a ! bring back files the build or the tests read.
+    # tests/python/test_ci_workflow_filters.py checks this list.
+    paths:
+      - '**'
+      - '!.github/**'
+      - '!distros/**'
+      - '!docs/**'
+      - '!misc/**'
+      - '!onvif/**'
+      - '!scripts/**'
+      - '!tests/js/**'
+      - '!tests/perl/**'
+      - '!tests/php/**'
+      - '!tests/python/**'
+      - '!utils/**'
+      - '!web/**'
+      - '!**/*.md'
+      - '**/CMakeLists.txt'
+      - 'scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in'
+      - 'utils/check-shareddata-abi.py'
+      - 'web/ajax/status.php'
+      - '.github/workflows/ci-build-werror.yml'
+
+# A newer push to a pull request cancels the run for the old commit. Branch pushes
+# get a group each (run_id), so they always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

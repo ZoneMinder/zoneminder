@@ -204,6 +204,8 @@ jobs:
           echo "artifact_name=rpm-${sanitized_distro_name}" >> $GITHUB_ENV
 
       - name: Upload RPM artifacts
+        # Only the release job reads these, and it only runs on a tag.
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v6
         with:
           path: artifacts/rpm

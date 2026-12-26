@@ -1009,6 +1009,23 @@ int Monitor::SanitiseImageBufferCount(int count) {
   return count;
 }
 
+// SHM slot size must be an upper bound across every AVPixelFormat the
+// no-conversion pipeline can transport, not just the monitor's configured
+// colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
+// decoder hands us YUV422P (2 bytes/pixel) or RGBA (4 bytes/pixel), the
+// capture-side Assign would fail with "Held buffer is undersized". Size
+// the slot for the largest supported format (RGBA at 4 bytes/pixel with
+// 32-byte alignment) and fall back to the camera's image size if that probe
+// fails, so we never shrink the slot.
+size_t Monitor::ShmSlotSize(unsigned int width, unsigned int height, size_t camera_image_size) {
+  int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
+  if (upper_bound > 0 && static_cast<size_t>(upper_bound) > camera_image_size) {
+    Debug(1, "SHM slot sized for upper bound %d (camera image size %zu)", upper_bound, camera_image_size);
+    return static_cast<size_t>(upper_bound);
+  }
+  return camera_image_size;
+}
+
 bool Monitor::connect() {
   if (mem_ptr != nullptr) {
     Warning("Already connected. Please call disconnect first.");
@@ -1069,26 +1086,10 @@ bool Monitor::connect() {
   };
   if (purpose == CAPTURE) load_zones();
 
-  // SHM slot size must be an upper bound across every AVPixelFormat the
-  // no-conversion pipeline can transport, not just the monitor's configured
-  // colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
-  // decoder hands us YUV422P (2 bytes/pixel) or RGBA (4 bytes/pixel), the
-  // capture-side Assign would fail with "Held buffer is undersized". Size
-  // the slot for the largest supported format (RGBA at 4 bytes/pixel with
-  // 32-byte alignment) and fall back to the camera's image size if that probe
-  // fails, so we never shrink the slot. Readers repeat this with the values
-  // zmc published, so both sides lay out the images the same way: a reader's
-  // camera isn't open, and the Monitors row may hold 0 for a size taken from
-  // the camera, so it works it out after mapping.
-  auto slot_size = [this](size_t camera_image_size) -> size_t {
-    int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
-    if (upper_bound > 0 && static_cast<size_t>(upper_bound) > camera_image_size) {
-      Debug(1, "SHM slot sized for upper bound %d (camera image size %zu)", upper_bound, camera_image_size);
-      return static_cast<size_t>(upper_bound);
-    }
-    return camera_image_size;
-  };
-  size_t image_size = (purpose == CAPTURE) ? slot_size(camera->ImageSize()) : 0;
+  // A reader's camera isn't open, and the Monitors row may hold 0 for a size
+  // taken from the camera, so a reader works out the slot size after mapping,
+  // from what zmc published.
+  size_t image_size = (purpose == CAPTURE) ? ShmSlotSize(width, height, camera->ImageSize()) : 0;
   shm_slot_size = image_size;
 
   auto compute_mem_size = [&](size_t img_sz) -> size_t {
@@ -1239,7 +1240,7 @@ bool Monitor::connect() {
     }
     // Zones need the size, which a reader only has from shared_data.
     load_zones();
-    image_size = slot_size(shared_data->imagesize.load());
+    image_size = ShmSlotSize(width, height, shared_data->imagesize.load());
     shm_slot_size = image_size;
     if (!image_size or static_cast<off_t>(compute_mem_size(image_size)) > mem_size) {
       Error("Memory map file %s is %jd bytes, too small for %d images of %zu bytes; has zmc resized it?",

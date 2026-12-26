@@ -1026,6 +1026,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void LoadCamera();
   const std::shared_ptr<Camera> getCamera() { return camera; }
   static int SanitiseImageBufferCount(int count);
+  // Bytes for one image slot in shared memory. zmc and the readers both lay the
+  // images out with it, from the size and the camera's image size zmc published.
+  static size_t ShmSlotSize(unsigned int width, unsigned int height, size_t camera_image_size);
   bool connect();
   bool disconnect();
   inline bool isConnected() const { return mem_ptr != nullptr; }

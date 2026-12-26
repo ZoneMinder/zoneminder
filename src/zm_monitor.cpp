@@ -1225,28 +1225,25 @@ bool Monitor::connect() {
       Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
       return false;
     }
-    if (shared_data->width != 0 && shared_data->height != 0
-        && shared_data->imagePixFormat != AV_PIX_FMT_NONE) {
-      if (shared_data->width != width
-          || shared_data->height != height
-          || shared_data->imagePixFormat != imagePixFormat) {
-        Debug(1, "Reader adopting SHM-published dims %ux%u %s "
-              "(local was %ux%u %s)",
-              shared_data->width, shared_data->height,
-              zm_get_pix_fmt_name(static_cast<AVPixelFormat>(shared_data->imagePixFormat)),
-              width, height, zm_get_pix_fmt_name(imagePixFormat));
-        width = shared_data->width;
-        height = shared_data->height;
-        imagePixFormat = static_cast<AVPixelFormat>(shared_data->imagePixFormat);
-      }
+    const unsigned int shm_width = shared_data->width.load();
+    const unsigned int shm_height = shared_data->height.load();
+    const AVPixelFormat shm_format = static_cast<AVPixelFormat>(shared_data->imagePixFormat.load());
+    if (shm_width && shm_height && shm_format != AV_PIX_FMT_NONE
+        && (shm_width != width || shm_height != height || shm_format != imagePixFormat)) {
+      Debug(1, "Reader adopting SHM-published dims %ux%u %s (local was %ux%u %s)",
+            shm_width, shm_height, zm_get_pix_fmt_name(shm_format),
+            width, height, zm_get_pix_fmt_name(imagePixFormat));
+      width = shm_width;
+      height = shm_height;
+      imagePixFormat = shm_format;
     }
     // Zones need the size, which a reader only has from shared_data.
     load_zones();
-    image_size = slot_size(shared_data->imagesize);
+    image_size = slot_size(shared_data->imagesize.load());
     shm_slot_size = image_size;
-    if (!image_size or compute_mem_size(image_size) > mem_size) {
-      Error("Memory map file %s is %zu bytes, too small for %d images of %zu bytes; has zmc resized it?",
-            mem_file.c_str(), mem_size, image_buffer_count, image_size);
+    if (!image_size or static_cast<off_t>(compute_mem_size(image_size)) > mem_size) {
+      Error("Memory map file %s is %jd bytes, too small for %d images of %zu bytes; has zmc resized it?",
+            mem_file.c_str(), static_cast<intmax_t>(mem_size), image_buffer_count, image_size);
       disconnect();
       return false;
     }

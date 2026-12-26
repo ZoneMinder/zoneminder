@@ -1014,20 +1014,26 @@ int Monitor::SanitiseImageBufferCount(int count) {
   return count;
 }
 
+// Bytes for one picture in shared memory: RGBA, the largest format carried, with
+// 32-byte aligned rows. 0 when the size is not valid.
+static size_t ImageSlotBytes(int width, int height) {
+  const int size = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
+  return size > 0 ? size : 0;
+}
+
 bool Monitor::ResolveCameraSize() {
-  CameraSize detected = pending_size;
+  Vector2 detected = pending_size;
   pending_size = {};
   if (!auto_resolution) return true;
 
-  const bool known = CameraSize{static_cast<unsigned int>(camera_width),
-                                static_cast<unsigned int>(camera_height)}.Known();
-  if (!detected.Known()) {
+  const bool known = camera_width and camera_height;
+  if (detected == Vector2()) {
     if (known) return true;
 
     if (!camera) LoadCamera();
     if (camera->PrimeCapture() > 0) detected = camera->SourceSize();
     camera->Close();
-    if (!detected.Known()) return false;
+    if (detected == Vector2()) return false;
   }
 
   if (TakeCameraSize(detected)) return true;
@@ -1039,65 +1045,58 @@ bool Monitor::ResolveCameraSize() {
 }
 
 bool Monitor::SourceSizeChanged() {
-  const CameraSize stored{static_cast<unsigned int>(camera_width), static_cast<unsigned int>(camera_height)};
-  const CameraSize detected = camera->SourceSize();
-  if (!detected.Known()) return false;
-
-  switch (DecideCameraSize(auto_resolution, stored, detected)) {
-  case SizeDecision::Adopt:
-    if (detected == refused_size) {
-      // Tried just now and it failed. Try again after the next reconnect.
-      refused_size = {};
-      return false;
-    }
-    pending_size = detected;
-    return true;
-  case SizeDecision::Reject:
-    Error("%s: camera reports an unusable resolution of %ux%u, staying at %ux%u",
-          name.c_str(), detected.width, detected.height, stored.width, stored.height);
+  if (!auto_resolution) return false;
+  const Vector2 detected = camera->SourceSize();
+  if (detected == Vector2() or detected == Vector2(camera_width, camera_height)) return false;
+  if (detected == refused_size) {
+    // Tried just now and it failed. Try again after the next reconnect.
+    refused_size = {};
     return false;
-  case SizeDecision::Keep:
-    break;
   }
-  return false;
+  pending_size = detected;
+  return true;
 }
 
-bool Monitor::TakeCameraSize(CameraSize detected) {
-  if (!UsableCameraSize(detected)) {
-    Error("%s: camera reports an unusable resolution of %ux%u", name.c_str(), detected.width, detected.height);
+bool Monitor::TakeCameraSize(const Vector2 &detected) {
+  // The camera chooses these numbers, so check them against what the Width and
+  // Height columns can hold and what ffmpeg can allocate.
+  if (detected.x_ > UINT16_MAX or detected.y_ > UINT16_MAX
+      or av_image_check_size(detected.x_, detected.y_, 0, nullptr) < 0) {
+    Error("%s: camera reports an unusable resolution of %dx%d", name.c_str(), detected.x_, detected.y_);
     return false;
   }
 
-  // Both rings, which are nearly all of what connect() maps
-  const uint64_t needed = 2 * static_cast<uint64_t>(image_buffer_count) * ImageSlotBytes(detected.width, detected.height);
+  // Both rings, which are nearly all of what connect() maps. Mapping more than there
+  // is room for succeeds, and zmc is then killed when it writes there.
+  const uint64_t needed = 2 * static_cast<uint64_t>(image_buffer_count) * ImageSlotBytes(detected.x_, detected.y_);
   const uint64_t available = ShmBytesAvailable();
   if (needed > available) {
-    Error("%s: camera resolution %ux%u needs %" PRIu64 " MB of shared memory but %s has %" PRIu64 " MB free",
-          name.c_str(), detected.width, detected.height, needed >> 20, staticConfig.PATH_MAP.c_str(), available >> 20);
+    Error("%s: camera resolution %dx%d needs %" PRIu64 " MB of shared memory but %s has %" PRIu64 " MB free",
+          name.c_str(), detected.x_, detected.y_, needed >> 20, staticConfig.PATH_MAP.c_str(), available >> 20);
     return false;
   }
 
-  const CameraSize stored = StoreCameraSize(detected);
-  if (!stored.Known()) {
-    Error("%s: could not store camera resolution %ux%u", name.c_str(), detected.width, detected.height);
+  const Vector2 stored = StoreCameraSize(detected);
+  if (!stored.x_ or !stored.y_) {
+    Error("%s: could not store camera resolution %dx%d", name.c_str(), detected.x_, detected.y_);
     return false;
   }
   // Auto was turned off meanwhile, at the size already in use
-  if (stored == CameraSize{static_cast<unsigned int>(camera_width), static_cast<unsigned int>(camera_height)}) return true;
+  if (stored == Vector2(camera_width, camera_height)) return true;
 
   if (camera_width > 0 and camera_height > 0) {
-    Warning("%s: resolution changed from %dx%d to %ux%u",
-            name.c_str(), camera_width, camera_height, stored.width, stored.height);
+    Warning("%s: resolution changed from %dx%d to %dx%d",
+            name.c_str(), camera_width, camera_height, stored.x_, stored.y_);
     for (const std::string &zone : PixelZoneNames()) {
       Warning("%s: zone %s is stored in pixels and may not cover the same area at the new resolution. "
               "Save it again in the zone editor", name.c_str(), zone.c_str());
     }
   } else {
-    Info("%s: camera resolution is %ux%u", name.c_str(), stored.width, stored.height);
+    Info("%s: camera resolution is %dx%d", name.c_str(), stored.x_, stored.y_);
   }
 
-  camera_width = stored.width;
-  camera_height = stored.height;
+  camera_width = stored.x_;
+  camera_height = stored.y_;
   const bool swap = orientation == ROTATE_90 or orientation == ROTATE_270;
   width = swap ? camera_height : camera_width;
   height = swap ? camera_width : camera_height;
@@ -1130,10 +1129,10 @@ std::vector<std::string> Monitor::PixelZoneNames() {
   return names;
 }
 
-CameraSize Monitor::StoreCameraSize(CameraSize detected) {
+Vector2 Monitor::StoreCameraSize(const Vector2 &detected) {
   const int updated = zmDbDoUpdate(stringtf(
-      "UPDATE Monitors SET Width=%u, Height=%u WHERE Id=%u AND AutoResolution=1",
-      detected.width, detected.height, id));
+      "UPDATE Monitors SET Width=%d, Height=%d WHERE Id=%u AND AutoResolution=1",
+      detected.x_, detected.y_, id));
   if (updated < 0) return {};
   if (updated > 0) return detected;
 
@@ -1142,8 +1141,7 @@ CameraSize Monitor::StoreCameraSize(CameraSize detected) {
   zmDbRow dbrow;
   if (!dbrow.fetch(stringtf("SELECT Width, Height, AutoResolution FROM Monitors WHERE Id=%u", id))) return {};
   auto_resolution = dbrow[2] and atoi(dbrow[2]);
-  return {dbrow[0] ? static_cast<unsigned int>(atoi(dbrow[0])) : 0,
-          dbrow[1] ? static_cast<unsigned int>(atoi(dbrow[1])) : 0};
+  return {dbrow[0] ? atoi(dbrow[0]) : 0, dbrow[1] ? atoi(dbrow[1]) : 0};
 }
 
 uint64_t Monitor::ShmBytesAvailable() const {

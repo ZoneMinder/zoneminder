@@ -22,7 +22,6 @@
 
 #include "zm_define.h"
 #include "zm_camera.h"
-#include "zm_camera_size.h"
 #include "zm_analysis_thread.h"
 #include "zm_poll_thread.h"
 #include "zm_decoder_thread.h"
@@ -679,8 +678,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int    camera_width;
   int    camera_height;
   bool   auto_resolution = false;     // Take the size from the camera rather than from whoever typed it
-  CameraSize pending_size;            // Sent by the camera, to be taken before the next connect()
-  CameraSize refused_size;            // Could not be taken, so capture goes on without it this time
+  Vector2 pending_size;               // Sent by the camera, to be taken before the next connect()
+  Vector2 refused_size;               // Could not be taken, so capture goes on without it this time
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;
@@ -1011,14 +1010,14 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // Whether the camera, just primed, sends a size this monitor should take.
   bool SourceSizeChanged();
   // Checks, stores and applies a size. False if it can't be used.
-  bool TakeCameraSize(CameraSize detected);
+  bool TakeCameraSize(const Vector2 &detected);
   // Rebuilds the camera if its size isn't the monitor's any more.
   void RebuildResizedCamera();
   // Zones stored in pixels, which don't follow a change of size.
   std::vector<std::string> PixelZoneNames();
   // Returns the size the database holds afterwards, which isn't the one given if
-  // someone saved the monitor meanwhile. Unknown on failure. Tests replace it.
-  virtual CameraSize StoreCameraSize(CameraSize detected);
+  // someone saved the monitor meanwhile. 0x0 on failure. Tests replace it.
+  virtual Vector2 StoreCameraSize(const Vector2 &detected);
   // Room for shared memory. Tests replace it.
   virtual uint64_t ShmBytesAvailable() const;
 
@@ -1037,7 +1036,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool ResolveCameraSize();
   // The camera sends another size than this monitor's. PrimeCapture() and Play()
   // return -1 for it, and ResolveCameraSize() deals with it.
-  bool ResizePending() const { return pending_size.Known(); }
+  bool ResizePending() const { return pending_size != Vector2(); }
   const std::shared_ptr<Camera> getCamera() { return camera; }
   static int SanitiseImageBufferCount(int count);
   bool connect();

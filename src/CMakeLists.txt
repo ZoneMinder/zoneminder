@@ -12,7 +12,6 @@ set(ZM_BIN_SRC_FILES
   zm_buffer.cpp
   zm_camera_clock.cpp
   zm_camera.cpp
-  zm_camera_size.cpp
   zm_comms.cpp
   zm_config.cpp
   zm_crypt.cpp
@@ -35,7 +34,6 @@ set(ZM_BIN_SRC_FILES
   zm_frame.cpp
   zm_group.cpp
   zm_image.cpp
-  zm_keyframe_size.cpp
   zm_jpeg.cpp
   zm_libvnc_camera.cpp
   zm_local_camera.cpp

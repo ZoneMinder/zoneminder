@@ -22,7 +22,6 @@
 
 #include "zm_camera.h"
 #include "zm_ffmpeg.h"
-#include "zm_keyframe_size.h"
 #include "zm_time.h"
 
 #include <memory>
@@ -109,7 +108,16 @@ class FfmpegCamera : public Camera {
   int                 error_count;
   int stream_width;   /* What the camera is actually sending */
   int stream_height;
-  KeyframeSizeWatcher size_watcher; // only open for a monitor on Auto resolution
+
+  // Read the size out of each keyframe's headers without decoding it. Only set for
+  // a monitor on Auto resolution, and for a codec that has a parser.
+  AVCodecParserContext *size_parser;
+  AVCodecContext       *size_context;
+  Vector2              keyframe_size;  // of the first keyframe since the stream was opened
+
+  void OpenSizeParser();
+  // True when this packet is a keyframe of another size than the first one.
+  bool KeyframeSizeChanged(const AVPacket *pkt);
 
  public:
   FfmpegCamera(
@@ -136,7 +144,7 @@ class FfmpegCamera : public Camera {
   const std::string &Options() const { return mOptions; }
   const std::string &Method() const { return mMethod; }
 
-  CameraSize SourceSize() const override;
+  Vector2 SourceSize() const override { return {stream_width, stream_height}; }
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

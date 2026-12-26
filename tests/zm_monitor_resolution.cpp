@@ -19,7 +19,6 @@
 #include "zm_catch2.h"
 
 #include "zm_camera.h"
-#include "zm_camera_size.h"
 #include "zm_config.h"
 #include "zm_monitor.h"
 
@@ -35,9 +34,9 @@ void EnsureConfig() {
 }
 
 // What the sample files hold
-constexpr CameraSize kSmallSize{64, 48};
+const Vector2 kSmallSize{64, 48};
 const char *kLarge = "data/mp4/video-only.mp4";
-constexpr CameraSize kLargeSize{160, 120};
+const Vector2 kLargeSize{160, 120};
 
 // An Ffmpeg monitor reading a file, with the database and the filesystem's free
 // space replaced. The cameras are real ones.
@@ -45,7 +44,7 @@ class SizeMonitor : public Monitor {
  public:
   static constexpr CameraType kLocal = LOCAL;
 
-  SizeMonitor(const char *p_path, CameraSize stored, bool automatic) : Monitor() {
+  SizeMonitor(const char *p_path, const Vector2 &stored, bool automatic) : Monitor() {
     EnsureConfig();
     type = FFMPEG;
     path = p_path;
@@ -57,9 +56,9 @@ class SizeMonitor : public Monitor {
   }
 
   // As Load() does
-  void SetStored(CameraSize stored, Orientation p_orientation) {
-    camera_width = stored.width;
-    camera_height = stored.height;
+  void SetStored(const Vector2 &stored, Orientation p_orientation) {
+    camera_width = stored.x_;
+    camera_height = stored.y_;
     orientation = p_orientation;
     const bool swap = orientation == ROTATE_90 or orientation == ROTATE_270;
     width = swap ? camera_height : camera_width;
@@ -78,14 +77,15 @@ class SizeMonitor : public Monitor {
     zone_specs.push_back(spec);
   }
 
-  CameraSize Stored() const {
-    return {static_cast<unsigned int>(camera_width), static_cast<unsigned int>(camera_height)};
+  Vector2 Stored() const { return {camera_width, camera_height}; }
+  Vector2 CameraObjectSize() const {
+    return {static_cast<int>(camera->Width()), static_cast<int>(camera->Height())};
   }
-  CameraSize CameraObjectSize() const { return {camera->Width(), camera->Height()}; }
   bool ReferenceDropped() const { return ref_image_reset_; }
   using Monitor::PixelZoneNames;
   using Monitor::RebuildResizedCamera;
   using Monitor::SourceSizeChanged;
+  using Monitor::TakeCameraSize;
 
   // Primes as PrimeCapture() does, without the threads it goes on to start
   bool PrimeAndAskForResize() {
@@ -95,16 +95,16 @@ class SizeMonitor : public Monitor {
     return changed;
   }
 
-  std::vector<CameraSize> stores;
+  std::vector<Vector2> stores;
   bool store_fails = false;
-  CameraSize store_result;  // unknown: whatever was asked for
+  Vector2 store_result;  // 0x0: whatever was asked for
   uint64_t available = UINT64_MAX;
 
  protected:
-  CameraSize StoreCameraSize(CameraSize detected) override {
+  Vector2 StoreCameraSize(const Vector2 &detected) override {
     stores.push_back(detected);
     if (store_fails) return {};
-    return store_result.Known() ? store_result : detected;
+    return store_result == Vector2() ? detected : store_result;
   }
   uint64_t ShmBytesAvailable() const override { return available; }
 };
@@ -118,7 +118,7 @@ TEST_CASE("An unknown size is taken from the camera", "[MonitorResolution]") {
   CHECK(monitor.Width() == 160);
   CHECK(monitor.Height() == 120);
   CHECK(monitor.CameraObjectSize() == kLargeSize);
-  CHECK(monitor.stores == std::vector<CameraSize>{kLargeSize});
+  CHECK(monitor.stores == std::vector<Vector2>{kLargeSize});
 
   // Known now, so the next connect leaves it alone
   REQUIRE(monitor.ResolveCameraSize());
@@ -129,7 +129,7 @@ TEST_CASE("An unknown size is taken from the camera", "[MonitorResolution]") {
 TEST_CASE("An unreachable camera leaves the size unknown", "[MonitorResolution]") {
   SizeMonitor monitor("data/mp4/there-is-no-such-file.mp4", {}, true);
   CHECK_FALSE(monitor.ResolveCameraSize());
-  CHECK(monitor.Stored() == CameraSize{});
+  CHECK(monitor.Stored() == Vector2());
   CHECK(monitor.stores.empty());
 }
 
@@ -146,7 +146,7 @@ TEST_CASE("A rotated monitor swaps the detected size", "[MonitorResolution]") {
   CHECK(monitor.Width() == 120);
   CHECK(monitor.Height() == 160);
   // The database and the camera hold the size before rotation
-  CHECK(monitor.stores == std::vector<CameraSize>{kLargeSize});
+  CHECK(monitor.stores == std::vector<Vector2>{kLargeSize});
   CHECK(monitor.CameraObjectSize() == kLargeSize);
 }
 
@@ -160,7 +160,7 @@ TEST_CASE("A changed camera makes the monitor resize", "[MonitorResolution]") {
 
   REQUIRE(monitor.ResolveCameraSize());
   CHECK_FALSE(monitor.ResizePending());
-  CHECK(monitor.stores == std::vector<CameraSize>{kLargeSize});
+  CHECK(monitor.stores == std::vector<Vector2>{kLargeSize});
   CHECK(monitor.Stored() == kLargeSize);
   CHECK(monitor.CameraObjectSize() == kLargeSize);
   CHECK_FALSE(monitor.PrimeAndAskForResize());
@@ -205,8 +205,18 @@ TEST_CASE("A failed store keeps capturing at the old size", "[MonitorResolution]
   CHECK(monitor.Stored() == kLargeSize);
 }
 
+TEST_CASE("A size the database or ffmpeg can't hold is refused", "[MonitorResolution]") {
+  SizeMonitor monitor(kLarge, kSmallSize, true);
+  const Vector2 size = GENERATE(Vector2(0, 1080), Vector2(65536, 16), Vector2(16, 65536), Vector2(65535, 65535));
+  CAPTURE(size.x_, size.y_);
+  CHECK_FALSE(monitor.TakeCameraSize(size));
+  CHECK(monitor.stores.empty());
+  CHECK(monitor.Stored() == kSmallSize);
+}
+
 TEST_CASE("A size that does not fit in shared memory is refused", "[MonitorResolution]") {
-  const uint64_t needed = 2 * 3 * ImageSlotBytes(160, 120);
+  // Two rings of three RGBA pictures
+  const uint64_t needed = 2 * 3 * 160 * 120 * 4;
 
   SECTION("a known size is kept") {
     SizeMonitor monitor(kLarge, kSmallSize, true);
@@ -233,8 +243,8 @@ TEST_CASE("A manual size saved meanwhile wins", "[MonitorResolution]") {
   monitor.store_result = {80, 60};
   REQUIRE(monitor.PrimeAndAskForResize());
   REQUIRE(monitor.ResolveCameraSize());
-  CHECK(monitor.Stored() == CameraSize{80, 60});
-  CHECK(monitor.CameraObjectSize() == CameraSize{80, 60});
+  CHECK(monitor.Stored() == Vector2(80, 60));
+  CHECK(monitor.CameraObjectSize() == Vector2(80, 60));
 }
 
 TEST_CASE("A reload with a new size rebuilds the camera", "[MonitorResolution]") {

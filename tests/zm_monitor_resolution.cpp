@@ -35,7 +35,6 @@ void EnsureConfig() {
 }
 
 // What the sample files hold
-const char *kSmall = "data/mp4/bframes.mp4";
 constexpr CameraSize kSmallSize{64, 48};
 const char *kLarge = "data/mp4/video-only.mp4";
 constexpr CameraSize kLargeSize{160, 120};

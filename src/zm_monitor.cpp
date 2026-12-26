@@ -567,6 +567,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   camera_height = atoi(dbrow[col]);
   col++;
+  size_from_camera = !camera_width or !camera_height;
   colours = atoi(dbrow[col]);
   // colours from DB is legacy {1,3,4}. Derive the actual pixel format.
   col++;
@@ -1485,6 +1486,14 @@ bool Monitor::disconnect() {
     }
     Debug(1, "Setting shared_data->valid = false");
     shared_data->valid = false;
+    if (size_from_camera) {
+      // Take the size from the camera again on the next connect: it may have
+      // changed while we were connected, or while it was away.
+      camera_width = camera_height = 0;
+      width = height = 0;
+      camera = nullptr;
+      source_size_changed = false;
+    }
   }
 #if ZM_MEM_MAPPED
   msync(mem_ptr, mem_size, MS_ASYNC);
@@ -3556,6 +3565,9 @@ int Monitor::Capture() {
     Debug(1, "Not capturing");
     return 0;
   }
+  // The decoder saw the camera change size. Shared memory is laid out for the
+  // old one, so reconnect, which takes the new size.
+  if (source_size_changed) return -1;
   unsigned int index = shared_data->image_count % image_buffer_count;
   if (image_buffer.empty() or (index >= image_buffer.size())) {
     Error("Image Buffer is invalid. Check ImageBufferCount. size is %zu", image_buffer.size());
@@ -4226,6 +4238,13 @@ bool Monitor::Decode() {
         decoder_requires_next_packet = false;
       }
       return false;
+    }
+
+    if (size_from_camera and !source_size_changed
+        and (packet->in_frame->width != camera_width or packet->in_frame->height != camera_height)) {
+      Warning("%s: camera resolution changed from %dx%d to %dx%d, reconnecting", name.c_str(),
+              camera_width, camera_height, packet->in_frame->width, packet->in_frame->height);
+      source_size_changed = true;
     }
 
     if (!packet->image) {

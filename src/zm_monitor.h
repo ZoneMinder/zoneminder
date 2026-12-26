@@ -689,6 +689,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   int    camera_width;
   int    camera_height;
+  // Width/Height are 0 in the Monitors row: the size is whatever the camera
+  // sends, taken again on every connect.
+  bool   size_from_camera = false;
+  // The decoder saw frames of another size than the one connect() took; Capture()
+  // fails so zmc reconnects at the new size.
+  std::atomic<bool> source_size_changed{false};
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;

@@ -41,6 +41,8 @@ Common Source Parameters
     - **8 bit greyscale**: For non-color streams. This can reduce both CPU and storage requirements.
 
 - **Capture Resolution**: Resolution is the dimensions in bits of the video stream provided by camera. It is important that the entered capture resolution matches the camera stream. The pulldown menu contains most commonly used resolutions up to 4K and is the recommended way to enter resolution. Resolution can also be entered manually if necessary.
+
+  *Ffmpeg* monitors can leave this to ZoneMinder. With **Detect automatically** ticked, which it is for a new monitor, ``zmc`` takes the resolution from the camera the first time it connects, and again if the camera's resolution changes later. Such a change ends the current event and starts a new one at the new resolution. To record at a lower resolution than the camera sends, untick the box and enter the size you want. A size entered by hand never changes by itself. Until the camera has been reached, the monitor has no resolution and its zones can't be edited.
 - **Preserve Aspect Ratio**: Enable this checkbox to ensure that the width preserves ratio to the height, or vice versa. Enter either width or height and the other dimension will be calculated. The default ratio is 4:3 but can be amended globally via the :guilabel:`Options` -> :guilabel:`Config` -> :guilabel:`DEFAULT_ASPECT_RATIO` setting.
 - **Orientation**: Use this option if the camera stream is not oriented as desired and cannot be changed directly in the camera firmware. Usually this is needed when the camera is not installed with correct physical orientation. This incurs an additional processing overhead in ZoneMinder. Remember to swap the height and width fields so that they apply correctly after rotation.
 - **Deinterlacing**: Only required for processing streams from interlaced sources so that the video is converted to progressive frames. Select the desired deinterlacing type from the dropdown menu.
@@ -121,7 +123,7 @@ Then add a monitor with Source Type ``FFmpeg`` and:
 - **Username** and **Password**: the camera's own login. ZoneMinder writes them into neolink's configuration, which only the web server user can read. They are not placed in a URL. Credentials can also be given in the path as ``neolink://user:password@camera``; there a ``/``, ``?``, ``#`` or ``%`` in them must be percent-encoded (``%2F``, ``%3F``, ``%23``, ``%25``). The Username and Password fields need no encoding and keep the password out of the path.
 - **Secondary Path**: optionally the camera's other stream, for example ``neolink://camera/sub`` when the Source Path is the main stream. Both come from the same neolink.
 
-The stream is chosen in the path; there is no separate setting for it. ``/main`` is the full resolution stream, ``/sub`` the low resolution one. Set the monitor's width and height to match the stream.
+The stream is chosen in the path; there is no separate setting for it. ``/main`` is the full resolution stream, ``/sub`` the low resolution one. Tick **Detect automatically**, or set the monitor's width and height to match the stream.
 
 Each neolink listens on the loopback address only, on ``ZM_NEOLINK_PORT`` (default 8654) plus the monitor's Id. ZoneMinder restarts it when the monitor is changed, when it exits, when it loses the camera and when the capture process cannot open its stream for 90 seconds. Its messages are in the ZoneMinder log under the ``zmneolink`` component.
 

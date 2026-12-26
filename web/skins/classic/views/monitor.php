@@ -74,6 +74,7 @@ if (!$monitor) {
     $monitor->Name($monitor->Name().'0');
   }
   $monitor->WebColour(random_colour());
+  $monitor->AutoResolution(1);
 } # end if $_REQUEST['mid']
 
 if (isset($_REQUEST['dupId'])) {
@@ -662,6 +663,15 @@ switch ($name) {
               <li class="Type">
                 <label><?php echo translate('SourceType') ?></label>
                 <?php echo htmlSelect('newMonitor[Type]', $sourceTypes, $monitor->Type()); ?>
+<?php
+  # Changing the type redraws the form from what it posts, so a type without
+  # the checkbox carries its value along. Saving such a type turns it off.
+  if ($monitor->Type() != 'Ffmpeg') {
+?>
+                <input type="hidden" name="newMonitor[AutoResolution]" value="<?php echo $monitor->AutoResolution() ? 1 : 0 ?>"/>
+<?php
+  }
+?>
               </li>
 <?php
       $groups_dropdown = ZM\Group::get_dropdown_options();
@@ -1032,8 +1042,11 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
-            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
+<?php if ($monitor->Type() == 'Ffmpeg') { ?>
+            <label class="AutoResolution"><input type="checkbox" name="newMonitor[AutoResolution]" value="1"<?php echo $monitor->AutoResolution() ? ' checked="checked"' : '' ?>/> <?php echo translate('AutoResolution') ?></label>
+<?php } ?>
+            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1"/>
 <?php 
         $resolutions =  
           array(

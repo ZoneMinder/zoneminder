@@ -392,6 +392,12 @@ class Monitor extends ZM_Object {
     return $this->defaults;
   }
 
+  // On Auto the size belongs to zmc. An update writes every column, so it would put
+  // back the size from when this object was loaded.
+  protected function fieldsNotUpdated() {
+    return ($this->Type() == 'Ffmpeg' and $this->AutoResolution()) ? array('Width', 'Height') : array();
+  }
+
   public function save($data = null) {
     if ($data) $this->set($data);
     if ($this->Manufacturer() and $this->Manufacturer()->Name() and ! $this->Manufacturer->Id()) {

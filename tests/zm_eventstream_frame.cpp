@@ -69,6 +69,13 @@ class FrameEventStream : public EventStream {
     scale = 100;
   }
   using EventStream::loadFrameImage;
+
+  void useMonitor(std::shared_ptr<Monitor> m) {
+    monitor = m;
+    setStreamType(STREAM_SINGLE);
+    scale = 100;
+  }
+  using EventStream::sendTextFrame;
 };
 
 class SizedMonitor : public Monitor {
@@ -76,6 +83,8 @@ class SizedMonitor : public Monitor {
   SizedMonitor(unsigned int w, unsigned int h) : Monitor() {
     width = w;
     height = h;
+    colours = ZM_COLOUR_RGB32;
+    label_size = 2;
   }
 };
 
@@ -189,4 +198,26 @@ TEST_CASE("A video frame is not stretched to the monitor's new size", "[EventStr
   REQUIRE(image != nullptr);
   CHECK(image->Width() == 160);
   CHECK(image->Height() == 120);
+}
+
+TEST_CASE("A text frame has a size when the monitor has none yet", "[EventStreamFrame]") {
+  // zms sends "Not connected" for a camera that has never been seen. At 0x0 the
+  // image size wrapped to 4GB, and encoding it as a JPEG crashed.
+  config.font_file_location = "data/fonts/04_valid.zmfnt";
+
+  const auto text_frame_size = [](unsigned int width, unsigned int height) {
+    FrameEventStream stream;
+    stream.useMonitor(std::make_shared<SizedMonitor>(width, height));
+    std::string out = CaptureStdout([&] { CHECK(stream.sendTextFrame("Not connected")); });
+
+    const size_t start = out.find("\xff\xd8");
+    REQUIRE(start != std::string::npos);
+    Image sent;
+    REQUIRE(sent.DecodeJpeg(reinterpret_cast<const uint8_t *>(out.data()) + start, out.size() - start,
+                            ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB));
+    return std::make_pair(sent.Width(), sent.Height());
+  };
+
+  CHECK(text_frame_size(0, 0) == std::make_pair(640u, 480u));
+  CHECK(text_frame_size(320, 240) == std::make_pair(320u, 240u));
 }

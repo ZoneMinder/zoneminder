@@ -39,6 +39,26 @@ function monitorStreamNamedScaleSize(scale, baseWidth, baseHeight, fit) {
   };
 }
 
+// The browser sends the ZoneMinder login only to the host it was set for, so a
+// go2rtc behind the login check refuses a page opened under another host name,
+// and live view falls back without saying why. Say so, once per page.
+let go2rtcHostWarned = false;
+function warnGo2rtcHostMismatch() {
+  if (go2rtcHostWarned || !ZM_GO2RTC_PATH) return;
+  let host;
+  try {
+    host = go2rtcApiUrl(ZM_GO2RTC_PATH).hostname;
+  } catch {
+    return;
+  }
+  const pageHost = window.location.hostname;
+  if (host === pageHost) return;
+  go2rtcHostWarned = true;
+  zmWarning(`go2rtc live view failed: ZM_GO2RTC_PATH is on ${host} but this page is on ${pageHost}. ` +
+      'If go2rtc is behind the ZoneMinder login, the browser does not send that login to another host, ' +
+      `so live view falls back to another player. Open ZoneMinder on ${host}, or set ZM_GO2RTC_PATH to the host users open.`);
+}
+
 function MonitorStream(monitorData) {
   this.id = monitorData.id;
   this.name = monitorData.name;
@@ -2557,6 +2577,7 @@ function MonitorStream(monitorData) {
 
   this.streamErrorRegistration = function(fatal = false) {
     const currentPlayer = this.player;
+    if (currentPlayer.indexOf('go2rtc') === 0) warnGo2rtcHostMismatch();
     // Go2RTC Auto is plain 'go2rtc' until a mode reports itself, and no name
     // below is contained in it. Count the error against every go2rtc mode, or
     // a failure before the mode is known never reaches the limit.

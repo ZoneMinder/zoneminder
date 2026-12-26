@@ -24,6 +24,7 @@ set(TEST_SOURCES
   zm_box.cpp
   zm_buffer.cpp
   zm_camera_clock.cpp
+  zm_camera_format.cpp
   zm_audio_detector.cpp
   zm_comms.cpp
   zm_crypt.cpp
@@ -46,6 +47,7 @@ set(TEST_SOURCES
   zm_image_overlay_offset.cpp
   zm_monitor_shm.cpp
   zm_monitor_capture_failure.cpp
+  zm_monitor_camera_size.cpp
   zm_monitor_shared_value.cpp
   zm_monitor_check_action.cpp
   zmu_helpers.cpp

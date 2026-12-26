@@ -67,7 +67,12 @@ class Monitor extends ZM_Object {
     'control_state'    => [ 'type'=>'uint8[256]', 'offset'=>168, 'size'=>256 ],
     'alarm_cause'      => [ 'type'=>'int8[256]', 'offset'=>424, 'size'=>256 ],
     'stream_socket_path' => [ 'type'=>'int8[64]', 'offset'=>680, 'size'=>64 ], // was video_fifo; now the media stream socket path
-    'reserved_path2'   => [ 'type'=>'int8[64]', 'offset'=>744, 'size'=>64 ], // retired audio_fifo; kept reserved at this offset/size, free for future reuse
+    // The camera's actual size and format, in the first 16 bytes of the retired audio_fifo slot
+    'width'            => [ 'type'=>'uint32', 'offset'=>744, 'size'=>4 ],
+    'height'           => [ 'type'=>'uint32', 'offset'=>748, 'size'=>4 ],
+    'imagePixFormat'   => [ 'type'=>'int32', 'offset'=>752, 'size'=>4 ],
+    'reserved3'        => [ 'type'=>'uint32', 'offset'=>756, 'size'=>4 ],
+    'reserved_path2'   => [ 'type'=>'int8[48]', 'offset'=>760, 'size'=>48 ],
     'janus_pin'        => [ 'type'=>'int8[64]', 'offset'=>808, 'size'=>64 ],
     // Analysis image ring counters, appended at the end of SharedData followed
     // by 8 bytes of padding (kept for the 16-byte-multiple layout invariant),
@@ -364,6 +369,8 @@ class Monitor extends ZM_Object {
     'AnalysisFPS' => null,
     'CaptureFPS' => null,
     'CaptureBandwidth' => null,
+    'CaptureWidth' => null,
+    'CaptureHeight' => null,
     'Capturing' => 0,
     'Analysing' => 0,
     'State'     => 0,
@@ -644,20 +651,29 @@ class Monitor extends ZM_Object {
       $this->{'Width'} = $new;
 
     $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ? 'Height' : 'Width';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Width
+    $val = property_exists($this, $field) ? $this->{$field} : $this->defaults[$field];
+    if ($val) return $val;
+    // Phase 2 auto-detect: Monitors.Width/Height are 0. Fall back to
+    // what zmc published into Monitor_Status.CaptureWidth/Height after
+    // the camera opened. Those values are already post-rotation (zmc
+    // applied the orientation swap before writing) so we return them
+    // straight without the swap above.
+    $status = $this->Monitor_Status();
+    if ($status && !empty($status['CaptureWidth'])) return intval($status['CaptureWidth']);
+    return 0;
+  } // end function ViewWidth
 
   public function ViewHeight($new=null) {
     if ($new)
       $this->{'Height'} = $new;
 
     $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ?  'Width' : 'Height';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Height
+    $val = property_exists($this, $field) ? $this->{$field} : $this->defaults[$field];
+    if ($val) return $val;
+    $status = $this->Monitor_Status();
+    if ($status && !empty($status['CaptureHeight'])) return intval($status['CaptureHeight']);
+    return 0;
+  } // end function ViewHeight
 
   public function SignalCheckColour($new=null) {
     $field = 'SignalCheckColour';
@@ -1378,10 +1394,14 @@ class Monitor extends ZM_Object {
             <div
               id="imageFeed'. $this->Id() .'"
               class="monitorStream imageFeed"
-              data-monitor-id="'. $this->Id() .'"
-              data-width="'. $this->ViewWidth() .'"
-              data-not-display-video="'. $dataNotDisplayVideo .'"
-              data-height="'.$this->ViewHeight() .'" style="'.
+              data-monitor-id="'. $this->Id() .'"'.
+              // Auto-detect monitors (DB Width/Height=0): omit these
+              // data-* attrs entirely rather than emit `data-width="0"`,
+              // which the JS player would multiply against scale and end
+              // up sizing the image element to 0x0.
+              ($this->ViewWidth() ? ' data-width="'.$this->ViewWidth().'"' : '').
+              ($this->ViewHeight() ? ' data-height="'.$this->ViewHeight().'"' : '').'
+              data-not-display-video="'. $dataNotDisplayVideo .'" style="'.
 #(($options['width'] and ($options['width'] != '0px')) ? 'width: '.$options['width'].';' : '').
 #(($options['height'] and ($options['height'] != '0px')) ? 'height: '.$options['height'].';' : '').
             '">';

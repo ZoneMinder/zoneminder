@@ -413,6 +413,12 @@ function MonitorStream(monitorData) {
       return;
     }
 
+    // A monitor that takes its size from the camera has no data-width/height
+    // until zmc has opened it. Leave the size to CSS rather than scaling by 0.
+    if (!parseInt(this.width) || !parseInt(this.height)) {
+      return;
+    }
+
     if (monitorStreamIsNamedScale(newscale)) {
       const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
       if (fit) {

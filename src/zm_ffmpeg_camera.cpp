@@ -658,18 +658,14 @@ int FfmpegCamera::OpenFfmpeg() {
     }
   }  // end if have audio stream
 
-  // Ask the stream, not the decoder. Both carry the same dimensions -- the
-  // decoder context is filled from the stream's codecpar -- but the stream is
-  // what the camera is actually sending, and reading it here means this check
-  // does not depend on a decoder having been opened.
-  if (
-    ((unsigned int)mVideoStream->codecpar->width != width)
-    ||
-    ((unsigned int)mVideoStream->codecpar->height != height)
-  ) {
-    Debug(1, "Monitor dimensions are %dx%d but camera is sending %dx%d",
-          width, height, mVideoStream->codecpar->width, mVideoStream->codecpar->height);
-  }
+  // Reconcile what the monitor was built with against what the camera is
+  // sending. A monitor with Width/Height 0 takes the camera's size; one with a
+  // size set keeps it and the decoder scales. Ask the stream, not a decoder:
+  // the monitor opens the decoder later, and codecpar is what the camera is
+  // actually sending.
+  FinalizeFormat(static_cast<unsigned int>(mVideoStream->codecpar->width),
+                 static_cast<unsigned int>(mVideoStream->codecpar->height),
+                 static_cast<AVPixelFormat>(mVideoStream->codecpar->format));
 
   // Seed fallback per-frame durations (in each stream's time_base) used to space
   // loops apart when a packet's own duration is missing. Live values from

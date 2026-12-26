@@ -1031,13 +1031,16 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         </li>
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
-          
-            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
-            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
-<?php 
-        $resolutions =  
+
+            <input type="number" name="newMonitor[Width]" value="<?php echo validHtmlStr($monitor->Width()) ?>" max="65535" min="0" step="1"
+                   placeholder="auto" title="0 = auto-detect from camera"/>
+            <input type="number" name="newMonitor[Height]" value="<?php echo validHtmlStr($monitor->Height()) ?>" max="65535" min="0" step="1"
+                   placeholder="auto" title="0 = auto-detect from camera"/>
+<?php
+        $resolutions =
           array(
             ''=>translate('Custom'),
+            '0x0'=>translate('AutoDetect'),
             '176x120'=>'176x120 QCIF',
             '176x144'=>'176x14',
             '320x240'=>'320x240',
@@ -1073,6 +1076,9 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
           if ( ! isset($resolutions[$selected]) ) {
             $resolutions[$selected] = $selected;
           }
+        } else if ( ! $monitor->Width() and ! $monitor->Height() ) {
+          // Phase 2: both unset (or zero) = auto-detect from camera.
+          $selected = '0x0';
         }
         echo htmlselect('dimensions_select', $resolutions, $selected);
 ?>

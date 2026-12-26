@@ -312,8 +312,10 @@ if ($action == 'save') {
           }
           unset($zone);
 
-          if ( ($newW == $oldMonitor->Height()) and ($newH == $oldMonitor->Width()) ) {
+          if ( $newW > 0 and $newH > 0 and ($newW == $oldMonitor->Height()) and ($newH == $oldMonitor->Width()) ) {
             // Rotation: swap x,y percentage coords
+            // (guard against the both-zero auto-detect case where the
+            // equality would falsely trigger)
             foreach ( $zones as $zone ) {
               $newZone = $zone;
               $points = coordsToPoints($zone['Coords']);

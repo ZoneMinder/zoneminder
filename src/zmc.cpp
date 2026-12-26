@@ -341,6 +341,21 @@ int main(int argc, char *argv[]) {
       monitor->StartStreamSocket();
       monitor->StartSecondaryStream();
 
+      // Open the camera before shared memory, so connect() can size it from what
+      // the camera sends. A monitor with Width/Height 0 has no other size to go on.
+      Seconds open_delay = Seconds(0);
+      while ((monitor->getCamera()->PrimeCapture() <= 0) and !zm_terminate) {
+        if (prime_capture_log_count++ % 60 == 0) {
+          logPrintf(Logger::ERROR + monitor->Importance(), "Couldn't open camera for monitor %d", monitor->Id());
+        } else {
+          Debug(1, "Couldn't open camera for monitor %d", monitor->Id());
+        }
+        if (open_delay < Seconds(static_cast<int>(config.watch_max_delay))) open_delay++;
+        InterruptibleSleep(std::chrono::duration_cast<std::chrono::milliseconds>(open_delay),
+                           []() { return zm_terminate.load(); }, []() {});
+      }
+      if (zm_terminate) break;
+
       bool connection_failed = false;
       while (!monitor->connect() and !zm_terminate) {
         Warning("Couldn't connect to monitor %d", monitor->Id());

@@ -567,6 +567,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   camera_height = atoi(dbrow[col]);
   col++;
+  size_from_camera = !camera_width or !camera_height;
   colours = atoi(dbrow[col]);
   // colours from DB is legacy {1,3,4}. Derive the actual pixel format.
   col++;
@@ -1009,76 +1010,123 @@ int Monitor::SanitiseImageBufferCount(int count) {
   return count;
 }
 
+// SHM slot size must be an upper bound across every AVPixelFormat the
+// no-conversion pipeline can transport, not just the monitor's configured
+// colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
+// decoder hands us YUV422P (2 bytes/pixel) or RGBA (4 bytes/pixel), the
+// capture-side Assign would fail with "Held buffer is undersized". Size
+// the slot for the largest supported format (RGBA at 4 bytes/pixel with
+// 32-byte alignment) and fall back to the camera's image size if that probe
+// fails, so we never shrink the slot.
+size_t Monitor::ShmSlotSize(unsigned int width, unsigned int height, size_t camera_image_size) {
+  int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
+  if (upper_bound > 0 && static_cast<size_t>(upper_bound) > camera_image_size) {
+    Debug(1, "SHM slot sized for upper bound %d (camera image size %zu)", upper_bound, camera_image_size);
+    return static_cast<size_t>(upper_bound);
+  }
+  return camera_image_size;
+}
+
 bool Monitor::connect() {
-  size_t n_zones;
-  if (zones_loaded) {
-    ReloadZones();
-    n_zones = zones.size();
-  } else {
-    n_zones = Zone::Count(shared_from_this());
-  }
-  if (n_zones != zone_count) {
-    Warning("Monitor %d has incorrect zone_count %d != %zu", id, zone_count, n_zones);
-    zone_count = n_zones;
-  }
   if (mem_ptr != nullptr) {
     Warning("Already connected. Please call disconnect first.");
   }
   if (!camera) LoadCamera();
-  // SHM slot size must be an upper bound across every AVPixelFormat the
-  // no-conversion pipeline can transport, not just the monitor's configured
-  // colours. If the camera is configured as GRAY8 (1 byte/pixel) but the
-  // decoder hands us YUV422P (2 bytes/pixel) or RGBA (4 bytes/pixel), the
-  // capture-side Assign would fail with "Held buffer is undersized". Size
-  // the slot for the largest supported format (RGBA at 4 bytes/pixel with
-  // 32-byte alignment) and fall back to camera->ImageSize() if that probe
-  // fails, so we never shrink the slot.
-  size_t image_size = camera->ImageSize();
-  int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
-  if (upper_bound > 0 && static_cast<size_t>(upper_bound) > image_size) {
-    Debug(1, "SHM slot sized for upper bound %d (was camera->ImageSize()=%zu)",
-          upper_bound, image_size);
-    image_size = static_cast<size_t>(upper_bound);
+  // Phase 2: camera is opened before connect() runs for CAPTURE, so
+  // camera->Width()/Height()/PixelFormat() reflect the actual capture
+  // format. For readers (purpose != CAPTURE) the camera object may not
+  // be open and shouldn't be — they read the published dims/format from
+  // SharedData below after the mmap is attached.
+  //
+  // If Monitor's width/height/imagePixFormat weren't pinned by the DB
+  // (Phase 2 sentinel: 0 dims / AV_PIX_FMT_NONE), adopt the camera's
+  // post-open values now so the SHM layout math (zones, alarm image
+  // buffer sizing) is consistent with the format zmc will publish.
+  //
+  // This adoption MUST run before ReloadZones() — Zone::Load reads
+  // monitor->Width()/Height() for percentage-coord polygon parsing,
+  // and Zone::ParsePercentagePolygon's std::clamp(0, width-1) aborts
+  // when width=0 (underflow makes lo > hi, violating clamp's contract).
+  if (purpose == CAPTURE) {
+    if (width == 0 || height == 0 || imagePixFormat == AV_PIX_FMT_NONE) {
+      // Adopt both camera_width/height (raw device dims) AND width/height
+      // (post-rotation Image dims) so all downstream consumers see a
+      // consistent set. Skipping camera_width/height leaves
+      // y_image->Scale(camera_width, camera_height) calling Scale(0, 0).
+      camera_width = static_cast<int>(camera->Width());
+      camera_height = static_cast<int>(camera->Height());
+      const bool rotated = (orientation == ROTATE_90 || orientation == ROTATE_270);
+      width = rotated ? camera_height : camera_width;
+      height = rotated ? camera_width : camera_height;
+      imagePixFormat = camera->PixelFormat();
+      Debug(1, "Adopting camera dims/format: camera=%dx%d post-rotation=%ux%u %s",
+            camera_width, camera_height, width, height,
+            zm_get_pix_fmt_name(imagePixFormat));
+    }
+    // The size the camera is sending, for the web interface, which would
+    // otherwise have to map shared memory to find it. zmc created the row
+    // before opening the camera.
+    dbQueue.push(stringtf("UPDATE Monitor_Status SET CaptureWidth=%u, CaptureHeight=%u WHERE MonitorId=%u",
+                          width, height, id));
   }
-  shm_slot_size = image_size;
-  mem_size = sizeof(SharedData)
-             + sizeof(TriggerData)
-             + (zone_count * sizeof(int)) // Per zone scores
-             + sizeof(VideoStoreData) //Information to pass back to the capture process
-             + (image_buffer_count*sizeof(struct timeval))
-             + (image_buffer_count*image_size)
-             + (image_buffer_count*image_size) // analysis image ring (alarm_images)
-             + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot capture pix fmt
-             + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot analysis pix fmt (cross-process sync)
-             // Padding covers two independent alignment adjustments:
-             //   * up to 63 bytes to push shared_images to a 64-byte boundary
-             //   * up to alignof(AVPixelFormat)-1 bytes to push
-             //     image_pixelformats to its required alignment after the
-             //     image_size-stride run of bytes.
-             // Reserve the worst case so neither adjustment can run past the
-             // mapped region.
-             + 63 + (alignof(AVPixelFormat) - 1);
 
-  Debug(1,
-        "SharedData=%zu "
-        "TriggerData=%zu "
-        "zone_count %d * sizeof int %zu "
-        "VideoStoreData=%zu "
-        "timestamps=%zu "
-        "images=%dx%zu = %zu "
-        "analysis images=%dx%zu = %zu "
-        "image_format = %dx%zu = %zu "
-        "total=%jd",
-        sizeof(SharedData),
-        sizeof(TriggerData),
-        zone_count,
-        sizeof(int),
-        sizeof(VideoStoreData),
-        (image_buffer_count * sizeof(struct timeval)),
-        image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
-        image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
-        image_buffer_count, sizeof(AVPixelFormat), static_cast<size_t>(image_buffer_count * sizeof(AVPixelFormat)),
-        static_cast<intmax_t>(mem_size));
+  // Zones are parsed against the size: zmc knows it now, readers only after
+  // mapping shared memory, below.
+  auto load_zones = [this]() {
+    size_t n_zones;
+    if (zones_loaded) {
+      ReloadZones();
+      n_zones = zones.size();
+    } else {
+      n_zones = Zone::Count(shared_from_this());
+    }
+    if (n_zones != zone_count) {
+      Warning("Monitor %d has incorrect zone_count %d != %zu", id, zone_count, n_zones);
+      zone_count = n_zones;
+    }
+  };
+  if (purpose == CAPTURE) load_zones();
+
+  // A reader's camera isn't open, and the Monitors row may hold 0 for a size
+  // taken from the camera, so a reader works out the slot size after mapping,
+  // from what zmc published.
+  size_t image_size = (purpose == CAPTURE) ? ShmSlotSize(width, height, camera->ImageSize()) : 0;
+  shm_slot_size = image_size;
+
+  auto compute_mem_size = [&](size_t img_sz) -> size_t {
+    return sizeof(SharedData)
+         + sizeof(TriggerData)
+         + (zone_count * sizeof(int)) // Per zone scores
+         + sizeof(VideoStoreData) //Information to pass back to the capture process
+         + (image_buffer_count*sizeof(struct timeval))
+         + (image_buffer_count*img_sz)
+         + (image_buffer_count*img_sz) // analysis image ring (alarm_images)
+         + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot capture pix fmt
+         + (image_buffer_count*sizeof(AVPixelFormat)) // per-slot analysis pix fmt (cross-process sync)
+         // Padding covers two independent alignment adjustments:
+         //   * up to 63 bytes to push shared_images to a 64-byte boundary
+         //   * up to alignof(AVPixelFormat)-1 bytes to push
+         //     image_pixelformats to its required alignment after the
+         //     image_size-stride run of bytes.
+         + 63 + (alignof(AVPixelFormat) - 1);
+  };
+
+  if (purpose == CAPTURE) {
+    mem_size = compute_mem_size(image_size);
+    Debug(1,
+          "SharedData=%zu TriggerData=%zu "
+          "zone_count %d * sizeof int %zu VideoStoreData=%zu "
+          "timestamps=%zu images=%dx%zu = %zu analysis images=%dx%zu = %zu "
+          "image_format = %dx%zu = %zu total=%jd",
+          sizeof(SharedData), sizeof(TriggerData),
+          zone_count, sizeof(int), sizeof(VideoStoreData),
+          (image_buffer_count * sizeof(struct timeval)),
+          image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
+          image_buffer_count, image_size, static_cast<size_t>((image_buffer_count * image_size)),
+          image_buffer_count, sizeof(AVPixelFormat), static_cast<size_t>(image_buffer_count * sizeof(AVPixelFormat)),
+          static_cast<intmax_t>(mem_size));
+  }
+
 #if ZM_MEM_MAPPED
   mem_file = stringtf("%s/zm.mmap.%u", staticConfig.PATH_MAP.c_str(), id);
   map_fd = OpenMonitorMapFile(mem_file.c_str(), purpose == CAPTURE);
@@ -1098,27 +1146,38 @@ bool Monitor::connect() {
     return false;
   }
 
-  if (map_stat.st_size != mem_size) {
-    if (purpose == CAPTURE) {
-      // Allocate the size
-      if (ftruncate(map_fd, mem_size) < 0) {
-        Error("Can't extend memory map file %s to %jd bytes: %s", mem_file.c_str(), static_cast<intmax_t>(mem_size), strerror(errno));
-        close(map_fd);
-        map_fd = -1;
-        return false;
-      }
-    } else if (map_stat.st_size == 0) {
-      Error("Got empty memory map file size %jd, is the zmc process for this monitor running?", static_cast<intmax_t>(map_stat.st_size));
-      close(map_fd);
-      map_fd = -1;
-      return false;
-    } else {
-      Error("Got unexpected memory map file size %jd, expected %jd", static_cast<intmax_t>(map_stat.st_size), static_cast<intmax_t>(mem_size));
+  if (purpose != CAPTURE) {
+    // Phase 2: readers trust whatever zmc allocated. We can't compute
+    // mem_size from local state because Monitor's DB Width/Height may
+    // be sentinels and camera->ImageSize() is 0 (camera unopened).
+    // Adopt the file's actual size for mmap; image_size/width/height/
+    // imagePixFormat are read from shared_data below.
+    if (map_stat.st_size == 0) {
+      Error("Got empty memory map file size %jd, is the zmc process for this monitor running?",
+            static_cast<intmax_t>(map_stat.st_size));
       close(map_fd);
       map_fd = -1;
       return false;
     }
-  }  // end if map_stat.st_size != mem_size
+    if (map_stat.st_size < static_cast<off_t>(sizeof(SharedData))) {
+      Error("Memory map file size %jd is smaller than SharedData header (%zu); zmc likely partially initialised",
+            static_cast<intmax_t>(map_stat.st_size), sizeof(SharedData));
+      close(map_fd);
+      map_fd = -1;
+      return false;
+    }
+    mem_size = static_cast<size_t>(map_stat.st_size);
+  } else if (map_stat.st_size != static_cast<off_t>(mem_size)) {
+    // CAPTURE: extend the file to the expected size (first-time start
+    // or after a configuration change that grew the layout).
+    if (ftruncate(map_fd, mem_size) < 0) {
+      Error("Can't extend memory map file %s to %jd bytes: %s",
+            mem_file.c_str(), static_cast<intmax_t>(mem_size), strerror(errno));
+      close(map_fd);
+      map_fd = -1;
+      return false;
+    }
+  }
 
   Debug(3, "MMap file size is %jd", static_cast<intmax_t>(map_stat.st_size));
 #ifdef MAP_LOCKED
@@ -1156,6 +1215,42 @@ bool Monitor::connect() {
 #endif // ZM_MEM_MAPPED
 
   shared_data = (SharedData *)mem_ptr;
+
+  // Phase 2: readers learn the canonical image_size / width / height /
+  // imagePixFormat from shared_data now that it's mapped. zmc populates
+  // these in the CAPTURE branch below; reader processes that attached
+  // to an existing SHM (purpose != CAPTURE) need them BEFORE setting
+  // up image_buffer slots so the slot allocation uses the same layout
+  // zmc used.
+  if (purpose != CAPTURE) {
+    if (!shared_data->valid) {
+      Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
+      return false;
+    }
+    const unsigned int shm_width = shared_data->width.load();
+    const unsigned int shm_height = shared_data->height.load();
+    const AVPixelFormat shm_format = static_cast<AVPixelFormat>(shared_data->imagePixFormat.load());
+    if (shm_width && shm_height && shm_format != AV_PIX_FMT_NONE
+        && (shm_width != width || shm_height != height || shm_format != imagePixFormat)) {
+      Debug(1, "Reader adopting SHM-published dims %ux%u %s (local was %ux%u %s)",
+            shm_width, shm_height, zm_get_pix_fmt_name(shm_format),
+            width, height, zm_get_pix_fmt_name(imagePixFormat));
+      width = shm_width;
+      height = shm_height;
+      imagePixFormat = shm_format;
+    }
+    // Zones need the size, which a reader only has from shared_data.
+    load_zones();
+    image_size = ShmSlotSize(width, height, shared_data->imagesize.load());
+    shm_slot_size = image_size;
+    if (!image_size or static_cast<off_t>(compute_mem_size(image_size)) > mem_size) {
+      Error("Memory map file %s is %jd bytes, too small for %d images of %zu bytes; has zmc resized it?",
+            mem_file.c_str(), static_cast<intmax_t>(mem_size), image_buffer_count, image_size);
+      disconnect();
+      return false;
+    }
+  }
+
   trigger_data = (TriggerData *)((char *)shared_data + sizeof(SharedData));
   zone_scores = (int *)((unsigned long)trigger_data + sizeof(TriggerData));
   video_store_data = (VideoStoreData *)((unsigned long)zone_scores + (zone_count*sizeof(int)));
@@ -1250,6 +1345,13 @@ bool Monitor::connect() {
     shared_data->alarm_y = -1;
     shared_data->format = camera->SubpixelOrder();
     shared_data->imagesize = camera->ImageSize();
+    // Phase 2: publish the actual camera-side dims/format so readers
+    // (zms/zma/web/Perl) don't have to trust the DB Width/Height/Colours
+    // columns (which are now optional targets, not facts about the wire).
+    shared_data->width = width;
+    shared_data->height = height;
+    shared_data->imagePixFormat = imagePixFormat;
+    shared_data->reserved3 = 0;
     // memset zeroed image_pixelformats/alarm_image_pixelformat above; 0 is
     // AV_PIX_FMT_YUV420P, not the AV_PIX_FMT_NONE sentinel readers expect
     // for "format not yet published". Initialise explicitly.
@@ -1333,10 +1435,10 @@ bool Monitor::connect() {
       }
     }
 #endif
-  } else if (!shared_data->valid) {
-    Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
-    return false;
   }
+  // Reader-side shared_data sync now happens earlier (right after mmap)
+  // so the image_buffer slot setup uses the SHM-published image_size
+  // rather than a stale local copy. The validity check moved with it.
   // image_buffer[] is constructed above with a hardcoded YUV420P placeholder
   // format because we don't yet know which AVPixelFormat zmc has written into
   // each SHM slot. Readers (zms, zma, etc.) MUST call ReadShmFrame() before
@@ -1384,6 +1486,14 @@ bool Monitor::disconnect() {
     }
     Debug(1, "Setting shared_data->valid = false");
     shared_data->valid = false;
+    if (size_from_camera) {
+      // Take the size from the camera again on the next connect: it may have
+      // changed while we were connected, or while it was away.
+      camera_width = camera_height = 0;
+      width = height = 0;
+      camera = nullptr;
+      source_size_changed = false;
+    }
   }
 #if ZM_MEM_MAPPED
   msync(mem_ptr, mem_size, MS_ASYNC);
@@ -3455,6 +3565,9 @@ int Monitor::Capture() {
     Debug(1, "Not capturing");
     return 0;
   }
+  // The decoder saw the camera change size. Shared memory is laid out for the
+  // old one, so reconnect, which takes the new size.
+  if (source_size_changed) return -1;
   unsigned int index = shared_data->image_count % image_buffer_count;
   if (image_buffer.empty() or (index >= image_buffer.size())) {
     Error("Image Buffer is invalid. Check ImageBufferCount. size is %zu", image_buffer.size());
@@ -4125,6 +4238,13 @@ bool Monitor::Decode() {
         decoder_requires_next_packet = false;
       }
       return false;
+    }
+
+    if (size_from_camera and !source_size_changed
+        and (packet->in_frame->width != camera_width or packet->in_frame->height != camera_height)) {
+      Warning("%s: camera resolution changed from %dx%d to %dx%d, reconnecting", name.c_str(),
+              camera_width, camera_height, packet->in_frame->width, packet->in_frame->height);
+      source_size_changed = true;
     }
 
     if (!packet->image) {
@@ -5341,8 +5461,15 @@ int Monitor::PrimeCapture() {
   audio_detector.Close();
   audio_detector.TakePeak();
 
-  int ret = camera->PrimeCapture();
-  if (ret <= 0) return ret;
+  // Phase 2: camera open is normally driven from zmc.cpp before
+  // connect() so SHM gets sized from the camera's actual dims/format.
+  // If the camera isn't yet primed (legacy callers, Monitor::Play
+  // resume-after-pause path, reconnect after Close), open it here.
+  int ret = 1;
+  if (!camera->isPrimed()) {
+    ret = camera->PrimeCapture();
+    if (ret <= 0) return ret;
+  }
 
   // After the camera, which is what produces the stream to decode from.
   if (OpenDecoder() < 0) return -1;
@@ -5515,6 +5642,8 @@ int Monitor::Pause() {
 } // end int Monitor::Pause()
 
 int Monitor::Play() {
+  // Pause -> Play needs to actually re-open the camera (Pause Closed it),
+  // so don't gate on isPrimed here.
   int ret = camera->PrimeCapture();
   if (ret <= 0) return ret;
 

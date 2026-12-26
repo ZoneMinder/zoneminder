@@ -105,6 +105,28 @@ class Camera {
   AVPixelFormat PixelFormat() const { return pixelFormat; }
   unsigned int Pixels() const { return pixels; }
   unsigned long long ImageSize() const { return imagesize; }
+
+  // Update the *target* (Image) dims/format and derived fields after the
+  // camera has been opened (i.e. when we finally know what the device is
+  // actually producing). Recomputes colours, subpixelorder, linesize,
+  // imagesize, pixels from the new pixel format.
+  //
+  // Returns true when the new values are usable. False (and state left
+  // unchanged) when the format/dims would produce a degenerate buffer
+  // size, so callers can keep the prior values rather than wrap to zero.
+  bool SetFormat(unsigned int new_width, unsigned int new_height,
+                 AVPixelFormat new_pix_fmt);
+
+  // Reconcile native (device-reported) dims/format with the ctor-supplied
+  // target. If the caller passed 0 width/height or AV_PIX_FMT_NONE at
+  // construction time (i.e. "auto-detect from camera"), adopt the native
+  // values via SetFormat. Otherwise keep the explicit target and log a
+  // Warning when the target exceeds the native (upscaling waste) — the
+  // downstream pipeline will swscale into the requested target.
+  //
+  // Returns true if any target field was actually adopted from native.
+  bool FinalizeFormat(unsigned int native_w, unsigned int native_h,
+                      AVPixelFormat native_pix_fmt);
   unsigned int Bytes() const { return bytes; };
   int getFrequency() { return mAudioStream ? mAudioStream->codecpar->sample_rate : -1; }
   int getChannels() {

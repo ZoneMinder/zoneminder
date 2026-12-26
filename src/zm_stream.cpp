@@ -339,7 +339,9 @@ Image *StreamBase::prepareImage(Image *image, int pre_scaled_by) {
     }
     image->Crop(last_crop);
     image->Scale(disp_image_width, disp_image_height);
-  } else if (cur_scale != ZM_SCALE_BASE) {
+  } else if (cur_scale > 0 && cur_scale != ZM_SCALE_BASE) {
+    // 0 is the "don't scale" value a client may send for a monitor whose size it
+    // doesn't know yet; treat it like ZM_SCALE_BASE.
     Debug(3, "scaling by %d from %dx%d", cur_scale, image->Width(), image->Height());
     // The source may be a shared-memory frame we must not modify, so scale
     // into a reusable scratch image instead of in place.

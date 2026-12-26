@@ -548,13 +548,22 @@ function queryRequest() {
     // Thumbnail
     $row['Thumbnail'] = '';
     if (ZM_WEB_LIST_THUMBS && ($monitor['Capturing'] != 'None') && canView('Stream')) {
-      $ratio_factor = $Monitor->ViewWidth() ? $Monitor->ViewHeight() / $Monitor->ViewWidth() : 1;
+      // If we know the monitor's aspect ratio, derive thumb height from
+      // ZM_WEB_LIST_THUMB_HEIGHT (override) or the actual ratio. If we
+      // don't (auto-detect monitor with Width=0/Height=0), leave height
+      // unset so the browser preserves the native aspect ratio from the
+      // delivered image bytes rather than letterboxing into a square.
+      $know_aspect = $Monitor->ViewWidth() && $Monitor->ViewHeight();
       $options = array(
         'width'  => ZM_WEB_LIST_THUMB_WIDTH,
-        'height' => ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH * $ratio_factor,
         'scale'  => $Monitor->ViewWidth() ? max(1, (int)round(100 * ZM_WEB_LIST_THUMB_WIDTH / $Monitor->ViewWidth())) : 100,
         'mode'   => 'single',
       );
+      if (ZM_WEB_LIST_THUMB_HEIGHT) {
+        $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT;
+      } else if ($know_aspect) {
+        $options['height'] = ZM_WEB_LIST_THUMB_WIDTH * $Monitor->ViewHeight() / $Monitor->ViewWidth();
+      }
 
       $stillSrc = $Monitor->getStreamSrc($options);
       // Calculate optimal scale for the popup stream based on browser width
@@ -637,15 +646,20 @@ function queryRequest() {
         $debugAttr .= ' data-debug-overlay="zm-native"';
       }
 
-      $thmbWidth = ($options['width']) ? 'width:'.$options['width'].'px;' : '';
-      $thmbHeight = ($options['height']) ? 'height:'.$options['height'].'px;' : '';
+      $thmbWidth = isset($options['width']) && $options['width'] ? 'width:'.$options['width'].'px;' : '';
+      $thmbHeight = isset($options['height']) && $options['height'] ? 'height:'.$options['height'].'px;' : '';
+
+      // Container style only pins height when we have one; otherwise the
+      // browser sizes the cell to the actual delivered image.
+      $monDataWidth = $Monitor->ViewWidth() ? ' data-monitor-width="'.$Monitor->ViewWidth().'"' : '';
+      $monDataHeight = $Monitor->ViewHeight() ? ' data-monitor-height="'.$Monitor->ViewHeight().'"' : '';
+      $imgWidthAttr = isset($options['width']) && $options['width'] ? ' width="'.$options['width'].'"' : '';
+      $imgHeightAttr = isset($options['height']) && $options['height'] ? ' height="'.$options['height'].'"' : '';
 
       $row['Thumbnail'] = '<div class="colThumbnail" style="'.$thmbHeight.'"><a href="?view=watch&amp;mid='.$monitor['Id'].'">'.
         '<img id="thumbnail'.$Monitor->Id().'" src="'.$stillSrc.'" style="'.$thmbWidth.$thmbHeight.
         '" stream_src="'.$streamSrc.'" still_src="'.$stillSrc.'"'.$videoAttr.$go2rtcAttr.$liveStreamAttr.$debugAttr.
-        ' data-monitor-width="'.$Monitor->ViewWidth().'" data-monitor-height="'.$Monitor->ViewHeight().'"'.
-        ($options['width'] ? ' width="'.$options['width'].'"' : '').
-        ($options['height'] ? ' height="'.$options['height'].'"' : '').
+        $monDataWidth.$monDataHeight.$imgWidthAttr.$imgHeightAttr.
         ' loading="lazy" /></a></div>';
     }
     

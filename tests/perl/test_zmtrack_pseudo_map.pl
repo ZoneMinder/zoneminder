@@ -74,6 +74,9 @@ sub prepare_cached { return bless {}, 'MockSTH'; }
 
 package MockSTH;
 sub execute { 1 }
+sub finish { 1 }
+# The size zmc has stored since zmtrack read the row
+sub fetchrow_array { return split(/x/, $ENV{TEST_SIZE} // '0x0'); }
 sub fetchrow_hashref {
   my %row = (
     Id => 1, Controllable => 1, TrackMotion => 1, TrackDelay => 0, ReturnLocation => -1,
@@ -173,6 +176,21 @@ check('moveMap on a horizontally flipped monitor',
 
 check('moveMap on a vertically flipped monitor',
   track(600, 100, 'CanMoveMap=1;Orientation=FLIP_VERT'), '--command=moveMap --xcoord=600 --ycoord=380');
+
+# On Auto, zmc changes the size while zmtrack runs. (600,240) is near the right edge
+# of 640x480, but left of the centre of 1920x1080.
+{
+  local $ENV{TEST_SIZE} = '1920x1080';
+  check('the size a monitor on Auto has now is used',
+    track(600, 240, 'AutoResolution=1'), '--command=moveRelUpLeft --panstep=4 --panspeed=24 --tiltstep=6 --tiltspeed=35');
+  check('a monitor with a manual size keeps the one it had',
+    track(600, 240, 'AutoResolution=0'), '--command=moveRelRight --panstep=9 --panspeed=55');
+}
+{
+  local $ENV{TEST_SIZE} = '0x0';
+  check('a size that is not known is not used',
+    track(600, 240, 'AutoResolution=1'), '--command=moveRelRight --panstep=9 --panspeed=55');
+}
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

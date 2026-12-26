@@ -132,8 +132,20 @@ sub Resume {
   zmMonitorResume($monitor);
 }
 
+# On Auto, zmc changes the size while we run, and alarm positions follow it.
+sub refreshSize {
+  my $monitor = shift;
+  return if !$monitor->{AutoResolution};
+  my $sth = $dbh->prepare_cached('SELECT Width, Height FROM Monitors WHERE Id = ?');
+  return if !$sth or !$sth->execute($monitor->{Id});
+  my ( $width, $height ) = $sth->fetchrow_array();
+  $sth->finish();
+  @$monitor{'Width', 'Height'} = ( $width, $height ) if $width and $height;
+}
+
 sub Track {
   my $monitor = shift;
+  refreshSize($monitor);
   my ( $x, $y ) = @_;
   my ( $detaint_x ) = $x =~ /^(\d+)$/; $x = $detaint_x;
   my ( $detaint_y ) = $y =~ /^(\d+)$/; $y = $detaint_y;

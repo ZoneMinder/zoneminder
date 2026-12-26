@@ -314,6 +314,16 @@ sub loadMonitor {
   }
 }
 
+# On Auto, zmc changes the size of a monitor while the control server runs, and
+# the modules scale map and click positions by it.
+sub refreshMonitorSize {
+  my $self = shift;
+  my $monitor = $self->{Monitor};
+  return if !$monitor or !$monitor->{AutoResolution};
+  my $row = ZoneMinder::Database::zmDbFetchOne('SELECT Width, Height FROM Monitors WHERE Id=?', $monitor->{Id});
+  @$monitor{'Width', 'Height'} = @$row{'Width', 'Height'} if $row and $row->{Width} and $row->{Height};
+}
+
 sub getParam {
   my $self = shift;
   my $params = shift;

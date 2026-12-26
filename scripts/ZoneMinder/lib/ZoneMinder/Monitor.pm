@@ -493,6 +493,13 @@ sub resumeMotionDetection {
   return 1;
 }
 
+# True for a monitor that takes its size from the camera and has not seen the
+# camera yet. zmc has no shared memory until it has.
+sub WaitingForResolution {
+  my $self = shift;
+  return ($$self{AutoResolution} and $$self{Type} eq 'Ffmpeg' and !($$self{Width} and $$self{Height})) ? 1 : 0;
+}
+
 # How long zmwatch lets a capture daemon go without a first image after it set
 # its startup time. zmc sleeps StartupDelay seconds after that before it primes
 # the camera, so the delay is added to the usual limit.

@@ -182,6 +182,20 @@ if ($action == 'save') {
     }
   } # end foreach type
 
+  if ($type != 'Ffmpeg') $newMonitor['AutoResolution'] = 0;
+  if (!empty($newMonitor['AutoResolution'])) {
+    if ($monitor->Id()) {
+      # The size is zmc's to change. The form may have been opened before the
+      # camera was detected, or before it changed, and would put that size back.
+      unset($newMonitor['Width'], $newMonitor['Height']);
+    } else {
+      # 0 until the camera has been detected
+      foreach (array('Width', 'Height') as $field) {
+        if (empty($newMonitor[$field])) $newMonitor[$field] = 0;
+      }
+    }
+  }
+
   if (isset($newMonitor['ServerId']) and ($newMonitor['ServerId'] == 'auto')) {
     $newMonitor['ServerId'] = dbFetchOne(
       'SELECT Id FROM Servers WHERE Status=\'Running\' ORDER BY FreeMem DESC, CpuLoad ASC LIMIT 1', 'Id');
@@ -358,6 +372,10 @@ if ($action == 'save') {
             } // end foreach zone
           } // end if rotation or just size change
         } // end if changes in width or height
+        if (!empty($changes['AutoResolution'])) {
+          # zmc changes the size from now on, and only percentages follow it
+          convertLegacyPixelZones($mid, $oldMonitor->Width(), $oldMonitor->Height());
+        }
         ZM\AuditAction('update', 'monitor', $mid, 'Changed: '.implode(', ', array_keys($changes)));
       } else {
         $error_message .= $monitor->get_last_error();

@@ -64,11 +64,11 @@ class Monitor extends AppModel {
        ),
     ),
     'Width' => array(
-      'rule' => array('comparison', '>', 0),
+      'rule' => array('validSize'),
       'message' => 'Width must be greater than 0',
     ),
     'Height' => array(
-      'rule' => array('comparison', '>', 0),
+      'rule' => array('validSize'),
       'message' => 'Height must be greater than 0',
     ),
     'ServerId' => array(
@@ -179,6 +179,42 @@ class Monitor extends AppModel {
       return true;
     }
     return strpos($value, '://') !== false or substr($value, 0, 1) === '/' or stripos($value, 'v4l2:') === 0;
+  }
+
+  // Whether the monitor takes its size from the camera, once this save is done.
+  private function autoResolution() {
+    $value = isset($this->data['Monitor']['AutoResolution']) ? $this->data['Monitor']['AutoResolution']
+      : ($this->id ? $this->field('AutoResolution') : false);
+    return filter_var($value, FILTER_VALIDATE_BOOLEAN);
+  }
+
+  // 0 means not detected yet, which only a monitor with AutoResolution can be.
+  public function validSize($check) {
+    $value = reset($check);
+    if (!is_numeric($value)) return false;
+    return $value > 0 or ($value == 0 and $this->autoResolution());
+  }
+
+  public function beforeValidate($options = array()) {
+    if (isset($this->data['Monitor']) and is_array($this->data['Monitor']) and $this->autoResolution()) {
+      $type = isset($this->data['Monitor']['Type']) ? $this->data['Monitor']['Type'] : ($this->id ? $this->field('Type') : null);
+      if ($type !== 'Ffmpeg') {
+        if (isset($this->data['Monitor']['AutoResolution'])) {
+          $this->invalidate('AutoResolution', 'AutoResolution is only supported for Ffmpeg monitors');
+        } else {
+          $this->data['Monitor']['AutoResolution'] = 0;
+        }
+      } else if ($this->id) {
+        // The size is zmc's to change. A client that sends back a row it read
+        // earlier would undo a size detected since.
+        unset($this->data['Monitor']['Width'], $this->data['Monitor']['Height']);
+      } else {
+        foreach (array('Width', 'Height') as $field) {
+          if (empty($this->data['Monitor'][$field])) $this->data['Monitor'][$field] = 0;
+        }
+      }
+    }
+    return parent::beforeValidate($options);
   }
 
   // MariaDB reports the default of the tinytext Device column as the two characters '', which

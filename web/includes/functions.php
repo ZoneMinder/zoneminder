@@ -1463,6 +1463,25 @@ function convertZoneThresholdsToPercent(&$zone, $zonePixelArea, $legacyPixels=fa
   }
 }
 
+// Turns a monitor's zones that are stored as pixels of $width x $height into percentages.
+// Those have no decimal point in their coordinates, which is how zmc tells them apart.
+function convertLegacyPixelZones($monitorId, $width, $height) {
+  if ($width <= 0 or $height <= 0) return;
+  foreach (dbFetchAll('SELECT * FROM Zones WHERE MonitorId=?', NULL, array($monitorId)) as $zone) {
+    if (strpos($zone['Coords'], '.') !== false) continue;
+    $points = coordsToPoints($zone['Coords']);
+    if (!$points) continue;
+    convertPixelPointsToPercent($points, $width, $height, true);
+    $area = getPolyArea($points);
+    convertZoneThresholdsToPercent($zone, $area / 10000.0 * $width * $height, true);
+    dbQuery('UPDATE Zones SET Units=?, Coords=?, Area=?, MinAlarmPixels=?, MaxAlarmPixels=?,
+      MinFilterPixels=?, MaxFilterPixels=?, MinBlobPixels=?, MaxBlobPixels=? WHERE MonitorId=? AND Id=?',
+      array('Percent', pointsToCoords($points), $area, $zone['MinAlarmPixels'], $zone['MaxAlarmPixels'],
+        $zone['MinFilterPixels'], $zone['MaxFilterPixels'], $zone['MinBlobPixels'], $zone['MaxBlobPixels'],
+        $monitorId, $zone['Id']));
+  }
+}
+
 function scalePoints(&$points, $scale) {
   foreach ( $points as &$point ) {
     $point['x'] = reScale($point['x'], $scale);
@@ -2029,7 +2048,8 @@ function monitorFormUncheckedDefaults() {
       'SectionLengthWarn' => 0,
       'SOAP_wsa_compl' => 0,
       'ONVIF_Event_Tags' => 0,
-      'CPUAffinity' => 0
+      'CPUAffinity' => 0,
+      'AutoResolution' => 0
       );
 
   # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on

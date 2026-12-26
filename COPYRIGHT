@@ -505,6 +505,22 @@ License: Expat
 Comment:
  http://fontawesome.io/license
 
+Files:
+    web/assets/bootstrap-5.3.9/*
+Copyright:
+    2011-2026 The Bootstrap Authors
+License: Expat
+Comment:
+ https://github.com/twbs/bootstrap
+
+Files:
+    web/assets/tabulator-6.7.1/*
+Copyright:
+    2015-2026 Oli Folkerd
+License: Expat
+Comment:
+ https://github.com/olifolkerd/tabulator
+
 License: Artistic-1.0-Perl
  This program is free software; you can redistribute it and/or modify
  it under the terms of the Artistic License.

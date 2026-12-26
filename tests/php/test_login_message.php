@@ -90,7 +90,7 @@ check('is in the web category',
   (bool)preg_match("/name\s*=>\s*'ZM_WEB_LOGIN_MESSAGE'.*?category\s*=>\s*'web'/s", $cfg), true);
 
 echo "\nlogin view wiring\n";
-$view = file_get_contents(__DIR__.'/../../web/skins/classic/views/login.php');
+$view = file_get_contents(__DIR__.'/../../web/includes/views/login_content.php');
 // Guarded with defined() so code newer than the database still renders.
 check('guarded by defined() for installs that have not run zmupdate yet',
   (bool)preg_match('/defined\(\x27ZM_WEB_LOGIN_MESSAGE\x27\)/', $view), true);

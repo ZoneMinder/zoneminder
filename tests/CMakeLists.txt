@@ -22,6 +22,7 @@ set(TEST_SOURCES
   zm_monitor_dts.cpp
   zm_monitor_decoder_queue.cpp
   zm_box.cpp
+  zm_camera_size.cpp
   zm_buffer.cpp
   zm_camera_clock.cpp
   zm_audio_detector.cpp

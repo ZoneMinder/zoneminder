@@ -22,6 +22,7 @@
 
 #include "zm_define.h"
 #include "zm_camera.h"
+#include "zm_camera_size.h"
 #include "zm_analysis_thread.h"
 #include "zm_poll_thread.h"
 #include "zm_decoder_thread.h"

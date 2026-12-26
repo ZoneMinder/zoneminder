@@ -1038,11 +1038,11 @@ bool Monitor::connect() {
   // 32-byte alignment) and fall back to camera->ImageSize() if that probe
   // fails, so we never shrink the slot.
   size_t image_size = camera->ImageSize();
-  int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
-  if (upper_bound > 0 && static_cast<size_t>(upper_bound) > image_size) {
-    Debug(1, "SHM slot sized for upper bound %d (was camera->ImageSize()=%zu)",
+  const size_t upper_bound = ImageSlotBytes(width, height);
+  if (upper_bound > image_size) {
+    Debug(1, "SHM slot sized for upper bound %zu (was camera->ImageSize()=%zu)",
           upper_bound, image_size);
-    image_size = static_cast<size_t>(upper_bound);
+    image_size = upper_bound;
   }
   shm_slot_size = image_size;
   mem_size = sizeof(SharedData)

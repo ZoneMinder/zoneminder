@@ -76,6 +76,14 @@ function monitorNameRegexp($filter) {
   return $regexp;
 }
 
+// The Source filter matches what the Source column shows, or the Path, in every
+// monitor view. The raw Host holds credentials and hides the port, and the Path may
+// hold them as parameters (user=, pwd=), so their values are not matched.
+function monitorMatchesSource($monitor, $regexp) {
+  $Monitor = new ZM\Monitor($monitor);
+  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, ZM\removeUrlCredentials($Monitor->Path()));
+}
+
 // Deleted monitors are hidden from every monitor listing, which leaves no way
 // to find one again after it has been deleted. 'Deleted' is therefore offered
 // as a pseudo status in the Status filter: on its own it lists only the deleted
@@ -153,10 +161,7 @@ function getFilteredMonitorIds() {
       if (!preg_match(monitorNameRegexp($monitorNameFilter), $row['Name'])) continue;
     }
     if ($sourceFilter) {
-      $Monitor = new ZM\Monitor($row);
-      $regexp = monitorNameRegexp($sourceFilter);
-      if (!preg_match($regexp, $Monitor->Source()) and !preg_match($regexp, $Monitor->Path()))
-        continue;
+      if (!monitorMatchesSource($row, monitorNameRegexp($sourceFilter))) continue;
     }
     $ids[] = $row['Id'];
   }
@@ -387,13 +392,7 @@ function buildMonitorsFilters() {
       }
 
       if ( $sourceFilter ) {
-        $Monitor = new ZM\Monitor($monitors[$i]);
-        $regexp = monitorNameRegexp($sourceFilter);
-        if ( !preg_match($regexp, $Monitor->Source()) ) {
-          if ( !preg_match($regexp, $Monitor->Path()) ) {
-            continue;
-          }
-        }
+        if (!monitorMatchesSource($monitors[$i], monitorNameRegexp($sourceFilter))) continue;
       }
 
       if ( in_array($monitors[$i]['Id'], $selected_monitor_ids) ) {
@@ -419,15 +418,7 @@ function buildMonitorsFilters() {
     }
 
     if ( $sourceFilter ) {
-      $Monitor = new ZM\Monitor($monitors[$i]);
-      $regexp = monitorNameRegexp($sourceFilter);
-      ZM\Debug("Using $regexp for source");
-      if ( !preg_match($regexp, $Monitor->Source()) ) {
-        ZM\Debug("Source didn't match $regexp ".$Monitor->Source());
-        if ( !preg_match($regexp, $Monitor->Path()) ) {
-          continue;
-        }
-      }
+      if (!monitorMatchesSource($monitors[$i], monitorNameRegexp($sourceFilter))) continue;
     }
 
     $monitors_dropdown[$monitors[$i]['Id']] = $monitors[$i]['Id'].' '.$monitors[$i]['Name'];

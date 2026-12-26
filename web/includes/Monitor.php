@@ -867,7 +867,9 @@ class Monitor extends ZM_Object {
         $source .= ':'.$this->{'Port'};
       }
     } else if ($this->{'Type'} == 'File' || $this->{'Type'} == 'cURL') {
-      $source = preg_replace('/^.*\//', '', (string)$this->{'Path'});
+      // A cURL snapshot URL often ends in ?user=..&pwd=.., and a password may hold a /, so
+      // they go before the cut.
+      $source = preg_replace('/^.*\//', '', removeUrlCredentials($this->{'Path'}));
     } else if ($this->{'Type'} == 'Ffmpeg' || $this->{'Type'} == 'WebSite') {
       if ($this->{'Path'}) {
         $url_parts = parse_url($this->{'Path'});
@@ -876,7 +878,7 @@ class Monitor extends ZM_Object {
           if (isset($url_parts['host'])) {
             $source = $url_parts['host'];
           } else {
-            $source = $this->{'Path'};
+            $source = removeUrlCredentials($this->{'Path'});
           }
         } else if (ZM_WEB_FILTER_SOURCE == 'NoCredentials') {
           # Filter out sensitive and common items
@@ -887,7 +889,8 @@ class Monitor extends ZM_Object {
           #unset($url_parts['path']);
           if (isset($url_parts['port']) and ($url_parts['port'] == '80' or $url_parts['port'] == '554'))
             unset($url_parts['port']);
-          $source = unparse_url($url_parts);
+          # Some cameras take them in the path: /user=admin&password=..
+          $source = removeUrlCredentials(unparse_url($url_parts));
         } else { # Don't filter anything
           $source = $this->{'Path'};
         }
@@ -1400,6 +1403,7 @@ class Monitor extends ZM_Object {
     $player = isset($options['player']) ? $options['player'] : $this->DefaultPlayer();
 
     if ($this->Type() == 'WebSite') {
+      // A viewer keeps the URL's parameters: the browser loads this page and may need them.
       $html .= getWebSiteUrl(
         'liveStream'.$this->Id(), $this->canEdit() ? $this->Path() : removeUserinfo($this->Path()),
         ( isset($options['width']) ? $options['width'] : NULL ),

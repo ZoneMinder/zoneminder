@@ -108,8 +108,8 @@ jobs:
           #git submodule init
           #git submodule update --init --recursive
           # Self-hosted runners keep files between jobs, and the script stops
-          # without building if this folder is left over from a failed one.
-          rm -rf ZoneMinder_zoneminder_release
+          # without building if these folders are left over from a failed one.
+          rm -rf ZoneMinder_zoneminder_release zoneminder_*.orig
           # Use the checked-out copy. A tag is not under refs/heads, so fetching
           # the script from there got a 404 page instead.
           cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
@@ -118,12 +118,14 @@ jobs:
           # Tell gpg to use loopback + passphrase
           export GPG_TTY=$(tty || true)
           ls -l /bin/bash
-          ./do_debian_package.sh -r=${{ github.event.release.tag_name }} -t=binary -v=1
+          ./do_debian_package.sh -r=${{ github.event.release.tag_name }} -t=binary-arch -v=1
       - name: Collect .deb artifacts (incl. signed metadata & public key)
         run: |
           set -eux
           mkdir -p artifacts/deb
-          mv ../*.deb ../*.buildinfo ../*.changes ../*.dsc ../*.tar.xz ../*.tar.gz artifacts/deb/ || true
+          # Leave the source files out. Every build makes its own tarball with
+          # the same name, and mini-dinstall can't take them all.
+          mv ../*.deb ../*.buildinfo ../*.changes artifacts/deb/ || true
           # quick verify signatures (non-fatal)
           gpg --verify artifacts/deb/*.changes || true
           gpg --verify artifacts/deb/*.buildinfo || true

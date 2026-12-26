@@ -97,6 +97,15 @@ list($errors, $saved) = validate(3, array('AutoResolution' => 0, 'Width' => 640,
 check('turning Auto off takes the size sent', array($errors, $saved['Width']), array(array(), 640));
 list($errors) = validate(3, array('AutoResolution' => 0) + $none, $auto);
 check('turning Auto off with no size is refused', $errors, $both);
+$undetected = $none + $auto;
+list($errors) = validate(3, array('AutoResolution' => 0), $undetected);
+check('turning Auto off before the camera was seen needs a size', $errors, $both);
+list($errors) = validate(3, array('Type' => 'Remote'), $undetected);
+check('and so does changing the type', $errors, $both);
+list($errors) = validate(3, array('AutoResolution' => 0), $auto);
+check('turning Auto off keeps a detected size', $errors, array());
+list($errors) = validate(3, array('Name' => 'Door'), array('AutoResolution' => 0) + $undetected);
+check('an edit of something else is not refused', $errors, array());
 list($errors, $saved) = validate(3, array('Type' => 'Remote', 'Width' => 640, 'Height' => 480), $auto);
 check('changing the type turns Auto off', array($errors, isset($saved['AutoResolution']) ? $saved['AutoResolution'] : null, $saved['Width']), array(array(), 0, 640));
 list($errors) = validate(3, array('Width' => 0), array('AutoResolution' => 0) + $auto);

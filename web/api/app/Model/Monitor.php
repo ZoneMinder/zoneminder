@@ -214,6 +214,13 @@ class Monitor extends AppModel {
         }
       }
     }
+    if ($this->id and $this->field('AutoResolution') and !$this->autoResolution()) {
+      // A monitor whose camera was never seen has no size to go on with. Rules
+      // only run on fields that are sent, so have validSize() refuse the 0.
+      foreach (array('Width', 'Height') as $field) {
+        if (!isset($this->data['Monitor'][$field]) and !$this->field($field)) $this->data['Monitor'][$field] = 0;
+      }
+    }
     return parent::beforeValidate($options);
   }
 

@@ -133,6 +133,12 @@ int FfmpegCamera::PrimeCapture() {
   return OpenFfmpeg();
 }
 
+CameraSize FfmpegCamera::SourceSize() const {
+  if (!mIsPrimed or !mVideoStream) return {};
+  return {static_cast<unsigned int>(mVideoStream->codecpar->width),
+          static_cast<unsigned int>(mVideoStream->codecpar->height)};
+}
+
 int FfmpegCamera::PreCapture() {
   return 0;
 }
@@ -331,6 +337,12 @@ int FfmpegCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
     }
 
     if ( packet->stream_index == mVideoStreamId) {
+      // Before the packet is handed over, so a passthrough recording never holds
+      // two sizes: its header can only describe one.
+      if (size_watcher.Changed(packet.get())) {
+        Warning("Camera resolution changed mid-stream, reconnecting");
+        return -1;
+      }
       lastPTS = mLastVideoPTS;
     } else if (packet->stream_index == mAudioStreamId) {
       lastPTS = mLastAudioPTS;
@@ -667,9 +679,13 @@ int FfmpegCamera::OpenFfmpeg() {
     ||
     ((unsigned int)mVideoStream->codecpar->height != height)
   ) {
-    Debug(1, "Monitor dimensions are %dx%d but camera is sending %dx%d",
-          width, height, mVideoStream->codecpar->width, mVideoStream->codecpar->height);
+    // On Auto the monitor deals with this and says what it did.
+    if (!monitor->AutoResolution()) {
+      Info("Monitor dimensions are %dx%d but camera is sending %dx%d",
+           width, height, mVideoStream->codecpar->width, mVideoStream->codecpar->height);
+    }
   }
+  if (monitor->AutoResolution()) size_watcher.Open(mVideoStream->codecpar);
 
   // Seed fallback per-frame durations (in each stream's time_base) used to space
   // loops apart when a packet's own duration is missing. Live values from
@@ -695,7 +711,7 @@ int FfmpegCamera::Close() {
   mLastAudioPTS = 0;
   mLastVideoDTS = AV_NOPTS_VALUE;
   mLastAudioDTS = AV_NOPTS_VALUE;
-
+  size_watcher.Close();
 
   if ( mFormatContext ) {
     avformat_close_input(&mFormatContext);

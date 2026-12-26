@@ -75,7 +75,11 @@ Camera::Camera(
   // returns a negative size — assigning those to unsigned would wrap to a
   // huge value and break SHM sizing and downstream allocations.
   pixels = width * height;
-  if (pixelFormat == AV_PIX_FMT_NONE) {
+  if (!pixels) {
+    // An Auto monitor before its camera has first been seen. Nothing to size yet.
+    linesize = 0;
+    imagesize = 0;
+  } else if (pixelFormat == AV_PIX_FMT_NONE) {
     Error("Camera: unknown pixel format from colours=%u subpixelorder=%u; falling back to width*colours stride",
           p_colours, p_subpixelorder);
     linesize = width * colours;

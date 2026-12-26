@@ -22,6 +22,7 @@
 
 #include "zm_camera.h"
 #include "zm_ffmpeg.h"
+#include "zm_keyframe_size.h"
 #include "zm_time.h"
 
 #include <memory>
@@ -108,6 +109,7 @@ class FfmpegCamera : public Camera {
   int                 error_count;
   int stream_width;   /* What the camera is actually sending */
   int stream_height;
+  KeyframeSizeWatcher size_watcher; // only open for a monitor on Auto resolution
 
  public:
   FfmpegCamera(
@@ -134,6 +136,7 @@ class FfmpegCamera : public Camera {
   const std::string &Options() const { return mOptions; }
   const std::string &Method() const { return mMethod; }
 
+  CameraSize SourceSize() const override;
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

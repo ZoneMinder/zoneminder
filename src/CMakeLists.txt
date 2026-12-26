@@ -35,6 +35,7 @@ set(ZM_BIN_SRC_FILES
   zm_frame.cpp
   zm_group.cpp
   zm_image.cpp
+  zm_keyframe_size.cpp
   zm_jpeg.cpp
   zm_libvnc_camera.cpp
   zm_local_camera.cpp

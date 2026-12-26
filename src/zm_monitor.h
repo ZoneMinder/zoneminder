@@ -677,6 +677,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   int    camera_width;
   int    camera_height;
+  bool   auto_resolution = false;     // Take the size from the camera rather than from whoever typed it
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;
@@ -1181,6 +1182,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   inline bool RTSPServer() const { return rtsp_server; }
   inline bool RecordAudio() const { return record_audio; }
   inline bool CPUAffinity() const { return cpu_affinity; }
+  inline bool AutoResolution() const { return auto_resolution; }
   inline bool WallClockTimestamps() const { return wallclock_timestamps; }
 
   /*

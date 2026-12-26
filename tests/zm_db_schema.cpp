@@ -98,6 +98,33 @@ TEST_CASE("Frames carries the audio level the event graph plots") {
   }
 }
 
+TEST_CASE("Monitors carries the AutoResolution flag") {
+  const auto repo_root = std::filesystem::path(ZM_SOURCE_DIR);
+  const std::string column = "`AutoResolution` BOOLEAN NOT NULL DEFAULT false";
+
+  SECTION("fresh schema has the column, after Height") {
+    const auto schema = ReadFile(repo_root / "db" / "zm_create.sql.in");
+    REQUIRE(schema.find("  `Height` smallint(5) unsigned NOT NULL default '0',\n  " + column) != std::string::npos);
+  }
+
+  SECTION("upgrade migration adds the same column in the same place") {
+    const auto migration = ReadFile(repo_root / "db" / "zm_update-1.39.63.sql");
+    REQUIRE(migration.find("ALTER TABLE `Monitors` ADD COLUMN " + column + " AFTER `Height`")
+            != std::string::npos);
+  }
+
+  SECTION("the migration is re-runnable") {
+    const auto migration = ReadFile(repo_root / "db" / "zm_update-1.39.63.sql");
+    REQUIRE(migration.find("INFORMATION_SCHEMA.COLUMNS") != std::string::npos);
+    REQUIRE(migration.find("column_name = 'AutoResolution'") != std::string::npos);
+  }
+
+  SECTION("zmc reads it") {
+    const auto monitor_cpp = ReadFile(repo_root / "src" / "zm_monitor.cpp");
+    REQUIRE(monitor_cpp.find("`AutoResolution`") != std::string::npos);
+  }
+}
+
 TEST_CASE("Frames is keyed by (EventId, FrameId)") {
   const auto repo_root = std::filesystem::path(ZM_SOURCE_DIR);
   const auto schema = ReadFile(repo_root / "db" / "zm_create.sql.in");

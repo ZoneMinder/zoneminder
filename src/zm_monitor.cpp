@@ -113,7 +113,7 @@ std::string load_monitor_sql =
 #endif
   ", `StartupDelay`"
   ", `AudioDetection`, `AudioThreshold`, `AudioAlarmScore`, `DeviceClass`, `Go2RTCDisableBackChannel`"
-  ", `CPUAffinity`"
+  ", `CPUAffinity`, `AutoResolution`"
   " FROM `Monitors`";
 
 // Indexed by Monitor::CameraType, which starts at 1, so entry 0 covers the
@@ -808,6 +808,10 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
 
   cpu_affinity = dbrow[col] && atoi(dbrow[col]);
+  col++;
+
+  // Only FfmpegCamera reports the size of its source
+  auto_resolution = dbrow[col] && atoi(dbrow[col]) && (type == FFMPEG);
   col++;
 
   // How many frames we need to have before we start analysing.

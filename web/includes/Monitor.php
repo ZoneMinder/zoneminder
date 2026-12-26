@@ -278,6 +278,7 @@ class Monitor extends ZM_Object {
     // These are NOT NULL default 0 in the db, but 0 is not a valid value. FIXME
     'Width' => null,
     'Height' => null,
+    'AutoResolution' => array('type'=>'boolean','default'=>0),
     'Colours' => 4,
     'Palette' =>  '0',
     'Orientation' => 'ROTATE_0',

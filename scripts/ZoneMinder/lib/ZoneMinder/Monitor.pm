@@ -99,6 +99,7 @@ $serial = $primary_key = 'Id';
   Pass
   Width
   Height
+  AutoResolution
   Colours
   Palette
   Orientation
@@ -225,6 +226,7 @@ $fields{model} = undef;
     Pass  =>  undef,
     Width => 0,
     Height => 0,
+    AutoResolution => 0,
     Colours => 4,
     Palette =>  0,
     Orientation => q`'ROTATE_0'`,

@@ -22,8 +22,14 @@
 #include "zm_config.h"
 #include "zm_monitor.h"
 
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -274,3 +280,187 @@ TEST_CASE("Zones kept in pixels are named when the size changes", "[MonitorResol
   monitor.AddZone("Old", "0,0 639,0 639,479 0,479");
   CHECK(monitor.PixelZoneNames() == std::vector<std::string>{"Old"});
 }
+
+#if ZM_MEM_MAPPED
+namespace {
+
+// Holds the map files and the stream socket while a test runs.
+class MapDir {
+ public:
+  MapDir() : saved_map_(staticConfig.PATH_MAP), saved_socks_(staticConfig.PATH_SOCKS) {
+    char dir[] = "/tmp/zm_size_XXXXXX";
+    REQUIRE(mkdtemp(dir) != nullptr);
+    path = dir;
+    staticConfig.PATH_MAP = path;
+    staticConfig.PATH_SOCKS = path;
+  }
+  ~MapDir() {
+    staticConfig.PATH_MAP = saved_map_;
+    staticConfig.PATH_SOCKS = saved_socks_;
+    std::error_code ignored;
+    std::filesystem::remove_all(path, ignored);
+  }
+
+  std::string path;
+
+ private:
+  std::string saved_map_;
+  std::string saved_socks_;
+};
+
+// The capture side, going through the steps zmc's main loop does.
+class CapturingMonitor : public SizeMonitor {
+ public:
+  explicit CapturingMonitor(const char *p_path) : SizeMonitor(p_path, {}, true) {
+    id = 7;
+    purpose = CAPTURE;
+    zones_loaded = true;  // rather than counting them in the database
+    capturing = CAPTURING_ALWAYS;
+    analysing = ANALYSING_NONE;
+    recording = RECORDING_NONE;
+    decoding = DECODING_ALWAYS;
+    packetqueue.setMaxVideoPackets(100);
+  }
+  ~CapturingMonitor() override { Stop(); }
+
+  void SetDecoding(DecodingOption option) { decoding = option; }
+
+  // Maps shared memory and primes the camera, resizing if the camera asks for it.
+  void Start() {
+    for (int i = 0; i < 2; i++) {
+      REQUIRE(ResolveCameraSize());
+      REQUIRE(connect());
+      if (PrimeCapture() == 1) return;
+      REQUIRE(ResizePending());
+      Stop();
+    }
+    FAIL("still resizing after a resize");
+  }
+  void Stop() {
+    Close();
+    disconnect();
+  }
+
+  // Captures until the camera has to be opened again. The number of packets taken.
+  int CaptureUntilReconnect() {
+    int count = 0;
+    while (Capture() > 0) count++;
+    return count;
+  }
+  // The same, giving the decoder time for each picture as a live camera does. It may
+  // leave a picture until the next packet comes, so this doesn't wait for long.
+  int CaptureAtPace() {
+    int count = 0;
+    while (Capture() > 0) {
+      count++;
+      if (decoding == DECODING_NONE) continue;
+      WaitFor(std::chrono::milliseconds(100),
+              [&]() { return decoding_image_count >= count; });
+    }
+    return count;
+  }
+  int Pictures() const { return decoding_image_count; }
+
+  static void WaitFor(std::chrono::milliseconds limit, const std::function<bool()> &done) {
+    const auto deadline = std::chrono::steady_clock::now() + limit;
+    while (!done() and std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+};
+
+// What zms and zma have: the monitor as it was when they read the database.
+class ViewingMonitor : public SizeMonitor {
+ public:
+  ViewingMonitor(const Vector2 &stored, bool automatic, Orientation p_orientation = ROTATE_0)
+      : SizeMonitor(kLarge, stored, automatic) {
+    id = 7;
+    purpose = QUERY;
+    zones_loaded = true;
+    SetStored(stored, p_orientation);
+  }
+  ~ViewingMonitor() override { disconnect(); }
+
+  using Monitor::PublishedSize;
+  // Of the pictures in the image ring
+  Vector2 PictureSize() const {
+    return {static_cast<int>(image_buffer[0]->Width()), static_cast<int>(image_buffer[0]->Height())};
+  }
+};
+
+}  // namespace
+
+TEST_CASE("A monitor follows its camera through a resolution change", "[MonitorResolution]") {
+  MapDir dir;
+  const std::string source = dir.path + "/source.mp4";
+  const auto serve = [&source](const std::string &path) {
+    std::filesystem::copy_file(path, source, std::filesystem::copy_options::overwrite_existing);
+  };
+  // A quarter turn gives a map file of the same length as before
+  const Vector2 after = GENERATE(Vector2(320, 240), Vector2(120, 160));
+  const auto decoding = GENERATE(Monitor::DECODING_ALWAYS, Monitor::DECODING_NONE);
+  CAPTURE(after.x_, after.y_, decoding);
+
+  // First seen at 160x120, it changes after ten pictures
+  serve("data/size-change/change-h264.mp4");
+  const auto monitor = std::make_shared<CapturingMonitor>(source.c_str());
+  monitor->SetDecoding(decoding);
+  monitor->Start();
+  CHECK(monitor->stores == std::vector<Vector2>{kLargeSize});
+
+  const auto viewer = std::make_shared<ViewingMonitor>(Vector2(), true);
+  REQUIRE(viewer->connect());
+  CHECK(viewer->PictureSize() == kLargeSize);
+
+  const int before_change = monitor->CaptureUntilReconnect();
+  CHECK((before_change == 9 or before_change == 10));  // of the 20 in the file
+
+  // The camera answers at its new size
+  serve("data/size-change/h264-" + std::to_string(after.x_) + "x" + std::to_string(after.y_) + ".mp4");
+  monitor->Stop();
+  monitor->Start();
+  CHECK(monitor->stores == std::vector<Vector2>{kLargeSize, after});
+  CHECK(monitor->Stored() == after);
+  CHECK(monitor->CameraObjectSize() == after);
+  const int after_change = monitor->CaptureAtPace();
+  CHECK((after_change == 9 or after_change == 10));
+  CHECK((monitor->Pictures() > 0) == (decoding == Monitor::DECODING_ALWAYS));
+
+  // A viewer that was open the whole time, and still has the old size
+  CHECK_FALSE(viewer->ShmValid());
+  viewer->disconnect();
+  REQUIRE(viewer->connect());
+  CHECK(Vector2(viewer->Width(), viewer->Height()) == after);
+  CHECK(viewer->PictureSize() == after);
+}
+
+TEST_CASE("A viewer uses the size zmc is capturing at", "[MonitorResolution]") {
+  MapDir dir;
+  const auto none = std::make_shared<ViewingMonitor>(Vector2(640, 480), true);
+  CHECK(none->PublishedSize() == Vector2());
+  CHECK_FALSE(none->connect());
+  CHECK(none->Stored() == Vector2(640, 480));
+
+  const auto monitor = std::make_shared<CapturingMonitor>(kLarge);
+
+  SECTION("rather than an old one of the same area") {
+    REQUIRE(monitor->ResolveCameraSize());
+    REQUIRE(monitor->connect());
+    const auto viewer = std::make_shared<ViewingMonitor>(Vector2(120, 160), GENERATE(true, false));
+    CHECK(viewer->PublishedSize() == kLargeSize);
+    REQUIRE(viewer->connect());
+    CHECK(viewer->Stored() == kLargeSize);
+    CHECK(viewer->PictureSize() == kLargeSize);
+  }
+  SECTION("which is the size after rotation") {
+    monitor->SetStored({}, Monitor::ROTATE_90);
+    REQUIRE(monitor->ResolveCameraSize());
+    REQUIRE(monitor->connect());
+    const auto viewer = std::make_shared<ViewingMonitor>(Vector2(64, 48), true, Monitor::ROTATE_90);
+    CHECK(viewer->PublishedSize() == Vector2(120, 160));
+    REQUIRE(viewer->connect());
+    CHECK(viewer->Stored() == kLargeSize);
+    CHECK(viewer->PictureSize() == Vector2(120, 160));
+  }
+  monitor->Stop();
+}
+#endif  // ZM_MEM_MAPPED

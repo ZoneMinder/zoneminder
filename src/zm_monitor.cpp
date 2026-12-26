@@ -1095,14 +1095,42 @@ bool Monitor::TakeCameraSize(const Vector2 &detected) {
     Info("%s: camera resolution is %dx%d", name.c_str(), stored.x_, stored.y_);
   }
 
-  camera_width = stored.x_;
-  camera_height = stored.y_;
+  SetCameraSize(stored);
+  UpdateFeedSettings();
+  return true;
+}
+
+void Monitor::SetCameraSize(const Vector2 &size) {
+  camera_width = size.x_;
+  camera_height = size.y_;
   const bool swap = orientation == ROTATE_90 or orientation == ROTATE_270;
   width = swap ? camera_height : camera_width;
   height = swap ? camera_width : camera_height;
   RebuildResizedCamera();
-  UpdateFeedSettings();
-  return true;
+}
+
+Vector2 Monitor::PublishedSize() const {
+#if ZM_MEM_MAPPED
+  const std::string path = stringtf("%s/zm.mmap.%u", staticConfig.PATH_MAP.c_str(), id);
+  const int fd = OpenMonitorMapFile(path.c_str(), false);
+  if (fd < 0) return {};
+
+  const auto read = [fd](void *value, size_t size, size_t offset) {
+    return pread(fd, value, size, static_cast<off_t>(offset)) == static_cast<ssize_t>(size);
+  };
+  uint32_t struct_size = 0;
+  uint32_t size[2] = {};
+  decltype(SharedData::valid) valid = {};
+  const bool ok = read(&struct_size, sizeof(struct_size), offsetof(SharedData, size))
+      and read(size, sizeof(size), offsetof(SharedData, width))
+      and read(&valid, sizeof(valid), offsetof(SharedData, valid));
+  close(fd);
+  if (!ok or struct_size != sizeof(SharedData) or !valid) return {};
+  if (size[0] > UINT16_MAX or size[1] > UINT16_MAX or !size[0] or !size[1]) return {};
+  return {static_cast<int>(size[0]), static_cast<int>(size[1])};
+#else
+  return {};
+#endif
 }
 
 void Monitor::RebuildResizedCamera() {
@@ -1151,6 +1179,16 @@ uint64_t Monitor::ShmBytesAvailable() const {
 }
 
 bool Monitor::connect() {
+  if (purpose != CAPTURE) {
+    // The rings are laid out by zmc's size. A reader's own is as old as its last look
+    // at the database, and the file size doesn't tell 1920x1080 from 1080x1920.
+    const Vector2 published = PublishedSize();
+    if (published != Vector2() and published != Vector2(width, height)) {
+      Debug(1, "%s: zmc is capturing at %dx%d, not %ux%u", name.c_str(), published.x_, published.y_, width, height);
+      const bool swap = orientation == ROTATE_90 or orientation == ROTATE_270;
+      SetCameraSize(swap ? Vector2(published.y_, published.x_) : published);
+    }
+  }
   if (auto_resolution and (!width or !height)) {
     Debug(1, "%s: camera resolution is not known yet", name.c_str());
     return false;
@@ -1416,6 +1454,8 @@ bool Monitor::connect() {
     } else {
       shared_data->stream_socket_path[0] = 0;
     }
+    shared_data->width = width;
+    shared_data->height = height;
     shared_data->reserved_path2[0] = 0;
     shared_data->janus_pin[0] = 0;
     shared_data->last_frame_score = 0;
@@ -1480,6 +1520,10 @@ bool Monitor::connect() {
 #endif
   } else if (!shared_data->valid) {
     Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
+    return false;
+  } else if (shared_data->width.load() and shared_data->height.load()
+             and (shared_data->width.load() != width or shared_data->height.load() != height)) {
+    Info("%s: zmc changed the picture size while we were connecting", name.c_str());
     return false;
   }
   // image_buffer[] is constructed above with a hardcoded YUV420P placeholder

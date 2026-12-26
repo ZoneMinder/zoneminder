@@ -329,8 +329,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
      ** original offset and size (never removing or reordering it, which would
      ** shift every field after it for out-of-tree readers): either give it a
      ** new meaning of the same width, as stream_socket_path above did, or leave
-     ** it reserved like this. Free for a future 64-byte field. */
-    char reserved_path2[64]; /* +744 */
+     ** it reserved like this. The first 8 bytes now hold the size below. */
+    /* Size of the pictures in the image rings, after rotation. A reader lays the
+     * rings out from this, as the Monitors row may have changed since zmc read it. */
+    SharedValue<uint32_t> width;   /* +744 */
+    SharedValue<uint32_t> height;  /* +748 */
+    char reserved_path2[56]; /* +752 */
     char janus_pin[64]; /* +808 */
     /* Analysis image ring: the annotated/analysis image is published into a
      * ring of image_buffer_count slots (reusing the alarm_images SHM region).
@@ -374,6 +378,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   static_assert(offsetof(SharedData, capture_fps) == 24, "capture_fps offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, startup_time) == 120, "startup_time offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, control_state) == 168, "control_state offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, width) == 744, "width offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, janus_pin) == 808, "janus_pin offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, audio_level_until) == 880, "audio_level_until offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, onvif_status) == 884, "onvif_status offset changed; update Memory.pm and Monitor.php");
 
@@ -1011,6 +1017,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool SourceSizeChanged();
   // Checks, stores and applies a size. False if it can't be used.
   bool TakeCameraSize(const Vector2 &detected);
+  // Sets the camera's size, and the monitor's to that after rotation.
+  void SetCameraSize(const Vector2 &size);
+  // Size of the pictures zmc is writing now. 0x0 if it isn't running.
+  Vector2 PublishedSize() const;
   // Rebuilds the camera if its size isn't the monitor's any more.
   void RebuildResizedCamera();
   // Zones stored in pixels, which don't follow a change of size.

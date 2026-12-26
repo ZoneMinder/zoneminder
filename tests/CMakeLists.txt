@@ -23,11 +23,13 @@ set(TEST_SOURCES
   zm_monitor_decoder_queue.cpp
   zm_box.cpp
   zm_buffer.cpp
+  zm_camera_clock.cpp
   zm_audio_detector.cpp
   zm_comms.cpp
   zm_crypt.cpp
   zm_event_hardlink.cpp
   zm_event_score.cpp
+  zm_event_snapshot.cpp
   zm_ffmpeg.cpp
   zm_ffmpeg_avdevice.cpp
   zm_fifo_debug_format.cpp
@@ -96,6 +98,8 @@ set(TEST_SOURCES
   zm_poly.cpp
   zm_poll_thread.cpp
   zm_secondary_stream.cpp
+  zm_analysis_feed.cpp
+  zm_monitor_feed.cpp
   zm_stream_socket.cpp
   zm_stream_socket_bench.cpp
   zm_stream_socket_client.cpp
@@ -127,6 +131,7 @@ set(TEST_SOURCES
   zm_zone_percent.cpp
   zm_zone_scoring.cpp
   zm_zone_load_row.cpp
+  zm_zone_scaling.cpp
   zm_zma_main.cpp
   zm_image_linesize.cpp
   zm_image_blend.cpp

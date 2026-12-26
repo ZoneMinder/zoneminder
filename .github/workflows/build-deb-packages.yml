@@ -96,7 +96,7 @@ jobs:
             git ca-certificates gnupg lsb-release \
             build-essential devscripts debhelper equivs fakeroot \
             cmake pkg-config ccache curl bash rsync openssh-client
-          apt install -y debhelper sphinx-doc dh-linktree dh-apache2 cmake \
+          apt install -y debhelper dh-linktree dh-apache2 cmake \
             libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev \
             libswresample-dev libswscale-dev libbz2-dev \
             libturbojpeg0-dev default-libmysqlclient-dev \
@@ -135,14 +135,9 @@ jobs:
           git config --global --add safe.directory /__w/zoneminder/ZoneMinder_ZoneMinder.git/.git
           #git submodule init
           #git submodule update --init --recursive
-          # On a tag build GITHUB_REF_NAME is the tag, which is not under
-          # refs/heads, so pick the matching ref namespace.
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            SCRIPT_REF="refs/tags/${GITHUB_REF_NAME}"
-          else
-            SCRIPT_REF="refs/heads/${GITHUB_REF_NAME}"
-          fi
-          curl -s -o do_debian_package.sh "https://raw.githubusercontent.com/ZoneMinder/zoneminder/${SCRIPT_REF}/utils/do_debian_package.sh"
+          # Use the checked-out copy: it is there on branch and tag builds, and
+          # a failed download would be run as if it were the script.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase
@@ -235,6 +230,6 @@ jobs:
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: ${{ env.DEPLOY_TARGET }}
       - name: Create release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           files: dist/**/*

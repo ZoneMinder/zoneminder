@@ -168,6 +168,8 @@ class Event {
   std::atomic<int> frames;
   std::atomic<int> alarm_frames;
   bool alarm_frame_written;
+  // An alarm frame had no decoded picture; the next frame with one writes alarm.jpg
+  bool alarm_image_pending;
   int  tot_score;
   int  max_score;
   int max_score_frame_id;
@@ -175,6 +177,8 @@ class Event {
   std::string path;
   std::string snapshot_file;
   bool snapshot_file_written;
+  // snapshot.jpg holds the analysis image until a frame has a decoded picture
+  bool snapshot_from_analysis;
   std::string alarm_file;
   VideoStore *videoStore;
 

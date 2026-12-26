@@ -86,6 +86,8 @@ class Event {
   public function DefaultVideo() { return $this->d['DefaultVideo']; }
   public function MaxScore() { return 0; }
   public function Frames() { return $this->d['Frames']; }
+  public function Width() { return isset($this->d['Width']) ? $this->d['Width'] : 0; }
+  public function Height() { return isset($this->d['Height']) ? $this->d['Height'] : 0; }
   public function EndDateTime() { return $this->d['EndDateTime']; }
   public function DiskSpace($v) {}
   public function find_virtual_frame($fid) {
@@ -256,6 +258,17 @@ foreach (array('snapshot', 'alarm') as $fid) {
   check("$fid of a finished event: Expires matches max-age", $exp !== false && abs($exp - (time() + 86400)) < 120, (string)header_of($r, 'Expires'));
 }
 
+echo "image.php scale of an analysis image smaller than its event\n";
+// The source is 64x48. In a 128x96 event, 50% is 64x48, the size the full frames get.
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'scale' => 50), array('Width' => 128, 'Height' => 96),
+  array('00003-capture.jpg' => true), array('frames' => array(array('EventId' => 5, 'FrameId' => 3, 'Delta' => 0.3))));
+$size = @getimagesizefromstring($r['body']);
+check('scaled from the size of the event', $size && $size[0] == 64 && $size[1] == 48, 'status='.$r['status'].' '.json_encode($size ? array_slice($size, 0, 2) : $size));
+$r = run_view('image', array('eid' => 5, 'fid' => 3, 'scale' => 50), array('Width' => 64, 'Height' => 48),
+  array('00003-capture.jpg' => true), array('frames' => array(array('EventId' => 5, 'FrameId' => 3, 'Delta' => 0.3))));
+$size = @getimagesizefromstring($r['body']);
+check('a frame of the size of the event is scaled from its own size', $size && $size[0] == 32 && $size[1] == 24, 'status='.$r['status']);
+
 echo "image.php cached thumbnail with only a width\n";
 // The source is a truncated jpeg: its header gives the size but it cannot be
 // decoded, so a fresh cache hit must be served without decoding the source.
@@ -275,6 +288,14 @@ $r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(),
 $size = @getimagesizefromstring($r['body']);
 check('stale cache is regenerated at 32x24', $size && $size[0] == 32 && $size[1] == 24);
 check('stale cache file is rewritten', @getimagesize($r['dir'].'/00003-capture-32x24.jpg') !== false);
+// File times are whole seconds here, and an event can write snapshot.jpg again
+// in the second its thumbnail was made.
+$now = time();
+$r = run_view('image', array('eid' => 5, 'fid' => 'snapshot', 'width' => 32), array('EndDateTime' => ''),
+  array('snapshot.jpg' => true, 'snapshot-32x24.jpg' => 'STALE-THUMBNAIL'),
+  array('touch' => array('snapshot.jpg' => $now, 'snapshot-32x24.jpg' => $now)));
+$size = @getimagesizefromstring($r['body']);
+check('a cached thumbnail from the same second as its source is regenerated', $size && $size[0] == 32 && $size[1] == 24, 'len='.strlen($r['body']));
 $r = run_view('image', array('eid' => 5, 'fid' => 3, 'width' => 32), array(), array('00003-capture.jpg' => true), $frames);
 $size = @getimagesizefromstring($r['body']);
 check('absent cache is created at 32x24', $size && $size[0] == 32 && $size[1] == 24 && file_exists($r['dir'].'/00003-capture-32x24.jpg'));

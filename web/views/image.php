@@ -639,8 +639,17 @@ if ( $errorText ) {
         $oldWidth = $dimensions[0];
         $oldHeight = $dimensions[1];
         if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
-          $width = intval($oldWidth  * $scale / 100.0);
-          $height= intval($oldHeight * $scale / 100.0);
+          // An analysis image from the smaller secondary stream is scaled as a
+          // percentage of the event's size, like the frames around it, not of
+          // its own.
+          $baseWidth = $oldWidth;
+          $baseHeight = $oldHeight;
+          if ( $Event and $Event->Width() > $oldWidth and $Event->Height() > 0 ) {
+            $baseWidth = $Event->Width();
+            $baseHeight = $Event->Height();
+          }
+          $width = intval($baseWidth  * $scale / 100.0);
+          $height= intval($baseHeight * $scale / 100.0);
         } elseif ( $width == 0 && $height != 0 ) {
           $width = intval(($height * $oldWidth) / $oldHeight);
         } elseif ( $width != 0 && $height == 0 ) {
@@ -660,8 +669,9 @@ ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $ol
       header('Content-Disposition: inline; filename="' . $filename . '"');
     }
 
-    // snapshot.jpg is rewritten while the event runs, so a cached scale of an older one is stale
-    if (!file_exists($scaled_path) || filemtime($scaled_path) < filemtime($path)) {
+    // snapshot.jpg is rewritten while the event runs, so a cached scale of an older one is stale.
+    // File times are whole seconds: one from the same second may be of the older picture.
+    if (!file_exists($scaled_path) || filemtime($scaled_path) <= filemtime($path)) {
       ZM\Debug("Cached scaled image missing or older than the source at $scaled_path. Creating it");
 
       if (!$i) {

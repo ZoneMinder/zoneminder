@@ -45,11 +45,13 @@ int64_t SteadyNowNs() {
 
 }  // namespace
 
-SecondaryStream::SecondaryStream(unsigned int monitor_id, Config config, StreamSocket *socket) :
+SecondaryStream::SecondaryStream(unsigned int monitor_id, Config config, StreamSocket *socket,
+                                 std::shared_ptr<SecondaryStreamSink> sink) :
   monitor_id_(monitor_id),
   config_(std::move(config)),
   masked_path_(url_for_log(config_.path)),
-  socket_(socket) {
+  socket_(socket),
+  sink_(std::move(sink)) {
 }
 
 SecondaryStream::~SecondaryStream() {
@@ -85,6 +87,7 @@ int64_t SecondaryStream::RescalePts(int64_t pts, AVRational time_base) {
 
 void SecondaryStream::SetDeadline(std::chrono::milliseconds from_now) {
   deadline_ns_ = SteadyNowNs() + std::chrono::duration_cast<std::chrono::nanoseconds>(from_now).count();
+  timed_out_ = false;
 }
 
 int SecondaryStream::InterruptCallback(void *opaque) {
@@ -95,7 +98,16 @@ int SecondaryStream::InterruptCallback(void *opaque) {
   // on a quiet stream still ends when the last consumer has been gone for linger
   if (self->relaying_ and self->IdleExpired())
     return 1;
-  return SteadyNowNs() > self->deadline_ns_ ? 1 : 0;
+  if (SteadyNowNs() > self->deadline_ns_) {
+    self->timed_out_ = true;
+    return 1;
+  }
+  return 0;
+}
+
+bool SecondaryStream::Wanted() const {
+  return socket_->ClientCount() > 0
+         or (sink_ and sink_->Wanted(std::chrono::steady_clock::now()));
 }
 
 bool SecondaryStream::IdleExpired() {
@@ -105,7 +117,7 @@ bool SecondaryStream::IdleExpired() {
   if (now - idle_checked_ < config_.poll_interval)
     return false;
   idle_checked_ = now;
-  if (socket_->ClientCount() > 0) {
+  if (Wanted()) {
     idle_ = false;
   } else if (!idle_) {
     idle_ = true;
@@ -158,8 +170,9 @@ void SecondaryStream::Run() {
   std::chrono::milliseconds backoff = config_.retry_delay;
 
   while (!stop_ and !zm_terminate) {
-    // The camera stream is only held while somebody is connected
-    if (socket_->ClientCount() == 0) {
+    // The camera stream is only held while somebody is connected, or while
+    // the sink wants it
+    if (!Wanted()) {
       Wait(config_.poll_interval);
       continue;
     }
@@ -186,6 +199,8 @@ void SecondaryStream::Run() {
 
     open_ = false;
     Close();
+    if (sink_)
+      sink_->StreamClosed();
     // No stream any more: consumers still connected see the generation change
     // and get fresh HELLOs when it is opened again.
     socket_->SetStreams(nullptr, {0, 0}, nullptr);
@@ -195,7 +210,7 @@ void SecondaryStream::Run() {
       Wait(backoff);
       backoff = std::min<std::chrono::milliseconds>(backoff * 2, kMaxBackoff);
     } else if (ended == Ended::Idle) {
-      Info("Monitor %u: closed secondary stream, nobody is connected", monitor_id_);
+      Info("Monitor %u: closed secondary stream, nobody is using it", monitor_id_);
     }
   }
   Debug(1, "Monitor %u: secondary stream relay stopped", monitor_id_);
@@ -267,6 +282,8 @@ bool SecondaryStream::Open() {
   socket_->SetStreams(video ? video->codecpar : nullptr, frame_rate,
                       audio ? audio->codecpar : nullptr);
   last_video_pts_ = AV_NOPTS_VALUE;
+  if (sink_ and video)
+    sink_->StreamOpened(video->codecpar, video->time_base);
   Debug(1, "Monitor %u: secondary stream has %s%s%s", monitor_id_,
         video ? avcodec_get_name(video->codecpar->codec_id) : "no video",
         audio ? " and " : "", audio ? avcodec_get_name(audio->codecpar->codec_id) : "");
@@ -307,6 +324,14 @@ SecondaryStream::Ended SecondaryStream::Relay() {
   while (!stop_ and !zm_terminate) {
     SetDeadline(config_.read_timeout);
     int ret = av_read_frame(format_context_, packet.get());
+    if (timed_out_) {
+      // FFmpeg hands over the packets it was still holding before it reports
+      // an interrupted read. They are as old as the timeout: relayed, they
+      // would pass for a stream that had come back.
+      Info("Monitor %u: secondary stream read ended: no packet for %.1f s", monitor_id_,
+           std::chrono::duration<double>(config_.read_timeout).count());
+      return Ended::Failed;
+    }
     if (ret == AVERROR(EAGAIN)) {
       // Nothing to read yet. That is no packet, so it neither renews the read
       // timeout nor skips the idle check.
@@ -338,6 +363,7 @@ SecondaryStream::Ended SecondaryStream::Relay() {
     delivered_for_ = last_packet - first_packet;
 
     if (video and packet->stream_index == video_index_) {
+      const SystemTimePoint received = std::chrono::system_clock::now();
       int64_t pts = RescalePts(packet->pts, video->time_base);
       if (pts != AV_NOPTS_VALUE) {
         if (last_video_pts_ != AV_NOPTS_VALUE and pts < last_video_pts_ - kPtsRewindUs) {
@@ -347,10 +373,16 @@ SecondaryStream::Ended SecondaryStream::Relay() {
           socket_->SetStreams(video->codecpar,
                               av_guess_frame_rate(format_context_, video, nullptr),
                               audio ? audio->codecpar : nullptr);
+          if (sink_) {
+            sink_->StreamClosed();
+            sink_->StreamOpened(video->codecpar, video->time_base);
+          }
         }
         last_video_pts_ = pts;
       }
       socket_->SendMedia(packet.get(), StreamId::Video, packet->flags & AV_PKT_FLAG_KEY, pts);
+      if (sink_)
+        sink_->StreamPacket(packet.get(), received);
     } else if (audio and packet->stream_index == audio_index_) {
       socket_->SendMedia(packet.get(), StreamId::Audio, false,
                          RescalePts(packet->pts, audio->time_base));

@@ -24,6 +24,7 @@ set(TEST_SOURCES
   zm_box.cpp
   zm_buffer.cpp
   zm_camera_clock.cpp
+  zm_camera_format.cpp
   zm_audio_detector.cpp
   zm_comms.cpp
   zm_crypt.cpp

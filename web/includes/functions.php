@@ -361,21 +361,23 @@ function deleteEvent($event) {
     return;
   }
 
-  if ( gettype($event) != 'array' ) {
-# $event could be an eid, so turn it into an event hash
+  if ( !($event instanceof ZM\Event) ) {
+    # $event could be an eid, so load the event
     $event = new ZM\Event($event);
   }
+  if ( !$event->Id() ) return;
 
   if ( $event->Archived() ) {
     ZM\Info('Cannot delete Archived event.');
     return;
   } # end if Archived
 
-  global $user;
-
-  if ( $user['Events'] == 'Edit' ) {
+  # Needs Events edit and access to the event's monitor, not just the global permission.
+  if ( $event->canEdit() ) {
     $event->delete();
-  } # CAN EDIT
+  } else {
+    ZM\Warning('No permission to delete event '.$event->Id());
+  }
 }
 
 /**
@@ -1903,8 +1905,11 @@ function zmsSocketPath($connkey, $owner, $suffix) {
 
 function detaintPath($path) {
 
-  // Strip out :// because php:// is a way to inject code apparently
-  $path = str_replace('://', '', $path);
+  // Strip out :// because php:// is a way to inject code apparently.
+  // Repeated, as one pass over '::////' leaves '://'. refs GHSA-wgqf-6fjf-7gxw
+  do {
+    $path = str_replace('://', '', $path, $count);
+  } while($count);
   // Remove any absolute paths, or relative ones that want to go up
   do {
     $path = str_replace('../', '', $path, $count);

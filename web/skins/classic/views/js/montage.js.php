@@ -36,7 +36,11 @@ layouts[0] = {}; // reserved, should hold which fields to clear when transitioni
 global $layouts;
 foreach ( $layouts as $layout ) {
 ?>
-layouts[<?php echo $layout->Id() ?>] = {"Name":"<?php echo validJsStr($layout->Name())?>","Positions":<?php echo json_decode($layout->Positions())?$layout->Positions():'{}' ?>};
+layouts[<?php echo $layout->Id() ?>] = {"Name":"<?php echo validJsStr($layout->Name())?>","Positions":<?php
+  # Re-encode rather than echo the stored JSON, so a string in it cannot close the script.
+  $positions = $layout->Positions() ? json_decode($layout->Positions()) : null;
+  echo $positions ? json_encode($positions, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) : '{}';
+?>};
 <?php
 } // end foreach layout
 global $FreeFormLayoutId;

@@ -35,11 +35,14 @@ $filterNames = array(''=>translate('ChooseFilter'));
 $filter = NULL;
 
 $fid = 0;
+# $_REQUEST['filter'] is applied to the filter object below, so its Id is sanitised even
+# when the top-level one is given. refs GHSA-wqmm-rmvc-pc7r
+if ( isset($_REQUEST['filter']) and isset($_REQUEST['filter']['Id']) ) {
+  $fid = $_REQUEST['filter']['Id'] = validInt($_REQUEST['filter']['Id']);
+}
 if ( isset($_REQUEST['Id']) and $_REQUEST['Id'] ) {
   $fid = validInt($_REQUEST['Id']);
-} else if ( isset($_REQUEST['filter']) and isset($_REQUEST['filter']['Id']) ) {
-  # $_REQUEST['filter']['Id'] get used later in populating filter object, so need to sanitise it
-  $fid = $_REQUEST['filter']['Id'] = validInt($_REQUEST['filter']['Id']);
+  if ( isset($_REQUEST['filter']['Id']) ) $_REQUEST['filter']['Id'] = $fid;
 }
 $filter = null;
 foreach ( ZM\Filter::find(null,array('order'=>'lower(Name)')) as $Filter ) {
@@ -211,13 +214,13 @@ if ( (null !== $filter->Concurrent()) and $filter->Concurrent() )
 ?>
         </div>
       </form>
-      <form name="contentForm" id="contentForm" method="post" class="validateFormOnSubmit" action="?view=filter&Id=<?php echo $filter->Id() ?>">
+      <form name="contentForm" id="contentForm" method="post" class="validateFormOnSubmit" action="?view=filter&Id=<?php echo validHtmlStr($filter->Id()) ?>">
         <input type="hidden" name="action"/>
         <input type="hidden" name="object" value="filter"/>
 
         <hr/>
 <?php if ( $filter->Id() ) { ?>
-        <p class="Id"><label><?php echo translate('Id') ?></label><?php echo $filter->Id() ?></p>
+        <p class="Id"><label><?php echo translate('Id') ?></label><?php echo validHtmlStr($filter->Id()) ?></p>
 <?php } ?>
         <p class="Name">
           <label for="filter[Name]"><?php echo translate('Name') ?></label>

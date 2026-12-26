@@ -61,5 +61,20 @@ foreach my $program (qw(zma zmc zmu zm_rtsp_server)) {
   check("$root/src/$program.cpp", $program);
 }
 
+# --release takes a value. Without one it took the next option, --stderr, and
+# the footer of every page read "--stderr".
+{
+  open(my $fh, '<', "$root/cmake/Modules/Pod2Man.cmake") or die "Pod2Man.cmake: $!";
+  my $text = do { local $/; <$fh> };
+  close($fh);
+  if ($text =~ /--release[ =]"?\$\{zoneminder_VERSION\}"? --stderr/) {
+    $passes++;
+    print "ok - Pod2Man.cmake gives pod2man a release\n";
+  } else {
+    $failures++;
+    print "not ok - Pod2Man.cmake gives pod2man a release\n";
+  }
+}
+
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

@@ -99,7 +99,7 @@ function context(f) {
     ZM_FfmpegOptions: {badEntries: () => []},
     alert: (m) => alerts.push(m),
     confirm: () => true,
-    resolutionNotDetected: 'ResolutionNotDetected',
+    resolutionPlaceholder: 'Auto',
     ramAfterDetection: 'RamAfterDetection',
     human_filesize: (size) => size + 'B',
     document: {
@@ -142,7 +142,7 @@ test('ticking the box locks the size fields', () => {
   assert.strictEqual(f.elements['newMonitor[Width]'].readOnly, true);
   assert.strictEqual(f.elements['newMonitor[Height]'].readOnly, true);
   assert.strictEqual(f.elements['dimensions_select'].disabled, true);
-  assert.strictEqual(f.elements['newMonitor[Width]'].placeholder, 'ResolutionNotDetected');
+  assert.strictEqual(f.elements['newMonitor[Width]'].placeholder, 'Auto');
 });
 
 test('unticking it unlocks them', () => {

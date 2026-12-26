@@ -868,7 +868,7 @@ function updateAutoResolution() {
   if (box && box.type == 'checkbox') {
     for (const name of ['newMonitor[Width]', 'newMonitor[Height]']) {
       form.elements[name].readOnly = box.checked;
-      form.elements[name].placeholder = box.checked ? resolutionNotDetected : '';
+      form.elements[name].placeholder = box.checked ? resolutionPlaceholder : '';
     }
     form.elements['dimensions_select'].disabled = box.checked;
   }

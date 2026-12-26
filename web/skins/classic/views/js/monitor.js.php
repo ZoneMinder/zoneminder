@@ -7,7 +7,7 @@ const onvifStatusLabels = [
   '<?php echo addslashes(translate('OnvifStatusNotSubscribed')) ?>',
   '<?php echo addslashes(translate('OnvifStatusSubscribed')) ?>',
 ];
-const resolutionNotDetected = '<?php echo addslashes(translate('ResolutionNotDetected')) ?>';
+const resolutionPlaceholder = '<?php echo addslashes(translate('Auto')) ?>';
 const ramAfterDetection = '<?php echo addslashes(translate('RamAfterDetection')) ?>';
 const onvifStatusUnavailable = '<?php echo addslashes(translate('OnvifStatusUnavailable')) ?>';
 const audioMotionVersionOK = '<?php echo translate('AudioMotionVersionOK') ?>';

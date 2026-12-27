@@ -77,8 +77,13 @@ if ( isset($_REQUEST['command']) and $_REQUEST['command'] == 'test' ) {
 
   // One run per monitor at a time, and none longer than ZONE_TEST_TIMEOUT: a
   // run decodes the whole event, and exec() outlives an abandoned request.
-  $lock = fopen(ZM_DIR_TEMP.'/zm_zone_test_'.$monitor->Id().'.lock', 'c');
-  if ( !$lock or !flock($lock, LOCK_EX|LOCK_NB) ) {
+  $lockFile = ZM_DIR_TEMP.'/zm_zone_test_'.$monitor->Id().'.lock';
+  $lock = @fopen($lockFile, 'c');
+  if ( !$lock ) {
+    ZM\Error("Unable to open $lockFile. Check that the web server can write to that directory.");
+    ajaxError('Unable to create the lock file for the test, see the ZoneMinder log');
+  }
+  if ( !flock($lock, LOCK_EX|LOCK_NB) ) {
     ajaxError('A test is already running for this monitor');
   }
   $command = 'timeout '.ZONE_TEST_TIMEOUT.' '.escapeshellarg($zma).' --dry-run --json -e '.escapeshellarg($event->Id())

@@ -227,7 +227,6 @@ License: Expat
 
 Files:
     web/skins/classic/assets/bootstrap-table-*/*
-    web/css/bootstrap-table*
 Copyright:
     wenzhixin <wenzhixin2010@gmail.com> (http://wenzhixin.net.cn/)
     2014-2024 Denis Pushkarev (zloirock.ru), for the core-js code it includes
@@ -375,6 +374,9 @@ Copyright:
 License: BSD-2-Clause
 Comment:
  https://github.com/bramstein/fontfaceobserver
+ https://github.com/bramstein/closure-dom for fontfaceobserver/dom.js
+ The banner of fontfaceobserver.standalone.js says BSD-3-Clause, but upstream's
+ LICENSE file is the 2-clause one.
 
 Files:
     web/js/hls-*/*

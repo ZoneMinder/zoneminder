@@ -245,7 +245,7 @@ $headerBtns = [
 ];
 
 if (canView('System')) {
-  $headerBtns[] = '<button type="button" id="toggleZonesButton" class="btn ' . ($showZones ? 'btn-primary' : 'btn-outline-secondary') . ' btn-sm" title="' . validHtmlStr(translate(($showZones ? 'Hide' : 'Show') . ' Zones')) . '"><i class="material-icons">' . ($showZones ? 'layers_clear' : 'layers') . '</i></button>';
+  $headerBtns[] = '<button type="button" id="toggleZonesButton" class="btn ' . ($showZones ? 'btn-primary' : 'btn-outline-secondary') . ' btn-sm" title="' . validHtmlStr(translate(($showZones ? 'Hide' : 'Show') . ' Zones')) . '" data-on-click-this="toggleZones"><i class="material-icons">' . ($showZones ? 'layers_clear' : 'layers') . '</i></button>';
 }
 if (defined('ZM_FEATURES_SNAPSHOTS') && ZM_FEATURES_SNAPSHOTS && canEdit('Snapshots')) {
   $headerBtns[] = '<button type="button" name="snapshotBtn" class="btn btn-outline-secondary btn-sm" title="' . validHtmlStr(translate('Snapshot')) . '" data-on-click-this="takeSnapshot"><i class="material-icons">camera_enhance</i></button>';

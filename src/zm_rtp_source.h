@@ -25,6 +25,7 @@
 #include "zm_define.h"
 #include "zm_ffmpeg.h"
 #include "zm_time.h"
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <string>
@@ -97,7 +98,7 @@ class RtpSource {
   bool mFrameProcessed;
   std::condition_variable mFrameProcessedCv;
   std::mutex mFrameProcessedMutex;
-  bool mTerminate;
+  std::atomic<bool> mTerminate;
 
  private:
   void init(uint16_t seq);
@@ -105,6 +106,8 @@ class RtpSource {
  public:
   RtpSource( int id, const std::string &localHost, int localPortBase, const std::string &remoteHost, int remotePortBase, uint32_t ssrc, uint16_t seq, uint32_t rtpClock, uint32_t rtpTime, _AVCODECID codecId );
   ~RtpSource();
+  // Wakes a thread waiting in getFrame() or handlePacket() and makes both return.
+  void Stop();
 
   bool updateSeq( uint16_t seq );
   void updateJitter( const RtpDataHeader *header );

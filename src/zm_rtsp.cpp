@@ -25,6 +25,23 @@
 #include "zm_db.h"
 
 #include <algorithm>
+#include <functional>
+
+namespace {
+// Runs a function when it goes out of scope. Run() uses it to stop an RtpSource and
+// drop it from mSources on every way out of a transport branch, early returns
+// included; the capture thread may still hold the source in getFrame(), which then
+// returns false. refs GHSA-8qf5-32q8-43g5
+class SourceRelease {
+ public:
+  explicit SourceRelease(std::function<void()> release) : release_(std::move(release)) {}
+  ~SourceRelease() { release_(); }
+  SourceRelease(const SourceRelease &) = delete;
+  SourceRelease &operator=(const SourceRelease &) = delete;
+ private:
+  std::function<void()> release_;
+};
+}  // namespace
 
 int RtspThread::smMinDataPort = 0;
 int RtspThread::smMaxDataPort = 0;
@@ -186,6 +203,16 @@ RtspThread::RtspThread(
   }
 
   mThread = std::thread(&RtspThread::Run, this);
+}
+
+void RtspThread::addSource(uint32_t ssrc, const std::shared_ptr<RtpSource> &source) {
+  std::lock_guard<std::mutex> lck(mSourcesMutex);
+  mSources[ssrc] = source;
+}
+
+void RtspThread::removeSources() {
+  std::lock_guard<std::mutex> lck(mSourcesMutex);
+  mSources.clear();
 }
 
 RtspThread::~RtspThread() {
@@ -580,10 +607,12 @@ void RtspThread::Run() {
 
   switch( mMethod ) {
   case RTP_UNICAST : {
-    RtpSource *source = new RtpSource( mId, "", localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
-    mSources[ssrc] = source;
+    std::shared_ptr<RtpSource> source = std::make_shared<RtpSource>( mId, "", localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
+    addSource(ssrc, source);
     RtpDataThread rtpDataThread( *this, *source );
     RtpCtrlThread rtpCtrlThread( *this, *source );
+    // Declared after the RTP threads so it runs before they are joined.
+    SourceRelease release([this, &source] { source->Stop(); removeSources(); });
 
     while (!mTerminate) {
       now = std::chrono::steady_clock::now();
@@ -622,20 +651,19 @@ void RtspThread::Run() {
     //rtpDataThread.kill( SIGTERM );
     //rtpCtrlThread.kill( SIGTERM );
 
-    delete mSources[ssrc];
-    mSources.clear();
-
     releasePorts( localPorts[0] );
 
     break;
   }
   case RTP_RTSP :
   case RTP_RTSP_HTTP : {
-    RtpSource *source = new RtpSource( mId, "", remoteChannels[0], mHost, remoteChannels[0], ssrc, seq, rtpClock, rtpTime, codecId );
-    mSources[ssrc] = source;
+    std::shared_ptr<RtpSource> source = std::make_shared<RtpSource>( mId, "", remoteChannels[0], mHost, remoteChannels[0], ssrc, seq, rtpClock, rtpTime, codecId );
+    addSource(ssrc, source);
     // These never actually run
     RtpDataThread rtpDataThread( *this, *source );
     RtpCtrlThread rtpCtrlThread( *this, *source );
+    // Declared after the RTP threads so it runs before they are joined.
+    SourceRelease release([this, &source] { source->Stop(); removeSources(); });
 
     zm::Select select(Milliseconds(config.http_timeout));
     select.addReader( &mRtspSocket );
@@ -652,6 +680,12 @@ void RtspThread::Run() {
 
       static char tempBuffer[ZM_NETWORK_BUFSIZ];
       ssize_t nBytes = mRtspSocket.recv( tempBuffer, sizeof(tempBuffer) );
+      if ( nBytes <= 0 ) {
+        // The camera closed the connection (or it failed). Readable with nothing to
+        // read would otherwise spin here.
+        Error( "RTSP connection closed" );
+        break;
+      }
       buffer.append( tempBuffer, nBytes );
       Debug( 4, "Read %zd bytes on sd %d, %d total", nBytes, mRtspSocket.getReadDesc(), buffer.size() );
 
@@ -740,16 +774,15 @@ void RtspThread::Run() {
     if ( !sendCommand( message ) )
       return;
 
-    delete mSources[ssrc];
-    mSources.clear();
-
     break;
   }
   case RTP_MULTICAST : {
-    RtpSource *source = new RtpSource( mId, localHost, localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
-    mSources[ssrc] = source;
+    std::shared_ptr<RtpSource> source = std::make_shared<RtpSource>( mId, localHost, localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
+    addSource(ssrc, source);
     RtpDataThread rtpDataThread( *this, *source );
     RtpCtrlThread rtpCtrlThread( *this, *source );
+    // Declared after the RTP threads so it runs before they are joined.
+    SourceRelease release([this, &source] { source->Stop(); removeSources(); });
 
 
     while (!mTerminate) {
@@ -778,9 +811,6 @@ void RtspThread::Run() {
 
     rtpDataThread.Stop();
     rtpCtrlThread.Stop();
-
-    delete mSources[ssrc];
-    mSources.clear();
 
     releasePorts( localPorts[0] );
     break;

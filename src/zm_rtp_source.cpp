@@ -85,10 +85,20 @@ RtpSource::RtpSource(
     Warning("The device is using a codec (%d) that may not be supported. Do not be surprised if things don't work.", mCodecId);
 }
 
-RtpSource::~RtpSource() {
-  mTerminate = true;
+void RtpSource::Stop() {
+  // Set the flag under the waiters' mutexes so a waiter cannot test it, miss the
+  // notify and sleep on.
+  {
+    std::lock_guard<std::mutex> ready_lck(mFrameReadyMutex);
+    std::lock_guard<std::mutex> processed_lck(mFrameProcessedMutex);
+    mTerminate = true;
+  }
   mFrameReadyCv.notify_all();
   mFrameProcessedCv.notify_all();
+}
+
+RtpSource::~RtpSource() {
+  Stop();
 }
 
 void RtpSource::init(uint16_t seq) {

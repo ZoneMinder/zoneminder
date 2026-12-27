@@ -110,15 +110,28 @@ class UserPreferenceController extends AppController {
 		if ($this->request->is('post')) {
       # The client sends its own UserId; taking it on trust would let anyone
       # write a preference for another account.
+      # save() writes the row named by an Id in the data and prefers a nested
+      # UserPreference array over the flat fields, so use the flat fields only.
+      # refs GHSA-9m8x-h27m-rp2w
+      if (is_array($data) and isset($data['UserPreference']) and is_array($data['UserPreference'])) {
+        $data = $data['UserPreference'];
+      }
       $own = $this->currentUserId();
-      if ($own !== null) $data['UserId'] = $own;
+      if ($own !== null and is_array($data)) $data['UserId'] = $own;
+      if (!is_array($data) or !isset($data['UserId']) or !isset($data['Name'])
+          or !is_scalar($data['Name']) or !is_scalar($data['UserId'])) {
+        throw new BadRequestException(__('UserId and Name are required'));
+      }
+      # Save only the expected fields, so an Id in the body cannot pick the row.
+      $row = array('UserPreference' => array('UserId' => $data['UserId'], 'Name' => $data['Name']));
+      if (isset($data['Value']) and is_scalar($data['Value'])) $row['UserPreference']['Value'] = $data['Value'];
       $exists = $this->UserPreference->find('first', ['conditions'=>['UserId'=>$data['UserId'],'Name'=>$data['Name']]]);
       if ($exists) {
         $this->UserPreference->id = $exists['UserPreference']['Id'];
-        $rc = $this->UserPreference->save($data);
+        $rc = $this->UserPreference->save($row);
       } else {
         $this->UserPreference->create();
-        $rc = $this->UserPreference->save($data);
+        $rc = $this->UserPreference->save($row);
       }
       if ($rc) {
         $message = 'Success';
@@ -148,7 +161,18 @@ class UserPreferenceController extends AppController {
 		}
 		$this->assertOwned($id);
 		if ($this->request->is(array('post', 'put'))) {
-			if ($this->UserPreference->save($this->request->data)) {
+			$data = $this->request->data;
+			if (isset($data['UserPreference'])) {
+				$data = $data['UserPreference'];
+			}
+			// The row is the one in the URL, whatever Id the body names.
+			// refs GHSA-9m8x-h27m-rp2w
+			$data['Id'] = $id;
+			global $user;
+			if ($user and ($user->System() != 'Edit')) {
+				$data['UserId'] = $user->Id();
+			}
+			if ($this->UserPreference->save($data)) {
 			}
 		} else {
 			$options = array('conditions' => array('UserPreference.'.$this->UserPreference->primaryKey => $id));

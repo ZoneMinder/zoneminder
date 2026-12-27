@@ -4,6 +4,10 @@
 // ran Filter::save() or Filter::execute(). Only field accessors may be called that way.
 // refs GHSA-vvx7-ghpv-jq98
 //
+// They also assigned any property named by a key. filter[_sql] replaced the SQL that Filter
+// caches, and the filterdebug modal put it into a query, so a user with Events view could
+// read any table. A property the class declares for its own use is not a field either.
+//
 // Run as: php tests/php/test_object_set_only_fields.php
 
 namespace {
@@ -54,6 +58,10 @@ class Recorder extends ZM\ZM_Object {
   protected static $setters = array('Extra');
   protected $defaults = array('Id' => null, 'Name' => '', 'Path' => '');
   public $called = array(), $Extra;
+  public $internal = 'kept';
+  protected $_cache = 'kept';
+  public function cache() { return $this->_cache; }
+  public function fields() { return $this->defaults; }
   public function Path($new = null) { if ($new !== null) $this->{'Path'} = $new.'/'; return $this->{'Path'} ?? ''; }
   public function Extra($new = null) { if ($new !== null) $this->Extra = $new; return $this->Extra; }
   public function save($v = null) { $this->called[] = 'save'; }
@@ -74,6 +82,34 @@ check('set() still assigns a plain field', $o->Name() === 'n');
 check('set() still uses the accessor of a field', $o->Path() === '/p/');
 check('set() still uses a listed accessor', $o->Extra === 5);
 check('changes() still reports a changed field', $o->changes(array('Name' => 'm')) === array('Name' => 'm'));
+
+// A property the class declares, and does not list as a field, is its own.
+foreach (array('set', 'changes') as $how) {
+  $o = new Recorder();
+  $r = $o->$how(array('internal' => 'x', '_cache' => 'x', '_last_error' => 'x', 'defaults' => array('Evil' => 1)));
+  check("$how() leaves a declared public property alone", $o->internal === 'kept');
+  check("$how() leaves a declared protected property alone", $o->cache() === 'kept');
+  check("$how() leaves \$defaults alone", $o->fields() === array('Id' => null, 'Name' => '', 'Path' => ''));
+  if ($how == 'changes') check('changes() reports none of them', $r === array());
+}
+
+// The SQL, query string and hidden fields a filter caches cannot come from the request.
+$f = new ZM\Filter();
+$f->set(array(
+  '_sql' => '1) UNION SELECT Password FROM Users -- ',
+  '_querystring' => 'injected-querystring',
+  '_hidden_fields' => '<script>injected</script>',
+  '_pre_sql_conditions' => 'injected',
+  '_post_sql_conditions' => 'injected',
+));
+check('a filter does not take its SQL from the request', strpos($f->sql(), 'UNION') === false);
+check('a filter does not take its query string from the request', strpos($f->querystring(), 'injected') === false);
+check('a filter does not take its hidden fields from the request', strpos($f->hidden_fields(), 'injected') === false);
+check('a filter does not take its pre SQL conditions from the request', $f->pre_sql_conditions() === array());
+check('a filter does not take its post SQL conditions from the request', $f->post_sql_conditions() === array());
+$f = new ZM\Filter();
+$changes = $f->changes(array('_sql' => '1 OR 1', 'Name' => 'n'));
+check('changes() on a filter reports the field and not the SQL', $changes === array('Name' => 'n'));
 
 // The request arrays the views and actions pass in still work.
 $f = new ZM\Filter();

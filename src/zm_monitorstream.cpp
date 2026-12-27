@@ -191,7 +191,7 @@ void MonitorStream::processCommand(const CmdMsg *msg) {
       Debug(1, "Got PAN command, to %d,%d", x, y);
       break;
     case CMD_SCALE :
-      scale = ((unsigned char)msg->msg_data[1]<<8)|(unsigned char)msg->msg_data[2];
+      scale = clampScale(((unsigned char)msg->msg_data[1]<<8)|(unsigned char)msg->msg_data[2]);
       Debug(1, "Got SCALE command, to %d", scale);
       break;
     case CMD_QUIT :

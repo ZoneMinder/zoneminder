@@ -2816,6 +2816,10 @@ void Image::Scale(const unsigned int factor) {
 
   unsigned int new_width = (width*factor)/ZM_SCALE_BASE;
   unsigned int new_height = (height*factor)/ZM_SCALE_BASE;
+  if (!new_width or !new_height or av_image_check_size(new_width, new_height, 0, nullptr) < 0) {
+    Error("Scale: refusing scale factor %u, %ux%u would become %ux%u", factor, width, height, new_width, new_height);
+    return;
+  }
 
   // Why larger than we need?
   size_t scale_buffer_size = static_cast<size_t>(new_width+1) * (new_height+1) * colours;

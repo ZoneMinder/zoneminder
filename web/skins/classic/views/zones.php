@@ -23,7 +23,7 @@ if ( isset($_REQUEST['mid']) ) {
   $mids = array();
   $mids[] = validInt($_REQUEST['mid']);
 } else if ( isset($_REQUEST['mids']) ) {
-  $mids = $_REQUEST['mids'];
+  $mids = array_map(function($mid){return validCardinal($mid);}, (array)$_REQUEST['mids']);
 } else {
   $mids = dbFetchAll('SELECT Id FROM Monitors'.($user['MonitorIds'] ? 'WHERE Id IN ('.$user['MonitorIds'].')' : ''), 'Id');
 }
@@ -33,6 +33,14 @@ if ( !($mids and count($mids)) ) {
   return;
 }
 $monitors = ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Monitor', array('Id'=>$mids));
+# A monitor the user may not view is left out, as a monitor that does not exist is.
+# refs GHSA-q3p6-4jqx-r5x2
+$mids = array_values(array_filter($mids, function($mid) use ($monitors) { return isset($monitors[$mid]) and $monitors[$mid]->canView(); }));
+$monitors = array_filter($monitors, function($monitor) use ($mids) { return in_array($monitor->Id(), $mids); });
+if ( !count($mids) ) {
+  $view = 'error';
+  return;
+}
 
 xhtmlHeaders(__FILE__, translate('Zones'));
 ?>

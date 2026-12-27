@@ -23,9 +23,10 @@ Environment=TZ=:/etc/localtime
 # zmc publishes frames in shared memory under ZM_PATH_MAP (/dev/shm) and zms
 # reads them from there. zms runs under the web server rather than here, so a
 # private /dev would leave it reading an empty buffer and every stream would go
-# black. zms also writes swap images under ZM_PATH_SWAP (/var/tmp/zm) which
-# zmaudit.pl, which does run here, is responsible for cleaning up; PrivateTmp
-# covers /var/tmp as well as /tmp, so it would leave those to accumulate.
+# black. zms also writes swap images under ZM_PATH_SWAP (@ZM_TMPDIR@) which
+# zmaudit.pl, which does run here, is responsible for cleaning up. That can be
+# set to a directory under /tmp or /var/tmp, and PrivateTmp covers both, so it
+# would leave those to accumulate.
 PrivateTmp=no
 PrivateDevices=no
 # Local cameras need /dev/video*, hardware de/encoding needs /dev/dri.

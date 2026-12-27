@@ -339,6 +339,18 @@ function getEventDefaultVideoPath($event) {
   return $Event->getStreamSrc(array('mode'=>'mpeg', 'format'=>'h264'));
 }
 
+# Exports are named by the user who asked for them, so every export name starts
+# with that user's id. archive.php serves only names that carry the prefix of
+# the requesting user. refs GHSA-863f-vp6q-j9p4
+function exportOwnerPrefix() {
+  global $user;
+  return 'u'.(($user and isset($user['Id'])) ? intval($user['Id']) : 0).'_';
+}
+
+function exportNameBelongsToUser($name) {
+  return strpos((string)$name, exportOwnerPrefix()) === 0;
+}
+
 function deletePath( $path ) {
   ZM\Debug('Deleting '.$path);
   if (is_link($path)) {

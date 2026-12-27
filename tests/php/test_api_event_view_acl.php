@@ -66,9 +66,24 @@ namespace {
         return array('Event' => $row);
       }
       if ($type == 'neighbors') {
+        // Like Cake's neighbors find: the nearest ids below and above, among the
+        // rows that match the conditions.
+        $conditions = isset($options['conditions']) ? (array)$options['conditions'] : array();
+        $match = function($row) use ($conditions) {
+          foreach ($conditions as $field => $value) {
+            if ($field === 'Event.MonitorId' and !in_array($row['MonitorId'], (array)$value)) return false;
+          }
+          return true;
+        };
+        $prev = $next = null;
+        foreach ($GLOBALS['events'] as $eid => $row) {
+          if (!$match($row)) continue;
+          if ($eid < $this->id and ($prev === null or $eid > $prev)) $prev = $eid;
+          if ($eid > $this->id and ($next === null or $eid < $next)) $next = $eid;
+        }
         return array(
-          'prev' => isset($GLOBALS['events'][$this->id - 1]) ? array('Event' => array('Id' => $this->id - 1)) : null,
-          'next' => isset($GLOBALS['events'][$this->id + 1]) ? array('Event' => array('Id' => $this->id + 1)) : null,
+          'prev' => $prev === null ? null : array('Event' => array('Id' => $prev)),
+          'next' => $next === null ? null : array('Event' => array('Id' => $next)),
         );
       }
       return array();
@@ -130,7 +145,12 @@ namespace {
   list($r, $e) = view(1);
   check('viewable event is returned', $r, 'ok');
   check('viewable event keeps its own Id', $e['Id'], 1);
-  check('viewable event has its neighbours', $e['Next'], 2);
+  // Event 2 is on the denied monitor, so the next event the user may see is 3.
+  // refs GHSA-xw8r-rvhp-hx8f
+  check('Next skips an event on a denied monitor', $e['Next'], 3);
+
+  list($r, $e) = view(3);
+  check('Prev skips an event on a denied monitor', $e['Prev'], 1);
 
   list($r, $e) = view(2);
   check('event on a denied monitor is refused with 401', $r, 'UnauthorizedException');

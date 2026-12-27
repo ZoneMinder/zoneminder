@@ -99,7 +99,6 @@ $serial = $primary_key = 'Id';
   Pass
   Width
   Height
-  AutoResolution
   Colours
   Palette
   Orientation
@@ -226,7 +225,6 @@ $fields{model} = undef;
     Pass  =>  undef,
     Width => 0,
     Height => 0,
-    AutoResolution => 0,
     Colours => 4,
     Palette =>  0,
     Orientation => q`'ROTATE_0'`,
@@ -493,11 +491,21 @@ sub resumeMotionDetection {
   return 1;
 }
 
-# True for a monitor that takes its size from the camera and has not seen the
-# camera yet. zmc has no shared memory until it has.
+# The width and height zmc captures at. Without a typed size zmc takes it from the camera,
+# and this is the last one it saw, or 0 before the first. LastWidth and LastHeight are
+# not in %fields, so that saving a monitor doesn't put an old size back.
+sub CaptureSize {
+  my $self = shift;
+  my @size = @$self{'Width', 'Height'};
+  return ($size[0] and $size[1]) ? @size : @$self{'LastWidth', 'LastHeight'};
+}
+
+# True for a monitor whose camera has to be seen before its size is known. zmc has no
+# shared memory until then.
 sub WaitingForResolution {
   my $self = shift;
-  return ($$self{AutoResolution} and $$self{Type} eq 'Ffmpeg' and !($$self{Width} and $$self{Height})) ? 1 : 0;
+  my ( $width, $height ) = $self->CaptureSize();
+  return ($$self{Type} eq 'Ffmpeg' and !($width and $height)) ? 1 : 0;
 }
 
 # How long zmwatch lets a capture daemon go without a first image after it set

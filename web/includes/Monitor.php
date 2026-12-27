@@ -278,10 +278,13 @@ class Monitor extends ZM_Object {
     'Options' =>  null,
     'User'  =>  null,
     'Pass'  =>  null,
-    // These are NOT NULL default 0 in the db, but 0 is not a valid value. FIXME
+    // NOT NULL default 0 in the db. For Ffmpeg 0 means that zmc takes the size from the
+    // camera; it is not a valid value for the other types. FIXME
     'Width' => null,
     'Height' => null,
-    'AutoResolution' => array('type'=>'boolean','default'=>0),
+    // The last size zmc took from the camera. Only zmc writes these.
+    'LastWidth' => array('type'=>'integer', 'default'=>0, 'do_not_update'=>1),
+    'LastHeight' => array('type'=>'integer', 'default'=>0, 'do_not_update'=>1),
     'Colours' => 4,
     'Palette' =>  '0',
     'Orientation' => 'ROTATE_0',
@@ -393,12 +396,6 @@ class Monitor extends ZM_Object {
 
   public function getDefaults() {
     return $this->defaults;
-  }
-
-  // On Auto the size belongs to zmc. An update writes every column, so it would put
-  // back the size from when this object was loaded.
-  protected function fieldsNotUpdated() {
-    return ($this->Type() == 'Ffmpeg' and $this->AutoResolution()) ? array('Width', 'Height') : array();
   }
 
   public function save($data = null) {
@@ -649,25 +646,33 @@ class Monitor extends ZM_Object {
 		return $this->ViewWidth() < $this->ViewHeight();
 	}
 
+  // The size zmc captures at, before rotation. Width and Height are 0 when it takes the
+  // size from the camera, and this is then the last one it saw, or 0 before the first.
+  public function CaptureWidth() {
+    return ($this->Width() and $this->Height()) ? $this->Width() : $this->LastWidth();
+  }
+
+  public function CaptureHeight() {
+    return ($this->Width() and $this->Height()) ? $this->Height() : $this->LastHeight();
+  }
+
+  private function isRotated() {
+    return ($this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270');
+  }
+
   public function ViewWidth($new = null) {
     if ($new)
       $this->{'Width'} = $new;
 
-    $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ? 'Height' : 'Width';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Width
+    return $this->isRotated() ? $this->CaptureHeight() : $this->CaptureWidth();
+  } // end function ViewWidth
 
   public function ViewHeight($new=null) {
     if ($new)
       $this->{'Height'} = $new;
 
-    $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ?  'Width' : 'Height';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Height
+    return $this->isRotated() ? $this->CaptureWidth() : $this->CaptureHeight();
+  } // end function ViewHeight
 
   public function SignalCheckColour($new=null) {
     $field = 'SignalCheckColour';

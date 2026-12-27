@@ -438,8 +438,8 @@ function queryRequest() {
     
     // Source
     $row['Source'] = validHtmlStr($Monitor->Source());
-    $row['Width'] = $Monitor->Width();
-    $row['Height'] = $Monitor->Height();
+    $row['Width'] = $Monitor->CaptureWidth();
+    $row['Height'] = $Monitor->CaptureHeight();
     
     // Storage
     if (isset($StorageById[$monitor['StorageId']])) {

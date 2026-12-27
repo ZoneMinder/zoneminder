@@ -47,6 +47,8 @@ namespace ZM {
       return isset($this->f[$name]) ? $this->f[$name] : null;
     }
     public function Id($v = null) { return isset($this->f['Id']) ? $this->f['Id'] : null; }
+    public function CaptureWidth() { return ($this->Width() and $this->Height()) ? $this->Width() : $this->LastWidth(); }
+    public function CaptureHeight() { return ($this->Width() and $this->Height()) ? $this->Height() : $this->LastHeight(); }
     public function Storage() { return new Storage(); }
     public function zmcControl($m) {}
     public function zmtrackControl($m) {}
@@ -109,7 +111,7 @@ namespace {
     return $c;
   }
 
-  foreach (array('coordsToPoints', 'pointsToCoords', 'mapCoords', 'getPolyArea', 'convertPixelPointsToPercent', 'convertZoneThresholdsToPercent', 'convertLegacyPixelZones') as $fn) {
+  foreach (array('coordsToPoints', 'pointsToCoords', 'mapCoords', 'getPolyArea', 'convertPixelPointsToPercent', 'convertZoneThresholdsToPercent') as $fn) {
     if (!preg_match('/^function '.$fn.'\(.*?^}\n/ms', $src0 = file_get_contents($root.'/web/includes/functions.php'), $mm)) { echo "missing $fn\n"; exit(1); }
     eval($mm[0]);
   }
@@ -176,7 +178,7 @@ namespace {
 
   function final_zone($zone) {
     foreach (ZM\Rec::$queries as $q) {
-      foreach (array('Coords', 'MinAlarmPixels', 'MaxAlarmPixels') as $f) {
+      foreach (array('Coords', 'Area', 'MinAlarmPixels', 'MaxAlarmPixels') as $f) {
         if (preg_match("/`$f` = '([^']*)'/", $q[0], $m)) $zone[$f] = $m[1];
       }
     }
@@ -196,49 +198,44 @@ namespace {
   check('resized pixel zone keeps covering the left half', $z['Coords'], '0.00,0.00 50.00,0.00 50.00,100.00 0.00,100.00');
   check('resized pixel zone MaxAlarmPixels stays 10 percent of the zone', (float)$z['MaxAlarmPixels'], 10.0);
 
-  // Automatic resolution (issue #14). Once the size is known the stored one is zmc's: a form
-  // opened before the camera was detected, or before it changed, must not put its size back.
-  $auto = array('AutoResolution' => 1, 'Width' => 1920, 'Height' => 1080) + $existing;
-  foreach (array(array('0', '0'), array('', ''), array('640', '480')) as $size) {
-    save(array('mid' => '5', 'newMonitor' => array('AutoResolution' => '1', 'Width' => $size[0], 'Height' => $size[1]) + $form),
-      array(5 => $auto), array($zone));
-    $what = "an Auto monitor posted with size '$size[0]'x'$size[1]'";
-    check("$what is saved", count(ZM\Rec::$saved), 1);
-    check("$what keeps its stored size", array_intersect_key(ZM\Rec::$saved[0], array('Width' => 1, 'Height' => 1)), array());
-    check("$what leaves its zones alone", ZM\Rec::$queries, array());
+  // Automatic resolution (issue #14): a blank or 0 size is stored as 0, and zmc keeps the
+  // size it finds in other columns.
+  foreach (array('', '0') as $blank) {
+    save(array('newMonitor' => array('Width' => $blank, 'Height' => $blank) + $form));
+    check("a new monitor with size '$blank' is inserted as automatic",
+      array(ZM\Rec::$inserted[0]['Width'], ZM\Rec::$inserted[0]['Height']), array(0, 0));
   }
+  $no_size = $form;
+  unset($no_size['Width'], $no_size['Height']);
+  save(array('newMonitor' => $no_size));
+  check('so is one that was sent without a size',
+    array(ZM\Rec::$inserted[0]['Width'] ?? null, ZM\Rec::$inserted[0]['Height'] ?? null), array(0, 0));
+  save(array('mid' => '5', 'newMonitor' => array('Name' => 'Renamed') + $no_size), array(5 => $existing));
+  check('an edit that sends no size leaves it alone', array_key_exists('Width', ZM\Rec::$saved[0]), false);
+  save(array('newMonitor' => array('Type' => 'Remote', 'Width' => '', 'Height' => '') + $form));
+  check('a type that needs a size is not made automatic', ZM\Rec::$inserted[0]['Width'], '');
 
-  save(array('newMonitor' => array('AutoResolution' => '1', 'Width' => '', 'Height' => '') + $form));
-  check('a new Auto monitor with no size is inserted with Width 0', ZM\Rec::$inserted[0]['Width'], 0);
-  check('a new Auto monitor with no size is inserted with Height 0', ZM\Rec::$inserted[0]['Height'], 0);
-  check('a new Auto monitor is inserted as Auto', ZM\Rec::$inserted[0]['AutoResolution'], '1');
-
-  save(array('newMonitor' => array('AutoResolution' => '1') + $form));
-  check('a size given to a new Auto monitor is its starting size', ZM\Rec::$inserted[0]['Width'], '640');
-
-  save(array('mid' => '5', 'newMonitor' => array('AutoResolution' => '1', 'Type' => 'Local', 'Width' => '320', 'Height' => '240') + $form),
-    array(5 => $auto));
-  check('Auto is off for a type that does not support it', ZM\Rec::$saved[0]['AutoResolution'], 0);
-  check('and that type takes the posted size', ZM\Rec::$saved[0]['Width'], '320');
-
-  save(array('mid' => '5', 'newMonitor' => array('Width' => '640', 'Height' => '480') + $form), array(5 => $auto), array($zone));
-  check('an unticked box turns Auto off', ZM\Rec::$saved[0]['AutoResolution'], 0);
-  check('and the posted size is saved', ZM\Rec::$saved[0]['Width'], '640');
-
-  // zmc can only warn about a pixel zone when it resizes, so turning Auto on converts them.
-  $manual = array('AutoResolution' => 0) + $existing;
+  // zmc can only warn about a pixel zone when the camera changes size, so making the size
+  // automatic turns those into percentages of the typed one.
   $quarter = array('Coords' => '0,0 320,0 320,240 0,240') + $zone;
   $percent = array('Id' => 4, 'Units' => 'Percent', 'Coords' => '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00') + $zone;
-  save(array('mid' => '5', 'newMonitor' => array('AutoResolution' => '1') + $form), array(5 => $manual), array($quarter, $percent));
-  check('turning Auto on updates the pixel zone only', count(ZM\Rec::$queries), 1);
-  $values = isset(ZM\Rec::$queries[0]) ? ZM\Rec::$queries[0][1] : array();
-  check('its coordinates become percentages', in_array('0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', $values, true), true);
-  check('its units become Percent', in_array('Percent', $values, true), true);
-  check('its minimum becomes a share of the zone', in_array(2.0, $values, true), true);
-  check('it is the zone of this monitor', array_slice($values, -2), array('5', 3));
+  $mixed = array('Units' => 'Pixels') + $percent;  // thresholds in pixels, coordinates in percent
+  $auto_form = array('Width' => '', 'Height' => '') + $form;
+  save(array('mid' => '5', 'newMonitor' => $auto_form), array(5 => $existing), array($quarter, $percent, $mixed));
+  check('the size becomes automatic', array(ZM\Rec::$saved[0]['Width'], ZM\Rec::$saved[0]['Height']), array(0, 0));
+  check('only the pixel zone is updated', count(ZM\Rec::$queries), 1);
+  $z = final_zone($quarter);
+  check('its coordinates become percentages', $z['Coords'], '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00');
+  check('and its minimum a share of the zone', (float)$z['MinAlarmPixels'], 2.0);
+  check('its area is in the same units', (float)$z['Area'], 2500.0);
 
-  save(array('mid' => '5', 'newMonitor' => array('AutoResolution' => '1', 'Name' => 'Renamed') + $form), array(5 => array('AutoResolution' => 1) + $existing), array($quarter));
-  check('Auto that was on already does not convert zones again', ZM\Rec::$queries, array());
+  // Back to a typed size: the picture was the last size seen until now.
+  $auto = array('Width' => 0, 'Height' => 0, 'LastWidth' => 640, 'LastHeight' => 480) + $existing;
+  save(array('mid' => '5', 'newMonitor' => array('Width' => '1280', 'Height' => '960') + $form), array(5 => $auto), array($mixed));
+  check('a typed size is saved', ZM\Rec::$saved[0]['Width'], '1280');
+  check('pixel thresholds are scaled from the last size', final_zone($mixed)['MinAlarmPixels'], '6144');
+  save(array('mid' => '5', 'newMonitor' => $auto_form + array('LastWidth' => 1)), array(5 => $auto), array($quarter));
+  check('a size that was automatic already leaves zones alone', ZM\Rec::$queries, array());
 
   system('rm -rf '.escapeshellarg($dir).' '.escapeshellarg(sys_get_temp_dir().'/zm_test_storage'));
   echo "\n$passes passed, $failures failed\n";

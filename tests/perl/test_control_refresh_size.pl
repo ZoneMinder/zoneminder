@@ -1,7 +1,8 @@
 #!/usr/bin/perl
 #
-# zmcontrol reads the monitor when it starts and then runs for days. On Auto, zmc
-# changes the size meanwhile, and the modules scale map and click positions by it.
+# The control modules scale map and click positions by the monitor's Width and Height.
+# Those are 0 when zmc takes the size from the camera, which can change while zmcontrol
+# runs, so they are set to the size in use before each command.
 #
 # Run as: perl tests/perl/test_control_refresh_size.pl
 #
@@ -28,18 +29,18 @@ sub check {
 
 # The size and the ids asked for, after a refresh of a 640x480 monitor
 sub refresh {
-  my $auto = shift;
   local $row = shift;
   local @asked = ();
-  my $monitor = { Id => 3, Width => 640, Height => 480, AutoResolution => $auto };
+  my $monitor = { Id => 3, Width => 640, Height => 480 };
   bless({ Monitor => $monitor }, 'ZoneMinder::Control')->refreshMonitorSize();
   return "$monitor->{Width}x$monitor->{Height} asked: @asked";
 }
 
-check('a new size is used', refresh(1, { Width => 1920, Height => 1080 }), '1920x1080 asked: 3');
-check('a manual size is left alone', refresh(0, { Width => 1920, Height => 1080 }), '640x480 asked: ');
-check('an unknown size is not used', refresh(1, { Width => 0, Height => 0 }), '640x480 asked: 3');
-check('nor a failed read', refresh(1, undef), '640x480 asked: 3');
+my %last = (LastWidth => 1920, LastHeight => 1080);
+check('the last size seen is used when none is set', refresh({ Width => 0, Height => 0, %last }), '1920x1080 asked: 3');
+check('a typed size wins', refresh({ Width => 800, Height => 600, %last }), '800x600 asked: 3');
+check('an unknown size is not used', refresh({ Width => 0, Height => 0, LastWidth => 0, LastHeight => 0 }), '640x480 asked: 3');
+check('nor a failed read', refresh(undef), '640x480 asked: 3');
 check('no monitor is no error', eval { bless({}, 'ZoneMinder::Control')->refreshMonitorSize(); 1 } ? 'lives' : $@, 'lives');
 
 # It has to come before the command that uses the size

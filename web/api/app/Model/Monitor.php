@@ -181,44 +181,26 @@ class Monitor extends AppModel {
     return strpos($value, '://') !== false or substr($value, 0, 1) === '/' or stripos($value, 'v4l2:') === 0;
   }
 
-  // Whether the monitor takes its size from the camera, once this save is done.
-  private function autoResolution() {
-    $value = isset($this->data['Monitor']['AutoResolution']) ? $this->data['Monitor']['AutoResolution']
-      : ($this->id ? $this->field('AutoResolution') : false);
-    return filter_var($value, FILTER_VALIDATE_BOOLEAN);
-  }
-
-  // 0 means not detected yet, which only a monitor with AutoResolution can be.
+  // 0 means that zmc takes the size from the camera, which it does for Ffmpeg only.
   public function validSize($check) {
     $value = reset($check);
     if (!is_numeric($value)) return false;
-    return $value > 0 or ($value == 0 and $this->autoResolution());
+    if ($value > 0) return true;
+    $type = isset($this->data['Monitor']['Type']) ? $this->data['Monitor']['Type'] : ($this->id ? $this->field('Type') : null);
+    return ($value == 0 and $type === 'Ffmpeg');
   }
 
   public function beforeValidate($options = array()) {
-    if (isset($this->data['Monitor']) and is_array($this->data['Monitor']) and $this->autoResolution()) {
-      $type = isset($this->data['Monitor']['Type']) ? $this->data['Monitor']['Type'] : ($this->id ? $this->field('Type') : null);
-      if ($type !== 'Ffmpeg') {
-        if (isset($this->data['Monitor']['AutoResolution'])) {
-          $this->invalidate('AutoResolution', 'AutoResolution is only supported for Ffmpeg monitors');
-        } else {
-          $this->data['Monitor']['AutoResolution'] = 0;
-        }
-      } else if ($this->id) {
-        // The size is zmc's to change. A client that sends back a row it read
-        // earlier would undo a size detected since.
-        unset($this->data['Monitor']['Width'], $this->data['Monitor']['Height']);
-      } else {
-        foreach (array('Width', 'Height') as $field) {
-          if (empty($this->data['Monitor'][$field])) $this->data['Monitor'][$field] = 0;
-        }
-      }
-    }
-    if ($this->id and $this->field('AutoResolution') and !$this->autoResolution()) {
-      // A monitor whose camera was never seen has no size to go on with. Rules
-      // only run on fields that are sent, so have validSize() refuse the 0.
+    if (isset($this->data['Monitor']) and is_array($this->data['Monitor'])) {
+      // zmc writes these. A client that sends back a row it read earlier would undo a newer size.
+      unset($this->data['Monitor']['LastWidth'], $this->data['Monitor']['LastHeight']);
       foreach (array('Width', 'Height') as $field) {
-        if (!isset($this->data['Monitor'][$field]) and !$this->field($field)) $this->data['Monitor'][$field] = 0;
+        if (!array_key_exists($field, $this->data['Monitor'])) {
+          // Rules only run on fields that are sent, and another type may not do without a size
+          if ($this->id and isset($this->data['Monitor']['Type']) and !$this->field($field)) $this->data['Monitor'][$field] = 0;
+        } else if ($this->data['Monitor'][$field] === '' or $this->data['Monitor'][$field] === null) {
+          $this->data['Monitor'][$field] = 0;
+        }
       }
     }
     return parent::beforeValidate($options);

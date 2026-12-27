@@ -182,17 +182,10 @@ if ($action == 'save') {
     }
   } # end foreach type
 
-  if ($type != 'Ffmpeg') $newMonitor['AutoResolution'] = 0;
-  if (!empty($newMonitor['AutoResolution'])) {
-    if ($monitor->Id()) {
-      # The size is zmc's to change. The form may have been opened before the
-      # camera was detected, or before it changed, and would put that size back.
-      unset($newMonitor['Width'], $newMonitor['Height']);
-    } else {
-      # 0 until the camera has been detected
-      foreach (array('Width', 'Height') as $field) {
-        if (empty($newMonitor[$field])) $newMonitor[$field] = 0;
-      }
+  if ($type == 'Ffmpeg') {
+    # No size means that zmc takes it from the camera
+    foreach (array('Width', 'Height') as $field) {
+      if (empty($newMonitor[$field]) and (isset($newMonitor[$field]) or !$monitor->Id())) $newMonitor[$field] = 0;
     }
   }
 
@@ -299,7 +292,7 @@ if ($action == 'save') {
           // on resolution change. Only handle rotation (swap x/y) and rescale
           // threshold pixel counts.
           $newA = $newW * $newH;
-          $oldA = $oldMonitor->Width() * $oldMonitor->Height();
+          $oldA = $oldMonitor->CaptureWidth() * $oldMonitor->CaptureHeight();
 
           // Coordinates without a decimal point are pixels to zmc. Turn those
           // zones into percentage zones at the old size first, otherwise the
@@ -309,11 +302,12 @@ if ($action == 'save') {
             if ( $oldA <= 0 or strpos($zone['Coords'], '.') !== false ) continue;
             $points = coordsToPoints($zone['Coords']);
             if ( !$points ) continue;
-            convertPixelPointsToPercent($points, $oldMonitor->Width(), $oldMonitor->Height(), true);
+            convertPixelPointsToPercent($points, $oldMonitor->CaptureWidth(), $oldMonitor->CaptureHeight(), true);
             $zonePixelArea = getPolyArea($points) / 10000.0 * $oldA;
             $newZone = $zone;
             $newZone['Units'] = 'Percent';
             $newZone['Coords'] = pointsToCoords($points);
+            $newZone['Area'] = getPolyArea($points);
             convertZoneThresholdsToPercent($newZone, $zonePixelArea, true);
             $zoneChanges = getFormChanges($zone, $newZone, $types);
             if ( count($zoneChanges) ) {
@@ -326,7 +320,7 @@ if ($action == 'save') {
           }
           unset($zone);
 
-          if ( ($newW == $oldMonitor->Height()) and ($newH == $oldMonitor->Width()) ) {
+          if ( ($newW == $oldMonitor->CaptureHeight()) and ($newH == $oldMonitor->CaptureWidth()) ) {
             // Rotation: swap x,y percentage coords
             foreach ( $zones as $zone ) {
               $newZone = $zone;
@@ -346,7 +340,7 @@ if ($action == 'save') {
                 }
               }
             } # end foreach zone
-          } else if ($oldA > 0 && $newA != $oldA) {
+          } else if ($oldA > 0 && $newA > 0 && $newA != $oldA) {
             // Non-rotation resize: coords stay the same (percentages),
             // but rescale threshold pixel counts by area ratio
             foreach ( $zones as $zone ) {
@@ -372,10 +366,6 @@ if ($action == 'save') {
             } // end foreach zone
           } // end if rotation or just size change
         } // end if changes in width or height
-        if (!empty($changes['AutoResolution'])) {
-          # zmc changes the size from now on, and only percentages follow it
-          convertLegacyPixelZones($mid, $oldMonitor->Width(), $oldMonitor->Height());
-        }
         ZM\AuditAction('update', 'monitor', $mid, 'Changed: '.implode(', ', array_keys($changes)));
       } else {
         $error_message .= $monitor->get_last_error();

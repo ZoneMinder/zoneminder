@@ -1,8 +1,8 @@
 'use strict';
 
-// "Detect automatically" on the monitor form (issue #14). While it is ticked the
-// size comes from the camera: the size fields can't be edited, and may be empty
-// because the camera has not been seen yet.
+// "Detect automatically" on the monitor form (issue #14). It is not saved itself:
+// a monitor without a size takes it from the camera, so while it is ticked the size
+// fields are empty and can't be edited. They show the last size the camera sent.
 //
 // validateForm lives in a php file, so it is cut out by name and the
 // translate() echoes are replaced by the key they would print.
@@ -75,20 +75,27 @@ function form(box, overrides) {
   const all = Object.assign({}, values, overrides || {});
   Object.keys(all).forEach((name) => {
     const el = {name: name, id: name, nodeName: 'INPUT', value: all[name],
-      readOnly: false, disabled: false, placeholder: ''};
+      readOnly: false, disabled: false, placeholder: '', dataset: {}};
     elements.push(el);
     elements[name] = el;
   });
   if (box) {
-    const el = Object.assign({name: 'newMonitor[AutoResolution]', nodeName: 'INPUT', value: '1'}, box);
+    const el = Object.assign({name: 'autoResolution', nodeName: 'INPUT', value: '1', type: 'checkbox'}, box);
     elements.push(el);
     elements[el.name] = el;
   }
   return {elements: elements};
 }
-const ticked = {type: 'checkbox', checked: true};
-const unticked = {type: 'checkbox', checked: false};
-const hidden = {type: 'hidden', checked: false};
+const ticked = {checked: true};
+const unticked = {checked: false};
+const width = (f) => f.elements['newMonitor[Width]'];
+const height = (f) => f.elements['newMonitor[Height]'];
+// The camera was last seen at 1920x1080
+function seen(f) {
+  width(f).dataset.last = '1920';
+  height(f).dataset.last = '1080';
+  return f;
+}
 
 function context(f) {
   const alerts = [];
@@ -126,8 +133,7 @@ test('a ticked box needs no size', () => {
   assert.strictEqual(r.result, true);
 });
 
-[['an unticked box', unticked], ['a form without the box', undefined],
-  ['a type that only carries the value along', hidden]].forEach(([name, box]) => {
+[['an unticked box', unticked], ['a form without the box', undefined]].forEach(([name, box]) => {
   test(name + ' needs a size', () => {
     const r = validate(form(box));
     assert.strictEqual(r.result, false);
@@ -136,30 +142,57 @@ test('a ticked box needs no size', () => {
   });
 });
 
-test('ticking the box locks the size fields', () => {
-  const f = form(ticked);
+test('ticking the box empties the size fields and locks them', () => {
+  const f = form(ticked, {'newMonitor[Width]': '640', 'newMonitor[Height]': '480'});
   update(f);
-  assert.strictEqual(f.elements['newMonitor[Width]'].readOnly, true);
-  assert.strictEqual(f.elements['newMonitor[Height]'].readOnly, true);
+  assert.deepStrictEqual([width(f).value, height(f).value], ['', '']);
+  assert.deepStrictEqual([width(f).readOnly, height(f).readOnly], [true, true]);
   assert.strictEqual(f.elements['dimensions_select'].disabled, true);
-  assert.strictEqual(f.elements['newMonitor[Width]'].placeholder, 'Auto');
+  assert.strictEqual(width(f).placeholder, 'Auto');
 });
 
-test('unticking it unlocks them', () => {
-  const f = form(ticked);
+test('the last size the camera sent is shown', () => {
+  const f = seen(form(ticked));
   update(f);
-  f.elements['newMonitor[AutoResolution]'].checked = false;
+  assert.deepStrictEqual([width(f).placeholder, height(f).placeholder], ['1920', '1080']);
+  assert.deepStrictEqual([width(f).value, height(f).value], ['', '']);
+});
+
+test('unticking the box unlocks them, starting from that size', () => {
+  const f = seen(form(ticked));
   update(f);
-  assert.strictEqual(f.elements['newMonitor[Width]'].readOnly, false);
-  assert.strictEqual(f.elements['newMonitor[Height]'].readOnly, false);
+  f.elements['autoResolution'].checked = false;
+  update(f);
+  assert.deepStrictEqual([width(f).readOnly, height(f).readOnly], [false, false]);
   assert.strictEqual(f.elements['dimensions_select'].disabled, false);
-  assert.strictEqual(f.elements['newMonitor[Width]'].placeholder, '');
+  assert.strictEqual(f.elements['dimensions_select'].value, '1920x1080');
+  assert.strictEqual(width(f).placeholder, '');
+  assert.deepStrictEqual([width(f).value, height(f).value], ['1920', '1080']);
+});
+
+test('or from the one that was typed', () => {
+  const f = seen(form(unticked, {'newMonitor[Width]': '640', 'newMonitor[Height]': '480'}));
+  update(f);
+  assert.deepStrictEqual([width(f).value, height(f).value], ['640', '480']);
+  for (const checked of [true, false]) {
+    f.elements['autoResolution'].checked = checked;
+    update(f);
+  }
+  assert.deepStrictEqual([width(f).value, height(f).value], ['640', '480']);
+});
+
+test('a camera that was never seen leaves them empty', () => {
+  const f = form(unticked);
+  width(f).dataset.last = height(f).dataset.last = '0';
+  update(f);
+  assert.deepStrictEqual([width(f).value, height(f).value], ['', '']);
 });
 
 test('a form without the box is left alone', () => {
   const f = form(undefined, {'newMonitor[Width]': '640', 'newMonitor[Height]': '480'});
   update(f);
-  assert.strictEqual(f.elements['newMonitor[Width]'].readOnly, false);
+  assert.strictEqual(width(f).readOnly, false);
+  assert.strictEqual(width(f).value, '640');
   assert.strictEqual(f.elements['dimensions_select'].disabled, false);
 });
 
@@ -167,10 +200,14 @@ test('the memory estimate waits for a size', () => {
   assert.strictEqual(update(form(ticked)), 'RamAfterDetection');
 });
 
-test('and is worked out once there is one', () => {
+test('uses the last one the camera sent', () => {
+  // (3 + 5) images of 1920x1080 at 4 bytes a pixel
+  assert(update(seen(form(ticked))).startsWith('Min: 66355200B'));
+});
+
+test('and the typed one when there is one', () => {
   const size = {'newMonitor[Width]': '640', 'newMonitor[Height]': '480'};
-  // (3 + 5) images of 640x480 at 4 bytes a pixel
-  assert(update(form(ticked, size)).startsWith('Min: 9830400B'));
+  assert(update(seen(form(unticked, size))).startsWith('Min: 9830400B'));
 });
 
 console.log(passed + ' passed, ' + failed + ' failed');

@@ -67,8 +67,9 @@ $statusData = array(
       'Host' => true,
       'Port' => true,
       'Path' => true,
-      'Width' => array( 'sql' => 'Monitors.Width' ),
-      'Height' => array( 'sql' => 'Monitors.Height' ),
+      // The size zmc captures at: the last one it saw when none is set
+      'Width' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Width, Monitors.LastWidth)' ),
+      'Height' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Height, Monitors.LastHeight)' ),
       'Palette' => true,
       'Orientation' => true,
       'Brightness' => true,

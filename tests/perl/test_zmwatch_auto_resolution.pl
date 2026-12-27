@@ -1,11 +1,11 @@
 #!/usr/bin/perl
 #
-# zmc can't map shared memory until it knows the size of the picture, and a
-# monitor on Auto gets that from its camera. While a new camera is offline there
+# zmc can't map shared memory until it knows the size of the picture, and an Ffmpeg
+# monitor without a Width and Height gets that from its camera. While a new camera is offline there
 # is no shared memory, and zmwatch restarted zmc for it every ZM_WATCH_MAX_DELAY.
 #
 # The check pass over one monitor is extracted from scripts/zmwatch.pl.in and
-# WaitingForResolution from ZoneMinder/Monitor.pm. Both run with stubbed shared
+# WaitingForResolution and CaptureSize from ZoneMinder/Monitor.pm. They run with stubbed shared
 # memory. Set ZMWATCH_SOURCE to test another copy.
 #
 use strict;
@@ -25,9 +25,9 @@ slurp($src) =~ /(foreach my \$monitor \(.*?\) \{\n.*?\} # end foreach monitor)/s
 my $loop = $1;
 $loop =~ s/^foreach my \$monitor \(.*?\) \{/foreach my \$monitor (\@main::monitors) {/;
 
-slurp("$root/scripts/ZoneMinder/lib/ZoneMinder/Monitor.pm") =~ /^(sub WaitingForResolution \{.*?^\})/ms
-  or die 'Cannot find WaitingForResolution in Monitor.pm';
-my $method = $1;
+slurp("$root/scripts/ZoneMinder/lib/ZoneMinder/Monitor.pm") =~ /^(sub CaptureSize \{.*?^\}).*?^(sub WaitingForResolution \{.*?^\})/ms
+  or die 'Cannot find CaptureSize and WaitingForResolution in Monitor.pm';
+my $method = "$1\n$2";
 
 our ($stall_grace, %Config, $start_time, %seen_healthy, %no_shared_data_since, %recovered_before);
 our (@monitors, @restarts);
@@ -43,7 +43,7 @@ sub close_abandoned_events {}
 package FakeMonitor;
 sub new { my ($c, %a) = @_; return bless {Id => 1, Name => 'cam', Type => 'Ffmpeg', Capturing => 'Always', %a}, $c; }
 sub control { push @main::restarts, $_[1]; }
-eval "$method; 1" or die "Cannot compile WaitingForResolution: $@";
+eval "$method; 1" or die "Cannot compile the methods: $@";
 
 package main;
 eval "sub run_pass { $loop\n}\n; 1" or die "Cannot compile extracted loop: $@";
@@ -68,22 +68,24 @@ sub restarts {
   return scalar @restarts;
 }
 
-check('an Auto monitor whose size is not known is left alone',
-  restarts(AutoResolution => 1, Width => 0, Height => 0), 0);
+my %unseen = (Width => 0, Height => 0, LastWidth => 0, LastHeight => 0);
+check('a monitor whose size is not known yet is left alone', restarts(%unseen), 0);
 
-# The camera has just come online: zmc now knows the size and is about to connect.
-$monitors[0]{Width} = 640; $monitors[0]{Height} = 480;
+# The camera has just come online: zmc now knows the size and has connected.
+@{$monitors[0]}{'LastWidth', 'LastHeight'} = (640, 480);
 run_pass();
-check('and gets the usual time to start once its size is known', scalar @restarts, 0);
+check('and gets the usual time to start once it is', scalar @restarts, 0);
 
-check('an Auto monitor with a size is restarted',
-  restarts(AutoResolution => 1, Width => 640, Height => 480), 1);
-check('a manual monitor is restarted whatever its size',
-  restarts(AutoResolution => 0, Width => 0, Height => 0), 1);
-check('Auto counts as off for a type that does not support it',
-  restarts(AutoResolution => 1, Width => 0, Height => 0, Type => 'Remote'), 1);
-check('a monitor from before the column was added is restarted',
-  restarts(Width => 0, Height => 0), 1);
+check('a monitor whose camera was seen before is restarted',
+  restarts(%unseen, LastWidth => 640, LastHeight => 480), 1);
+check('so is one with a typed size', restarts(%unseen, Width => 640, Height => 480), 1);
+check('and one of a type that needs a typed size', restarts(%unseen, Type => 'Remote'), 1);
+
+sub size { return join('x', FakeMonitor->new(@_)->CaptureSize()); }
+my %last = (LastWidth => 1920, LastHeight => 1080);
+check('a typed size is the capture size', size(%last, Width => 640, Height => 480), '640x480');
+check('without one it is the last size seen', size(%unseen, %last), '1920x1080');
+check('half a size counts as none', size(%unseen, %last, Width => 640), '1920x1080');
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

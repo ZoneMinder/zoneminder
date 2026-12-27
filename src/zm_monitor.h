@@ -683,7 +683,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   int    camera_width;
   int    camera_height;
-  bool   auto_resolution = false;     // Take the size from the camera rather than from whoever typed it
+  bool   auto_resolution = false;     // No size was typed, so take it from the camera
   Vector2 pending_size;               // Sent by the camera, to be taken before the next connect()
   Vector2 refused_size;               // Could not be taken, so capture goes on without it this time
   Vector2 decoded_size;               // Of the first frame decoded since the camera was primed
@@ -1017,7 +1017,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   // Whether the camera, just primed, sends a size this monitor should take.
   bool SourceSizeChanged();
-  // Checks, stores and applies a size. False if it can't be used.
+  // Checks, applies and records a size. False if it can't be used.
   bool TakeCameraSize(const Vector2 &detected);
   // Sets the camera's size, and the monitor's to that after rotation.
   void SetCameraSize(const Vector2 &size);
@@ -1030,9 +1030,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void RebuildResizedCamera();
   // Zones stored in pixels, which don't follow a change of size.
   std::vector<std::string> PixelZoneNames();
-  // Returns the size the database holds afterwards, which isn't the one given if
-  // someone saved the monitor meanwhile. 0x0 on failure. Tests replace it.
-  virtual Vector2 StoreCameraSize(const Vector2 &detected);
+  // Records the size for the web, and for the next start. Tests replace it.
+  virtual void StoreLastSize(const Vector2 &size);
   // Room for shared memory. Tests replace it.
   virtual uint64_t ShmBytesAvailable() const;
 
@@ -1044,9 +1043,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void AddPrivacyBitmask();
 
   void LoadCamera();
-  // On Auto, makes sure the size is known and matches what the camera last sent,
-  // and that the database holds it, since every reader of shared memory takes the
-  // size from there. Call it before connect(). Opens the camera only when the size
+  // On Auto, makes sure the size is known and matches what the camera last sent.
+  // Call it before connect(). Opens the camera only when the size
   // is unknown. False when it is still unknown, and connect() can't be called.
   bool ResolveCameraSize();
   // The camera sends another size than this monitor's. PrimeCapture() and Play()

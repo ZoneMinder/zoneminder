@@ -74,7 +74,6 @@ if (!$monitor) {
     $monitor->Name($monitor->Name().'0');
   }
   $monitor->WebColour(random_colour());
-  $monitor->AutoResolution(1);
 } # end if $_REQUEST['mid']
 
 if (isset($_REQUEST['dupId'])) {
@@ -178,6 +177,12 @@ if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
       $monitor->Format(0x0000b000);
   }
 } # end if apply probe settings
+
+# A size found by a probe, or one from a preset, is only a guess at what the camera sends
+if ($thisNewMonitor and $monitor->Type() == 'Ffmpeg' and (!empty($_REQUEST['preset']) or !empty($_REQUEST['probe']))) {
+  $monitor->Width(0);
+  $monitor->Height(0);
+}
 
 $sourceTypes = array(
     'Local'  => translate('Local'),
@@ -663,15 +668,6 @@ switch ($name) {
               <li class="Type">
                 <label><?php echo translate('SourceType') ?></label>
                 <?php echo htmlSelect('newMonitor[Type]', $sourceTypes, $monitor->Type()); ?>
-<?php
-  # Changing the type redraws the form from what it posts, so a type without
-  # the checkbox carries its value along. Saving such a type turns it off.
-  if ($monitor->Type() != 'Ffmpeg') {
-?>
-                <input type="hidden" name="newMonitor[AutoResolution]" value="<?php echo $monitor->AutoResolution() ? 1 : 0 ?>"/>
-<?php
-  }
-?>
               </li>
 <?php
       $groups_dropdown = ZM\Group::get_dropdown_options();
@@ -1042,11 +1038,13 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-<?php if ($monitor->Type() == 'Ffmpeg') { ?>
-            <label class="AutoResolution"><input type="checkbox" name="newMonitor[AutoResolution]" value="1"<?php echo $monitor->AutoResolution() ? ' checked="checked"' : '' ?>/> <?php echo translate('AutoResolution') ?></label>
+<?php if ($monitor->Type() == 'Ffmpeg') {
+  # Only empties the size fields, and is not saved: no size means automatic
+?>
+            <label class="AutoResolution"><input type="checkbox" name="autoResolution" value="1"<?php echo ($monitor->Width() and $monitor->Height()) ? '' : ' checked="checked"' ?>/> <?php echo translate('AutoResolution') ?></label>
 <?php } ?>
-            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1"/>
-            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastWidth()) ?>"/>
+            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastHeight()) ?>"/>
 <?php 
         $resolutions =  
           array(

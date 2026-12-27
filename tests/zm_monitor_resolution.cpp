@@ -21,16 +21,20 @@
 #include "zm_camera.h"
 #include "zm_config.h"
 #include "zm_monitor.h"
+#include "zm_utils.h"
 
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
+
+extern std::string load_monitor_sql;
 
 namespace {
 
@@ -43,6 +47,43 @@ void EnsureConfig() {
 const Vector2 kSmallSize{64, 48};
 const char *kLarge = "data/mp4/video-only.mp4";
 const Vector2 kLargeSize{160, 120};
+
+// A Monitors row as Load() gets it, blank apart from the columns given.
+class MonitorRow {
+ public:
+  explicit MonitorRow(const std::map<std::string, std::string> &columns) {
+    // Take the names in the order they are asked for: `Id`, `Orientation`+0, ...
+    std::string names = load_monitor_sql.substr(0, load_monitor_sql.find(" FROM "));
+    names.erase(0, std::string("SELECT ").size());
+    size_t found = 0;
+    for (const std::string &column : Split(names, ",")) {
+      const size_t start = column.find('`');
+      const std::string name = start == std::string::npos
+          ? column : column.substr(start + 1, column.find('`', start + 1) - start - 1);
+      const auto value = columns.find(name);
+      if (value != columns.end()) found++;
+      values_.push_back(value == columns.end() ? "" : value->second);
+    }
+    REQUIRE(found == columns.size());
+    for (std::string &value : values_) row_.push_back(&value[0]);
+  }
+  MYSQL_ROW Row() { return row_.data(); }
+
+ private:
+  std::vector<std::string> values_;
+  std::vector<char *> row_;
+};
+
+class LoadedMonitor : public Monitor {
+ public:
+  explicit LoadedMonitor(const std::map<std::string, std::string> &columns) : Monitor() {
+    EnsureConfig();
+    Load(MonitorRow(columns).Row(), false, QUERY);
+  }
+  Vector2 CameraSize() const { return {camera_width, camera_height}; }
+  Vector2 PictureSize() const { return {static_cast<int>(width), static_cast<int>(height)}; }
+  using Monitor::Load;
+};
 
 // An Ffmpeg monitor reading a file, with the database and the filesystem's free
 // space replaced. The cameras are real ones.
@@ -103,20 +144,59 @@ class SizeMonitor : public Monitor {
   }
 
   std::vector<Vector2> stores;
-  bool store_fails = false;
-  Vector2 store_result;  // 0x0: whatever was asked for
   uint64_t available = UINT64_MAX;
 
  protected:
-  Vector2 StoreCameraSize(const Vector2 &detected) override {
-    stores.push_back(detected);
-    if (store_fails) return {};
-    return store_result == Vector2() ? detected : store_result;
-  }
+  void StoreLastSize(const Vector2 &size) override { stores.push_back(size); }
   uint64_t ShmBytesAvailable() const override { return available; }
 };
 
 }  // namespace
+
+TEST_CASE("A monitor without a size starts from the last one seen", "[MonitorResolution]") {
+  std::map<std::string, std::string> row = {
+    {"Id", "7"}, {"Type", "Ffmpeg"}, {"Width", "0"}, {"Height", "0"},
+    {"LastWidth", "1920"}, {"LastHeight", "1080"}, {"Colours", "4"}, {"Orientation", "1"}};
+
+  SECTION("when the camera was seen before") {
+    LoadedMonitor monitor(row);
+    CHECK(monitor.AutoResolution());
+    CHECK(monitor.CameraSize() == Vector2(1920, 1080));
+    CHECK(monitor.PictureSize() == Vector2(1920, 1080));
+    CHECK(monitor.Colours() == 4);  // the column after them
+  }
+  SECTION("rotated like a typed one") {
+    row["Orientation"] = "2";
+    LoadedMonitor monitor(row);
+    CHECK(monitor.CameraSize() == Vector2(1920, 1080));
+    CHECK(monitor.PictureSize() == Vector2(1080, 1920));
+  }
+  SECTION("which is unknown until then") {
+    row["LastWidth"] = row["LastHeight"] = "0";
+    LoadedMonitor monitor(row);
+    CHECK(monitor.AutoResolution());
+    CHECK(monitor.CameraSize() == Vector2());
+  }
+  SECTION("but a typed size is kept") {
+    row["Width"] = "640";
+    row["Height"] = "480";
+    LoadedMonitor monitor(row);
+    CHECK_FALSE(monitor.AutoResolution());
+    CHECK(monitor.CameraSize() == Vector2(640, 480));
+  }
+  SECTION("and half of one is not a size") {
+    row["Width"] = "640";
+    LoadedMonitor monitor(row);
+    CHECK(monitor.AutoResolution());
+    CHECK(monitor.CameraSize() == Vector2(1920, 1080));
+  }
+  SECTION("and other types don't report theirs") {
+    row["Type"] = "Remote";
+    LoadedMonitor monitor(row);
+    CHECK_FALSE(monitor.AutoResolution());
+    CHECK(monitor.CameraSize() == Vector2());
+  }
+}
 
 TEST_CASE("An unknown size is taken from the camera", "[MonitorResolution]") {
   SizeMonitor monitor(kLarge, {}, true);
@@ -192,26 +272,6 @@ TEST_CASE("A manual monitor keeps its size", "[MonitorResolution]") {
   CHECK(monitor.Stored() == kSmallSize);
 }
 
-TEST_CASE("A failed store keeps capturing at the old size", "[MonitorResolution]") {
-  SizeMonitor monitor(kLarge, kSmallSize, true);
-  monitor.store_fails = true;
-  REQUIRE(monitor.PrimeAndAskForResize());
-  CHECK(monitor.ResolveCameraSize());
-  CHECK(monitor.Stored() == kSmallSize);
-  CHECK(monitor.CameraObjectSize() == kSmallSize);
-  CHECK(monitor.stores.size() == 1);
-
-  // Capture goes on at the old size rather than reconnecting forever
-  CHECK_FALSE(monitor.PrimeAndAskForResize());
-  CHECK_FALSE(monitor.ResizePending());
-
-  // and the next reconnect tries again
-  monitor.store_fails = false;
-  CHECK(monitor.PrimeAndAskForResize());
-  CHECK(monitor.ResolveCameraSize());
-  CHECK(monitor.Stored() == kLargeSize);
-}
-
 TEST_CASE("A size the database or ffmpeg can't hold is refused", "[MonitorResolution]") {
   SizeMonitor monitor(kLarge, kSmallSize, true);
   const Vector2 size = GENERATE(Vector2(0, 1080), Vector2(65536, 16), Vector2(16, 65536), Vector2(65535, 65535));
@@ -232,7 +292,15 @@ TEST_CASE("A size that does not fit in shared memory is refused", "[MonitorResol
     CHECK(monitor.ResolveCameraSize());
     CHECK(monitor.stores.empty());
     CHECK(monitor.Stored() == kSmallSize);
+    CHECK(monitor.CameraObjectSize() == kSmallSize);
+    // Capture goes on at the old size rather than reconnecting for ever
     CHECK_FALSE(monitor.PrimeAndAskForResize());
+    CHECK_FALSE(monitor.ResizePending());
+    // and the next reconnect tries again
+    monitor.available = UINT64_MAX;
+    CHECK(monitor.PrimeAndAskForResize());
+    CHECK(monitor.ResolveCameraSize());
+    CHECK(monitor.Stored() == kLargeSize);
   }
   SECTION("an unknown size stays unknown, to be tried again") {
     SizeMonitor monitor(kLarge, {}, true);
@@ -243,15 +311,6 @@ TEST_CASE("A size that does not fit in shared memory is refused", "[MonitorResol
     CHECK(monitor.ResolveCameraSize());
     CHECK(monitor.Stored() == kLargeSize);
   }
-}
-
-TEST_CASE("A manual size saved meanwhile wins", "[MonitorResolution]") {
-  SizeMonitor monitor(kLarge, kSmallSize, true);
-  monitor.store_result = {80, 60};
-  REQUIRE(monitor.PrimeAndAskForResize());
-  REQUIRE(monitor.ResolveCameraSize());
-  CHECK(monitor.Stored() == Vector2(80, 60));
-  CHECK(monitor.CameraObjectSize() == Vector2(80, 60));
 }
 
 TEST_CASE("A reload with a new size rebuilds the camera", "[MonitorResolution]") {

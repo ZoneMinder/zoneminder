@@ -1,25 +1,13 @@
 <?php
-// A monitor with AutoResolution takes its size from the camera (issue #14). The API accepts a
-// Width and Height of 0 for one, which means not detected yet, and refuses it for any other.
-// Once the monitor exists its size is zmc's to change: a client that reads a monitor, edits a
-// field and sends the whole row back must not undo a size detected in between.
+// A Width and Height of 0 mean that zmc takes the size from the camera (issue #14). The API
+// accepts that for an Ffmpeg monitor and refuses it for any other type. LastWidth and
+// LastHeight are zmc's: a client that reads a monitor, edits a field and sends the whole row
+// back must not undo a size detected in between.
 //
-// The model runs against a stub AppModel. MonitorsController can't be loaded without CakePHP,
-// so edit() is taken from the source.
+// The model runs against a stub AppModel.
 //
 //   php tests/php/test_api_monitor_auto_resolution.php [repo-root]
 
-namespace ZM {
-  class Monitor {
-    function __construct($row) {}
-    function canEdit() { return true; }
-    function commandFieldChangesNotAllowed($fields) { return array(); }
-    function Type() { return 'WebSite'; }
-    function Capturing() { return 'None'; }
-  }
-}
-
-namespace {
 class App { public static function uses($class, $package) {} }
 class AppModel {
   public $id = false;
@@ -64,109 +52,44 @@ $none = array('Width' => 0, 'Height' => 0);
 $both = array('Width' => array('Width must be greater than 0'), 'Height' => array('Height must be greater than 0'));
 $ffmpeg = array('Type' => 'Ffmpeg');
 
-list($errors) = validate(false, $none + $ffmpeg + array('AutoResolution' => 1));
-check('a new Auto monitor may have no size', $errors, array());
-list($errors) = validate(false, $none + $ffmpeg + array('AutoResolution' => true));
-check('a JSON true turns Auto on', $errors, array());
-list($errors, $saved) = validate(false, array('Width' => '', 'Height' => '') + $ffmpeg + array('AutoResolution' => 1));
-check('a blank size of a new Auto monitor is accepted', $errors, array());
-check('and saved as 0', array($saved['Width'], $saved['Height']), array(0, 0));
-list($errors, $saved) = validate(false, array('Width' => 640, 'Height' => 480) + $ffmpeg + array('AutoResolution' => 1));
-check('a size given to a new Auto monitor is kept', array($errors, $saved['Width']), array(array(), 640));
-
-list($errors) = validate(false, $none + $ffmpeg + array('AutoResolution' => 0));
-check('a new manual monitor needs a size', $errors, $both);
 list($errors) = validate(false, $none + $ffmpeg);
-check('a client that does not know about Auto needs a size', $errors, $both);
-list($errors) = validate(false, array('Width' => -5, 'Height' => -5) + $ffmpeg + array('AutoResolution' => 1));
-check('a negative size is refused with Auto too', $errors, $both);
+check('a new Ffmpeg monitor may leave the size to the camera', $errors, array());
+foreach (array('', null) as $blank) {
+  list($errors, $saved) = validate(false, array('Width' => $blank, 'Height' => $blank) + $ffmpeg);
+  check(var_export($blank, true).' is saved as 0', array($errors, $saved['Width'], $saved['Height']), array(array(), 0, 0));
+}
+list($errors, $saved) = validate(false, array('Width' => 640, 'Height' => 480) + $ffmpeg);
+check('a size is kept', array($errors, $saved['Width']), array(array(), 640));
+list($errors) = validate(false, array('Width' => -5, 'Height' => -5) + $ffmpeg);
+check('a negative size is refused', $errors, $both);
+list($errors) = validate(false, array('Width' => 'wide', 'Height' => 'high') + $ffmpeg);
+check('and so is a word', $errors, $both);
+list($errors) = validate(false, $none + array('Type' => 'Remote'));
+check('another type needs a size', $errors, $both);
+list($errors) = validate(false, $none);
+check('a monitor of no given type needs a size', $errors, $both);
 
-$only = array('AutoResolution' => array('AutoResolution is only supported for Ffmpeg monitors'));
-list($errors) = validate(false, array('Type' => 'Remote', 'Width' => 640, 'Height' => 480, 'AutoResolution' => 1));
-check('Auto is refused for another type', $errors, $only);
-list($errors) = validate(3, array('AutoResolution' => 1), array('Type' => 'Local', 'AutoResolution' => 0));
-check('Auto is refused for a stored monitor of another type', $errors, $only);
-
-$auto = array('Type' => 'Ffmpeg', 'AutoResolution' => 1, 'Width' => 1920, 'Height' => 1080);
-list($errors, $saved) = validate(3, array('Width' => 640), $auto);
-check('a Width sent for an Auto monitor is ignored', array($errors, $saved), array(array(), array()));
-list($errors, $saved) = validate(3, array('Name' => 'Door', 'Width' => 0, 'Height' => 0) + $auto, $auto);
-check('a whole row sent back does not undo the detected size',
-  array($errors, isset($saved['Width']), isset($saved['Height']), $saved['Name']), array(array(), false, false, 'Door'));
-list($errors, $saved) = validate(3, array('AutoResolution' => 0, 'Width' => 640, 'Height' => 480), $auto);
-check('turning Auto off takes the size sent', array($errors, $saved['Width']), array(array(), 640));
-list($errors) = validate(3, array('AutoResolution' => 0) + $none, $auto);
-check('turning Auto off with no size is refused', $errors, $both);
-$undetected = $none + $auto;
-list($errors) = validate(3, array('AutoResolution' => 0), $undetected);
-check('turning Auto off before the camera was seen needs a size', $errors, $both);
-list($errors) = validate(3, array('Type' => 'Remote'), $undetected);
-check('and so does changing the type', $errors, $both);
-list($errors) = validate(3, array('AutoResolution' => 0), $auto);
-check('turning Auto off keeps a detected size', $errors, array());
-list($errors) = validate(3, array('Name' => 'Door'), array('AutoResolution' => 0) + $undetected);
-check('an edit of something else is not refused', $errors, array());
-list($errors, $saved) = validate(3, array('Type' => 'Remote', 'Width' => 640, 'Height' => 480), $auto);
-check('changing the type turns Auto off', array($errors, isset($saved['AutoResolution']) ? $saved['AutoResolution'] : null, $saved['Width']), array(array(), 0, 640));
-list($errors) = validate(3, array('Width' => 0), array('AutoResolution' => 0) + $auto);
-check('a manual monitor still refuses a Width of 0', $errors, array('Width' => $both['Width']));
-
-// edit() converts pixel zones when Auto is turned on.
-function extractFunction($source, $signature) {
-  $start = strpos($source, $signature);
-  if ($start === false) { echo "FAIL - $signature not found\n"; exit(1); }
-  $depth = 0;
-  for ($i = strpos($source, '{', $start); $i < strlen($source); $i++) {
-    if ($source[$i] == '{') $depth++;
-    else if ($source[$i] == '}' and --$depth == 0) break;
-  }
-  return substr($source, $start, $i - $start + 1);
-}
-function __($s) { return $s; }
-$converted = array();
-function convertLegacyPixelZones($monitorId, $width, $height) {
-  global $converted;
-  $converted[] = array($monitorId, $width, $height);
-}
-class NotFoundException extends Exception {}
-class FakeRequest {
-  public $data = array();
-  function is($types) { return true; }
-}
-class FakeModel {
-  public $id;
-  public $rows;
-  function exists($id = null) { return true; }
-  function find($type, $options) { return array('Monitor' => count($this->rows) > 1 ? array_shift($this->rows) : $this->rows[0]); }
-  function save($data) { return true; }
-}
-$edit = extractFunction(file_get_contents("$root/web/api/app/Controller/MonitorsController.php"), 'public function edit(');
-$edit = preg_replace("#require_once __DIR__ .'[^']*';#", '', $edit);
-eval('class EditController {
-  public $Monitor; public $request;
-  function set($a) {}
-  function requestCommandFields() { return array(); }
-  function requestAssociatedIds($alias, $assoc, $refuse = false) {}
-  function pinRequestId($model, $id) {}
-  function resizeZones($id, $old, $new) {}
-  '.$edit.'
-}');
-function conversions($before, $after) {
-  global $converted;
-  $converted = array();
-  $c = new EditController();
-  $c->Monitor = new FakeModel();
-  $c->Monitor->rows = array($before, $after);
-  $c->request = new FakeRequest();
-  $c->edit(3);
-  return $converted;
-}
-$manual = array('AutoResolution' => 0, 'Width' => 640, 'Height' => 480);
-check('turning Auto on converts pixel zones at the stored size',
-  conversions($manual, array('AutoResolution' => 1) + $manual), array(array(3, 640, 480)));
-check('an edit that leaves Auto on does not', conversions(array('AutoResolution' => 1) + $manual, array('AutoResolution' => 1) + $manual), array());
-check('nor does one of a manual monitor', conversions($manual, $manual), array());
+$auto = $none + $ffmpeg + array('LastWidth' => 1920, 'LastHeight' => 1080);
+$manual = array('Width' => 640, 'Height' => 480) + $auto;
+list($errors, $saved) = validate(3, array('Name' => 'Door', 'LastWidth' => 640, 'LastHeight' => 480) + $auto, $auto);
+check('a whole row sent back is accepted', array($errors, $saved['Name']), array(array(), 'Door'));
+check('without the last size', array_intersect_key($saved, array('LastWidth' => 1, 'LastHeight' => 1)), array());
+list($errors, $saved) = validate(false, array('LastWidth' => 640, 'LastHeight' => 480) + $auto);
+check('nor can a new monitor be given one', array_intersect_key($saved, array('LastWidth' => 1, 'LastHeight' => 1)), array());
+list($errors, $saved) = validate(3, $none, $manual);
+check('a typed size can be made automatic', array($errors, $saved['Width']), array(array(), 0));
+list($errors, $saved) = validate(3, array('Width' => 640, 'Height' => 480), $auto);
+check('and back', array($errors, $saved['Width']), array(array(), 640));
+list($errors) = validate(3, $none, array('Type' => 'Local') + $manual);
+check('a stored monitor of another type still needs a size', $errors, $both);
+list($errors) = validate(3, array('Type' => 'Remote'), $auto);
+check('changing the type of an automatic monitor needs a size', $errors, $both);
+list($errors) = validate(3, array('Type' => 'Remote', 'Width' => 640, 'Height' => 480), $auto);
+check('which can be sent with it', $errors, array());
+list($errors) = validate(3, array('Type' => 'Remote'), $manual);
+check('a typed size will do', $errors, array());
+list($errors, $saved) = validate(3, array('Name' => 'Door'), array('Type' => 'Local') + $auto);
+check('an edit of something else is not refused', array($errors, $saved), array(array(), array('Name' => 'Door')));
 
 echo "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);
-}

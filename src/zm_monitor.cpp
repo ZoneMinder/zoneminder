@@ -91,7 +91,7 @@ std::string load_monitor_sql =
   "`AnalysisUpdateDelay`, `MaxFPS`, `AlarmMaxFPS`,"
   "`Device`, `Channel`, `Format`, `V4LMultiBuffer`, `V4LCapturesPerFrame`, "
   "`Protocol`, `Method`, `Options`, `User`, `Pass`, `Host`, `Port`, `Path`, "
-  "`SecondPath`, `Width`, `Height`, `Colours`, `Palette`, `Orientation`+0, "
+  "`SecondPath`, `Width`, `Height`, `LastWidth`, `LastHeight`, `Colours`, `Palette`, `Orientation`+0, "
   "`Deinterlacing`, "
   "`Decoder`, `DecoderHWAccelName`, `DecoderHWAccelDevice`, "
   "`SaveJPEGs`, `VideoWriter`, `EncoderParameters`, "
@@ -114,7 +114,7 @@ std::string load_monitor_sql =
 #endif
   ", `StartupDelay`"
   ", `AudioDetection`, `AudioThreshold`, `AudioAlarmScore`, `DeviceClass`, `Go2RTCDisableBackChannel`"
-  ", `CPUAffinity`, `AutoResolution`"
+  ", `CPUAffinity`"
   " FROM `Monitors`";
 
 // Indexed by Monitor::CameraType, which starts at 1, so entry 0 covers the
@@ -505,7 +505,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   }
   col++;
 
-  /* "Protocol, Method, Options, User, Pass, Host, Port, Path, SecondPath, Width, Height, Colours, Palette, Orientation+0, Deinterlacing, " */
+  /* "Protocol, Method, Options, User, Pass, Host, Port, Path, SecondPath, Width, Height, LastWidth, LastHeight, Colours, Palette, Orientation+0, Deinterlacing, " */
   protocol = dbrow[col] ? dbrow[col] : "";
   col++;
   method = dbrow[col] ? dbrow[col] : "";
@@ -568,6 +568,14 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   camera_height = atoi(dbrow[col]);
   col++;
+  // Without a typed size it comes from the camera. Start from the last one seen, so that
+  // shared memory is there while the camera is away. Only FfmpegCamera reports its size.
+  auto_resolution = (type == FFMPEG) and (!camera_width or !camera_height);
+  if (auto_resolution) {
+    camera_width = atoi(dbrow[col]);
+    camera_height = atoi(dbrow[col + 1]);
+  }
+  col += 2;
   colours = atoi(dbrow[col]);
   // colours from DB is legacy {1,3,4}. Derive the actual pixel format.
   col++;
@@ -809,10 +817,6 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
 
   cpu_affinity = dbrow[col] && atoi(dbrow[col]);
-  col++;
-
-  // Only FfmpegCamera reports the size of its source
-  auto_resolution = dbrow[col] && atoi(dbrow[col]) && (type == FFMPEG);
   col++;
 
   // How many frames we need to have before we start analysing.
@@ -1058,8 +1062,8 @@ bool Monitor::SourceSizeChanged() {
 }
 
 bool Monitor::TakeCameraSize(const Vector2 &detected) {
-  // The camera chooses these numbers, so check them against what the Width and
-  // Height columns can hold and what ffmpeg can allocate.
+  // The camera chooses these numbers, so check them against what the LastWidth
+  // and LastHeight columns can hold and what ffmpeg can allocate.
   if (detected.x_ > UINT16_MAX or detected.y_ > UINT16_MAX
       or av_image_check_size(detected.x_, detected.y_, 0, nullptr) < 0) {
     Error("%s: camera reports an unusable resolution of %dx%d", name.c_str(), detected.x_, detected.y_);
@@ -1076,26 +1080,19 @@ bool Monitor::TakeCameraSize(const Vector2 &detected) {
     return false;
   }
 
-  const Vector2 stored = StoreCameraSize(detected);
-  if (!stored.x_ or !stored.y_) {
-    Error("%s: could not store camera resolution %dx%d", name.c_str(), detected.x_, detected.y_);
-    return false;
-  }
-  // Auto was turned off meanwhile, at the size already in use
-  if (stored == Vector2(camera_width, camera_height)) return true;
-
   if (camera_width > 0 and camera_height > 0) {
     Warning("%s: resolution changed from %dx%d to %dx%d",
-            name.c_str(), camera_width, camera_height, stored.x_, stored.y_);
+            name.c_str(), camera_width, camera_height, detected.x_, detected.y_);
     for (const std::string &zone : PixelZoneNames()) {
       Warning("%s: zone %s is stored in pixels and may not cover the same area at the new resolution. "
               "Save it again in the zone editor", name.c_str(), zone.c_str());
     }
   } else {
-    Info("%s: camera resolution is %dx%d", name.c_str(), stored.x_, stored.y_);
+    Info("%s: camera resolution is %dx%d", name.c_str(), detected.x_, detected.y_);
   }
 
-  SetCameraSize(stored);
+  SetCameraSize(detected);
+  StoreLastSize(detected);
   UpdateFeedSettings();
   return true;
 }
@@ -1166,19 +1163,9 @@ std::vector<std::string> Monitor::PixelZoneNames() {
   return names;
 }
 
-Vector2 Monitor::StoreCameraSize(const Vector2 &detected) {
-  const int updated = zmDbDoUpdate(stringtf(
-      "UPDATE Monitors SET Width=%d, Height=%d WHERE Id=%u AND AutoResolution=1",
-      detected.x_, detected.y_, id));
-  if (updated < 0) return {};
-  if (updated > 0) return detected;
-
-  // Nothing changed: the row already holds this size, somebody has just turned
-  // Auto off, or there is no database. Go by what the row says.
-  zmDbRow dbrow;
-  if (!dbrow.fetch(stringtf("SELECT Width, Height, AutoResolution FROM Monitors WHERE Id=%u", id))) return {};
-  auto_resolution = dbrow[2] and atoi(dbrow[2]);
-  return {dbrow[0] ? atoi(dbrow[0]) : 0, dbrow[1] ? atoi(dbrow[1]) : 0};
+void Monitor::StoreLastSize(const Vector2 &size) {
+  // Queued, so that capture doesn't wait for the database
+  dbQueue.push(stringtf("UPDATE Monitors SET LastWidth=%d, LastHeight=%d WHERE Id=%u", size.x_, size.y_, id));
 }
 
 uint64_t Monitor::ShmBytesAvailable() const {

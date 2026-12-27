@@ -375,12 +375,6 @@ class ZM_Object {
     } # end foreach default
   }
 
-  // Columns an update must not write, as something else changes them while a
-  // loaded object is held.
-  protected function fieldsNotUpdated() {
-    return array();
-  }
-
   public function save($new_values = null) {
     $class = get_class($this);
     $table = $class::$table;
@@ -405,7 +399,7 @@ class ZM_Object {
     );
 
     if ( $this->Id() ) {
-      $fields = array_values(array_diff(array_keys($fields), $this->fieldsNotUpdated()));
+      $fields = array_keys($fields);
       $sql = 'UPDATE `'.$table.'` SET '.implode(', ', array_map(function($field): string {return '`'.$field.'`=?';}, $fields)).' WHERE Id=?';
       $values = array_map(function($field){ return $this->$field;}, $fields);
       $values[] = $this->{'Id'};

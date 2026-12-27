@@ -1,14 +1,17 @@
 // Let the web server account run arp-scan through pkexec for camera probing,
-// with exactly one argument: an IPv4 network in CIDR form. arp-scan runs as
-// root, and its options read and write any file (--file=, --writepkttofile=),
-// so every other call is refused.
+// as "arp-scan --quiet <IPv4 network in CIDR form>" and nothing else. arp-scan
+// runs as root, and its options read and write any file (--file=,
+// --writepkttofile=), so every other call is refused. --quiet is required:
+// without it arp-scan reads ieee-oui.txt and mac-vendor.txt from the current
+// directory and prints the lines it cannot parse, and pkexec --keep-cwd leaves
+// that directory to the caller, which a rule cannot see.
 polkit.addRule(function(action, subject) {
     if (action.id != "com.zoneminder.policykit.pkexec.run-arp-scan") {
         return;
     }
     var cmd = action.lookup("command_line");
     if (subject.user == "@WEB_USER@" && typeof cmd == "string" &&
-        /^\/usr\/sbin\/arp-scan (?:[0-9]{1,3}\.){3}[0-9]{1,3}\/[0-9]{1,2}$/.test(cmd)) {
+        /^\/usr\/sbin\/arp-scan --quiet (?:[0-9]{1,3}\.){3}[0-9]{1,3}\/[0-9]{1,2}$/.test(cmd)) {
         return polkit.Result.YES;
     }
     return polkit.Result.NO;

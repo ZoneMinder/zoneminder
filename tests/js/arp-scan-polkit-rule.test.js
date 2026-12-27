@@ -2,8 +2,10 @@
 
 // The polkit files let the web server account run arp-scan as root through
 // pkexec. arp-scan options such as --file= and --writepkttofile= read and write
-// any file as root, so the rule must allow only the call ZoneMinder makes: one
-// IPv4 network in CIDR form and nothing else (GHSA-g8rw-4ccg-3cmj).
+// any file as root, so the rule must allow only the call ZoneMinder makes:
+// --quiet, one IPv4 network in CIDR form and nothing else. Without --quiet
+// arp-scan prints ieee-oui.txt and mac-vendor.txt from the current directory,
+// which pkexec --keep-cwd leaves to the caller (GHSA-g8rw-4ccg-3cmj).
 
 const assert = require('assert');
 const fs = require('fs');
@@ -46,11 +48,24 @@ function check(name, fn) {
 }
 
 check('web user scanning one network is allowed', () => {
-  assert.strictEqual(decide(WEB_USER, '/usr/sbin/arp-scan 192.168.1.0/24'), 'yes');
-  assert.strictEqual(decide(WEB_USER, '/usr/sbin/arp-scan 10.0.0.0/8'), 'yes');
+  assert.strictEqual(decide(WEB_USER, '/usr/sbin/arp-scan --quiet 192.168.1.0/24'), 'yes');
+  assert.strictEqual(decide(WEB_USER, '/usr/sbin/arp-scan --quiet 10.0.0.0/8'), 'yes');
 });
 
 const refused = [
+  // without --quiet arp-scan reads its vendor files from the current directory
+  '/usr/sbin/arp-scan 192.168.1.0/24',
+  '/usr/sbin/arp-scan -q 192.168.1.0/24',
+  '/usr/sbin/arp-scan 192.168.1.0/24 --quiet',
+  '/usr/sbin/arp-scan --quiet --quiet 192.168.1.0/24',
+  '/usr/sbin/arp-scan --quiet --ouifile=/etc/shadow 192.168.1.0/24',
+  '/usr/sbin/arp-scan --quiet',
+  '/usr/sbin/arp-scan --quiet --file=/etc/shadow',
+  '/usr/sbin/arp-scan --quiet 192.168.1.0/24 --writepkttofile=/etc/ld.so.preload',
+  '/usr/sbin/arp-scan --quiet 192.168.1.0/24 192.168.2.0/24',
+  '/usr/sbin/arp-scan --quiet 192.168.1.0/24\n--file=/etc/shadow',
+  '/usr/sbin/arp-scan --quiet 192.168.1.1',
+  '/tmp/arp-scan --quiet 192.168.1.0/24',
   '/usr/sbin/arp-scan --file=/etc/shadow',
   '/usr/sbin/arp-scan --numeric --file=/etc/shadow',
   '/usr/sbin/arp-scan --writepkttofile=/etc/ld.so.preload 192.0.2.2',
@@ -76,7 +91,7 @@ check('a missing command line is refused', () => {
 });
 
 check('other users are refused, even for the allowed call', () => {
-  assert.strictEqual(decide('mallory', '/usr/sbin/arp-scan 192.168.1.0/24'), 'no');
+  assert.strictEqual(decide('mallory', '/usr/sbin/arp-scan --quiet 192.168.1.0/24'), 'no');
   assert.strictEqual(decide('root', '/usr/sbin/arp-scan --file=/etc/shadow'), 'no');
 });
 
@@ -98,15 +113,16 @@ check('policy defaults ask for an administrator', () => {
   }
 });
 
-// The rule allows only "arp-scan <network>", so the web code must not add
-// arguments. escapeshellcmd() turns a trailing "2>&1" into a literal argument.
-check('web code passes only the network to arp-scan', () => {
+// The rule allows only "arp-scan --quiet <network>", so the web code must
+// pass exactly that. escapeshellcmd() turns a trailing "2>&1" into a literal
+// argument.
+check('web code passes only --quiet and the network to arp-scan', () => {
   for (const file of ['web/includes/monitor_probe.php',
     'web/skins/classic/views/monitorprobe.php']) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');
     const m = src.match(/\$arp_scan_command = '\/usr\/bin\/pkexec '\.ZM_PATH_ARP_SCAN\.(.*);/);
     assert.ok(m, file + ' builds the pkexec command');
-    assert.strictEqual(m[1].trim(), "' '.$network", file);
+    assert.strictEqual(m[1].trim(), "' --quiet '.$network", file);
   }
 });
 

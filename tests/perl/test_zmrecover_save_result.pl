@@ -61,6 +61,7 @@ write_file("$dir/lib/ZoneMinder/Base.pm", "package ZoneMinder::Base;\nuse consta
 write_file("$dir/lib/ZoneMinder/Monitor.pm", <<'EOM');
 package ZoneMinder::Monitor;
 sub find { return bless({Id => 1}, 'ZoneMinder::Monitor'); }
+sub CaptureSize { return (640, 480); }
 sub to_string { return 'monitor'; }
 sub Width { 1 } sub Height { 1 } sub Orientation { 1 }
 1;

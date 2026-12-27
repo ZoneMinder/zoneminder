@@ -15,12 +15,13 @@ namespace ZM {
     public function Id() { return 7; }
     public function canView() { return true; }
   }
+  class Monitor extends Event {}
 }
 
 namespace {
   if (!isset($argv[1])) {
     $failures = 0;
-    foreach (array('nested', 'unknown', 'flat') as $scenario) {
+    foreach (array('nested', 'unknown', 'flat', 'size') as $scenario) {
       passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' '.$scenario, $rc);
       if ($rc) $failures++;
     }
@@ -48,8 +49,9 @@ namespace {
   $errors = array();
 
   $scenario = $argv[1];
-  $elements = array('nested' => array(array('x')), 'unknown' => array('NoSuchElement'), 'flat' => array('FrameId', 'Score'));
-  $_REQUEST = array('entity' => 'frames', 'id' => '7', 'element' => $elements[$scenario]);
+  $elements = array('nested' => array(array('x')), 'unknown' => array('NoSuchElement'), 'flat' => array('FrameId', 'Score'),
+    'size' => array('Width', 'Height'));
+  $_REQUEST = array('entity' => ($scenario == 'size') ? 'monitor' : 'frames', 'id' => '7', 'element' => $elements[$scenario]);
 
   set_error_handler(function($no, $str) { throw new ErrorException($str); });
   $thrown = '';
@@ -65,6 +67,12 @@ namespace {
     $sql = $sqls ? $sqls[0] : '';
     $ok = ($thrown === '') && !$errors && strpos($sql, '`FrameId`, `Score`') !== false;
     echo ($ok ? 'ok' : 'FAIL').' - a list of real elements is selected'.($ok ? '' : " (sql: $sql; threw: $thrown)")."\n";
+  } else if ($scenario == 'size') {
+    // Width and Height are 0 for a monitor that takes its size from the camera
+    $sql = $sqls ? $sqls[0] : '';
+    $ok = ($thrown === '') && !$errors && strpos($sql, 'Monitors.LastWidth) as Width') !== false
+      && strpos($sql, 'Monitors.LastHeight) as Height') !== false;
+    echo ($ok ? 'ok' : 'FAIL').' - the size of a monitor falls back to the last one seen'.($ok ? '' : " (sql: $sql; errors: ".implode('; ', $errors)."; threw: $thrown)")."\n";
   } else {
     $ok = ($thrown === '') && $errors && strpos($errors[0], 'Bad frames element') === 0;
     echo ($ok ? 'ok' : 'FAIL').' - '.$scenario.' element is answered with an error'.($ok ? '' : " (errors: ".implode('; ', $errors)."; threw: $thrown)")."\n";

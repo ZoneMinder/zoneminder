@@ -406,6 +406,10 @@ function MonitorStream(monitorData) {
       height = 'auto';
     }
 
+    // A new monitor has no size until its camera has been seen. Leave the picture to
+    // CSS until then; setSize() scales it once the size is known.
+    if (!this.hasSize()) return;
+
     // Scale the frame
     const monitor_frame = $j('#monitor'+this.id);
     if (!monitor_frame) {
@@ -506,6 +510,7 @@ function MonitorStream(monitorData) {
       return;
     }
     const stream_frame = $j('#monitor'+this.id);
+    if (!this.hasSize() && !(newscale > 0)) newscale = 100;
     if (monitorStreamIsNamedScale(newscale)) {
       const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
       if (fit) {
@@ -1288,6 +1293,29 @@ function MonitorStream(monitorData) {
   this.setup_onplay = function(func) {
     this.onplay = func;
   };
+  this.onresize = null; // Called with the new width and height
+
+  this.hasSize = function() {
+    return parseInt(this.width) > 0 && parseInt(this.height) > 0;
+  };
+
+  /* The size of the monitor's picture, after rotation. It comes with each status, as
+   * the camera may be seen for the first time, or change size, while the page is open.
+   */
+  this.setSize = function(width, height) {
+    width = parseInt(width);
+    height = parseInt(height);
+    if (!(width > 0 && height > 0)) return;
+    if (width == this.width && height == this.height) return;
+    console.log(`Monitor ID=${this.id} is now ${width}x${height}, was ${this.width}x${this.height}`);
+    this.width = width;
+    this.height = height;
+    if (this.onresize) {
+      this.onresize(width, height);
+    } else {
+      this.setStreamScale();
+    }
+  };
 
   this.getVolumeControls = function() {
     return getVolumeControls(this.id);
@@ -1526,6 +1554,7 @@ function MonitorStream(monitorData) {
       this.noSocketSince = 0;
       if (respObj.status) {
         const streamStatus = this.status = respObj.status;
+        this.setSize(streamStatus.width, streamStatus.height);
 
         if (this.type != 'WebSite') {
           const viewingFPSValue = $j('#viewingFPSValue'+this.id);
@@ -1723,6 +1752,12 @@ function MonitorStream(monitorData) {
       const viewingFPSValue = $j('#viewingFPSValue'+this.id);
       const monitor = respObj.monitor;
 
+      if (monitor.Orientation == 'ROTATE_90' || monitor.Orientation == 'ROTATE_270') {
+        this.setSize(monitor.Height, monitor.Width);
+      } else {
+        this.setSize(monitor.Width, monitor.Height);
+      }
+
       if (monitor.FrameRate) {
         const fpses = monitor.FrameRate.split(',');
         fpses.forEach(function(fps) {
@@ -1801,7 +1836,7 @@ function MonitorStream(monitorData) {
   }; // this.getStatusCmdResponse
 
   this.statusCmdQuery = function() {
-    $j.getJSON(zmAuth.appendTo(this.url + '?view=request&request=status&entity=monitor&element[]=Status&element[]=CaptureFPS&element[]=AnalysisFPS&element[]=Analysing&element[]=Recording&id='+this.id))
+    $j.getJSON(zmAuth.appendTo(this.url + '?view=request&request=status&entity=monitor&element[]=Status&element[]=CaptureFPS&element[]=AnalysisFPS&element[]=Analysing&element[]=Recording&element[]=Width&element[]=Height&element[]=Orientation&id='+this.id))
         .done(this.getStatusCmdResponse.bind(this))
         .fail(logAjaxFail);
 

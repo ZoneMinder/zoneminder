@@ -67,7 +67,10 @@ class Monitor extends ZM_Object {
     'control_state'    => [ 'type'=>'uint8[256]', 'offset'=>168, 'size'=>256 ],
     'alarm_cause'      => [ 'type'=>'int8[256]', 'offset'=>424, 'size'=>256 ],
     'stream_socket_path' => [ 'type'=>'int8[64]', 'offset'=>680, 'size'=>64 ], // was video_fifo; now the media stream socket path
-    'reserved_path2'   => [ 'type'=>'int8[64]', 'offset'=>744, 'size'=>64 ], // retired audio_fifo; kept reserved at this offset/size, free for future reuse
+    // Size of the pictures zmc writes, in the first 8 bytes of the retired audio_fifo slot
+    'width'            => [ 'type'=>'uint32', 'offset'=>744, 'size'=>4 ],
+    'height'           => [ 'type'=>'uint32', 'offset'=>748, 'size'=>4 ],
+    'reserved_path2'   => [ 'type'=>'int8[56]', 'offset'=>752, 'size'=>56 ],
     'janus_pin'        => [ 'type'=>'int8[64]', 'offset'=>808, 'size'=>64 ],
     // Analysis image ring counters, appended at the end of SharedData followed
     // by 8 bytes of padding (kept for the 16-byte-multiple layout invariant),
@@ -275,9 +278,13 @@ class Monitor extends ZM_Object {
     'Options' =>  null,
     'User'  =>  null,
     'Pass'  =>  null,
-    // These are NOT NULL default 0 in the db, but 0 is not a valid value. FIXME
+    // NOT NULL default 0 in the db. For Ffmpeg 0 means that zmc takes the size from the
+    // camera; it is not a valid value for the other types. FIXME
     'Width' => null,
     'Height' => null,
+    // The last size zmc took from the camera. Only zmc writes these.
+    'LastWidth' => array('type'=>'integer', 'default'=>0, 'do_not_update'=>1),
+    'LastHeight' => array('type'=>'integer', 'default'=>0, 'do_not_update'=>1),
     'Colours' => 4,
     'Palette' =>  '0',
     'Orientation' => 'ROTATE_0',
@@ -639,25 +646,33 @@ class Monitor extends ZM_Object {
 		return $this->ViewWidth() < $this->ViewHeight();
 	}
 
+  // The size zmc captures at, before rotation. Width and Height are 0 when it takes the
+  // size from the camera, and this is then the last one it saw, or 0 before the first.
+  public function CaptureWidth() {
+    return ($this->Width() and $this->Height()) ? $this->Width() : $this->LastWidth();
+  }
+
+  public function CaptureHeight() {
+    return ($this->Width() and $this->Height()) ? $this->Height() : $this->LastHeight();
+  }
+
+  private function isRotated() {
+    return ($this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270');
+  }
+
   public function ViewWidth($new = null) {
     if ($new)
       $this->{'Width'} = $new;
 
-    $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ? 'Height' : 'Width';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Width
+    return $this->isRotated() ? $this->CaptureHeight() : $this->CaptureWidth();
+  } // end function ViewWidth
 
   public function ViewHeight($new=null) {
     if ($new)
       $this->{'Height'} = $new;
 
-    $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ?  'Width' : 'Height';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Height
+    return $this->isRotated() ? $this->CaptureWidth() : $this->CaptureHeight();
+  } // end function ViewHeight
 
   public function SignalCheckColour($new=null) {
     $field = 'SignalCheckColour';
@@ -1314,7 +1329,7 @@ class Monitor extends ZM_Object {
     }
 
     if (isset($options['scale']) and $options['scale'] != '' and $options['scale'] != 'fixed') {
-      if ($options['scale'] != 'auto' && $options['scale'] != '0') {
+      if ($options['scale'] != 'auto' && $options['scale'] != '0' && $this->ViewWidth() && $this->ViewHeight()) {
         $options['width'] = reScale($this->ViewWidth(), $options['scale']).'px';
         $options['height'] = reScale($this->ViewHeight(), $options['scale']).'px';
       } else if (!(isset($options['width']) or isset($options['height']))) {
@@ -1378,10 +1393,11 @@ class Monitor extends ZM_Object {
             <div
               id="imageFeed'. $this->Id() .'"
               class="monitorStream imageFeed"
-              data-monitor-id="'. $this->Id() .'"
-              data-width="'. $this->ViewWidth() .'"
-              data-not-display-video="'. $dataNotDisplayVideo .'"
-              data-height="'.$this->ViewHeight() .'" style="'.
+              data-monitor-id="'. $this->Id() .'"'.
+              // Left out until the camera has been seen, rather than 0
+              ($this->ViewWidth() ? ' data-width="'.$this->ViewWidth().'"' : '').
+              ($this->ViewHeight() ? ' data-height="'.$this->ViewHeight().'"' : '').'
+              data-not-display-video="'. $dataNotDisplayVideo .'" style="'.
 #(($options['width'] and ($options['width'] != '0px')) ? 'width: '.$options['width'].';' : '').
 #(($options['height'] and ($options['height'] != '0px')) ? 'height: '.$options['height'].';' : '').
             '">';

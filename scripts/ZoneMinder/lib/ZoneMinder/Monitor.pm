@@ -491,6 +491,23 @@ sub resumeMotionDetection {
   return 1;
 }
 
+# The width and height zmc captures at. Without a typed size zmc takes it from the camera,
+# and this is the last one it saw, or 0 before the first. LastWidth and LastHeight are
+# not in %fields, so that saving a monitor doesn't put an old size back.
+sub CaptureSize {
+  my $self = shift;
+  my @size = @$self{'Width', 'Height'};
+  return ($size[0] and $size[1]) ? @size : @$self{'LastWidth', 'LastHeight'};
+}
+
+# True for a monitor whose camera has to be seen before its size is known. zmc has no
+# shared memory until then.
+sub WaitingForResolution {
+  my $self = shift;
+  my ( $width, $height ) = $self->CaptureSize();
+  return ($$self{Type} eq 'Ffmpeg' and !($width and $height)) ? 1 : 0;
+}
+
 # How long zmwatch lets a capture daemon go without a first image after it set
 # its startup time. zmc sleeps StartupDelay seconds after that before it primes
 # the camera, so the delay is added to the usual limit.

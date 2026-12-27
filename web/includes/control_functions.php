@@ -280,20 +280,8 @@ function buildControlCommand($monitor) {
     if ( $_REQUEST['control'] == 'moveMap' ) {
       $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
       $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
-      switch ( $monitor->Orientation() ) {
-      case 'ROTATE_0' :
-      case 'ROTATE_180' :
-      case 'FLIP_HORI' :
-      case 'FLIP_VERT' :
-        $width = $monitor->Width();
-        $height = $monitor->Height();
-        break;
-      case 'ROTATE_90' :
-      case 'ROTATE_270' :
-        $width = $monitor->Height();
-        $height = $monitor->Width();
-        break;
-      }
+      $width = $monitor->ViewWidth();
+      $height = $monitor->ViewHeight();
       switch ( $monitor->Orientation() ) {
       case 'ROTATE_90' :
         $tempY = $y;

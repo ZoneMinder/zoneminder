@@ -329,8 +329,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
      ** original offset and size (never removing or reordering it, which would
      ** shift every field after it for out-of-tree readers): either give it a
      ** new meaning of the same width, as stream_socket_path above did, or leave
-     ** it reserved like this. Free for a future 64-byte field. */
-    char reserved_path2[64]; /* +744 */
+     ** it reserved like this. The first 8 bytes now hold the size below. */
+    /* Size of the pictures in the image rings, after rotation. A reader lays the
+     * rings out from this, as the Monitors row may have changed since zmc read it. */
+    SharedValue<uint32_t> width;   /* +744 */
+    SharedValue<uint32_t> height;  /* +748 */
+    char reserved_path2[56]; /* +752 */
     char janus_pin[64]; /* +808 */
     /* Analysis image ring: the annotated/analysis image is published into a
      * ring of image_buffer_count slots (reusing the alarm_images SHM region).
@@ -374,6 +378,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   static_assert(offsetof(SharedData, capture_fps) == 24, "capture_fps offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, startup_time) == 120, "startup_time offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, control_state) == 168, "control_state offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, width) == 744, "width offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, janus_pin) == 808, "janus_pin offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, audio_level_until) == 880, "audio_level_until offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, onvif_status) == 884, "onvif_status offset changed; update Memory.pm and Monitor.php");
 
@@ -677,6 +683,11 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   int    camera_width;
   int    camera_height;
+  bool   auto_resolution = false;     // No size was typed, so take it from the camera
+  Vector2 pending_size;               // Sent by the camera, to be taken before the next connect()
+  Vector2 refused_size;               // Could not be taken, so capture goes on without it this time
+  Vector2 decoded_size;               // Of the first frame decoded since the camera was primed
+  std::atomic<bool> decoded_size_changed{false};  // Set by the decoder, makes Capture() fail
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;
@@ -1004,14 +1015,41 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   Rgb colour_val; /* RGB32 color */
   int usedsubpixorder;
 
+  // Whether the camera, just primed, sends a size this monitor should take.
+  bool SourceSizeChanged();
+  // Checks, applies and records a size. False if it can't be used.
+  bool TakeCameraSize(const Vector2 &detected);
+  // Sets the camera's size, and the monitor's to that after rotation.
+  void SetCameraSize(const Vector2 &size);
+  // Size of the pictures zmc is writing now. 0x0 if it isn't running.
+  Vector2 PublishedSize() const;
+  // Compares a decoded frame with the first one. For codecs whose size can't be
+  // read from a keyframe's headers, such as MJPEG.
+  void CheckDecodedSize(const Vector2 &size);
+  // Rebuilds the camera if its size isn't the monitor's any more.
+  void RebuildResizedCamera();
+  // Zones stored in pixels, which don't follow a change of size.
+  std::vector<std::string> PixelZoneNames();
+  // Records the size for the web, and for the next start. Tests replace it.
+  virtual void StoreLastSize(const Vector2 &size);
+  // Room for shared memory. Tests replace it.
+  virtual uint64_t ShmBytesAvailable() const;
+
  public:
   explicit Monitor();
 
-  ~Monitor();
+  virtual ~Monitor();
 
   void AddPrivacyBitmask();
 
   void LoadCamera();
+  // On Auto, makes sure the size is known and matches what the camera last sent.
+  // Call it before connect(). Opens the camera only when the size
+  // is unknown. False when it is still unknown, and connect() can't be called.
+  bool ResolveCameraSize();
+  // The camera sends another size than this monitor's. PrimeCapture() and Play()
+  // return -1 for it, and ResolveCameraSize() deals with it.
+  bool ResizePending() const { return pending_size != Vector2(); }
   const std::shared_ptr<Camera> getCamera() { return camera; }
   static int SanitiseImageBufferCount(int count);
   bool connect();
@@ -1181,6 +1219,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   inline bool RTSPServer() const { return rtsp_server; }
   inline bool RecordAudio() const { return record_audio; }
   inline bool CPUAffinity() const { return cpu_affinity; }
+  inline bool AutoResolution() const { return auto_resolution; }
   inline bool WallClockTimestamps() const { return wallclock_timestamps; }
 
   /*

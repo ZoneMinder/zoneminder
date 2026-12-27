@@ -28,6 +28,7 @@ function extractFunction(source, name, file) {
 }
 
 const setRatioSrc = extractFunction(src, 'setRatioForMonitor', 'montage.js');
+const fitFeedSrc = extractFunction(src, 'fitFeedToFullscreen', 'montage.js');
 const getSelectedSrc = extractFunction(src, 'getSelected', 'montage.js');
 const stringToNumberSrc = extractFunction(skin, 'stringToNumber', 'skin.js');
 
@@ -67,6 +68,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(getSelectedSrc, sandbox, {filename: 'montage.js'});
 vm.runInContext(stringToNumberSrc, sandbox, {filename: 'skin.js'});
+vm.runInContext(fitFeedSrc, sandbox, {filename: 'montage.js'});
 vm.runInContext(setRatioSrc, sandbox, {filename: 'montage.js'});
 assert.strictEqual(typeof sandbox.setRatioForMonitor, 'function',
     'montage.js should define setRatioForMonitor()');
@@ -82,6 +84,7 @@ function run(width, height, value) {
     naturalHeight: 100,
     style: {},
     parentNode: {style: {}},
+    closest: () => null,
   };
   sandbox.objStream = objStream;
   sandbox.setRatioForMonitor(objStream);

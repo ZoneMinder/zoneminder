@@ -58,7 +58,7 @@
   $sql .= $filter->skip_locked() ? ' SKIP LOCKED' : '';
 
 
-  echo preg_replace('/\n/', '<br/>', $sql);
+  echo preg_replace('/\n/', '<br/>', validHtmlStr($sql));
 ?></p>
 <p><label>MySQL Explanation</label>
 <?php

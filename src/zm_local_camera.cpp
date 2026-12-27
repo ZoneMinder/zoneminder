@@ -526,24 +526,15 @@ LocalCamera::LocalCamera(
     if (!tmpPicture)
       Fatal("Could not allocate temporary picture");
 
-    unsigned int pSize = av_image_get_buffer_size(imagePixFormat, width, height, 1);
-
-    if (pSize != imagesize) {
-      Fatal("Image size mismatch. Required: %d Available: %llu", pSize, imagesize);
+    // A monitor with no size learns it in Initialise(), so the scaling context is made in Capture().
+    if (width and height) {
+      unsigned int pSize = av_image_get_buffer_size(imagePixFormat, width, height, 1);
+      if (pSize != imagesize) {
+        Fatal("Image size mismatch. Required: %d Available: %llu", pSize, imagesize);
+      }
     }
-
-    imgConversionContext = sws_getContext(
-                             width, height, fix_deprecated_pix_fmt(capturePixFormat),
-                             width, height, fix_deprecated_pix_fmt(imagePixFormat), SWS_BICUBIC,
-                             nullptr, nullptr, nullptr);
-
-    if (!imgConversionContext) {
-      Fatal("Unable to initialise image scaling context");
-    }
-    zm_sws_set_ranges(imgConversionContext, capturePixFormat, imagePixFormat);
-  } else {
-    imgConversionContext = nullptr;
   } // end if capture and conversion_tye == swscale
+  imgConversionContext = nullptr;
 } // end LocalCamera::LocalCamera
 
 LocalCamera::~LocalCamera() {
@@ -667,6 +658,10 @@ int LocalCamera::Initialise() {
   if (vidioctl(vid_fd, VIDIOC_G_FMT, &v4l2_data.fmt) < 0) {
     Error("Failed to get video format: %s", strerror(errno));
     return -1;
+  }
+  // Width/Height 0 in the Monitors row: keep the size the device is set to.
+  if (!width or !height) {
+    FinalizeFormat(v4l2_data.fmt.fmt.pix.width, v4l2_data.fmt.fmt.pix.height, pixelFormat);
   }
 
   Debug(4,
@@ -1610,6 +1605,17 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
     }
     if (conversion_type == 1) {
       Debug(4, "Calling sws_scale to perform the conversion");
+      SwsContext *ctx = sws_getCachedContext(imgConversionContext,
+          width, height, fix_deprecated_pix_fmt(capturePixFormat),
+          width, height, fix_deprecated_pix_fmt(imagePixFormat), SWS_BICUBIC, nullptr, nullptr, nullptr);
+      if (!ctx) {
+        Error("Unable to initialise image scaling context");
+        return -1;
+      }
+      if (ctx != imgConversionContext) {
+        imgConversionContext = ctx;
+        zm_sws_set_ranges(imgConversionContext, capturePixFormat, imagePixFormat);
+      }
       /* Use swscale to convert the image directly into the shared memory */
       av_image_fill_arrays(tmpPicture->data,
                            tmpPicture->linesize, directbuffer,

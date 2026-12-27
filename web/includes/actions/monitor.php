@@ -98,6 +98,16 @@ if ($action == 'save') {
 
   $monitor = new ZM\Monitor($mid);
 
+  // An edit request names an existing monitor. For a missing one the save fell
+  // through to the insert below and created a monitor with that Id, which needs
+  // Monitors create permission (and, for a restricted user, is not allowed at all).
+  // refs GHSA-3hqq-jpvj-5m86
+  if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
+    $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
+    ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
+
   // Define a field type for anything that's not simple text equivalent
   $types = array(
       'Triggers' => array(),

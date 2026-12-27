@@ -139,6 +139,11 @@ class AppController extends Controller {
         } 
       } # end if token
 
+      # The actions read the global $user. auth.php runs inside this method, and an unset()
+      # of $user there would leave this method with a variable of its own: a user for the
+      # checks below, and none for the action, which takes that to mean authentication is off.
+      $GLOBALS['user'] = $user;
+
       if ( $user and ( $user['APIEnabled'] != 1 ) ) {
         ZM\Error('API disabled for: '.$user['Username']);
         throw new UnauthorizedException(__('API disabled for: '.$user['Username']));

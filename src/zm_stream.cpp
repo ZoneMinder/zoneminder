@@ -375,7 +375,8 @@ bool StreamBase::sendTextFrame(const char *frame_text) {
   int subpixelorder = ZM_SUBPIX_ORDER_RGBA;
   int labelsize = 2;
 
-  if (monitor) {
+  // A monitor taking its size from the camera has none until zmc has published it.
+  if (monitor and monitor->Width() and monitor->Height()) {
     width = monitor->Width();
     height = monitor->Height();
     colours = monitor->Colours();

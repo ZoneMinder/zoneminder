@@ -1063,6 +1063,10 @@ bool Monitor::connect() {
             camera_width, camera_height, width, height,
             zm_get_pix_fmt_name(imagePixFormat));
     }
+    if (!width or !height) {
+      Error("Monitor %s: the camera has not reported a size, so there is no shared memory to lay out", name.c_str());
+      return false;
+    }
     // The size the camera is sending, for the web interface, which would
     // otherwise have to map shared memory to find it. zmc created the row
     // before opening the camera.
@@ -1243,7 +1247,7 @@ bool Monitor::connect() {
     load_zones();
     image_size = ShmSlotSize(width, height, shared_data->imagesize.load());
     shm_slot_size = image_size;
-    if (!image_size or static_cast<off_t>(compute_mem_size(image_size)) > mem_size) {
+    if (!width or !height or !image_size or static_cast<off_t>(compute_mem_size(image_size)) > mem_size) {
       Error("Memory map file %s is %jd bytes, too small for %d images of %zu bytes; has zmc resized it?",
             mem_file.c_str(), static_cast<intmax_t>(mem_size), image_buffer_count, image_size);
       disconnect();

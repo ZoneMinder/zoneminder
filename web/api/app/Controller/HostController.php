@@ -122,6 +122,14 @@ class HostController extends AppController {
       if ( !$user ) {
         throw new UnauthorizedException(__('Not authenticated'));
       }
+      // $user need not be the account the name and password belong to: an auth= hash or a
+      // token that auth.php found in the request logs its own user in, and then nothing
+      // has looked at these. Only a password gets a refresh token, so check that it is
+      // $user's. refs GHSA-qrhf-49w7-qj7j
+      $ret = (is_string($username) && is_string($password)) ? validateUser($username, $password) : array(false);
+      if ( !$ret[0] or $ret[0]->Id() != $user->Id() ) {
+        throw new UnauthorizedException(__('Invalid username or password'));
+      }
       ZM\Debug('Username and password provided, generating access and refresh tokens');
       $cred = $this->_getCredentials(true, '', $user->Username()); // generate refresh
     } else {

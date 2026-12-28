@@ -93,6 +93,9 @@ class User {
 User *zmLoadUser(const std::string&username, const std::string &password="");
 User *zmLoadAuthUser(const std::string &auth, const std::string &user, bool use_remote_addr);
 User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
+// Whether a password change or a revocation (Users.TokenMinExpiry) ended a token. One from
+// the same second counts as from before, as in validateToken() in web/includes/auth.php.
+bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry);
 bool checkUser(const std::string &username);
 bool checkPass(const std::string &password);
 // True for the password db/zm_create.sql gives the admin account ("admin").

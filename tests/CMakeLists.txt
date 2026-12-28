@@ -116,6 +116,7 @@ set(TEST_SOURCES
   zm_remote_camera_response_cap.cpp
   zm_remote_camera_stall.cpp
   zm_uri.cpp
+  zm_user_token.cpp
   zm_utils.cpp
   zm_mem_utils.cpp
   zm_videostore_m3u8.cpp

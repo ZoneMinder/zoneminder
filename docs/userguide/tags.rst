@@ -6,7 +6,9 @@ Tags are a simple quick way to categorize events so that you can identify them e
 
 Creating New Tags
 -----------------
-Creating new tags is as easy as typing a word in the tags field (located just above the video).  Pressing the space bar, comma, or Enter will create the new tag and add it to the event.
+.. image:: images/tags-event.png
+
+Creating new tags is as easy as typing a word in the tags field (in the column to the left of the video).  Pressing the space bar, comma, or Enter will create the new tag and add it to the event.
 
 
 Adding Existing Tags to an Event
@@ -25,14 +27,20 @@ Typing in the tags field will filter the available tags to the ones that contain
 
 Removing Tags from an Event
 ---------------------------
-Pressing the "x" to the right of a tag will remove it from the event.  When the tag is removed from the last event, the tag will be deleted from the available tags.
+Pressing the "x" to the right of a tag will remove it from the event.  When the tag is removed from the last event, the tag will be deleted from the available tags, unless a filter uses it to tag events.
+
+
+Managing Tags
+-------------
+The :guilabel:`Manage Tags` button on the events list opens a page that lists every tag with the number of events that carry it. Click the number to see those events. To rename a tag, change its name and click the save icon next to it; you need permission to edit Events. You can delete only tags that no event carries and no filter adds, and ZoneMinder asks you to confirm.
+
+A :doc:`filter <filterevents>` can also add a tag to the events it matches.
 
 
 Filtering with Tags
 ===================
+Add a :guilabel:`Tags` condition in the filter window, or use the :guilabel:`Tags` field above the events list. Choosing several tags in one condition finds events with any of them. To find events that have all of them, add one :guilabel:`Tags` condition per tag in the filter window and join them with "and". :guilabel:`No Tag` finds events without tags and :guilabel:`Any Tag` finds events with at least one.
+
 Current Limitations
 -------------------
-1. Filtering for multiple tags is an OR search (Goal is to make this an AND search)
-2. Resulting events only display the tags that were searched (Goal is to display all of the tags on the resulting events)
-3. There is no way to search for events that don't have any tag (Goal is to provide search criteria for events with no tag)
-4. There is no way to search for events with ONLY the specified tag or tags (Goal is to provide search criteria to search for events with ONLY the specified tag or tags)
+1. There is no way to search for events with ONLY the specified tag or tags

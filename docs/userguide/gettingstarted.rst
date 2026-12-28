@@ -100,7 +100,7 @@ This is the Console window in ZoneMinder and shows a summary of your Monitors, a
 [D] Filters
     Filters are a powerful mechanism to perform actions when certain conditions are met. ZoneMinder comes with some preset filters that keep a tab of disk space and others. Many users create their own filters for more advanced actions like sending emails when certain events occur and more. Refer to :doc:`filterevents`.
 [E] Cycle
-    The Cycle option allows you to rotate between live views of each configured Monitor.
+    Opens the live view of one Monitor and rotates through your Monitors. See :doc:`viewmonitors`.
 [F] Montage
     The Montage option shows a collage of your Monitors. You can customize the placement size and location on the web interface.
 [G] Montage Review
@@ -110,7 +110,7 @@ This is the Console window in ZoneMinder and shows a summary of your Monitors, a
 [I] Current User
     This shows the currently logged in user.
 [J] Run State
-    ZoneMinder allows you to maintain 'Run States'. A Run State is essentially a snapshot that records the state of each Monitor and you can switch between states easily. For example, you might have a Run State defined that switches all monitors the 'None' Record mode while another state that sets some of the monitors to the 'On Motion' Record mode. Why would you want this? A great example is to disable recording when you are at home and enable when you are away, based on time of day or other triggers. You can switch states by selecting an appropriate state manually, or do it automatically via cron jobs, for example. An example of using a cron job to automatically switch is provided in the :ref:`FAQ <runstate_cron_example>`. If you click on the :guilabel:`RUNNING` link, ZoneMinder displays a popup that allows you to select or define additional Run States. ZoneMinder provides a few pre-defined Run States and you can also add your own Run States here.
+    ZoneMinder allows you to maintain 'Run States'. A Run State saves the Capturing, Analysing and Recording settings of each Monitor, so you can switch between setups in one step. For example, you might have one Run State where every monitor has Recording set to :guilabel:`None`, and another where some monitors record on motion. You could use the first when you are at home and the second when you are away. You can switch states by hand, or on a schedule with :doc:`scheduledtasks`. An example of a cron job that switches states is in the :ref:`FAQ <runstate_cron_example>`. Click the button that reads :guilabel:`Running` (or :guilabel:`Stopped`, or the name of the current state) to open the :guilabel:`Run State` window. There you can stop, restart or start ZoneMinder, apply a saved state, or save the current settings as a new state. The window also lists any monitors that are down. You need permission to edit System to use it.
 
 .. image:: images/getting-started-runstates.png
     :width: 350px
@@ -119,20 +119,24 @@ This is the Console window in ZoneMinder and shows a summary of your Monitors, a
 
 .. sidebar:: Run States
 
-    ZoneMinder Run States window allows selection of pre-defined Run States or entry of new Run States. ZoneMinder comes with pre-defined Run States of default, Stop and Restart.
+    The :guilabel:`Change State` list holds :guilabel:`Restart`, :guilabel:`Stop` or :guilabel:`Start`, and your saved states. A new install has one saved state, ``default``. To add one, type a name in :guilabel:`New State` and click :guilabel:`Save`.
 
-[K] System Info
-    This section shows information about the ZoneMinder server hardware.
+[K] System statistics
+    The line under the menu shows bandwidth, system load, CPU use, database connections, how full each storage area is and how much space it has free, and memory use. Everything except the bandwidth is shown only to users who may view System.
 [L] Function
-    This shows how ZoneMinder deals with Monitor stream capture, analysis and recording. The current state of each Monitor capture, analysis and recording settings is summarized here.
+    This shows what each Monitor is doing: its analysis and recording settings, frame rate and bandwidth. A Monitor that has stopped reporting shows :guilabel:`Offline` and how long ago it last reported.
 [M] Source
-    This is the Source column that tells you the type of the camera - if its an IP camera, a USB camera or more. In this example, they are all IP cameras. Green means the monitor is running. Red means there is something wrong with that camera.
+    The camera's address or device. It and the dot beside the Monitor name are green when the Monitor is running, amber when analysis is on but no frames are being analysed, and red when it is not running or not capturing. Click it to edit the Monitor.
 [N] Events
-    This is the core of ZoneMinder - recording events. It gives you a count of how many events were recorded over the hour, day, week, month.
+    This is the core of ZoneMinder - recording events. It gives you a count of how many events there are in total, over the last hour, day, week and month, and how many are archived.
 [O] Zones
     This indicates number of Zones defined. Click in this link to define Zones for your monitor. Zones are areas within the camera that you mark as 'hotspots' for motion detection. Simply put, when you first configure your Monitors (cameras), by default ZoneMinder uses the entire field of view of the camera to detect motion. You may not want this. You may want to create Zones specifically for detecting motion and ignore others. For example, lets consider a room with a fan that spins. You surely don't want to consider the fan moving continuously a reason for triggering a record? Probably not - in that case, you'd leave the fan out while making your zones. Refer to :doc:`definezone`.
 [P] Console Filter
-    This is a visual filter which lets you filter the console display based on text you enter. While this may not be particularly useful for small systems, ZoneMinder is also used in larger installations with well over 200+ cameras and this visual filter helps reduce the monitors you are viewing at one time.
+    These fields limit which Monitors the console shows, for example by Group, Name, Capturing, Analysing, Recording, Status or Source. This helps on large systems. Your choice also applies to other views such as Montage.
+
+The buttons above the list act on Monitors. :guilabel:`Add` creates one. Tick one or more Monitors to :guilabel:`Edit`, :guilabel:`Delete`, :guilabel:`Restart` or :guilabel:`Select` them, or tick one to :guilabel:`Clone` it. See :doc:`viewmonitors`.
+
+You can add, reorder, relabel, hide and give icons to menu entries on the :guilabel:`Menu` tab in :guilabel:`Options`, and the :guilabel:`This Session` tab chooses a normal, collapsed or left-hand menu.
 
 Adding Monitors
 ---------------
@@ -149,7 +153,7 @@ The generic camera we are using as an example here has the following characteris
 
 Determining camera characteristics is one of the challenging aspects of ZoneMinder configuration. There are several ways to find camera information. The primary way would be the camera user manual or manufacturer product support website. The ZoneMinder community also has a frequently updated list `here <https://wiki.zoneminder.com/index.php/Hardware_Compatibility_List>`__ that lists information about many cameras. If you don't find your camera there and can't seem to find it elsewhere, feel free to register and ask in the `user forums <https://forums.zoneminder.com/>`__.
 
-* Click on the :guilabel:`+ADD` button in Console window as shown below:
+* Click on the :guilabel:`Add` button in Console window as shown below:
 
 .. image:: images/getting-started-add-monitor.png
 
@@ -168,7 +172,7 @@ Determining camera characteristics is one of the challenging aspects of ZoneMind
     Configuring Monitor - Source Tab
 
 * **Source Path**: Enter the URL for the camera stream you identified earlier. Note that if your URL contains camera authentication these may be automatically populated into the Username and Password fields.
-* **Capture Resolution:** Enter the resolution of the camera stream you are using. This example uses 1280x960 pixel resolution. The pulldown menu for this contains many commonly used camera resolutions or you can enter the horizontal and vertical resolution manually. With *Detect automatically* ticked, ZoneMinder takes the resolution from the camera and you can leave this empty. A change on the camera is then picked up too, and starts a new event. Untick it to downscale on purpose.
+* **Capture Resolution:** On a new FFmpeg monitor *Detect automatically* is ticked, so ZoneMinder takes the resolution from the camera and you can leave this empty. A change on the camera is then picked up too, and starts a new event. To downscale on purpose, untick it and choose a resolution from the list or enter the width and height.
 * Other options can be left as the default settings.
 * We are done with the Source tab. Move to the next tab by clicking on :guilabel:`Recording` tab link.
 
@@ -196,16 +200,16 @@ After adding a Monitor the next step is to define Zones which will be used for i
 
     Configuring Zones - Zone List
 
-* Click on :guilabel:`+ADD NEW ZONE` to define a new Zone for this Monitor.
+* Click on :guilabel:`Add New Zone` to define a new Zone for this Monitor.
 
 .. figure:: images/getting-started-zones-new.png
 
     Configuring Zones - Defining Zone Analysis and Zone Area
 
 * **Name:** Enter a descriptive name for this specific Zone. In this example we want to limit the analysis to the driveway so let's use that as its name. Having well defined Zone names can be helpful when filtering events or reviewing logfiles.
-* **Preset:** For new users of ZoneMinder it is best to start with the available Presets and make changes from there. Zone definition and proper setting of the available parameters to optimize each unique camera stream takes some time to learn. From the Preset pulldown menu, select :guilabel:`Best, High Sensitivity` for this Zone example.
+* **Preset:** For new users of ZoneMinder it is best to start with the available Presets and make changes from there. Zone definition and proper setting of the available parameters to optimize each unique camera stream takes some time to learn. From the Preset pulldown menu, select :guilabel:`Best, high sensitivity` for this Zone example.
 * **Points:** You can either drag the corner vertex points as required or enter the X and Y coordinates directly in the table. Additional points can be added by clicking the :guilabel:`+` on any existing point.
-* Click :guilabel:`Save` to complete the definition for the Driveway Zone.
+* Click the :guilabel:`Save` button (the disk icon) to complete the definition for the Driveway Zone.
 
 .. figure:: images/getting-started-zones-delete.png
 
@@ -233,9 +237,9 @@ When you first install ZoneMinder, the web interface uses what is called the Bas
 
 |
 
-* Click :guilabel:`Save` at the bottom if you decide to change the default theme.
+* Click :guilabel:`Save` at the top if you decide to change the default theme.
 
-* Now, switch to the :guilabel:`This Session` tab. Changes applied here will only remain until you end the current session. This allows you to try out the different CSS themes available.
+* Now, switch to the :guilabel:`This Session` tab. Changes applied here apply only to the browser you are using. They are kept in a cookie, not saved on the server, so other users are not affected. This allows you to try out the different CSS themes available.
 
 .. image:: images/getting-started-options-display.png
     :width: 500px
@@ -244,7 +248,7 @@ When you first install ZoneMinder, the web interface uses what is called the Bas
 
 |
 
-* Click :guilabel:`Save` at the bottom if you decide to change the session theme.
+* Click :guilabel:`Save` at the top to use the theme in this browser.
 
 .. figure:: images/getting-started-theme-base.png
 

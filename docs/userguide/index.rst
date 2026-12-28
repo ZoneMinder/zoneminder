@@ -13,6 +13,9 @@ User Guide
    filterevents
    viewevents
    tags
+   snapshots
+   reports
+   scheduledtasks
    options
    cameracontrol
    mobile

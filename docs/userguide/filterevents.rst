@@ -8,9 +8,9 @@ Filters allow you to define complex conditions with associated actions in ZoneMi
 
 And many more.
 
-The filter window can be accessed by tapping on the top level filter menu
+The filter window can be opened from the :guilabel:`Filters` menu, or from the :guilabel:`Filter` button on the events list.
 
-You can use the filter window to create your own filters or to modify existing ones. You can even save your favourite filters to re-use at a future date. Filtering itself is fairly simple; you first choose how many expressions you'd like your filter to contain. Changing this value will cause the window to redraw with a corresponding row for each expression. You then select what you want to filter on and how the expressions relate by choosing whether they are 'and' or 'or' relationships. For filters comprised of many expressions you will also get the option to bracket parts of the filter to ensure you can express it as desired. Then if you like choose how you want your results sorted and whether you want to limit the amount of events displayed.
+You can use the filter window to create your own filters or to modify existing ones. You can even save your favourite filters to re-use at a future date. Filtering itself is fairly simple; you add one row for each expression with the :guilabel:`+` button, and remove rows with :guilabel:`-`. You then select what you want to filter on and how the expressions relate by choosing whether they are 'and' or 'or' relationships. For filters comprised of many expressions you will also get the option to bracket parts of the filter to ensure you can express it as desired. Then if you like choose how you want your results sorted and whether you want to limit the amount of events displayed.
 
 
 Here is what the filter window looks like
@@ -18,48 +18,54 @@ Here is what the filter window looks like
 .. image:: images/filter-filterview.png
 	:width: 800px
 
-* *A*: This is a dropdown list where you can select pre-defined filters. You will notice that ZoneMinder comes with a PurgeWhenFull filter that is configured to delete events if you reach 95% of disk space. 
+* *A*: This is the :guilabel:`Use Filter` dropdown, where you can select saved filters. A filter that runs in the background has ``*`` after its name, and one that runs concurrently has ``&``. ZoneMinder comes with a PurgeWhenFull filter that deletes events once the disk is 95% full.
 * *B*: If you are creating a new filter, you can type in a name for your filter here
 * *C*: This is where you specify conditions that need to match before the filter is executed. You use the "+" and "-" buttons to add/delete conditions
-* *D*: This allows you to perform sorting and limiting operations on the output before you take an action
+* *D*: This allows you to perform sorting and limiting operations on the output before you take an action. With :guilabel:`Lock Rows` ticked, :guilabel:`Skip Locked` leaves out events that another filter is working on.
 * *E*: This is where you specify what needs to happen when the conditions match:
 
-	* Archive all matches: sets the archive field to 1 in the Database for the matched events. 
-	  Think of 'archiving' as grouping them under a special category - you can view archived 
+	* Archive all matches: sets the archive field to 1 in the Database for the matched events.
+	  Think of 'archiving' as grouping them under a special category - you can view archived
 	  events later and also make sure archived events don't get deleted, for example
-  
+
     .. todo ::
       For the "create video" filter, put in more details on how it works, any dependencies etc.
 
-  * Unarchive all matches: sets the archive field back to 0 for the matched events.
-  * Update used disk space: calculates how much disk space is currently taken by the event and updates the db record.
-  * Create video for all matches: creates a video file of all the events that match 
-  * Create video for all matches: ffmpeg will be used to create a video file (mp4) out of all the stored jpgs if using jpeg storage.
-	* Execute command on all matches: Allows you to execute any arbitrary command on the matched events. You can use replacement tokens in the command. If the command contains no tokens, the absolute path to the event is appended as the last argument. If it does contain tokens the path is not appended, so add %EPATH% yourself if the command needs it. eg: /usr/bin/script.sh %MN% will execute as /usr/bin/script.sh MonitorName, and /usr/bin/script.sh will execute as /usr/bin/script.sh /path/to/event. Please note that urls may contain characters like & that need quoting. So you may need to put quotes around them like /usr/bin/scrupt.sh "%MN%".
-	* Delete all matches: Deletes all the matched events.
+	* Unarchive all matches: sets the archive field back to 0 for the matched events.
+	* Update used disk space: calculates how much disk space is currently taken by the event and updates the db record.
+	* Create video for all matches: ffmpeg will be used to create a video file (mp4) out of all the stored jpgs if using jpeg storage. Only shown when ``OPT_FFMPEG`` is enabled.
 	* Upload all matches: uploads the event files to the remote server set in the Upload options. Only shown when ``OPT_UPLOAD`` is enabled.
-	* Email details of all matches: Sends an email to the configured address with details about the event. 
-  * Copy all matches: copies the event files to another location, specified in the Copy To dropdown.  The other location must be setup in the Storage Tab under options.
-  * Message details of all matches: Uses an email to SMS gateway to send an SMS message for each match.
-  * Move all matches: copies the event files to another location, specified in the Move To dropdown.  The other location must be setup in the Storage Tab under options. The files will be delete from the original location.
-  * Run filter in background:  When checked, ZoneMinder will make sure the filter is checked regularly. For example, if you want to be notified of new events by email, you should make sure this is checked. Filters that are configured to run in the background have a “*” next to it.
-  * Execute Interval: How often, in seconds, this filter is run when it runs in the background. The default is 60.
-  * Run filter concurrently: Allows this filter to run in its own thread thereby letting other filters run in parallel.
+	* Email details of all matches: Sends an email to the configured address with details about the event. Only shown when ``OPT_EMAIL`` is enabled. You can set :guilabel:`Email To`, :guilabel:`Email Subject`, :guilabel:`Email Body` and :guilabel:`Email Server` on the filter. :guilabel:`Email Format` is :guilabel:`Individual` (one message per event) or :guilabel:`Summary`.
+	* Message details of all matches: Uses an email to SMS gateway to send an SMS message for each match. Only shown when ``OPT_MESSAGE`` is enabled.
+	* Execute command on all matches: Allows you to execute a command on the matched events. Only users who may edit System see this option. You can use replacement tokens in the command. If the command contains no tokens, the absolute path to the event is appended as the last argument. If it does contain tokens the path is not appended, so add %EPATH% yourself if the command needs it. eg: /usr/bin/script.sh %MN% will execute as /usr/bin/script.sh MonitorName, and /usr/bin/script.sh will execute as /usr/bin/script.sh /path/to/event. Please note that urls may contain characters like & that need quoting. So you may need to put quotes around them like /usr/bin/scrupt.sh "%MN%". The script should be readable and executable by your web server user. The **ALLOWED_COMMANDS** option in Options, System can limit which programs may be run.
+	* Delete all matches: Deletes all the matched events.
+	* Copy all matches: copies the event files to another location, specified in the dropdown.  The other location must be setup in the Storage Tab under options.
+	* Move all matches: moves the event files to another location, specified in the dropdown.  The other location must be setup in the Storage Tab under options. The files are deleted from the original location.
+	* Tag all matches: adds the chosen :doc:`tag <tags>` to the matched events. Only shown once at least one tag exists.
+	* Run filter in background:  When checked, ZoneMinder will make sure the filter is checked regularly. For example, if you want to be notified of new events by email, you should make sure this is checked. Filters that are configured to run in the background have a “*” next to it.
+	* Execute Interval: How often, in seconds, this filter is run when it runs in the background. The default is 60.
+	* Run filter concurrently: Allows this filter to run in its own process thereby letting other filters run in parallel.
+	* Lock Rows: the filter locks each event while it works on it, so that other filters do not act on the same event at the same time. A lock held longer than ``FILTER_LOCK_TIMEOUT`` (3600 seconds by default) lapses and another filter may take the event.
 
-* *F*: Use 'List Matches' to 'test' your matching conditions. This will just match and show you what filters match. 'View Matches' shows the matching events in Montage Review and 'Export Matches' exports them. Use 'Execute' to actually execute the action after matching your conditions. Use 'Save' (or 'Save as' to keep the original) to save the filter for future use, 'Delete' to remove a saved filter and 'Reset' to clear your settings
+* *F*: Use 'List Matches' to 'test' your matching conditions. This will just match and show you what filters match. 'View Matches' shows the matching events in Montage Review and 'Export Matches' exports them. Use 'Execute' to actually execute the action after matching your conditions. It then says whether the filter ran, and the number of events it matched is in the log. Use 'Save' (or 'Save as' to keep the original) to save the filter for future use, 'Delete' to remove a saved filter and 'Reset' to clear your settings. Only the filter's owner, or a user who may edit System, can save over or delete a filter. 'Debug' shows the query the filter builds, how many events match and how the database runs it.
+
+A saved filter has a :guilabel:`Filter log` panel under the form for users who can view System.
+
+A few of the elements you can filter on need explanation:
+
+* 'Date Time' matches events that were running at the time you give. 'Start Date/Time' and 'End Date/Time' match the start or end of the event. 'Current DateTime' is the time the filter runs.
+* 'Date' and 'Time' variants (Start Date, End Time and so on) only contain the date or the time part.
+* The 'Weekday' variants are the day of the week.
+* 'Videoed', 'Uploaded', 'Emailed', 'Messaged' and 'Executed' are True or False, according to whether a filter has already done that to the event.
+* 'Tags' matches the tags on an event. See :doc:`tags`.
 
 .. note:: More details on filter conditions:
 
-	There are several different elements to an event that you can filter on, some of which require further explanation. These are as follows, 
-	* 'Date/Time' which must evaluate to a date and a time together, 
-	* 'Date' and 'Time' which are variants which may only contain the relevant subsets of this, 
-	* 'Weekday' which as expected is a day of the week.
+	The date and time elements take a very flexible free format, such as 'last Wednesday'. Two different parsers read it. :guilabel:`List Matches`, :guilabel:`View Matches`, :guilabel:`Export Matches` and :guilabel:`Debug` use the PHP strtotime function (https://www.php.net/manual/en/function.strtotime.php). :guilabel:`Execute` and background filters run zmfilter.pl, which uses the Perl Date::Manip package. Not all date formats are available in both, so if you save a filter to do automatic deletions or other tasks, make sure that the date and time format you use works with both. The safest type of format to use is ‘-3 day’ or similar, with easily parseable numbers and units in English.
 
-	All of the preceding elements take a very flexible free format of dates and time based on the PHP strtotime function (https://www.php.net/manual/en/function.strtotime.php). This allows values such as 'last Wednesday' etc to be entered. We recommend acquainting yourself with this function to see what the allowed formats are. However automated filters are run in perl and so are parsed by the Date::Manip package. Not all date formats are available in both so if you are saved your filter to do automatic deletions or other tasks you should make sure that the date and time format you use is compatible with both methods. The safest type of format to use is ‘-3 day’ or similar with easily parseable numbers and units are in English.
+	The other things you can filter on are all fairly self explanatory, except perhaps for 'Archive Status' which you can use to include or exclude Archived events. In general you'll probably do most filtering on un-archived events. There are also two elements, Disk Blocks and Disk Percent which don’t directly relate to the events themselves but to the disk partition on which the events are stored. These allow you to specify an amount of disk usage either in blocks or in percentage as returned by the ‘df’ command. They relate to the amount of disk space used and not the amount left free. Once your filter is specified, clicking 'List Matches' will filter the events according to your specification. As the disk based elements are not event related directly if you create a filter and include the term ‘Disk Percent > 95’ then if your current disk usage is over that amount when you run the filter then all events will be listed whereas if it is less then none at all will. As such the disk related terms will tend to be used mostly for automatic filters (see below). If you have created a filter you want to keep, you can name it and save it by clicking 'Save'.
 
-	The other things you can filter on are all fairly self explanatory, except perhaps for 'Archived' which you can use to include or exclude Archived events. In general you'll probably do most filtering on un-archived events. There are also two elements, Disk Blocks and Disk Percent which don’t directly relate to the events themselves but to the disk partition on which the events are stored. These allow you to specify an amount of disk usage either in blocks or in percentage as returned by the ‘df’ command. They relate to the amount of disk space used and not the amount left free. Once your filter is specified, clicking 'submit' will filter the events according to your specification. As the disk based elements are not event related directly if you create a filter and include the term ‘DiskPercent > 95’ then if your current disk usage is over that amount when you submit the filter then all events will be listed whereas if it is less then none at all will. As such the disk related terms will tend to be used mostly for automatic filters (see below). If you have created a filter you want to keep, you can name it and save it by clicking 'Save'.
-
-	If you do this then the subsequent dialog will also allow you specify whether you want this filter automatically applied in order to delete events or upload events via ftp to another server and mail notifications of events to one or more email accounts. Emails and messages (essentially small emails intended for mobile phones or pagers) have a format defined in the Options screen, and may include a variety of tokens that can be substituted for various details of the event that caused them. This includes links to the event view or the filter as well as the option of attaching images or videos to the email itself. Be aware that tokens that represent links may require you to log in to access the actual page, and sometimes may function differently when viewed outside of the general ZoneMinder context. The tokens you can use are as follows.
+	A saved filter can be applied automatically to delete events, upload events to another server, and send notifications of events to one or more email accounts. Emails and messages (essentially small emails intended for mobile phones or pagers) have a format defined in the Options screen, and may include a variety of tokens that can be substituted for various details of the event that caused them. This includes links to the event view or the filter as well as the option of attaching images or videos to the email itself. Be aware that tokens that represent links may require you to log in to access the actual page, and sometimes may function differently when viewed outside of the general ZoneMinder context. The tokens you can use are as follows.
 
     *    %EI%       Id of the event
     *    %EID%      Id of the event
@@ -114,9 +120,7 @@ Here is what the filter window looks like
     *    %FP%       Path to the current filter that matched
     *    %ZP%       Path to your ZoneMinder console
 
-	Finally you can also specify a script which is run on each matched event. This script should be readable and executable by your web server user. It will get run once per event and the absolute path to the directory containing the event in question will be appended. From this path you can derive both the monitor id and event id and perform any action you wish. Note that arbitrary commands are not allowed to be specified in the filter, for security the only thing it may contain is the full path to an executable. What that contains is entirely up to you however.
-
-	Filtering is a powerful mechanism you can use to eliminate events that fit a certain pattern however in many cases modifying the zone settings will better address this. Where it really comes into its own is generally in applying time filters, so for instance events that happen during weekdays or at certain times of the day are highlighted, uploaded or deleted. Additionally using disk related terms in your filters means you can automatically create filters that delete the oldest events when your disk gets full. Be warned however that if you use this strategy then you should limit the returned results to the amount of events you want deleted in each pass until the disk usage is at an acceptable level. If you do not do this then the first pass when the disk usage is high will match, and then delete, all events unless you have used other criteria inside of limits. ZoneMinder ships with a sample filter already installed, though disabled. The PurgeWhenFull filter can be used to delete the oldest events when your disk starts filling up. To use it you should select and load it in the filter interface, modify it to your requirements, and then save it making you sure you check the ‘Delete all matches’ option. This will then run in the background and ensure that your disk does not fill up with events.
+	Filtering is a powerful mechanism you can use to eliminate events that fit a certain pattern however in many cases modifying the zone settings will better address this. Where it really comes into its own is generally in applying time filters, so for instance events that happen during weekdays or at certain times of the day are highlighted, uploaded or deleted. Additionally using disk related terms in your filters means you can automatically create filters that delete the oldest events when your disk gets full. Be warned however that if you use this strategy then you should limit the returned results to the amount of events you want deleted in each pass until the disk usage is at an acceptable level. If you do not do this then the first pass when the disk usage is high will match, and then delete, all events unless you have used other criteria inside of limits. ZoneMinder ships with the PurgeWhenFull filter already installed and enabled. It runs in the background and deletes the oldest unarchived events, 100 at a time, once the disk is 95% full. To change what it does, select it in the filter window, modify it to your requirements and save it.
 
 
 Saving filters
@@ -185,11 +189,11 @@ as you don't want to delete your archived events.
 
 Your second line to find events older than 30 days would be:
 
- [and <Date><less than> -30 days] 
+ [and <Start Date/Time><less than> -30 days] 
 
 You use "less than" to indicate that you want to match events before the specified date, and you specify "-30 days" to indicate a date 30 days before the time the filter is run. Of course you could use 30 days ago as well(?).
 
-You should always test your filters before enabling any actions based on them to make sure they consistently return the results you want. You can use the submit button to see what events are returned by your query.
+You should always test your filters before enabling any actions based on them to make sure they consistently return the results you want. You can use the :guilabel:`List Matches` button to see what events are returned by your query.
 
 
 .. _relative_caveat:
@@ -197,10 +201,7 @@ You should always test your filters before enabling any actions based on them to
 Caveat with Relative items
 --------------------------
 
-One thing to remember if you specify relative dates like "now" or "1 minute ago", etc, they are converted to a specific date and time by Zoneminder's filtering process (zmfilter.pl) when the filters are loaded. They are _NOT_ recomputed each time the filter runs. Filters are re-loaded depending on the value specified by FILTER_RELOAD_DELAY variable in  the Zoneminder Web Console->Options->System
-
-This may cause confusion in the following cases, for example:
-Let's say a user specifies that he wants to be notified of events via email the moment the event "DateTime" is "less than" "now" as a filter criteria. When the filter first gets loaded by zmfilter.pl, this will translate to "Match events where Start Time < " + localtime() where local time is the time that is resolved when this filter gets loaded. Now till the time the filter gets reloaded after FILTER_RELOAD_DELAY seconds (which is usually set to 300 seconds, or 5 minutes), that time does not get recomputed, so the filter will not process any new events that occur after that computed date till another 5 minutes, which is probably not what you want.
+Relative dates like "now" or "1 minute ago" are worked out each time the filter runs, so a background filter always compares against the current time.
 
 Troubleshooting tips
 --------------------
@@ -210,5 +211,4 @@ If your filter is not working, here are some useful tips:
 * Look at Info and Debug logs in Zoneminder 
 * Run ``sudo zmfilter.pl --filter=<yourfiltername>`` from command line and see the log output
 * Check how long your action is taking - zmfilter.pl will wait for the action to complete before it checks again
-* If you are using relative times like 'now' or '1 year ago' etc. remember that zmfilter converts that relative time to an absolute date only when it reloads filters, which is dictated by the FILTER_RELOAD_DELAY duration. So, for example, if you are wondering why your events are not being detected before intervals of 5 minutes and you have used such a relative condition, this is why
-* In the event that you see your new filter is working great when you try it out from the Web Console (using the Submit or Execute button) but does not seem to work when its running in background mode, you might have just chanced upon a compatibility issue between how Perl and PHP translate free form text to dates/times. When you test it via the "Submit" or "Execute" button, you are invoking a PHP function for time conversion. When the filter runs in background mode, zmfilter.pl calls a perl equivalent function. In some cases, depending on the version of Perl and PHP you have, the results may vary. If you face this situation, the best thing to do is to run ``sudo zmfilter.pl --filter=<yourfiltername>`` from a terminal to make sure the filter actually works in Perl as well.
+* If your filter matches what you expect with :guilabel:`List Matches` but not with :guilabel:`Execute` or when running in the background, the date or time may be read differently. :guilabel:`List Matches` uses the PHP strtotime function, while :guilabel:`Execute` and background filters use the Perl Date::Manip package. Run ``sudo zmfilter.pl --filter=<yourfiltername>`` from a terminal to check what zmfilter.pl does with it.

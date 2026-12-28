@@ -88,6 +88,19 @@ TEST_CASE("JWT validation") {
     REQUIRE(result.second == 0);
   }
 
+  // The token the web side puts on zmu's command line is for zmu alone.
+  SECTION("zmu token") {
+    std::string token =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiem11IiwiaWF0IjoxMjM0fQ._yX6ToUUsb_eEFC1rDvJR8eHmhISiakuuiGqsOqd_lw";
+    std::pair<std::string, unsigned int> result = verifyToken(token, key);
+    REQUIRE(result.first == "");
+    REQUIRE(result.second == 0);
+
+    result = verifyToken(token, key, true);
+    REQUIRE(result.first == "johndoe");
+    REQUIRE(result.second == 1234);
+  }
+
   SECTION("Missing iat claim") {
     std::string token =
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoid3JvbmcifQ.EmENxsHBJTZM6sb1N50-ekTJfwpoI-sgMvxNTLM4RFs";

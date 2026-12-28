@@ -410,6 +410,12 @@ function validateToken($token, $allowed_token_type='access') {
 
   // convert from stdclass to array
   $jwt_payload = json_decode(json_encode($decoded_token), true);
+  // A zmu token is on zmu's command line, where every local user can read it. Taken
+  // here, it could be traded for a session or an auth hash. refs GHSA-3qq8-fq8j-rx7j
+  if (($jwt_payload['type'] ?? '') === 'zmu') {
+    ZM\Error('Refusing a token made for zmu');
+    return array(false, 'Incorrect token type');
+  }
   if ($allowed_token_type != 'any') {
     $type = $jwt_payload['type'];
     if ( $type != $allowed_token_type ) {
@@ -952,17 +958,17 @@ function get_auth_relay() {
 
 // Credentials for zmu, as arguments to append to its command line, for the
 // current user. A command line is visible to every local user (ps), so with a
-// usable ZM_AUTH_HASH_SECRET this is an access token minted for the call that
-// lives a minute, never the password or an auth hash, which logs in for
-// ZM_AUTH_HASH_TTL hours. Without the secret zmu refuses tokens: then what zmu
-// got before, an auth hash, or with ZM_AUTH_RELAY=plain the password: $password
+// usable ZM_AUTH_HASH_SECRET this is a token minted for the call, never the
+// password or an auth hash, which logs in for ZM_AUTH_HASH_TTL hours. It lives a
+// minute and only zmu accepts it (type zmu, see validateToken()). Without the
+// secret zmu refuses tokens: then what zmu got before, an auth hash, or with ZM_AUTH_RELAY=plain the password: $password
 // when the caller has it (an API request's own pass=), else the session's.
 function zmuCredentials($password = null) {
   global $user;
   if (!ZM_OPT_USE_AUTH) return '';
   if (authHashSecretIsSet()) {
     $token = \Firebase\JWT\JWT::encode(array('iss' => 'ZoneMinder', 'iat' => tokenIssueTime(), 'exp' => time() + 60,
-      'user' => $user->Username(), 'type' => 'access'), ZM_AUTH_HASH_SECRET, 'HS256');
+      'user' => $user->Username(), 'type' => 'zmu'), ZM_AUTH_HASH_SECRET, 'HS256');
     return ' -T '.escapeshellarg($token);
   }
   $credentials = ' -U '.escapeshellarg($user->Username());

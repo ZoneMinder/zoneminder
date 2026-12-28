@@ -68,8 +68,12 @@ BEGIN
   DECLARE v_have_first INT;
   DECLARE v_area, v_edge DOUBLE;
 
+  -- Monitors holds the size the camera sends. Zones are drawn on the picture
+  -- after rotation, which swaps the two sides at 90 and 270 degrees.
   DECLARE cur CURSOR FOR
-    SELECT z.Id, z.Coords, m.Width, m.Height
+    SELECT z.Id, z.Coords,
+           IF(m.Orientation IN ('ROTATE_90','ROTATE_270'), m.Height, m.Width),
+           IF(m.Orientation IN ('ROTATE_90','ROTATE_270'), m.Width, m.Height)
     FROM Zones z
     JOIN Monitors m ON z.MonitorId = m.Id
     WHERE m.Width > 0 AND m.Height > 0;

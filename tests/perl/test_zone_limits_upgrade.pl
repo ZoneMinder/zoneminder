@@ -123,12 +123,14 @@ USE zmtest;
 CREATE TABLE Users (`Id` int(10) unsigned NOT NULL auto_increment, PRIMARY KEY (`Id`)) ENGINE=InnoDB;
 CREATE TABLE Monitors (`Id` int(10) unsigned NOT NULL auto_increment,
   `Width` smallint(5) unsigned NOT NULL default '0', `Height` smallint(5) unsigned NOT NULL default '0',
+  `Orientation` enum('ROTATE_0','ROTATE_90','ROTATE_180','ROTATE_270','FLIP_HORI','FLIP_VERT') NOT NULL default 'ROTATE_0',
   PRIMARY KEY (`Id`)) ENGINE=InnoDB;
 CREATE TABLE Zones (`Id` int(10) unsigned NOT NULL auto_increment, `MonitorId` int(10) unsigned NOT NULL default '0',
   `Units` enum('Pixels','Percent') NOT NULL default 'Pixels', `Coords` tinytext NOT NULL,
   `Area` int(10) unsigned NOT NULL default '0', $limits, PRIMARY KEY (`Id`)) ENGINE=InnoDB;
 CREATE TABLE ZonePresets (`Id` int(10) unsigned NOT NULL auto_increment, $limits, PRIMARY KEY (`Id`)) ENGINE=InnoDB;
-INSERT INTO Monitors VALUES (1, 1920, 1080), (2, 640, 360), (3, 3840, 2160), (4, 0, 0), (5, 352, 240);
+INSERT INTO Monitors (Id, Width, Height) VALUES (1, 1920, 1080), (2, 640, 360), (3, 3840, 2160), (4, 0, 0), (5, 352, 240);
+INSERT INTO Monitors VALUES (6, 640, 360, 'ROTATE_90'), (7, 640, 360, 'ROTATE_270'), (8, 640, 360, 'ROTATE_180');
 EOS
 }
 
@@ -173,6 +175,7 @@ my @cases = (
   # On slanted edges the SQL is within 0.2% of the area zmc counts
   ['a triangle', 2, $triangle, 50551, 1000, undef, 100, undef, 50, undef],
   ['the 1.38 default zone on a 352x240 camera', 5, '0,0 351,0 351,239 0,239', 84480, 42, 63360, 42, 63360, 42, undef],
+  ['the full frame of a monitor rotated 90 degrees', 6, '0,0 359,0 359,639 0,639', 230400, 2300, undef, 1000, undef, 50, undef],
   ['a limit larger than the zone', 2, $box, 10000, 90, 20000, 70, undef, 50, undef],
 );
 
@@ -204,6 +207,17 @@ check('Coords become percentages', $coords, '15.63,27.78 31.09,27.78 31.09,55.28
 # zmc reads pixel limits on a zone that still has pixel Coords
 check('a zone whose monitor has no size keeps pixels in both',
   run_sql('SELECT Coords FROM Zones WHERE Id=50').limits(50), "$small\n90.00 NULL 75.00 NULL 40.00 NULL");
+
+# Width and Height are what the camera sends. The zone is drawn on the rotated picture.
+run_sql(<<'EOS');
+INSERT INTO Zones (Id, MonitorId, Coords, Area) VALUES (60, 6, '0,0 359,0 359,639 0,639', 230400),
+  (61, 7, '36,64 180,64 180,320 36,320', 0), (62, 8, '64,36 320,36 320,180 64,180', 0);
+EOS
+upgrade(2, 3);
+sub coords { my $c = run_sql("SELECT Coords FROM Zones WHERE Id=$_[0]"); chomp($c); return $c; }
+check('Coords on a monitor rotated 90 degrees', coords(60), '0.00,0.00 99.72,0.00 99.72,99.84 0.00,99.84');
+check('Coords on a monitor rotated 270 degrees', coords(61), '10.00,10.00 50.00,10.00 50.00,50.00 10.00,50.00');
+check('Coords on a monitor rotated 180 degrees', coords(62), '10.00,10.00 50.00,10.00 50.00,50.00 10.00,50.00');
 
 my $before = zones();
 upgrade(2, 3);

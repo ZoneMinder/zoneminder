@@ -19,6 +19,8 @@ namespace ZM {
     function __construct($row) { $this->row = $row; }
     function Id() { return $this->row['Id']; }
     function Name() { return $this->row['Name']; }
+    function CaptureWidth() { return $this->row['Width']; }
+    function CaptureHeight() { return $this->row['Height']; }
     function DefaultScale() { return $this->row['DefaultScale']; }
     function getStreamHTML($options) {
       $GLOBALS['capturedStreamScale'] = isset($options['scale']) ? $options['scale'] : null;

@@ -215,7 +215,10 @@ function initPage() {
   document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('change', window['buffer_setting_oninput'].bind(el));
   });
-  update_estimated_ram_use();
+  document.querySelectorAll('input[name="autoResolution"]').forEach(function(el) {
+    el.addEventListener('change', updateAutoResolution);
+  });
+  updateAutoResolution();
 
   document.querySelectorAll('select[name="newMonitor[VideoWriter]"]').forEach(function(el) {
     el.onchange = function() {
@@ -851,13 +854,54 @@ function buffer_setting_oninput(e) {
   }
   update_estimated_ram_use();
 }
+
+// Whether the size comes from the camera. Only types that support it have the box.
+function autoResolution(form) {
+  const box = form.elements['autoResolution'];
+  return !!box && box.checked;
+}
+
+// Automatic is saved as no size, so ticking the box empties the size fields. They
+// show the last size the camera sent, and start from it when the box is unticked.
+function updateAutoResolution() {
+  const form = document.getElementById('contentForm');
+  if (form.elements['autoResolution']) {
+    const auto = autoResolution(form);
+    const fields = [form.elements['newMonitor[Width]'], form.elements['newMonitor[Height]']];
+    for (const field of fields) {
+      const last = field.dataset.last > 0 ? field.dataset.last : '';
+      if (auto) {
+        if (field.value) field.dataset.typed = field.value;
+        field.value = '';
+      } else if (!field.value) {
+        field.value = field.dataset.typed || last;
+      }
+      field.readOnly = auto;
+      field.placeholder = auto ? (last || resolutionPlaceholder) : '';
+    }
+    const dimensions = form.elements['dimensions_select'];
+    dimensions.disabled = auto;
+    dimensions.value = fields[0].value + 'x' + fields[1].value;
+    if (dimensions.selectedIndex == -1) dimensions.value = '';
+  }
+  update_estimated_ram_use();
+}
+
 function update_estimated_ram_use() {
   const form = document.getElementById('contentForm');
   if (form.elements['newMonitor[Type]'].value == 'WebSite') return;
 
-  const width = document.querySelectorAll('input[name="newMonitor[Width]"]')[0].value;
-  const height = document.querySelectorAll('input[name="newMonitor[Height]"]')[0].value;
+  const auto = autoResolution(form);
+  const widthField = form.elements['newMonitor[Width]'];
+  const heightField = form.elements['newMonitor[Height]'];
+  const width = auto ? widthField.dataset.last : widthField.value;
+  const height = auto ? heightField.dataset.last : heightField.value;
   const colours = document.querySelectorAll('select[name="newMonitor[Colours]"]')[0].value;
+
+  if (auto && !(width > 0 && height > 0)) {
+    document.getElementById('estimated_ram_use').innerHTML = ramAfterDetection;
+    return;
+  }
 
   let min_buffer_count = parseInt(document.querySelectorAll('input[name="newMonitor[ImageBufferCount]"]')[0].value);
   min_buffer_count += parseInt(document.getElementById('newMonitor[PreEventCount]').value);

@@ -141,8 +141,8 @@ $numMonitors = 0;  // this array is indexed by the monitor ID for faster access 
 $avgArea = floatval(0);  // Calculations the normalizing scale
 
 foreach ( $monitors as $m ) {
-  $area = $m->Width() * $m->Height();
-  // A monitor whose size is not known yet (Width or Height 0) has nothing to normalize
+  $area = $m->ViewWidth() * $m->ViewHeight();
+  // A monitor whose size is not known yet has nothing to normalize
   if ( !$area ) continue;
   $avgArea = $avgArea + floatval($area);
   $numMonitors++;
@@ -156,15 +156,17 @@ foreach ( $monitors as $m ) {
   echo "  monitorImageURL["        . $m->Id() . "]='".$m->getStreamSrc( array('mode'=>'single','scale'=>$defaultScale*100), '&' )."';\n";
   echo "  monitorLoadingStageURL[" . $m->Id() . "] = '';\n";
   echo "  monitorColour["          . $m->Id() . "]=" . json_encode((string)$m->WebColour(), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) . ";\n";
-  echo "  monitorWidth["           . $m->Id() . "]=" . validHtmlStr($m->ViewWidth()) . ";\n";
-  echo "  monitorHeight["          . $m->Id() . "]=" . validHtmlStr($m->ViewHeight()) . ";\n";
+  // A box of a common shape until the camera has been seen
+  $sized = ($m->ViewWidth() and $m->ViewHeight());
+  echo "  monitorWidth["           . $m->Id() . "]=" . ($sized ? validHtmlStr($m->ViewWidth()) : 1280) . ";\n";
+  echo "  monitorHeight["          . $m->Id() . "]=" . ($sized ? validHtmlStr($m->ViewHeight()) : 720) . ";\n";
   echo "  monitorIndex["           . $m->Id() . "]=" . $numMonitors . ";\n";
   echo "  monitorServerId["        . $m->Id() . "]='" .($m->ServerId() ?  $m->ServerId() : '0'). "';\n";
   echo "  monitorName["            . $m->Id() . "]=\"" . validJsStr($m->Name()) . "\";\n";
   echo "  monitorLoadStartTimems[" . $m->Id() . "]=0;\n";
   echo "  monitorLoadEndTimems["   . $m->Id() . "]=0;\n";
-  $area = $m->Width() * $m->Height();
-  echo "  monitorNormalizeScale["  . $m->Id() . "]=" . ($area ? sqrt($avgArea / $area) : 1) . ";\n";
+  $area = $sized ? $m->ViewWidth() * $m->ViewHeight() : 1280*720;
+  echo "  monitorNormalizeScale["  . $m->Id() . "]=" . ($avgArea ? sqrt($avgArea / $area) : 1) . ";\n";
   $zoomScale=1.0;
   if ( isset($_REQUEST['z'.$m->Id()]) )
       $zoomScale = floatval(validHtmlStr($_REQUEST['z'.$m->Id()]));

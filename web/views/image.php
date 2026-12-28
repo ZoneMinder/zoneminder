@@ -229,12 +229,17 @@ if (!empty($_REQUEST['proxy'])) {
         $request_header = array($request);
         $opts['http']['header'] = array($host_header, $request);
         $context = stream_context_create($opts);
+        // Close the first connection: a camera can allow only one at a time
+        fclose($fp);
         $fp = @fopen($fetch_url, 'r', false, $context);
+        if (!$fp) break;
         $meta_data = stream_get_meta_data($fp);
         ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
       } # end if have auth
     } # end foreach header
+  }
 
+  if ($fp) {
     # Read in until we either stop reading or have a second Content-Length
     $r = '';
     while (substr_count($r, 'Content-Length') != 2) {

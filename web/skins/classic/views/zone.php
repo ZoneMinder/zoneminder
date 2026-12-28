@@ -107,6 +107,23 @@ if ( !$monitor->Id() or $monitor->Deleted() ) {
   return;
 }
 
+if (!$monitor->ViewWidth() or !$monitor->ViewHeight()) {
+  // On automatic resolution, and the camera has not been seen yet: there is no
+  // picture to draw on. The headers are the error view's, as zone.js needs a zone.
+  xhtmlHeaders('error.php', translate('Zone'));
+  getBodyTopHTML();
+  echo getNavBarHTML();
+?>
+  <div id="page">
+    <div id="content">
+      <p class="warning"><?php echo translate('ZoneNeedsResolution') ?></p>
+    </div>
+  </div>
+<?php
+  xhtmlFooter();
+  return;
+}
+
 $minX = 0;
 $maxX = 100;
 $minY = 0;

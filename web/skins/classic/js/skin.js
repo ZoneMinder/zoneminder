@@ -3480,6 +3480,10 @@ function monitorsSetScale(id=null) {
 
   function _setScale(currentMonitor) {
     const id = currentMonitor.id;
+    if (!(currentMonitor.width > 0 && currentMonitor.height > 0)) {
+      console.log("Size of monitor is not known yet, not scaling ", id);
+      return;
+    }
     const panZoomScale = (panZoomEnabled && typeof zmPanZoom !== 'undefined') ? zmPanZoom.panZoom[id].getScale() : 1;
     let resize = false;
     let width = 'auto';

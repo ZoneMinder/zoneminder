@@ -49,6 +49,7 @@
 #include <chrono>
 #include <climits>
 #include <cstring>
+#include <filesystem>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -90,7 +91,7 @@ std::string load_monitor_sql =
   "`AnalysisUpdateDelay`, `MaxFPS`, `AlarmMaxFPS`,"
   "`Device`, `Channel`, `Format`, `V4LMultiBuffer`, `V4LCapturesPerFrame`, "
   "`Protocol`, `Method`, `Options`, `User`, `Pass`, `Host`, `Port`, `Path`, "
-  "`SecondPath`, `Width`, `Height`, `Colours`, `Palette`, `Orientation`+0, "
+  "`SecondPath`, `Width`, `Height`, `LastWidth`, `LastHeight`, `Colours`, `Palette`, `Orientation`+0, "
   "`Deinterlacing`, "
   "`Decoder`, `DecoderHWAccelName`, `DecoderHWAccelDevice`, "
   "`SaveJPEGs`, `VideoWriter`, `EncoderParameters`, "
@@ -504,7 +505,7 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   }
   col++;
 
-  /* "Protocol, Method, Options, User, Pass, Host, Port, Path, SecondPath, Width, Height, Colours, Palette, Orientation+0, Deinterlacing, " */
+  /* "Protocol, Method, Options, User, Pass, Host, Port, Path, SecondPath, Width, Height, LastWidth, LastHeight, Colours, Palette, Orientation+0, Deinterlacing, " */
   protocol = dbrow[col] ? dbrow[col] : "";
   col++;
   method = dbrow[col] ? dbrow[col] : "";
@@ -567,6 +568,14 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   col++;
   camera_height = atoi(dbrow[col]);
   col++;
+  // Without a typed size it comes from the camera. Start from the last one seen, so that
+  // shared memory is there while the camera is away. Only FfmpegCamera reports its size.
+  auto_resolution = (type == FFMPEG) and (!camera_width or !camera_height);
+  if (auto_resolution) {
+    camera_width = atoi(dbrow[col]);
+    camera_height = atoi(dbrow[col + 1]);
+  }
+  col += 2;
   colours = atoi(dbrow[col]);
   // colours from DB is legacy {1,3,4}. Derive the actual pixel format.
   col++;
@@ -1009,7 +1018,177 @@ int Monitor::SanitiseImageBufferCount(int count) {
   return count;
 }
 
+// Bytes for one picture in shared memory: RGBA, the largest format carried, with
+// 32-byte aligned rows. 0 when the size is not valid.
+static size_t ImageSlotBytes(int width, int height) {
+  const int size = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
+  return size > 0 ? size : 0;
+}
+
+bool Monitor::ResolveCameraSize() {
+  Vector2 detected = pending_size;
+  pending_size = {};
+  if (!auto_resolution) return true;
+
+  const bool known = camera_width and camera_height;
+  if (detected == Vector2()) {
+    if (known) return true;
+
+    if (!camera) LoadCamera();
+    if (camera->PrimeCapture() > 0) detected = camera->SourceSize();
+    camera->Close();
+    if (detected == Vector2()) return false;
+  }
+
+  if (TakeCameraSize(detected)) return true;
+  if (!known) return false;
+  // Go on at the old size. Without this the next prime would ask for the same
+  // size again, and the monitor would reconnect without ever capturing.
+  refused_size = detected;
+  return true;
+}
+
+bool Monitor::SourceSizeChanged() {
+  if (!auto_resolution) return false;
+  const Vector2 detected = camera->SourceSize();
+  if (detected == Vector2() or detected == Vector2(camera_width, camera_height)) return false;
+  if (detected == refused_size) {
+    // Tried just now and it failed. Try again after the next reconnect.
+    refused_size = {};
+    return false;
+  }
+  pending_size = detected;
+  return true;
+}
+
+bool Monitor::TakeCameraSize(const Vector2 &detected) {
+  // The camera chooses these numbers, so check them against what the LastWidth
+  // and LastHeight columns can hold and what ffmpeg can allocate.
+  if (detected.x_ > UINT16_MAX or detected.y_ > UINT16_MAX
+      or av_image_check_size(detected.x_, detected.y_, 0, nullptr) < 0) {
+    Error("%s: camera reports an unusable resolution of %dx%d", name.c_str(), detected.x_, detected.y_);
+    return false;
+  }
+
+  // Both rings, which are nearly all of what connect() maps. Mapping more than there
+  // is room for succeeds, and zmc is then killed when it writes there.
+  const uint64_t needed = 2 * static_cast<uint64_t>(image_buffer_count) * ImageSlotBytes(detected.x_, detected.y_);
+  const uint64_t available = ShmBytesAvailable();
+  if (needed > available) {
+    Error("%s: camera resolution %dx%d needs %" PRIu64 " MB of shared memory but %s has %" PRIu64 " MB free",
+          name.c_str(), detected.x_, detected.y_, needed >> 20, staticConfig.PATH_MAP.c_str(), available >> 20);
+    return false;
+  }
+
+  if (camera_width > 0 and camera_height > 0) {
+    Warning("%s: resolution changed from %dx%d to %dx%d",
+            name.c_str(), camera_width, camera_height, detected.x_, detected.y_);
+    for (const std::string &zone : PixelZoneNames()) {
+      Warning("%s: zone %s is stored in pixels and may not cover the same area at the new resolution. "
+              "Save it again in the zone editor", name.c_str(), zone.c_str());
+    }
+  } else {
+    Info("%s: camera resolution is %dx%d", name.c_str(), detected.x_, detected.y_);
+  }
+
+  SetCameraSize(detected);
+  StoreLastSize(detected);
+  UpdateFeedSettings();
+  return true;
+}
+
+void Monitor::SetCameraSize(const Vector2 &size) {
+  camera_width = size.x_;
+  camera_height = size.y_;
+  const bool swap = orientation == ROTATE_90 or orientation == ROTATE_270;
+  width = swap ? camera_height : camera_width;
+  height = swap ? camera_width : camera_height;
+  RebuildResizedCamera();
+}
+
+Vector2 Monitor::PublishedSize() const {
+#if ZM_MEM_MAPPED
+  const std::string path = stringtf("%s/zm.mmap.%u", staticConfig.PATH_MAP.c_str(), id);
+  const int fd = OpenMonitorMapFile(path.c_str(), false);
+  if (fd < 0) return {};
+
+  const auto read = [fd](void *value, size_t size, size_t offset) {
+    return pread(fd, value, size, static_cast<off_t>(offset)) == static_cast<ssize_t>(size);
+  };
+  uint32_t struct_size = 0;
+  uint32_t size[2] = {};
+  decltype(SharedData::valid) valid = {};
+  const bool ok = read(&struct_size, sizeof(struct_size), offsetof(SharedData, size))
+      and read(size, sizeof(size), offsetof(SharedData, width))
+      and read(&valid, sizeof(valid), offsetof(SharedData, valid));
+  close(fd);
+  if (!ok or struct_size != sizeof(SharedData) or !valid) return {};
+  if (size[0] > UINT16_MAX or size[1] > UINT16_MAX or !size[0] or !size[1]) return {};
+  return {static_cast<int>(size[0]), static_cast<int>(size[1])};
+#else
+  return {};
+#endif
+}
+
+void Monitor::CheckDecodedSize(const Vector2 &size) {
+  if (!auto_resolution or decoded_size_changed) return;
+  if (decoded_size == Vector2()) decoded_size = size;
+  if (size == decoded_size) return;
+  Warning("%s: decoded pictures changed from %dx%d to %dx%d, reconnecting", name.c_str(),
+          decoded_size.x_, decoded_size.y_, size.x_, size.y_);
+  decoded_size_changed = true;
+}
+
+void Monitor::RebuildResizedCamera() {
+  pending_size = {};
+  refused_size = {};
+  // V4L2 channels share static state between their camera objects
+  if (!camera or type == LOCAL) return;
+  if (camera->Width() == static_cast<unsigned int>(camera_width)
+      and camera->Height() == static_cast<unsigned int>(camera_height)) return;
+
+  camera = nullptr;
+  LoadCamera();
+  // Frames can't be compared with a reference image of another size
+  ref_image_reset_ = true;
+}
+
+std::vector<std::string> Monitor::PixelZoneNames() {
+  std::vector<std::string> names;
+  std::lock_guard<std::mutex> lock(zone_specs_mutex);
+  for (const Zone::Spec &spec : zone_specs) {
+    // The same test as Zone::ParseCoords()
+    if (spec.coords.find('.') == std::string::npos) names.push_back(spec.name);
+  }
+  return names;
+}
+
+void Monitor::StoreLastSize(const Vector2 &size) {
+  // Queued, so that capture doesn't wait for the database
+  dbQueue.push(stringtf("UPDATE Monitors SET LastWidth=%d, LastHeight=%d WHERE Id=%u", size.x_, size.y_, id));
+}
+
+uint64_t Monitor::ShmBytesAvailable() const {
+  // On error this is the largest value, which leaves it to connect() to find out
+  std::error_code ec;
+  return std::filesystem::space(staticConfig.PATH_MAP, ec).available;
+}
+
 bool Monitor::connect() {
+  if (purpose != CAPTURE) {
+    // The rings are laid out by zmc's size. A reader's own is as old as its last look
+    // at the database, and the file size doesn't tell 1920x1080 from 1080x1920.
+    const Vector2 published = PublishedSize();
+    if (published != Vector2() and published != Vector2(width, height)) {
+      Debug(1, "%s: zmc is capturing at %dx%d, not %ux%u", name.c_str(), published.x_, published.y_, width, height);
+      const bool swap = orientation == ROTATE_90 or orientation == ROTATE_270;
+      SetCameraSize(swap ? Vector2(published.y_, published.x_) : published);
+    }
+  }
+  if (auto_resolution and (!width or !height)) {
+    Debug(1, "%s: camera resolution is not known yet", name.c_str());
+    return false;
+  }
   size_t n_zones;
   if (zones_loaded) {
     ReloadZones();
@@ -1034,11 +1213,11 @@ bool Monitor::connect() {
   // 32-byte alignment) and fall back to camera->ImageSize() if that probe
   // fails, so we never shrink the slot.
   size_t image_size = camera->ImageSize();
-  int upper_bound = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 32);
-  if (upper_bound > 0 && static_cast<size_t>(upper_bound) > image_size) {
-    Debug(1, "SHM slot sized for upper bound %d (was camera->ImageSize()=%zu)",
+  const size_t upper_bound = ImageSlotBytes(width, height);
+  if (upper_bound > image_size) {
+    Debug(1, "SHM slot sized for upper bound %zu (was camera->ImageSize()=%zu)",
           upper_bound, image_size);
-    image_size = static_cast<size_t>(upper_bound);
+    image_size = upper_bound;
   }
   shm_slot_size = image_size;
   mem_size = sizeof(SharedData)
@@ -1271,6 +1450,8 @@ bool Monitor::connect() {
     } else {
       shared_data->stream_socket_path[0] = 0;
     }
+    shared_data->width = width;
+    shared_data->height = height;
     shared_data->reserved_path2[0] = 0;
     shared_data->janus_pin[0] = 0;
     shared_data->last_frame_score = 0;
@@ -1335,6 +1516,10 @@ bool Monitor::connect() {
 #endif
   } else if (!shared_data->valid) {
     Error("Shared data not initialised by capture daemon for monitor %s", name.c_str());
+    return false;
+  } else if (shared_data->width.load() and shared_data->height.load()
+             and (shared_data->width.load() != width or shared_data->height.load() != height)) {
+    Info("%s: zmc changed the picture size while we were connecting", name.c_str());
     return false;
   }
   // image_buffer[] is constructed above with a hardcoded YUV420P placeholder
@@ -3022,6 +3207,7 @@ void Monitor::Reload() {
     Error("Can't run query: %s", mysql_error(&dbconn));
   } else if (MYSQL_ROW dbrow = row->mysql_row()) {
     Load(dbrow, true /*load zones */, purpose);
+    RebuildResizedCamera();  // Load() keeps the camera there is
 
     delete row;
   }  // end if row
@@ -3465,7 +3651,7 @@ int Monitor::Capture() {
   packet->image_index = shared_data->image_count;
   packet->timestamp = std::chrono::system_clock::now();
   shared_data->heartbeat_time = std::chrono::system_clock::to_time_t(packet->timestamp);
-  int captureResult = camera->Capture(packet);
+  int captureResult = decoded_size_changed ? -1 : camera->Capture(packet);
   Debug(4, "Back from capture result=%d image count %d timestamp %" PRId64, captureResult, shared_data->image_count.load(),
       static_cast<int64>(std::chrono::duration_cast<Microseconds>(packet->timestamp.time_since_epoch()).count())
       );
@@ -4126,6 +4312,8 @@ bool Monitor::Decode() {
       }
       return false;
     }
+
+    CheckDecodedSize({packet->in_frame->width, packet->in_frame->height});
 
     if (!packet->image) {
       // Pick the most pipeline-friendly format Image can represent. If the
@@ -5336,6 +5524,8 @@ int Monitor::PrimeCapture() {
   }
   // Safe now that the only thread holding this pointer has been joined.
   CloseDecoder();
+  decoded_size = {};
+  decoded_size_changed = false;
 
   // The new stream may carry a different audio codec, which the old decoder would reject.
   audio_detector.Close();
@@ -5343,6 +5533,7 @@ int Monitor::PrimeCapture() {
 
   int ret = camera->PrimeCapture();
   if (ret <= 0) return ret;
+  if (SourceSizeChanged()) return -1;
 
   // After the camera, which is what produces the stream to decode from.
   if (OpenDecoder() < 0) return -1;
@@ -5517,6 +5708,7 @@ int Monitor::Pause() {
 int Monitor::Play() {
   int ret = camera->PrimeCapture();
   if (ret <= 0) return ret;
+  if (SourceSizeChanged()) return -1;
 
   // Pause() released the decoder, so resuming has to open another. This is the
   // on-demand path: an unwatched monitor is paused and played again when

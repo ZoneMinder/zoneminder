@@ -47,6 +47,8 @@ namespace ZM {
       return isset($this->f[$name]) ? $this->f[$name] : null;
     }
     public function Id($v = null) { return isset($this->f['Id']) ? $this->f['Id'] : null; }
+    public function CaptureWidth() { return ($this->Width() and $this->Height()) ? $this->Width() : $this->LastWidth(); }
+    public function CaptureHeight() { return ($this->Width() and $this->Height()) ? $this->Height() : $this->LastHeight(); }
     public function Storage() { return new Storage(); }
     public function zmcControl($m) {}
     public function zmtrackControl($m) {}
@@ -176,7 +178,7 @@ namespace {
 
   function final_zone($zone) {
     foreach (ZM\Rec::$queries as $q) {
-      foreach (array('Coords', 'MinAlarmPixels', 'MaxAlarmPixels') as $f) {
+      foreach (array('Coords', 'Area', 'MinAlarmPixels', 'MaxAlarmPixels') as $f) {
         if (preg_match("/`$f` = '([^']*)'/", $q[0], $m)) $zone[$f] = $m[1];
       }
     }
@@ -195,6 +197,45 @@ namespace {
   $z = final_zone($zone);
   check('resized pixel zone keeps covering the left half', $z['Coords'], '0.00,0.00 50.00,0.00 50.00,100.00 0.00,100.00');
   check('resized pixel zone MaxAlarmPixels stays 10 percent of the zone', (float)$z['MaxAlarmPixels'], 10.0);
+
+  // Automatic resolution (issue #14): a blank or 0 size is stored as 0, and zmc keeps the
+  // size it finds in other columns.
+  foreach (array('', '0') as $blank) {
+    save(array('newMonitor' => array('Width' => $blank, 'Height' => $blank) + $form));
+    check("a new monitor with size '$blank' is inserted as automatic",
+      array(ZM\Rec::$inserted[0]['Width'], ZM\Rec::$inserted[0]['Height']), array(0, 0));
+  }
+  $no_size = $form;
+  unset($no_size['Width'], $no_size['Height']);
+  save(array('newMonitor' => $no_size));
+  check('so is one that was sent without a size',
+    array(ZM\Rec::$inserted[0]['Width'] ?? null, ZM\Rec::$inserted[0]['Height'] ?? null), array(0, 0));
+  save(array('mid' => '5', 'newMonitor' => array('Name' => 'Renamed') + $no_size), array(5 => $existing));
+  check('an edit that sends no size leaves it alone', array_key_exists('Width', ZM\Rec::$saved[0]), false);
+  save(array('newMonitor' => array('Type' => 'Remote', 'Width' => '', 'Height' => '') + $form));
+  check('a type that needs a size is not made automatic', ZM\Rec::$inserted[0]['Width'], '');
+
+  // zmc can only warn about a pixel zone when the camera changes size, so making the size
+  // automatic turns those into percentages of the typed one.
+  $quarter = array('Coords' => '0,0 320,0 320,240 0,240') + $zone;
+  $percent = array('Id' => 4, 'Units' => 'Percent', 'Coords' => '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00') + $zone;
+  $mixed = array('Units' => 'Pixels') + $percent;  // thresholds in pixels, coordinates in percent
+  $auto_form = array('Width' => '', 'Height' => '') + $form;
+  save(array('mid' => '5', 'newMonitor' => $auto_form), array(5 => $existing), array($quarter, $percent, $mixed));
+  check('the size becomes automatic', array(ZM\Rec::$saved[0]['Width'], ZM\Rec::$saved[0]['Height']), array(0, 0));
+  check('only the pixel zone is updated', count(ZM\Rec::$queries), 1);
+  $z = final_zone($quarter);
+  check('its coordinates become percentages', $z['Coords'], '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00');
+  check('and its minimum a share of the zone', (float)$z['MinAlarmPixels'], 2.0);
+  check('its area is in the same units', (float)$z['Area'], 2500.0);
+
+  // Back to a typed size: the picture was the last size seen until now.
+  $auto = array('Width' => 0, 'Height' => 0, 'LastWidth' => 640, 'LastHeight' => 480) + $existing;
+  save(array('mid' => '5', 'newMonitor' => array('Width' => '1280', 'Height' => '960') + $form), array(5 => $auto), array($mixed));
+  check('a typed size is saved', ZM\Rec::$saved[0]['Width'], '1280');
+  check('pixel thresholds are scaled from the last size', final_zone($mixed)['MinAlarmPixels'], '6144');
+  save(array('mid' => '5', 'newMonitor' => $auto_form + array('LastWidth' => 1)), array(5 => $auto), array($quarter));
+  check('a size that was automatic already leaves zones alone', ZM\Rec::$queries, array());
 
   system('rm -rf '.escapeshellarg($dir).' '.escapeshellarg(sys_get_temp_dir().'/zm_test_storage'));
   echo "\n$passes passed, $failures failed\n";

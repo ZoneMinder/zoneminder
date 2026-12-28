@@ -141,7 +141,10 @@ class RtspThread {
     return( source->getFrame( frame ) );
   }
 
-  void Stop() { mTerminate = true; }
+  // Marks the thread stopped and stops every source, so that neither Run() nor the
+  // capture thread stays asleep waiting for the other. Safe to call more than once
+  // and from any thread.
+  void Stop();
   bool IsStopped() const { return mTerminate; }
 
   int getAddressFamily () {

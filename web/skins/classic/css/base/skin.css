@@ -1083,6 +1083,7 @@ a.flip {
 }
 .monitor.alert {
   color: #ffa500;
+  margin: 0; /* Bootstrap .alert adds margin-bottom: 1rem */
   padding: 0;
   border-radius: 0;
   border: none;

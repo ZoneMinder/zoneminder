@@ -36,6 +36,7 @@ set(TEST_SOURCES
   zm_monitor_ondemand.cpp
   zm_monitorlink_expression.cpp
   zm_monitorstream.cpp
+  zm_mpeg.cpp
   zm_monitorlink_token.cpp
   zm_monitorlink_score.cpp
   zm_packetqueue.cpp

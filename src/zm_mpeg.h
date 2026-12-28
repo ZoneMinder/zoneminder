@@ -52,6 +52,10 @@ class VideoStream {
   int video_outbuf_size;
   double last_pts;
   bool stream_opened;
+  // Bytes in one input frame: the size of the buffer EncodeFrame's data is
+  // copied into. 0 until OpenStream has allocated it.
+  int frame_size;
+  bool frame_size_warned;
 
   pthread_t streaming_thread;
   bool do_streaming;
@@ -73,6 +77,7 @@ class VideoStream {
   int SetupCodec( int colours, int subpixelorder, int width, int height, int bitrate, double frame_rate );
   void SetParameters();
   void ActuallyOpenStream();
+  bool FrameFits(int buffer_size);
   double ActuallyEncodeFrame( const uint8_t *buffer, int buffer_size, bool add_timestamp=false, unsigned int timestamp=0 );
 
  public:

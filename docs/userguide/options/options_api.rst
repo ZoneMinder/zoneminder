@@ -1,13 +1,13 @@
 Options - API
----------------
+-------------
 
 .. note::
-  The ZoneMinder web interface does not use APIs and therefore, the tokens discussed here don't apply to the ZoneMinder UI. These only apply to apps that use the ZoneMinder API, like zmNinja.
+  The ZoneMinder web interface does not use the API tokens discussed here. They apply to apps that use the ZoneMinder API, such as zmNinja and zmNg.
 
-The API option screen allows you enable/disable APIs on a per user basis. Furthermore, it also allows you to "revoke" tokens allotted to users. Starting ZoneMinder 1.34, the API ecosystem was overhauled and we now support JWT tokens with a concept of refresh tokens and access tokens. This allows for authentication without the need for sending passwords with each authentication request. For a more detailed understanding of how this works, please refer to :doc:`/api`. Over time, more control will be added to this screen.
-
+This tab lists the users so that you can revoke their API tokens. It needs OPT_USE_API (System tab) to be on; when it is off the tab says that the APIs are disabled. For how the API and its tokens work, see :doc:`/api`.
 
 .. image:: images/Options_API.png
 
-The "Revoke All Tokens" button can be used to globally invalidate access tokens for all users. If tokens are revoked, the user(s) will need to re-authenticate with login and password.
-As of today, refresh tokens last for 24 hours and access tokens for ``AUTH_HASH_TTL`` hours (2 by default). 
+To revoke some users' tokens, tick Revoke Token beside each one and press Update. Revoke All Tokens does it for every user. A user whose tokens are revoked has to log in again with user name and password. Changing a user's password also revokes that user's tokens.
+
+A refresh token lasts 24 hours. An access token lasts ``AUTH_HASH_TTL`` hours (2 by default).

@@ -26,7 +26,9 @@ RAND_STREAM - Some browsers can cache the streams used by ZoneMinder. In order t
 
 OPT_FFMPEG - ZoneMinder can optionally encode a series of video images into an MPEG encoded movie file for viewing, downloading or storage. This option allows you to specify whether you have the ffmpeg tools installed. Note that creating MPEG files can be fairly CPU and disk intensive and is not a required option as events can still be reviewed as video streams without it.
 
-PATH_FFMPEG - This path should point to where ffmpeg has been installed.
+PATH_FFMPEG - This path should point to where ffmpeg has been installed. It is read-only here; set it in a file under ``conf.d``.
+
+PATH_NEOLINK - Path of the ``neolink`` program, which connects Reolink cameras that use the Baichuan protocol. For such a camera, set the monitor's source path to ``neolink://host[:port][/main|/sub|/extern][?channel=N]``. It is read-only here; set it in a file under ``conf.d``. Empty turns neolink off. The path is checked each time ZoneMinder starts. See also NEOLINK_PORT in :doc:`options_network`.
 
 FFMPEG_INPUT_OPTIONS - Ffmpeg can take many options on the command line to control the quality of video produced. This option allows you to specify your own set that apply to the input to ffmpeg (options that are given before the -i option). Check the ffmpeg documentation for a full list of options which may be used here.
 
@@ -34,14 +36,4 @@ FFMPEG_OUTPUT_OPTIONS - Ffmpeg can take many options on the command line to cont
 
 FFMPEG_FORMATS - Ffmpeg can generate video in many different formats. This option allows you to list the ones you want to be able to select. As new formats are supported by ffmpeg you can add them here and be able to use them immediately. Adding a '*' after a format indicates that this will be the default format used for web video, adding '**' defines the default format for phone video.
 
-FFMPEG_OPEN_TIMEOUT - When Ffmpeg is opening a stream, it can take a long time before failing; certain circumstances even seem to be able to lock indefinitely. This option allows you to set a maximum time in seconds to pass before closing the stream and trying to reopen it again.
-
-
-
-
-
-
-
-
-
-
+FFMPEG_OPEN_TIMEOUT - This setting is still listed but has no effect.

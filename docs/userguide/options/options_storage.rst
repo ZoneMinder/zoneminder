@@ -10,9 +10,19 @@ stored to a default built-in location, which for example on Ubuntu is /var/cache
 
 Name: Storage names - can be anything
 
-Path: String path to storage location for example /media/Videos
+Path: Folder where events are stored, for example /media/Videos (up to 64 characters)
+
+Server: Which server the storage belongs to, in a multi-server setup. Disk space figures are shown only for storage on the server you are viewing, or not assigned to a server.
 
 Url: Used for S3 communication - format ``s3fs://ACCESS_KEY_ID:SECRET_ACCESS_KEY@s3.ca-central-1.amazonaws.com/bucket-name/events``
+
+Scheme: How event folders are laid out below Path. Medium (the default for new storage) uses ``monitor/date/eventid``. Deep uses ``monitor/yy/mm/dd/hh/mm/ss``. Shallow uses ``monitor/eventid``.
+
+Do Deletes: Whether ZoneMinder removes event files when it deletes events. With it off, the files stay on disk.
+
+Enabled: A disabled area is not offered on the monitor page and is left out of the disk usage in the navigation bar. A monitor that already uses it keeps using it.
+
+A storage area that events, monitors or filters still use cannot be deleted.
 
 Supported storage types:
     - Local
@@ -42,7 +52,7 @@ S3 mounting with fstab
     ``s3fs#bucket_name /media/S3 fuse _netdev,allow_other,uid=33,url=https://s3.ca-central-1.amazonaws.com,passwd_file=/etc/passwd-s3fs,umask=022 0 0``
 
 Setting up storage.
-    1. Click on Add new Storage
+    1. Click on Add New Storage
     2. Set path to ``/media/S3``
     3. Add Url ``s3fs://username:password@s3.ca-central-1.amazonaws.com/bucket-name/events``
     4. Set type to s3fs

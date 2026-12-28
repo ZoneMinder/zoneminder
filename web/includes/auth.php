@@ -193,8 +193,11 @@ function replaceDefaultPassword($account) {
     $problem = newPasswordProblem($new, requestString('new_password_confirm'));
     if ($problem === null) {
       $hash = password_hash($new, PASSWORD_BCRYPT);
-      dbQuery('UPDATE Users SET Password=? WHERE Id=?', array($hash, $account->Id()));
+      // As for any password change, API tokens from before it end here.
+      $changed = time();
+      dbQuery('UPDATE Users SET Password=?, TokenMinExpiry=? WHERE Id=?', array($hash, $changed, $account->Id()));
       $account->Password($hash);
+      $account->TokenMinExpiry($changed);
       ZM\Info('User "'.$account->Username().'" replaced the password admin');
       return true;
     }
@@ -224,6 +227,21 @@ define('ZM_AUTH_HASH_SECRET_DEFAULT', '...Change me to something unique...');
 
 function authHashSecretIsSet() {
   return (ZM_AUTH_HASH_SECRET !== '') and (ZM_AUTH_HASH_SECRET !== ZM_AUTH_HASH_SECRET_DEFAULT);
+}
+
+// The issue time for a new token of the current user. A password change or a revocation
+// ends every token issued up to and including its own second. The time is the request's,
+// so that a request already under way when the change comes gets a token the change ends.
+// A login that follows the change within the same second waits for the next one.
+// refs GHSA-5w6w-qp25-2qqh
+function tokenIssueTime() {
+  global $user;
+  $revoked = intval($user->TokenMinExpiry());
+  $issued = isset($_SERVER['REQUEST_TIME']) ? intval($_SERVER['REQUEST_TIME']) : time();
+  if ($issued > $revoked) return $issued;
+  // Further ahead than this, another server's clock set it: don't hold up the login.
+  while (time() <= $revoked and ($revoked - time()) < 2) usleep(100000);
+  return time();
 }
 
 function validateToken($token, $allowed_token_type='access') {
@@ -265,7 +283,8 @@ function validateToken($token, $allowed_token_type='access') {
     $issuedAt =  $jwt_payload['iat'];
     $minIssuedAt = $saved_user_details['TokenMinExpiry'];
 
-    if ($issuedAt < $minIssuedAt) {
+    // <= as a token from the same second may be from before the change: see tokenIssueTime().
+    if ($issuedAt <= $minIssuedAt) {
       ZM\Error("Token revoked for $username. Please generate a new token");
       $user = null;// unset only clears the local variable
       return array(false, 'Token revoked. Please re-generate');
@@ -709,8 +728,7 @@ function zmuCredentials($password = null) {
   global $user;
   if (!ZM_OPT_USE_AUTH) return '';
   if (authHashSecretIsSet()) {
-    $now = time();
-    $token = \Firebase\JWT\JWT::encode(array('iss' => 'ZoneMinder', 'iat' => $now, 'exp' => $now + 60,
+    $token = \Firebase\JWT\JWT::encode(array('iss' => 'ZoneMinder', 'iat' => tokenIssueTime(), 'exp' => time() + 60,
       'user' => $user->Username(), 'type' => 'access'), ZM_AUTH_HASH_SECRET, 'HS256');
     return ' -T '.escapeshellarg($token);
   }

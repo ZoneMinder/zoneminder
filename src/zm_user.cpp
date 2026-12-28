@@ -315,6 +315,10 @@ User *zmLoadUser(const std::string &username, const std::string &password) {
   return nullptr;
 }  // end User *zmLoadUser(const char *username, const char *password)
 
+bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry) {
+  return issued_at <= min_expiry;
+}
+
 User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
   // The shipped ZM_AUTH_HASH_SECRET is public, so a token signed with it proves nothing.
   // refs GHSA-wmcc-x64g-jr84
@@ -368,7 +372,7 @@ User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
   User *user = new User(dbrow);
   unsigned int stored_iat = strtoul(dbrow[10], nullptr, 0);
 
-  if ( stored_iat > iat ) { // admin revoked tokens
+  if ( isTokenRevoked(iat, stored_iat) ) {
     mysql_free_result(result);
     delete user;
     Error("Token was revoked for '%s'", username.c_str());

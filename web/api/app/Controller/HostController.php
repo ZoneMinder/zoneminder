@@ -211,7 +211,7 @@ class HostController extends AppController {
       $key = $key . $_SERVER['REMOTE_ADDR'];
     }*/
 
-    $access_issued_at = time();
+    $access_issued_at = tokenIssueTime();
     $access_ttl = max(ZM_AUTH_HASH_TTL, 1) * 3600;
 
     // by default access token will expire in 2 hrs
@@ -232,7 +232,7 @@ class HostController extends AppController {
     $refresh_ttl = 0;
 
     if ($generate_refresh_token) {
-      $refresh_issued_at = time();
+      $refresh_issued_at = $access_issued_at;
       $refresh_ttl = 24 * 3600; // 1 day
 
       $refresh_expire_at = $refresh_issued_at + $refresh_ttl;

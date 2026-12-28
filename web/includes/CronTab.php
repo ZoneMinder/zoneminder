@@ -64,19 +64,19 @@ function cronScheduleIsValid($spec) {
 
       // A step may follow either a range or a star: */5, 0-30/10.
       $step = null;
-      if (strpos($item, '/') !== false) {
+      if (str_contains($item, '/')) {
         $parts = explode('/', $item);
         if (count($parts) != 2) return false;
         $item = $parts[0];
         $step = $parts[1];
         if (!preg_match('/^\d+$/', $step) or (intval($step) < 1)) return false;
         // cron rejects a step after a plain number: 5/10 is not 5-59/10.
-        if (($item !== '*') and (strpos($item, '-') === false)) return false;
+        if (($item !== '*') and (!str_contains($item, '-'))) return false;
       }
 
       if ($item === '*') continue;
 
-      if (strpos($item, '-') !== false) {
+      if (str_contains($item, '-')) {
         $parts = explode('-', $item);
         if (count($parts) != 2) return false;
         if (!preg_match('/^\d+$/', $parts[0]) or !preg_match('/^\d+$/', $parts[1])) return false;
@@ -112,7 +112,7 @@ function cronCommandIsValid($command) {
   if (preg_match('/[\r\n]/', $command)) return false;
   // Every % must be escaped. Count unescaped ones by removing the escaped
   // pairs first, which also stops a trailing backslash from hiding one.
-  if (strpos(str_replace('\\%', '', str_replace('\\\\', '', $command)), '%') !== false) return false;
+  if (str_contains(str_replace('\\%', '', str_replace('\\\\', '', $command)), '%')) return false;
   // A lone trailing backslash escapes the space before our "# ZoneMinder" marker, which then becomes arguments.
   if (preg_match('/(?<!\\\\)(?:\\\\\\\\)*\\\\$/', $command)) return false;
   return true;

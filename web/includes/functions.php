@@ -754,7 +754,7 @@ function daemonStatus($daemon, $args=false) {
   if ( $args ) {
     $string .= ' '.(is_array($args) ? join(' ', $args) : $args);
   }
-  return ( strpos($daemon_status, "'$string' running") !== false );
+  return ( str_contains($daemon_status, "'$string' running") );
 }
 
 function zmcStatus($monitor) {
@@ -1884,13 +1884,13 @@ function cache_bust($file) {
   $ext = strtolower($parts['extension'] ?? '');
   if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
     $content = @file_get_contents($srcPath);
-    if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
+    if ($content !== false && str_contains($content, 'sourceMappingURL=')) {
       $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
       $webRoot = realpath(ZM_PATH_WEB);
       $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
       $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix): string {
         $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
-        if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
+        if ($mapRef === '' || str_starts_with($mapRef, 'data:')) {
           return $matches[0];
         }
         $mapClean = strtok($mapRef, '?#');
@@ -1901,7 +1901,7 @@ function cache_bust($file) {
           $mapBase !== '' &&
           $mapSrcPath !== false &&
           $webPrefix !== false &&
-          strpos($mapSrcPath, $webPrefix) === 0 &&
+          str_starts_with($mapSrcPath, $webPrefix) &&
           is_file($mapSrcPath)
         ) {
           $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;

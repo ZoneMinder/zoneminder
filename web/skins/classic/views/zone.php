@@ -174,7 +174,7 @@ $currentClass = $typeLabels[$zone['Type']]['class'] ?? '';
 
 # Auto-detect pixel coordinates and convert to percentages
 # Coordinates without a decimal point are pixels, as zmc reads them
-$legacyPixels = strpos($zone['Coords'], '.') === false;
+$legacyPixels = !str_contains($zone['Coords'], '.');
 convertPixelPointsToPercent($zone['Points'], $monitor->ViewWidth(), $monitor->ViewHeight(), $legacyPixels);
 # Always store as percentages
 $zone['Units'] = 'Percent';
@@ -308,7 +308,7 @@ if ( count($other_zones) ) {
   foreach ( $other_zones as $other_zone ) {
     # Percent coordinates are always written with decimals; without any they are pixels
     $otherPoints = coordsToPoints($other_zone['Coords']) ?: array();
-    convertPixelPointsToPercent($otherPoints, $monitor->ViewWidth(), $monitor->ViewHeight(), strpos($other_zone['Coords'], '.') === false);
+    convertPixelPointsToPercent($otherPoints, $monitor->ViewWidth(), $monitor->ViewHeight(), !str_contains($other_zone['Coords'], '.'));
     $other_zone['AreaCoords'] = preg_replace('/\s+/', ',', pointsToCoords($otherPoints));
     $html .= '<polygon id="zonePoly'.$other_zone['Id'].'" points="'. $other_zone['AreaCoords'] .'" class="'. $other_zone['Type'] .'"/>';
   }

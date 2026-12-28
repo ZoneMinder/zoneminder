@@ -328,7 +328,7 @@ function queryRequest($filter, $search, $advsearch, $sort, $offset, $order, $lim
     // Let the database count and page the events. Tags are only joined when the filter
     // or the sort needs them, grouping the join is most of the cost. E.Id orders ties
     // so they cannot land on two pages.
-    $tag_sort = (strpos($sort, 'Tags') !== false);
+    $tag_sort = (str_contains($sort, 'Tags'));
     if ($tag_sort or preg_match('/\bT\./', $where)) {
       $page_from = $from.$where.' GROUP BY E.Id, M.Name';
       $count_sql = 'SELECT COUNT(DISTINCT E.Id) AS Total'.$from.$where;

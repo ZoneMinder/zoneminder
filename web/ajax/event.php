@@ -179,7 +179,7 @@ if ( canView('Events') or canView('Snapshots') ) {
     if (count($fileNameArray) > 100) ajaxError('Too many files requested');
     $result = [];
     foreach ($fileNameArray as $fileName) {
-      if (!is_string($fileName) || $fileName === '' || strlen($fileName) > 4096 || strpos($fileName, "\0") !== false) continue;
+      if (!is_string($fileName) || $fileName === '' || strlen($fileName) > 4096 || str_contains($fileName, "\0")) continue;
 
       // Only allow relative paths under DIR_EXPORTS_DOWNLOAD; reject traversal/absolute paths.
       $fileName = ltrim($fileName, "/\\");

@@ -57,7 +57,7 @@ function password_type($password) {
     return 'mysql';
   } else if (preg_match('/^\$2[ayb]\$.+$/', $password)) {
     return 'bcrypt';
-  } else if (substr($password, 0, 4) == '-ZM-') {
+  } else if (str_starts_with($password, '-ZM-')) {
   // zmupdate.pl adds a '-ZM-' prefix to overlay encrypted passwords
   // this is done so that we don't spend cycles doing two bcrypt password_verify calls
   // for every wrong password entered. This will only be invoked for passwords zmupdate.pl has
@@ -116,7 +116,7 @@ function passwordProblem($password) {
   if (!is_string($password) or ($password === '')) return 'NewPasswordRequired';
   if (isDefaultPassword($password)) return 'NewPasswordIsDefault';
   // password_hash() throws on a NUL byte
-  if (strpos($password, "\0") !== false) return 'PasswordHasNull';
+  if (str_contains($password, "\0")) return 'PasswordHasNull';
   if (mb_strlen($password, 'UTF-8') < passwordMinLength()) return 'PasswordTooShort';
   return null;
 }

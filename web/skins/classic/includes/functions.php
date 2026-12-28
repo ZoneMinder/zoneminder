@@ -289,7 +289,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
 
   /* Highlighting the active menu section */
   $isActive = ($view == $viewItemName);
-  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
+  if (str_starts_with($viewItemName, 'customMenu-') || ($view == 'watch' && $viewItemName == 'watch')) {
     $isLinkActive = function($url) use ($view): bool {
       $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
       if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
@@ -302,7 +302,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
       }
       return true;
     };
-    if (strpos($viewItemName, 'customMenu-') === 0) {
+    if (str_starts_with($viewItemName, 'customMenu-')) {
       $isActive = $isLinkActive($href);
     } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
       $funcMap = getMenuItemFunctions();

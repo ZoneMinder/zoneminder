@@ -160,8 +160,8 @@ if ($action == 'save') {
   $type = isset($newMonitor['Type']) ? $newMonitor['Type'] : $monitor->Type();
   if ($type == 'Ffmpeg') {
     $path = array_key_exists('Path', $newMonitor) ? $newMonitor['Path'] : $monitor->Path();
-    if ($path !== null and $path !== '' and strpos($path, '://') === false and
-        substr($path, 0, 1) !== '/' and stripos($path, 'v4l2:') !== 0) {
+    if ($path !== null and $path !== '' and !str_contains($path, '://') and
+        !str_starts_with($path, '/') and stripos($path, 'v4l2:') !== 0) {
       $error_message .= translate('BadFfmpegPathProtocol').'</br>';
       ZM\Warning('Refused to save monitor '.$mid.': Source Path must start with a protocol such as rtsp://');
       return;
@@ -299,7 +299,7 @@ if ($action == 'save') {
           // rotation below writes them with decimals, which zmc reads as
           // percentages, and a resize leaves them covering the wrong area.
           foreach ( $zones as &$zone ) {
-            if ( $oldA <= 0 or strpos($zone['Coords'], '.') !== false ) continue;
+            if ( $oldA <= 0 or str_contains($zone['Coords'], '.') ) continue;
             $points = coordsToPoints($zone['Coords']);
             if ( !$points ) continue;
             convertPixelPointsToPercent($points, $oldMonitor->CaptureWidth(), $oldMonitor->CaptureHeight(), true);

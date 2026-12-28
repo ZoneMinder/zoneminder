@@ -77,7 +77,7 @@ echo getNavBarHTML();
     foreach ( dbFetchAll('SELECT * FROM Zones WHERE MonitorId=? ORDER BY Area DESC', NULL, array($mid)) as $row ) {
       $row['Points'] = coordsToPoints($row['Coords']);
       # Percent coordinates are always written with decimals; without any they are pixels
-      if (strpos($row['Coords'], '.') === false) {
+      if (!str_contains($row['Coords'], '.')) {
         convertPixelPointsToPercent($row['Points'], $monitor->ViewWidth(), $monitor->ViewHeight(), true);
       }
 

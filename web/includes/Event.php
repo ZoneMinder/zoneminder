@@ -216,9 +216,9 @@ class Event extends ZM_Object {
     $storagePath = rtrim($storagePath, '/');
     $path = dirname(rtrim($eventPath, '/'));
     while ( true ) {
-      if ( strpos($path.'/', $storagePath.'/') !== 0 ) break;
+      if ( !str_starts_with($path.'/', $storagePath.'/') ) break;
       $relative = substr($path, strlen($storagePath) + 1);
-      if ( strpos($relative, '/') === false ) break;
+      if ( !str_contains($relative, '/') ) break;
       $entries = @scandir($path);
       if ( $entries === false ) {
         Warning("Unable to read $path while pruning empty event directories");

@@ -124,9 +124,9 @@ function redactForLog($data, $key = null) {
     $data = removeUserinfo($data);
     // JSON first: a value holding '=' would otherwise be cut by the query pass.
     // A JSON text with credentials in it, such as a logged request body.
-    if (strpos($data, '":') !== false) $data = redactJsonPairs($data);
+    if (str_contains($data, '":')) $data = redactJsonPairs($data);
     // A value that is itself a query string, such as postLoginQuery.
-    if (strpos($data, '=') !== false) $data = redactQueryString($data);
+    if (str_contains($data, '=')) $data = redactQueryString($data);
   }
   return $data;
 }

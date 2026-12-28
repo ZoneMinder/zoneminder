@@ -99,7 +99,7 @@ function resolveTrainingPath($reqPath) {
   $clean = detaintPath($reqPath);
   $full = realpath($base.'/'.$clean);
   $baseReal = rtrim(realpath($base), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
-  if ($full === false || strpos($full, $baseReal) !== 0 || !is_file($full)) return false;
+  if ($full === false || !str_starts_with($full, $baseReal) || !is_file($full)) return false;
   return $full;
 }
 
@@ -985,7 +985,7 @@ switch ($action) {
 
     // Parse output: "PREFIX detected:labels--SPLIT--{JSON}"
     $detections = [];
-    if (strpos($output, '--SPLIT--') !== false) {
+    if (str_contains($output, '--SPLIT--')) {
       $parts = explode('--SPLIT--', $output, 2);
       $json = json_decode(trim($parts[1]), true);
       if ($json && isset($json['labels']) && isset($json['boxes'])) {

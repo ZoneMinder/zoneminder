@@ -855,12 +855,6 @@ li.search-choice {
    font-size:0.9em;
 }
 
-.glyphicon.glyphicon-dot:before {
-    content: "\25cf";
-    font-size: 1.5em;
-    padding-right:5px;
-}
-
 .gi-1p5x{font-size: 1.5em;}
 .gi-2x{font-size: 2em;}
 .gi-3x{font-size: 3em;}

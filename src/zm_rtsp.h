@@ -26,6 +26,8 @@
 #include "zm_sdp.h"
 #include <atomic>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -37,7 +39,9 @@ public:
 private:
   typedef std::set<int>  PortSet;
   typedef std::set<uint32_t>  SsrcSet;
-  typedef std::map<uint32_t,RtpSource *>  SourceMap;
+  // Shared, so that the capture thread in getFrame() keeps a source alive while
+  // Run() drops it. refs GHSA-8qf5-32q8-43g5
+  typedef std::map<uint32_t, std::shared_ptr<RtpSource>>  SourceMap;
 
 private:
   static int  smMinDataPort;
@@ -71,7 +75,11 @@ private:
   ZM::TcpInetClient mRtspSocket;
   ZM::TcpInetClient mRtspSocket2;
 
+  mutable std::mutex mSourcesMutex;
   SourceMap mSources;
+
+  void addSource(uint32_t ssrc, const std::shared_ptr<RtpSource> &source);
+  void removeSources();
 
   SessionDescriptor *mSessDesc;
   AVFormatContext *mFormatContext;
@@ -113,6 +121,7 @@ public:
 
   bool hasSources() const
   {
+    std::lock_guard<std::mutex> lck(mSourcesMutex);
     return( !mSources.empty() );
   }
 
@@ -123,10 +132,15 @@ public:
   
   bool getFrame( Buffer &frame )
   {
-    SourceMap::iterator iter = mSources.begin();
-    if ( iter == mSources.end() )
-      return( false );
-    return( iter->second->getFrame( frame ) );
+    std::shared_ptr<RtpSource> source;
+    {
+      std::lock_guard<std::mutex> lck(mSourcesMutex);
+      SourceMap::iterator iter = mSources.begin();
+      if ( iter == mSources.end() )
+        return( false );
+      source = iter->second;
+    }
+    return( source->getFrame( frame ) );
   }
 
   void Stop() { mTerminate = true; }

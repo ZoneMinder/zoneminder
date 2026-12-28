@@ -205,6 +205,9 @@ class EventsController extends AppController {
     $alarmFrame = $this->Frame->findByEventidAndType($id, 'Alarm');
 
     $event['Event']['AlarmFrameId'] = $alarmFrame ? $alarmFrame['Frame']['FrameId'] : null;
+    if ( isset($event['Monitor']) ) {
+      $event['Monitor'] = $this->hideCredentials($event['Monitor']);
+    }
 
     $this->set(array(
       'event' => $event,

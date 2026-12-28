@@ -63,6 +63,20 @@ function removeUserinfo($value) {
   return preg_replace('#^[^\s/:@]+:[^\s/?\#]*@(?=[a-z0-9\[])#i', '', $value);
 }
 
+// $value (a camera URL or a host spec) for a user who may not have the camera's
+// credentials: removeUserinfo(), then the value of every name=value pair whose
+// name reads as a user name, password, key or token is emptied. Cameras take
+// those in the query string (snapshot.cgi?user=admin&pwd=secret) and some in
+// the path (rtsp://host/user=admin&password=secret&channel=1&stream=0.sdp).
+// The names stay, and so do the other parameters (channel=1&subtype=0). Names match
+// by substring, so keyframe= is emptied too, as are u= and p=. A value runs over a '#', a space,
+// and a ';' that no name= follows: a password may hold any of them.
+function removeUrlCredentials($value) {
+  return preg_replace(
+    '#(?:^|(?<=[/?&;]))((?:[^=/?&;\#\s]*(?:pass|pwd|psw|secret|user|usr|login|account|auth|token|key|cred)[^=/?&;\#\s]*)|u|p|pw|sid)=(?:[^&;]|;(?![^=&?\#;]+=))*#i',
+    '$1=', removeUserinfo($value));
+}
+
 // Why the last PHP call failed (error_get_last()), for a log line, without the
 // call itself: for file_get_contents($url) or fopen($url) PHP's message starts
 // with the call and its URL, ?auth= or user:password@ included. Callers use @ so

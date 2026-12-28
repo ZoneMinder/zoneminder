@@ -659,17 +659,7 @@ function initPage() {
     buildRatioSelect($j(this).find("#ratio"+stringToNumber(this.id))[0]); //For each monitor
   });
 
-  $j("#hdrbutton").click(function() {
-    $j("#flipMontageHeader").slideToggle("slow");
-    $j("#hdrbutton").toggleClass('glyphicon-menu-down').toggleClass('glyphicon-menu-up');
-    setCookie('zmMontageHeaderFlip', $j('#hdrbutton').hasClass('glyphicon-menu-up') ? 'up' : 'down');
-  });
   setupPauseAllMonitors();
-  if (getCookie('zmMontageHeaderFlip') == 'down') {
-    // The chosen dropdowns require the selects to be visible, so once chosen has initialized, we can hide the header
-    $j("#flipMontageHeader").slideToggle("fast");
-    $j("#hdrbutton").toggleClass('glyphicon-menu-down').toggleClass('glyphicon-menu-up');
-  }
   //if (getCookie('zmMontageLayout')) { //This is implemented in montage.php And the cookies may contain the number of a non-existent Layouts!!!
   //  $j('#zmMontageLayout').val(getCookie('zmMontageLayout'));
   //}

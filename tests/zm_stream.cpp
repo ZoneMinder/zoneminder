@@ -153,3 +153,36 @@ TEST_CASE("Image::Scale refuses a factor that gives an invalid size", "[Image]")
     REQUIRE(image.Height() == 24);
   }
 }
+
+// prepareImage() takes the scaled size times the zoom to Scale(w, h), which
+// allocated and converted whatever it was given: a 3840x2160 frame at scale
+// 1600 with one CMD_ZOOMIN asked for 61440x34560. refs GHSA-pjr7-cv5q-w945
+TEST_CASE("Image::Scale to a width and height refuses an invalid size", "[Image]") {
+  if (!config.font_file_location) config.font_file_location = "";
+
+  SECTION("a size too large for ffmpeg leaves the image as it was") {
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(61440u, 34560u);
+    REQUIRE(image.Width() == 64);
+    REQUIRE(image.Height() == 48);
+    REQUIRE(image.Size() == 64 * 48 * 4);
+  }
+
+  SECTION("a size of nothing leaves the image as it was") {
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(0u, 48u);
+    REQUIRE(image.Width() == 64);
+    REQUIRE(image.Height() == 48);
+    image.Scale(64u, 0u);
+    REQUIRE(image.Width() == 64);
+    REQUIRE(image.Height() == 48);
+  }
+
+  SECTION("a normal size still scales") {
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(128u, 96u);
+    REQUIRE(image.Width() == 128);
+    REQUIRE(image.Height() == 96);
+    REQUIRE(image.Size() == 128 * 96 * 4);
+  }
+}

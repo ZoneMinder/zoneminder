@@ -2786,6 +2786,12 @@ void Image::Flip( bool leftright ) {
 
 void Image::Scale(const unsigned int new_width, const unsigned int new_height) {
   if (width == new_width and height == new_height) return;
+  // The zoom path multiplies the scaled size again, so refuse the same sizes
+  // Scale(factor) does and leave the image as it was. refs GHSA-pjr7-cv5q-w945
+  if (!new_width or !new_height or av_image_check_size(new_width, new_height, 0, nullptr) < 0) {
+    Error("Scale: refusing to scale %ux%u to %ux%u", width, height, new_width, new_height);
+    return;
+  }
 
   // Why larger than we need?
   size_t scale_buffer_size = static_cast<size_t>(new_width+1) * (new_height+1) * colours;
@@ -2794,14 +2800,18 @@ void Image::Scale(const unsigned int new_width, const unsigned int new_height) {
   AVPixelFormat format = AVPixFormat();
   SWScale swscale;
   swscale.init();
-  swscale.Convert( buffer, allocation,
+  if (swscale.Convert( buffer, allocation,
     scale_buffer,
     scale_buffer_size,
     format, format,
     width,
     height,
     new_width,
-    new_height);
+    new_height) < 0) {
+    Error("Scale: conversion failed (%ux%u -> %ux%u)", width, height, new_width, new_height);
+    DumpBuffer(scale_buffer, ZM_BUFTYPE_ZM);
+    return;
+  }
   AssignDirect(new_width, new_height, colours, subpixelorder, scale_buffer, scale_buffer_size, ZM_BUFTYPE_ZM);
 }
 

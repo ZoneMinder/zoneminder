@@ -212,13 +212,15 @@ class MonitorsController extends AppController {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
     }
+    // Before the command check: taking the Id out can leave the Monitor entry empty, and save()
+    // then reads the bare top level fields, which the check had not looked at.
+    $this->pinRequestId($this->Monitor, null);
     // A new monitor's command fields start empty, so any value is a change.
     require_once __DIR__ .'/../../../includes/Monitor.php';
     $new_monitor = new ZM\Monitor();
     if (count($new_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
       throw new UnauthorizedException(__('Setting the event commands requires System edit permission'));
     }
-    $this->pinRequestId($this->Monitor, null);
     $this->Monitor->create();
     $id = null;
     if ($this->Monitor->save($this->request->data) ) {
@@ -281,13 +283,14 @@ class MonitorsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
-    if (count($zm_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
-      throw new UnauthorizedException(__('Changing the event commands requires System edit permission'));
-    }
 
     $message = '';
     if ($this->request->is(array('post', 'put'))) {
       $this->pinRequestId($this->Monitor, $id);
+      // After the Id is out, as in add().
+      if (count($zm_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
+        throw new UnauthorizedException(__('Changing the event commands requires System edit permission'));
+      }
       # A Group list read back from the API is the associated rows (Id), which save() cannot
       # read as a join; leave it unchanged rather than clearing every Groups_Monitors row.
       $this->requestAssociatedIds('Monitor', 'Group', true);

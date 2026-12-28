@@ -131,13 +131,15 @@ class MonitorsController extends AppController {
         throw new UnauthorizedException(__('Insufficient privileges'));
         return;
       }
+      // Before the command check: taking the Id out can leave the Monitor entry empty, and save()
+      // then reads the bare top level fields, which the check had not looked at.
+      $this->pinRequestId($this->Monitor, null);
       // A new monitor's command fields start empty, so any value is a change.
       require_once __DIR__ .'/../../../includes/Monitor.php';
       $new_monitor = new ZM\Monitor();
       if (count($new_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
         throw new UnauthorizedException(__('Setting the event commands requires System edit permission'));
       }
-      $this->pinRequestId($this->Monitor, null);
       $this->Monitor->create();
       if ($this->Monitor->save($this->request->data) ) {
         $this->runDaemonControl($this->Monitor->id, 'start');
@@ -180,11 +182,12 @@ class MonitorsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
+    // Before the command check, as in add().
+    $this->pinRequestId($this->Monitor, $id);
     if (count($zm_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
       throw new UnauthorizedException(__('Changing the event commands requires System edit permission'));
     }
 
-    $this->pinRequestId($this->Monitor, $id);
     $message = '';
     if ($this->Monitor->save($this->request->data)) {
       $message = 'Saved';

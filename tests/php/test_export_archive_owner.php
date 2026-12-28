@@ -10,10 +10,16 @@
 //      left on disk (the non-owner is refused).
 //   4. with no "file" parameter, user 1 must be served u1_zmExport_K.zip if it
 //      exists, while user 2 must not be served it.
+//   5. with no "file" parameter the name is built from connkey, so a connkey
+//      holding "/../" must not reach another user's archive or a file in a
+//      subfolder of the exports directory.
+//   6. download.php builds its default name from connkey too, and must not
+//      follow a path in it out of the requesting user's export root.
 //
 // archive.php streams with readfile() and starts by discarding every output
 // buffer, so the include is run in a child copy of this script whose stdout is
-// captured. The child only includes archive.php with the same stubs.
+// captured. The child only includes archive.php (or download.php for step 6)
+// with the same stubs.
 //
 // Run: php tests/php/test_export_archive_owner.php [repo-root]
 
@@ -94,8 +100,27 @@ namespace {
     if ($buffered) echo $buffered;
   }
 
+  // Child mode for download.php: the same, with an export root and no "file".
+  function runDownloadChild($argv) {
+    ini_set('display_errors', 'stderr');
+    $repoRoot = $argv[2];
+    $root = $argv[3];
+
+    define('ZM_DIR_EXPORTS', "$root/exports");
+    define('DIR_EXPORTS_DOWNLOAD', ZM_DIR_EXPORTS.'/files_for_download');
+    $GLOBALS['user'] = new FakeUser((int)$argv[4]);
+    $_REQUEST = ['type' => $argv[5], 'connkey' => $argv[6], 'export_root' => $argv[7]];
+
+    set_include_path("$repoRoot/web".PATH_SEPARATOR.get_include_path());
+    include $repoRoot.'/web/views/download.php';
+  }
+
   if (($argv[1] ?? '') === '--serve') {
     runChild($argv);
+    exit(0);
+  }
+  if (($argv[1] ?? '') === '--download') {
+    runDownloadChild($argv);
     exit(0);
   }
 
@@ -172,9 +197,10 @@ SH
     }
   }
 
-  // Include archive.php in a child process and return its stdout.
-  function serve($repoRoot, $root, $uid, $type, $connkey, $file) {
-    $cmd = [PHP_BINARY, __FILE__, '--serve', $repoRoot, $root, (string)$uid, $type, $connkey, $file];
+  // Include archive.php in a child process and return its stdout. With
+  // --download the child includes download.php and $file is the export root.
+  function serve($repoRoot, $root, $uid, $type, $connkey, $file, $mode = '--serve') {
+    $cmd = [PHP_BINARY, __FILE__, $mode, $repoRoot, $root, (string)$uid, $type, $connkey, $file];
     $desc = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
     $proc = proc_open($cmd, $desc, $pipes);
     if (!is_resource($proc)) return '';
@@ -225,6 +251,38 @@ SH
   $out = serve($repoRoot, $root, 2, 'zip', 'K', '-');
   check('user 2 is not served u1_zmExport_K.zip when file is unset', $out === '');
   check('the default archive is left on disk after the refusal', file_exists($fallback));
+
+  // 5. connkey is part of the default name, so it must not carry a path. User 2
+  //    has an export folder of their own to step through, as a running export
+  //    leaves one. refs GHSA-863f-vp6q-j9p4
+  file_put_contents($fallback, 'fallback archive data');
+  @mkdir(ZM_DIR_EXPORTS.'/u2_zmExport_K');
+  $out = serve($repoRoot, $root, 2, 'zip', 'K/../u1_zmExport_K', '-');
+  check('user 2 is not served u1_zmExport_K.zip through a path in connkey', $out === '');
+  check('that archive is left on disk', file_exists($fallback));
+  $merged = ZM_DIR_EXPORTS.'/files_for_download/u1_Export.zip';
+  mkdir(ZM_DIR_EXPORTS.'/files_for_download', 0700);
+  file_put_contents($merged, 'download of user 1');
+  $out = serve($repoRoot, $root, 2, 'zip', 'K/../files_for_download/u1_Export', '-');
+  check('user 2 is not served a file in files_for_download through a path in connkey', $out === '');
+  check('that file is left on disk', file_exists($merged));
+  $own = ZM_DIR_EXPORTS.'/u2_zmExport_K..u1_zmExport_K.zip';
+  file_put_contents($own, 'archive of user 2');
+  $out = serve($repoRoot, $root, 2, 'zip', 'K/../u1_zmExport_K', '-');
+  check('the same connkey names a plain file of user 2', trim($out) === 'archive of user 2');
+
+  // 6. download.php: user 2 asks for their own export root and no file, with a
+  //    connkey that steps out of that root into user 1's.
+  $dl = ZM_DIR_EXPORTS.'/files_for_download';
+  mkdir("$dl/u1_Export", 0700);
+  mkdir("$dl/u2_Export/zmExport_K", 0700, true);
+  file_put_contents("$dl/u1_Export/Front.mp4", 'video of user 1');
+  $out = serve($repoRoot, $root, 2, 'mp4', 'K/../../u1_Export/Front', 'u2_Export', '--download');
+  check('download.php does not serve user 1\'s file through a path in connkey', $out === '');
+  check('download.php leaves that file on disk', file_exists("$dl/u1_Export/Front.mp4"));
+  file_put_contents("$dl/u2_Export/zmExport_K.mp4", 'video of user 2');
+  $out = serve($repoRoot, $root, 2, 'mp4', 'K', 'u2_Export', '--download');
+  check('download.php still serves user 2 their own default name', $out === 'video of user 2');
 
   chdir('/');
   deletePath($root);

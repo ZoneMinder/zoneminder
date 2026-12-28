@@ -1225,7 +1225,7 @@ function getcpus() {
 // fieldset tag, neither of which will work with strict XHTML Basic.
 function sidField() {
   if ( SID ) {
-    list($sessname, $sessid) = explode('=', SID);
+    [$sessname, $sessid] = explode('=', SID);
 ?>
     <input type="hidden" name="<?php echo $sessname ?>" value="<?php echo $sessid ?>"/>
 <?php

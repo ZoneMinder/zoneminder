@@ -634,7 +634,7 @@ class Event extends ZM_Object {
           Error("Can't read '$imagePath' to create thumbnail '$thumbPath'");
           $thumbPath = $thumbFile = $imagePath;
         } else {
-          list($imageWidth, $imageHeight) = $size;
+          [$imageWidth, $imageHeight] = $size;
           $thumbWidth = max(1, (int)round($imageWidth * $fraction));
           $thumbHeight = max(1, (int)round($imageHeight * $fraction));
 

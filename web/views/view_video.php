@@ -155,7 +155,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
     fclose($fh);
     exit();
   } else if ($range !== false) {
-    list($begin, $end) = $range;
+    [$begin, $end] = $range;
     $partial = true;
     ZM\Debug("Using Range $begin-$end of $size");
   }

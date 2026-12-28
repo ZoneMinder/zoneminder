@@ -854,7 +854,7 @@ function create_frame_from_video($file_path, $path, $frame_time) {
 
   # Get video packet PTS values from 2 seconds before to 2 seconds after the requested timestamp.
   # This bounded 4-second window avoids scanning the entire video file.
-  list($before_pts, $after_pts) = find_video_packet_pts(
+  [$before_pts, $after_pts] = find_video_packet_pts(
     $ffprobe,
     $file_path,
     $frame_time,
@@ -895,7 +895,7 @@ function create_frame_from_video($file_path, $path, $frame_time) {
   $lookback = 4;
 
   while ($lookback > 0) {
-    list($before_pts, $after_pts) = find_video_packet_pts(
+    [$before_pts, $after_pts] = find_video_packet_pts(
       $ffprobe,
       $file_path,
       $frame_time,

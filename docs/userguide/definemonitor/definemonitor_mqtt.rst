@@ -1,15 +1,13 @@
 MQTT Tab
 --------
 
-.. admonition:: New Feature in ZoneMinder 1.37
-
-    MQTT is a newly added feature in ZoneMinder version 1.37 and as such has not been fully implemented.
-
-MQTT can be used to publish the creation/ending of an event or to subscribe to a message broker. Note that this feature is not yet fully implemented in ZoneMinder and additional development is needed to bring this to a mature state.
+ZoneMinder can publish a Monitor's events to an MQTT broker. It needs ZoneMinder built with Mosquitto support. Set the broker's host name, port, username, password and topic prefix in the MQTT section of :guilabel:`Options`.
 
 .. figure:: images/define-monitor-mqtt.png
 
     Monitor MQTT Tab
 
-- **MQTT Enabled**: Enable or disable MQTT service.
-- **MQTT Subscriptions**: Enter MQTT subscription details.
+- **MQTT Enabled**: *Enabled* or *Disabled* for this monitor.
+- **MQTT Subscriptions**: A comma separated list of topics to subscribe to. ZoneMinder only writes the messages it receives to the debug log; it does not act on them.
+
+Messages are published to ``<topic prefix>/monitor/<monitor id>``. The default prefix is ``ZoneMinder``. They report the start and end of events (``event start: <event id>``, ``event end: <event id>``), the capture frame rate, analysis frame rate and bandwidth at each FPS report, and ``offline``.

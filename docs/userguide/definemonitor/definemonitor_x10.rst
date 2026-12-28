@@ -1,13 +1,13 @@
 X10 Tab
 -------
 
-    The X10 tab configures options for X10 Home Automation. This tab and its options will only appear if you have enabled X10 support in :guilabel:`Options` -> :guilabel:`X10` -> **OPT_X10**.
+    The X10 tab configures options for X10 Home Automation. This tab and its options will only appear if you have enabled X10 support in :guilabel:`Options` -> :guilabel:`X10` -> **OPT_X10**. The settings are used when the X10 box under **Triggers** on the General tab is ticked and Capturing is not None.
 
 .. figure:: images/define-monitor-x10.png
 
     X10 Tab
 
-- **X10 Activation String**: The contents of this field determine when a monitor starts and/or stops being active when running in ‘Triggered' mode and with X10 triggers. The format of this string is as follows:
+- **X10 Activation String**: The contents of this field determine when a monitor starts and/or stops being active through X10 triggers. The format of this string is as follows:
 
     - **n**: If you simply enter a number then the monitor will be activated when an X10 ON signal for that unit code is detected and will be deactivated when an OFF signal is detected.
     - **!n**: This inverts the previous mode, e.g. !5 means that the monitor is activated when an OFF signal for unit code 5 is detected and deactivated by an ON.

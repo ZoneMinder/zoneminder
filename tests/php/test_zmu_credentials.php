@@ -41,6 +41,7 @@ define('ZM_AUTH_RELAY', 'plain');
 define('ZM_AUTH_HASH_SECRET', 'zmu-credentials-test-secret');
 
 $secretIsSet = true;
+function tokenIssueTime() { return time(); }
 function authHashSecretIsSet() { global $secretIsSet; return $secretIsSet; }
 function generateAuthHash($useRemoteAddr, $force = false) { return 'authhash'; }
 

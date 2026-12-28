@@ -20,6 +20,7 @@ set(TEST_SOURCES
   zm_logger_overflow.cpp
   zm_image_annotate.cpp
   zm_image_encodejpeg.cpp
+  zm_user_token.cpp
   zm_poly.cpp
   zm_rtp_source.cpp
   zm_rtsp_auth.cpp

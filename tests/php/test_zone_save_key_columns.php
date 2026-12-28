@@ -10,7 +10,7 @@
 // classes in with relative require_once calls, so the script chdirs into a
 // directory of empty stub files first.
 //
-//   php tests/php/test_zone_save_missing_zone.php [repo root]
+//   php tests/php/test_zone_save_key_columns.php [repo root]
 
 namespace ZM {
   function Warning($s) {}
@@ -49,11 +49,8 @@ namespace {
 
   // getFormChanges() from the real functions.php, which cannot be included whole.
   $src = file_get_contents(__DIR__.'/../../web/includes/functions.php');
-  if (!preg_match('/^function scalar_values_differ\(.*?^}$/ms', $src, $svd)) {
-    echo "FAIL scalar_values_differ not found in functions.php\n";
-    exit(1);
-  }
-  eval($svd[0]);
+  // Only newer branches have this helper.
+  if (preg_match('/^function scalar_values_differ\(.*?^}$/ms', $src, $svd)) eval($svd[0]);
   if (!preg_match('/^function getFormChanges\(.*?^}$/ms', $src, $m)) {
     echo "FAIL getFormChanges not found in functions.php\n";
     exit(1);
@@ -100,7 +97,7 @@ namespace {
       'mid' => '8',
       'action' => 'zone',
       'zid' => (string)$zid,
-      'newZone' => $newZone,
+      'newZone' => $newZone + array('Units' => 'Pixels'),
     );
     $action = 'zone';
     $error_message = '';
@@ -122,6 +119,25 @@ namespace {
   check('the update does not set Id', strpos(sqlOf(), '`Id`') === false, true);
   check('the update is still of zone 5 of monitor 8', ZM\Rec::$queries[0][1], array(8, 5));
   check('the update still saves the other fields', strpos(sqlOf(), "`Name` = 'New'") !== false, true);
+
+  // Column names are not case sensitive in SQL, so nor may the check be. A field
+  // that is no zone setting is left out as well.
+  foreach (array('monitorid', 'MONITORID', 'id', 'ID', 'NoSuchColumn') as $key) {
+    saveZone(5, array('Name' => 'New', 'Type' => 'Active', $key => '3'));
+    check("the update does not set $key", stripos(sqlOf(), "$key`") === false, true);
+    check("the update without $key still saves Name", strpos(sqlOf(), "`Name` = 'New'") !== false, true);
+    saveZone(0, array('Name' => 'New', 'Type' => 'Active', $key => '3'));
+    check("the insert does not set $key", stripos(sqlOf(), "`$key`") === false, true);
+  }
+
+  // Every setting of a zone still saves.
+  $settings = array('Units', 'NumCoords', 'Area', 'AlarmRGB', 'CheckMethod', 'MinPixelThreshold',
+    'MaxPixelThreshold', 'MinAlarmPixels', 'MaxAlarmPixels', 'FilterX', 'FilterY', 'MinFilterPixels',
+    'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels', 'MinBlobs', 'MaxBlobs', 'OverloadFrames', 'ExtendAlarmFrames');
+  saveZone(5, array('Name' => 'New', 'Type' => 'Active') + array_fill_keys($settings, '7'));
+  foreach ($settings as $field) {
+    check("the update saves $field", preg_match('/[` ]'.$field.'`? = /', sqlOf()), 1);
+  }
 
   // A new zone with another monitor's id in the form.
   saveZone(0, array('Name' => 'New', 'Type' => 'Active', 'MonitorId' => '3', 'Id' => '77'));

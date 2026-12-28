@@ -458,7 +458,8 @@ if ($action == 'save') {
   }
 
   if ( ZM_OPT_X10 ) {
-    $x10Changes = getFormChanges($x10Monitor, $_REQUEST['newX10Monitor']);
+    $x10Columns = array('Activation'=>1, 'AlarmInput'=>1, 'AlarmOutput'=>1);
+    $x10Changes = getFormChanges($x10Monitor, $_REQUEST['newX10Monitor'], false, $x10Columns);
 
     if ( count($x10Changes) ) {
       if ( $x10Monitor && isset($_REQUEST['newX10Monitor']) ) {

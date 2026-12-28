@@ -995,7 +995,7 @@ function zm_authenticate_request() {
       if ((requestString('action') === 'setup') and ($_SERVER['REQUEST_METHOD'] === 'POST')) {
         $setup = applyFirstRunSetup();
         if ($setup) {
-          list($requestUsername, $requestPassword) = $setup;
+          [$requestUsername, $requestPassword] = $setup;
           $firstRunLogin = true;
         }
       }

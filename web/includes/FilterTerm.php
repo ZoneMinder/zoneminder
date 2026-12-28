@@ -592,7 +592,7 @@ class FilterTerm {
     if ($op === 'IN' || $op === '=[]') {
       $ors = array();
       foreach ($values as $v) {
-        list($lo, $hi) = self::dateBounds($v);
+        [$lo, $hi] = self::dateBounds($v);
         $ors[] = "($column >= $lo AND $column < $hi)";
       }
       return '('.implode(' OR ', $ors).')';
@@ -600,13 +600,13 @@ class FilterTerm {
     if ($op === 'NOT IN' || $op === '![]') {
       $ands = array();
       foreach ($values as $v) {
-        list($lo, $hi) = self::dateBounds($v);
+        [$lo, $hi] = self::dateBounds($v);
         $ands[] = "($column < $lo OR $column >= $hi)";
       }
       return '('.implode(' AND ', $ands).')';
     }
 
-    list($lo, $hi) = self::dateBounds($values[0]);
+    [$lo, $hi] = self::dateBounds($values[0]);
     switch ($op) {
       case '=':       return "$column >= $lo AND $column < $hi";
       case '!=':      return "($column < $lo OR $column >= $hi)";

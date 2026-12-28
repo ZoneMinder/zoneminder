@@ -701,7 +701,7 @@ function getNearEvents() {
     LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
     LEFT JOIN Tags AS T ON T.Id = ET.TagId
     WHERE ';
-    list($where, $values) = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
+    [$where, $values] = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
     $sql .= $where;
     if ($filter->sql()) {
       $sql .= ' AND ('.$filter->sql().')';

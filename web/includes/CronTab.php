@@ -58,7 +58,7 @@ function cronScheduleIsValid($spec) {
   $ranges = array(array(0, 59), array(0, 23), array(1, 31), array(1, 12), array(0, 7));
 
   foreach ($fields as $i => $field) {
-    list($lo, $hi) = $ranges[$i];
+    [$lo, $hi] = $ranges[$i];
     foreach (explode(',', $field) as $item) {
       if ($item === '') return false;
 
@@ -373,7 +373,7 @@ function cronFromParts($frequency, $hour, $minute) {
 function cronToParts($spec) {
   if (!cronScheduleIsValid($spec)) return null;
   $fields = preg_split('/\s+/', trim($spec), -1, PREG_SPLIT_NO_EMPTY);
-  list($minute, $hour, $dom, $month, $dow) = $fields;
+  [$minute, $hour, $dom, $month, $dow] = $fields;
 
   // Only a plain day-of-month and month can be drawn; anything narrower is a
   // schedule the editor would misrepresent.

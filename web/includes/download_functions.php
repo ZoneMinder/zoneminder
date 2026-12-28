@@ -228,7 +228,7 @@ function downloadEvents(
       # Cleared at the first file whose duration is unknown: the files after it
       # start at an unknown point in the merged video, so they get no cues.
       $offsetKnown = true;
-      foreach ($group as list($event, $filePath, $fileDuration)) {
+      foreach ($group as [$event, $filePath, $fileDuration]) {
         if ($minTimeSecs == -1 or $minTimeSecs > $event->StartDateTimeSecs()) {
           $minTimeSecs = $event->StartDateTimeSecs();
           $minTime = $event->StartDateTime();

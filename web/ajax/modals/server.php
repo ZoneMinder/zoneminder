@@ -20,7 +20,7 @@ if ( $sid and ! $Server->Id() ) return;
   <div class="modal-dialog">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title"><?php echo translate('Server') .' - '. $Server->Name() ?></h5>
+        <h5 class="modal-title"><?php echo translate('Server') .' - '. validHtmlStr($Server->Name()) ?></h5>
         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
@@ -37,31 +37,31 @@ if ( $sid and ! $Server->Id() ) return;
             <tbody>
               <tr>
                 <th scope="row"><?php echo translate('Name') ?></th>
-                <td><input type="text" name="newServer[Name]" value="<?php echo $Server->Name() ?>"/></td>
+                <td><input type="text" name="newServer[Name]" value="<?php echo validHtmlStr($Server->Name()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('Protocol') ?></th>
-                <td><input type="text" name="newServer[Protocol]" value="<?php echo $Server->Protocol() ?>"/></td>
+                <td><input type="text" name="newServer[Protocol]" value="<?php echo validHtmlStr($Server->Protocol()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('Hostname') ?></th>
-                <td><input type="text" name="newServer[Hostname]" value="<?php echo $Server->Hostname() ?>"/></td>
+                <td><input type="text" name="newServer[Hostname]" value="<?php echo validHtmlStr($Server->Hostname()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('Port') ?></th>
-                <td><input type="number" name="newServer[Port]" value="<?php echo $Server->Port() ?>"/></td>
+                <td><input type="number" name="newServer[Port]" value="<?php echo validHtmlStr($Server->Port()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('PathToIndex') ?></th>
-                <td><input type="text" name="newServer[PathToIndex]" value="<?php echo $Server->PathToIndex() ?>"/></td>
+                <td><input type="text" name="newServer[PathToIndex]" value="<?php echo validHtmlStr($Server->PathToIndex()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('PathToZMS') ?></th>
-                <td><input type="text" name="newServer[PathToZMS]" value="<?php echo $Server->PathToZMS() ?>"/></td>
+                <td><input type="text" name="newServer[PathToZMS]" value="<?php echo validHtmlStr($Server->PathToZMS()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('PathToApi') ?></th>
-                <td><input type="text" name="newServer[PathToApi]" value="<?php echo $Server->PathToApi() ?>"/></td>
+                <td><input type="text" name="newServer[PathToApi]" value="<?php echo validHtmlStr($Server->PathToApi()) ?>"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('RunStats') ?></th>

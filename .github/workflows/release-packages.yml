@@ -11,13 +11,9 @@ jobs:
   package:
     strategy:
       matrix:
+        # 1.36 only gets security fixes, so do not add new releases here. Debian 11
+        # (bullseye) and Ubuntu 20.04 (focal) were removed at end of life.
         os_dist:
-          - os: debian
-            dist: bullseye
-            arch: x86_64
-          - os: ubuntu
-            dist: focal
-            arch: x86_64
           - os: ubuntu
             dist: jammy
             arch: x86_64
@@ -27,12 +23,6 @@ jobs:
           - os: debian
             dist: bookworm
             arch: x86_64
-          - os: debian
-            dist: bullseye
-            arch: aarch64
-          - os: ubuntu
-            dist: focal
-            arch: aarch64
           - os: ubuntu
             dist: jammy
             arch: aarch64

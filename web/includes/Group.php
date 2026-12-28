@@ -2,6 +2,7 @@
 namespace ZM;
 
 class Group extends ZM_Object {
+  protected static $setters = array('depth');
   protected static $table = 'Groups';
   protected $defaults = array(
       'Id'              =>  null,

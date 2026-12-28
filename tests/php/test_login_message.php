@@ -31,7 +31,7 @@ function validHtmlStr($input) {
 }
 
 // The rendering decision and expression used by the login view. Kept in step
-// with web/skins/classic/views/login.php.
+// with web/includes/views/login_content.php.
 function renderLoginMessage($message) {
   if (trim($message) === '') return null;
   return '<div id="loginMessage">'.nl2br(validHtmlStr(trim($message))).'</div>';

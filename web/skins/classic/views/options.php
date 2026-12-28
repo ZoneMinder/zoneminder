@@ -258,6 +258,14 @@ foreach (array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as $
               // secret alone is enough to sign an admin token. refs GHSA-7g3f-93q8-fhwj
               $valueHidden = !empty($value['Private']) && !$canEdit;
               if ($valueHidden) $value['Value'] = '';
+              $overridden = $valueHidden ? '' : constant($name);
+              $isOverridden = ($value['Value'] != $overridden);
+              // A URL option (ZM_GO2RTC_PATH) may carry credentials for zmc: shown
+              // without them to those who can't change it.
+              if (!$canEdit) {
+                $value['Value'] = ZM\configValueWithoutCredentials($value['Value']);
+                $overridden = ZM\configValueWithoutCredentials($overridden);
+              }
 ?>
           <div class="form-group form-row <?php echo $name ?>">
             <label for="<?php echo $name ?>" class="col-md-4 control-label text-md-right"><?php echo $shortName ?></label>
@@ -315,8 +323,8 @@ foreach (array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as $
               } else {
                 echo '<input type="text" class="form-control-sm" id="'.$name.'" name="newConfig['.$name.']" value="'.validHtmlStr($value['Value']).'" '.($optionCanEdit?'':' disabled="disabled"' ).'/>'.PHP_EOL;
               }
-              if (!$valueHidden and ($value['Value'] != constant($name))) {
-                echo '<p class="warning">Note: This value has been overriden via configuration files in '.ZM_CONFIG. ' or ' . ZM_CONFIG_SUBDIR.'.<br/>The overriden value is: '.constant($name).'</p>'.PHP_EOL;
+              if (!$valueHidden and $isOverridden) {
+                echo '<p class="warning">Note: This value has been overriden via configuration files in '.ZM_CONFIG. ' or ' . ZM_CONFIG_SUBDIR.'.<br/>The overriden value is: '.$overridden.'</p>'.PHP_EOL;
               }
 ?>
 <?php if ($valueHidden) echo '<p class="form-text">'.translate('PrivateValueHidden').'</p>'.PHP_EOL; ?>

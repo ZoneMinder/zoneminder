@@ -155,7 +155,19 @@ if ($user) {
       } else if (isset($c['Type']) and $c['Type'] == 'integer' and $c['Value'] != '') {
         echo 'const '. $name . ' = '.$c['Value'].';'.PHP_EOL;
       } else {
-        echo 'const '. $name . ' = '.json_encode($c['Value']).';'.PHP_EOL;
+        // An option that holds a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry
+        // credentials for the server side (zmc); every logged-in user gets this file, so
+        // only those who can edit the options get them. The stream servers' URLs lose
+        // credentials given as parameters too; other options keep them, because the
+        // browser needs the key in ZM_OPT_GEOLOCATION_TILE_PROVIDER.
+        $value = $c['Value'];
+        if (!canEdit('System')) {
+          if (in_array($name, array('ZM_GO2RTC_PATH', 'ZM_RTSP2WEB_PATH', 'ZM_JANUS_PATH')))
+            $value = ZM\configValueWithoutCredentials($value);
+          else if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
+            $value = ZM\removeUserinfo($value);
+        }
+        echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
       }
     }
   }

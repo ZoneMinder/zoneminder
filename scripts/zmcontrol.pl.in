@@ -333,6 +333,7 @@ if ($options{command}) {
               Warning("Failed to reopen control for monitor ${id}".($@ ? ": $@" : ''));
             }
           }
+          $control->refreshMonitorSize();
           my $result = eval { $control->$command($params) };
           my $error = $@;
           Error("Control command '$command' failed: $error") if $error;

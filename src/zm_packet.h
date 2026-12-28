@@ -77,6 +77,9 @@ class ZMPacket {
 
  public:
   AVPacket *av_packet() { return packet.get(); }
+  // The camera's wall clock time for this packet in microseconds since the
+  // Unix epoch, or 0 if the camera has not sent one. See PacketCameraTimeUs().
+  int64_t camera_time_us() const { return PacketCameraTimeUs(packet.get()); }
   AVPacket *set_packet(AVPacket *p) ;
   AVFrame *av_frame() { return out_frame.get(); }
   Image *get_image(Image *i = nullptr);

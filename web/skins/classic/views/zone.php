@@ -107,6 +107,23 @@ if ( !$monitor->Id() or $monitor->Deleted() ) {
   return;
 }
 
+if (!$monitor->ViewWidth() or !$monitor->ViewHeight()) {
+  // On automatic resolution, and the camera has not been seen yet: there is no
+  // picture to draw on. The headers are the error view's, as zone.js needs a zone.
+  xhtmlHeaders('error.php', translate('Zone'));
+  getBodyTopHTML();
+  echo getNavBarHTML();
+?>
+  <div id="page">
+    <div id="content">
+      <p class="warning"><?php echo translate('ZoneNeedsResolution') ?></p>
+    </div>
+  </div>
+<?php
+  xhtmlFooter();
+  return;
+}
+
 $minX = 0;
 $maxX = 100;
 $minY = 0;
@@ -157,7 +174,7 @@ $currentClass = $typeLabels[$zone['Type']]['class'] ?? '';
 
 # Auto-detect pixel coordinates and convert to percentages
 # Coordinates without a decimal point are pixels, as zmc reads them
-$legacyPixels = strpos($zone['Coords'], '.') === false;
+$legacyPixels = !str_contains($zone['Coords'], '.');
 convertPixelPointsToPercent($zone['Points'], $monitor->ViewWidth(), $monitor->ViewHeight(), $legacyPixels);
 # Always store as percentages
 $zone['Units'] = 'Percent';
@@ -291,7 +308,7 @@ if ( count($other_zones) ) {
   foreach ( $other_zones as $other_zone ) {
     # Percent coordinates are always written with decimals; without any they are pixels
     $otherPoints = coordsToPoints($other_zone['Coords']) ?: array();
-    convertPixelPointsToPercent($otherPoints, $monitor->ViewWidth(), $monitor->ViewHeight(), strpos($other_zone['Coords'], '.') === false);
+    convertPixelPointsToPercent($otherPoints, $monitor->ViewWidth(), $monitor->ViewHeight(), !str_contains($other_zone['Coords'], '.'));
     $other_zone['AreaCoords'] = preg_replace('/\s+/', ',', pointsToCoords($otherPoints));
     $html .= '<polygon id="zonePoly'.$other_zone['Id'].'" points="'. $other_zone['AreaCoords'] .'" class="'. $other_zone['Type'] .'"/>';
   }
@@ -428,7 +445,7 @@ if ( count($other_zones) ) {
 									<th scope="row"><?php echo translate('Preset') ?></th>
 									<td colspan="2">
 <?php echo htmlSelect('presetSelector', $presetNames,
-  ( isset($_REQUEST['presetSelector']) ? $_REQUEST['presetSelector'] : null),
+  ( $_REQUEST['presetSelector'] ?? null),
   array(
     'data-on-change'   => 'applyPreset',
     'id'               => 'presetSelector',

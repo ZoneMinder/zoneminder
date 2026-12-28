@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_http_camera_config.h"
 #include "zm_logger.h"
 #include "zm_regexp.h"
 #include "zm_image.h"
@@ -161,10 +162,7 @@ class OneShotServer {
 
 // GetResponse() result for the reply, with a watchdog that sets zm_terminate if it never returns.
 int HttpResponseFor(const std::vector<std::string> &chunks, bool &watchdog_fired, const char *method = "simple") {
-  config.http_timeout = 300;
-  config.watch_max_delay = 1;
-  config.http_version = "1.0";
-  config.http_ua = "test";
+  HttpCameraConfig http_camera_config;
   OneShotServer server(chunks);
   RemoteCameraHttp camera(nullptr, method, "127.0.0.1", server.Port(), "/", "", "",
                           4, 4, 3, 0, 0, 0, 0, false, false);
@@ -220,10 +218,7 @@ std::string WithHeaderWhitespace(std::string reply, const std::string &whitespac
 
 // Capture() result for a 4x4 monitor served the reply; the captured image's size goes to *w, *h.
 int HttpCaptureFor(const std::string &reply, unsigned int *w = nullptr, unsigned int *h = nullptr) {
-  config.http_timeout = 300;
-  config.watch_max_delay = 1;
-  config.http_version = "1.0";
-  config.http_ua = "test";
+  HttpCameraConfig http_camera_config;
   OneShotServer server(reply);
   RemoteCameraHttp camera(nullptr, "simple", "127.0.0.1", server.Port(), "/", "", "",
                           4, 4, 3, 0, 0, 0, 0, false, false);
@@ -248,6 +243,16 @@ std::string TestLogPath(const char *name) {
 }
 
 }  // namespace
+
+TEST_CASE("HTTP camera tests put the shared config back", "[RemoteCamera]") {
+  const auto before = config.watch_max_delay;
+  config.watch_max_delay = 45;
+  bool watchdog_fired = false;
+  HttpResponseFor("HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nabcd", watchdog_fired);
+  const auto after = config.watch_max_delay;
+  config.watch_max_delay = before;
+  REQUIRE(after == 45);
+}
 
 TEST_CASE("HTTP camera: a JPEG of a different size than the monitor is scaled to it", "[RemoteCamera]") {
   unsigned int w = 0, h = 0;

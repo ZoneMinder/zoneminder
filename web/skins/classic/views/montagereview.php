@@ -93,7 +93,7 @@ if ( isset($_REQUEST['live']) && ($_REQUEST['live'] != '0') )
 
 // A real date and time: not unparsable (false, which would put a window around 1970) and not an
 // impossible day such as 31 February, which strtotime() rolls into the next month.
-$validRequestTime = function($time) {
+$validRequestTime = function($time): bool {
   if (!is_string($time) or strtotime($time) === false) return false;
   $parsed = date_parse($time);
   return $parsed and !$parsed['error_count'] and !$parsed['warning_count'];
@@ -482,7 +482,7 @@ if (count($filter->terms())) {
 <?php
   // Monitor images - these had to be loaded after the monitors used were determined (after loading events)
   foreach ( $monitors as $m ) {
-    echo '<canvas title="'.$m->Id().' '.validHtmlStr($m->Name()).'" width="'.($m->Width() * $defaultScale).'" height="'.($m->Height() * $defaultScale).'" id="Monitor'.$m->Id().'" style="border:1px solid '.validHtmlStr($m->WebColour()).'" monitor_id="'.$m->Id().'">No Canvas Support!!</canvas>
+    echo '<canvas title="'.$m->Id().' '.validHtmlStr($m->Name()).'" width="'.($m->CaptureWidth() * $defaultScale).'" height="'.($m->CaptureHeight() * $defaultScale).'" id="Monitor'.$m->Id().'" style="border:1px solid '.validHtmlStr($m->WebColour()).'" monitor_id="'.$m->Id().'">No Canvas Support!!</canvas>
 ';
   }
 ?>

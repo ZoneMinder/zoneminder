@@ -77,11 +77,6 @@ ONVIF::Device::Types::SearchScope
 Perl data type class for the XML Schema defined complexType
 SearchScope from the namespace http://www.onvif.org/ver10/schema.
 
-A structure for defining a limited scope when searching in recorded data.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

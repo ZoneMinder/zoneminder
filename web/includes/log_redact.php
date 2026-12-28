@@ -87,7 +87,7 @@ function logKeyKind($key) {
 // A query string (a=1&b=2) with the values of credential parameters replaced,
 // for a string that carries one: postLoginQuery, a redirect target.
 function redactQueryString($query) {
-  return preg_replace_callback('/(^|[?&;])([^=&?#;]+)=((?:[^&?#;]|;(?![^=&?#;]+=))*)/', function ($m) {
+  return preg_replace_callback('/(^|[?&;])([^=&?#;]+)=((?:[^&?#;]|;(?![^=&?#;]+=))*)/', function ($m): string {
     $kind = logKeyKind(urldecode($m[2]));
     if ($kind === null) return $m[0];
     $value = ($kind === 'secret') ? '[redacted]' : logFingerprint(urldecode($m[3]));
@@ -124,9 +124,9 @@ function redactForLog($data, $key = null) {
     $data = removeUserinfo($data);
     // JSON first: a value holding '=' would otherwise be cut by the query pass.
     // A JSON text with credentials in it, such as a logged request body.
-    if (strpos($data, '":') !== false) $data = redactJsonPairs($data);
+    if (str_contains($data, '":')) $data = redactJsonPairs($data);
     // A value that is itself a query string, such as postLoginQuery.
-    if (strpos($data, '=') !== false) $data = redactQueryString($data);
+    if (str_contains($data, '=')) $data = redactQueryString($data);
   }
   return $data;
 }

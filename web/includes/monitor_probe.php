@@ -288,7 +288,7 @@ function curl($method, $url, $username, $password) {
       // Note: CURLE_PEER_FAILED_VERIFICATION (51) may not be defined in all PHP versions
       if ($errno == CURLE_SSL_CACERT || $errno == CURLE_SSL_PEER_CERTIFICATE || 
           $errno == CURLE_SSL_CACERT_BADFILE || $errno == CURLE_SSL_CERTPROBLEM ||
-          $errno == 51 || strpos($error, 'SSL') !== false) {
+          $errno == 51 || str_contains($error, 'SSL')) {
         ZM\Warning('SSL certificate verification failed for '.ZM\urlForLog($url)." ($error), retrying without verification");
         
         // Retry without SSL verification
@@ -911,9 +911,9 @@ function probeKnownMonitors() {
 function probeNetwork() {
   $username = empty($_REQUEST['probe_username']) ? null : $_REQUEST['probe_username'];
   $password = empty($_REQUEST['probe_password']) ? null : $_REQUEST['probe_password'];
-  $interface = isset($_REQUEST['interface']) ? $_REQUEST['interface'] : null;
-  $filter_ip = isset($_REQUEST['ip']) ? $_REQUEST['ip'] : null;
-  $filter_manufacturer = isset($_REQUEST['probe_Manufacturer']) ? $_REQUEST['probe_Manufacturer'] : null;
+  $interface = $_REQUEST['interface'] ?? null;
+  $filter_ip = $_REQUEST['ip'] ?? null;
+  $filter_manufacturer = $_REQUEST['probe_Manufacturer'] ?? null;
   #$filter_manufacturer = $filter_manufacturer_id > 0 ? (new ZM\Manufacturer($filter_manufacturer_id))->Name() : '';
   #ZM\Debug("$filter_manufacturer_id, $filter_manufacturer");
 
@@ -934,7 +934,7 @@ function probeNetwork() {
       ZM\Warning('No content from /usr/share/arp-scan/ieee-oui.txt');
     } else {
       foreach (explode(PHP_EOL, $oui_txt) as $line) {
-        if (false === strpos($line , '#')) {
+        if (!str_contains($line , '#')) {
           $record = explode("\t", $line);
           if (count($record) < 2) continue;
           $mac = strtolower($record[0]);
@@ -1045,7 +1045,7 @@ function probeNetwork() {
     foreach ($cams as $camera) {
     if (isset($camera['monitor']))  {
       # Remote cameras only have a relative path, so the host is part of the key.
-      $url_key = (isset($camera['monitor']['Host']) ? $camera['monitor']['Host'] : '').$camera['monitor']['Path'];
+      $url_key = ($camera['monitor']['Host'] ?? '').$camera['monitor']['Path'];
       if (isset($url_filter[$url_key])) continue;
       $url_filter[$url_key] = 1;
     }

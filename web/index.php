@@ -109,7 +109,7 @@ if (!is_string($css) or !preg_match('/^[\w.-]+$/', $css) or $css === '.' or $css
 }
 
 global $navbar_type;
-$navbar_type = isset($_SESSION['navbar_type']) ? $_SESSION['navbar_type'] : '';
+$navbar_type = $_SESSION['navbar_type'] ?? '';
 $valid_navbar_types = ['normal'=>1, 'collapsed'=>1, 'left'=>1];
 
 # Cookie overrides session

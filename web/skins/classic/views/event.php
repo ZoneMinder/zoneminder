@@ -205,7 +205,7 @@ if ( !isset($_REQUEST['filter']) ) {
 parseSort();
 $filter = ZM\Filter::parse($_REQUEST['filter']);
 $idTerm = $filter->has_term('Id');
-if (count($filter->terms())==1 and $idTerm and !is_array($idTerm['val']) and strpos($idTerm['val'], ',') === false) {
+if (count($filter->terms())==1 and $idTerm and !is_array($idTerm['val']) and !str_contains($idTerm['val'], ',')) {
   # Special case, coming from filter specifying this exact event. A list of events is kept.
   $filter->terms([]);
   $filter->addTerm(['attr' => 'MonitorId', 'op' => '=', 'val' => $Event->MonitorId(), 'cnj' => 'and']);
@@ -216,7 +216,7 @@ $connkey = generateConnKey();
 $whatDisplay = (isset($_COOKIE["zmWhatDisplay"])) ? strtolower($_COOKIE["zmWhatDisplay"]) : 'default';
 $dataNotDisplayVideo = 'false';
 
-if (false !== strpos($whatDisplay, 'default')) { // Default monitor settings
+if (str_contains($whatDisplay, 'default')) { // Default monitor settings
   if (false === (strpos(strtolower($monitor->WhatDisplay()), 'video'))) $dataNotDisplayVideo = 'true';
 } else {
   if (false === (strpos($whatDisplay, 'video'))) $dataNotDisplayVideo = 'true';
@@ -432,7 +432,7 @@ if ($force_native) {
                         array_map(function($r){return $r/100;},
                           array_filter(
                             array_keys($rates),
-                            function($r){return $r >= 0 ? true : false;}
+                            function($r): bool{return $r >= 0 ? true : false;}
                           ))) ?>];
                       var player = videojs('videoobj', {
                         controls: true,
@@ -447,10 +447,6 @@ if ($force_native) {
                         liveTracker: {
                           trackingThreshold: 0
                         }
-                      });
-                      player.zoomrotate({
-                        zoom: 1,
-                        rotate: 0
                       });
 <?php if ($has_hls && !$Event->EndDateTime()): ?>
                       // Live HLS: retry on errors — the manifest grows as recording continues.
@@ -613,7 +609,6 @@ if (defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) echo '
   </div><!--page-->
   <link href="skins/<?php echo $skin ?>/js/video-js.css" rel="stylesheet">
   <script src="skins/<?php echo $skin ?>/js/video.min.js"></script>
-  <script src="./js/videojs.zoomrotate.js"></script>
   <script src="<?php echo cache_bust('skins/classic/views/js/event-zms-hints.js') ?>"></script>
   <script src="<?php echo cache_bust('js/EventStream.js') ?>"></script>
 <?php

@@ -107,7 +107,7 @@ foreach ($ctls as $line) {
   $default = '';
 
   # The purpose is security
-  foreach (explode(' ', trim($ctl[1])) as $index=>$prop) {
+  foreach (explode(' ', trim($ctl[1])) as $prop) {
     list($key, $val) = array_pad(explode('=', $prop, 2), 2, '');
 
     // get current value

@@ -18,7 +18,8 @@ Here is an example of the file hierarchy:
   ├── conf.d
   │   ├── 01-system-paths.conf
   │   ├── 02-multiserver.conf
-  |   ├── 03-custom.conf #optional
+  │   ├── 03-stream-socket.conf
+  │   ├── 90-custom.conf #optional
   │   └── README
   ├── objectconfig.ini # optional
   ├── zm.conf 
@@ -33,7 +34,12 @@ The roles of the files are as follows:
   
   * ``01-system-paths.conf`` contains all the paths that were once part of ``Options->Paths`` in the Web UI. You should not edit this file as it may be overwritten on an upgrade
   * ``02-multiserver.conf`` file consists of custom variables if you are deploying ZoneMinder in a multi-server configuration (see :doc:`/installationguide/multiserver`) 
-  * ``03-custom.conf`` is an  custom config file that I created to override specific variables in the path files. **This is the recommended way to customize entries**. Anything that you want to change should be in a new file inside ``conf.d``. Note that ZoneMinder will sort all the files alphabetically and run their contents in ascending order. So it doesn't really matter what you name them, as long as you make sure your changes are not overwritten by another file in the sorting sequence. It is therefore good practice to prefix your file names by ``nn-`` where ``nn`` is a monotonically increasing numerical sequence ``01-`` ``02-`` ``03-`` and so forth, so you know the order they will be processed. 
+  * ``03-stream-socket.conf`` sets who may read the per-monitor media stream sockets and how much they may queue (see :doc:`/stream_socket`). Do not edit it either.
+  * ``90-custom.conf`` is a custom config file that I created to override specific variables in the path files. **This is the recommended way to customize entries**. Anything that you want to change should be in a new file inside ``conf.d``. ZoneMinder reads ``zm.conf`` first and then every file in ``conf.d`` whose name ends in ``.conf``, in alphabetical order, and the last value read wins. Name your file so that it sorts after the shipped files, or they may override your changes. It is therefore good practice to prefix your file names by ``nn-`` where ``nn`` is a monotonically increasing numerical sequence ``01-`` ``02-`` ``03-`` and so forth, so you know the order they will be processed. 
+
+File format
+~~~~~~~~~~~
+Each setting is a ``NAME=value`` line. Lines starting with ``#`` are comments, and quotes around a value are removed. A long value can be split over several lines by ending each line but the last with a backslash; leading spaces on the following lines are ignored.
 
 Setting Options in a Configuration File
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

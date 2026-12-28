@@ -288,7 +288,7 @@ function curl($method, $url, $username, $password) {
       // Note: CURLE_PEER_FAILED_VERIFICATION (51) may not be defined in all PHP versions
       if ($errno == CURLE_SSL_CACERT || $errno == CURLE_SSL_PEER_CERTIFICATE || 
           $errno == CURLE_SSL_CACERT_BADFILE || $errno == CURLE_SSL_CERTPROBLEM ||
-          $errno == 51 || strpos($error, 'SSL') !== false) {
+          $errno == 51 || str_contains($error, 'SSL')) {
         ZM\Warning('SSL certificate verification failed for '.ZM\urlForLog($url)." ($error), retrying without verification");
         
         // Retry without SSL verification
@@ -934,7 +934,7 @@ function probeNetwork() {
       ZM\Warning('No content from /usr/share/arp-scan/ieee-oui.txt');
     } else {
       foreach (explode(PHP_EOL, $oui_txt) as $line) {
-        if (false === strpos($line , '#')) {
+        if (!str_contains($line , '#')) {
           $record = explode("\t", $line);
           if (count($record) < 2) continue;
           $mac = strtolower($record[0]);

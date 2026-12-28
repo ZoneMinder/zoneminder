@@ -142,7 +142,7 @@ if (!empty($_REQUEST['proxy'])) {
   if (isset($url_parts['user'])) {
     $fetch_url .= $url_parts['user'].(isset($url_parts['pass']) ? ':'.$url_parts['pass'] : '').'@';
   }
-  $fetch_url .= (strpos($connect_ip, ':') !== false ? '['.$connect_ip.']' : $connect_ip);
+  $fetch_url .= (str_contains($connect_ip, ':') ? '['.$connect_ip.']' : $connect_ip);
   if (isset($url_parts['port'])) $fetch_url .= ':'.$url_parts['port'];
   $fetch_url .= $url_parts['path'] ?? '/';
   if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];

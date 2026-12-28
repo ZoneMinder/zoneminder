@@ -1322,7 +1322,7 @@ class Monitor extends ZM_Object {
     }
     $dataNotDisplayVideo = 'false';
 
-    if (false !== strpos($whatDisplay, 'default')) { // Default monitor settings
+    if (str_contains($whatDisplay, 'default')) { // Default monitor settings
       if (false === (strpos(strtolower($this->WhatDisplay()), 'video'))) $dataNotDisplayVideo = 'true';
     } else {
       if (false === (strpos(strtolower($whatDisplay), 'video'))) $dataNotDisplayVideo = 'true';

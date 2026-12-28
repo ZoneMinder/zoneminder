@@ -208,7 +208,7 @@ class Server extends ZM_Object {
     $url = $this->Protocol().'://';
     $hostname = $this->Hostname();
     # An IPv6 literal must be bracketed to be followed by a port.
-    if ( strpos($hostname, ':') !== false and $hostname[0] != '[' ) {
+    if ( str_contains($hostname, ':') and $hostname[0] != '[' ) {
       $hostname = '['.$hostname.']';
     }
     $url .= $hostname;

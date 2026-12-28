@@ -76,7 +76,7 @@ function loadLanguage($prefix='') {
 
 if ( $langFile = loadLanguage() ) {
   require_once($langFile);
-  if (false === strpos($langFile, 'en_gb.php')) {
+  if (!str_contains($langFile, 'en_gb.php')) {
     $fallbackLangFile = 'lang/en_gb.php';
     if ( file_exists($fallbackLangFile) ) {
       $SLANG_USER = (isset($SLANG) && is_array($SLANG)) ? $SLANG : array();

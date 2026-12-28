@@ -68,6 +68,9 @@ if (preg_match('/^function authHashTtl\(.*?^}$/ms', $auth_src, $ttl_matches)) {
   eval($ttl_matches[0]);
 }
 
+// Only a session of the user keeps their hash; see test_session_auth_hash_owner.php.
+function sessionIsFor($username) { return true; }
+
 eval($fn_src);
 
 if (!function_exists('generateAuthHash')) {

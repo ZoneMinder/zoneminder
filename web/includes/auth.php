@@ -568,6 +568,17 @@ function calculateAuthHash($remoteAddr='') {
   return md5($authKey);
 }
 
+// True when the session is logged in as $username. The auth hash kept in a session is
+// what logs it in on the next request, so only its own user's may be stored in it, be
+// served from it or count for it: a request can carry one user's session cookie and
+// another's credentials. refs GHSA-2pgc-q5p3-2j6m
+function sessionIsFor($username) {
+  if (!isset($_SESSION['username'])) return false;
+  return ZM_CASE_INSENSITIVE_USERNAMES
+    ? (strcasecmp($_SESSION['username'], $username) === 0)
+    : ($_SESSION['username'] === $username);
+}
+
 function generateAuthHash($useRemoteAddr, $force=false) {
   global $user;
   if (!isset($_SESSION['remoteAddr'])) $_SESSION['remoteAddr'] = '';
@@ -581,6 +592,7 @@ function generateAuthHash($useRemoteAddr, $force=false) {
     # otherwise the next status poll serves an IP-less hash that the IP-bound
     # validator rejects, bouncing the user to login (issue #4921).
     $remoteAddr = ($useRemoteAddr and ZM_AUTH_HASH_IPS) ? $_SESSION['remoteAddr'] : '';
+    if (!sessionIsFor($user->Username())) return calculateAuthHash($remoteAddr);
     # The timestamp is per slot: regenerating one slot must not refresh another
     # slot's age, or a slot older than the TTL keeps being served from cache.
     if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
@@ -840,9 +852,13 @@ function userFromSession() {
           break;
         }
       }
-      if ($authHash !== null)
+      if ($authHash !== null) {
         $user = getAuthUser($authHash);
-      else
+        if ($user and !sessionIsFor($user->Username())) {
+          ZM\Warning('Ignoring an auth hash of another user in the session of '.$_SESSION['username']);
+          $user = null;
+        }
+      } else
         ZM\Debug('No auth hash in session, there should have been');
     } else {
       # Need to refresh permissions and validate that the user still exists

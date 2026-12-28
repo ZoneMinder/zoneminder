@@ -51,7 +51,7 @@ function forwardControlRequest($url) {
   }
   $meta = stream_get_meta_data($fp);
   fclose($fp);
-  $status = isset($meta['wrapper_data'][0]) ? $meta['wrapper_data'][0] : null;
+  $status = $meta['wrapper_data'][0] ?? null;
   // ignore_errors=true returns the body even on a 4xx/5xx; treat anything but a
   // 2xx (e.g. a login redirect's HTML when the auth relay was rejected) as a
   // failure rather than relaying it to the browser as a control reply.

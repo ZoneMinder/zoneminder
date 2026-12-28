@@ -278,12 +278,12 @@ if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['show
           // Only the options zmvideo.pl writes; the event name in front can hold any word
           if ( preg_match('/^r(\d+(?:_\d+)?)$/', $option, $temp_matches) ) {
             $fileRate = (int)round(100 * (float)preg_replace('/_/', '.', $temp_matches[1]));
-            $rateText = isset($rates[$fileRate])?$rates[$fileRate]:($fileRate."x");
+            $rateText = $rates[$fileRate] ?? ($fileRate."x");
           } elseif ( preg_match('/^[FR](\d+(?:_\d+)?)$/', $option, $temp_matches) ) {
             $rateText = preg_replace('/_/', '.', $temp_matches[1]).'fps';
           } else if ( preg_match('/^s(\d+(?:_\d+)?)$/', $option, $temp_matches) ) {
             $fileScale = (int)round(100 * (float)preg_replace('/_/', '.', $temp_matches[1]));
-            $scaleText = isset($videoScales[$fileScale])?$videoScales[$fileScale]:($fileScale.'x');
+            $scaleText = $videoScales[$fileScale] ?? ($fileScale.'x');
           } elseif ( preg_match('/^S(\d+x\d+)$/', $option, $temp_matches) ) {
             $scaleText = $temp_matches[1];
           }

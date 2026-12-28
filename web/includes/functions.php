@@ -114,7 +114,7 @@ function videoMimeType($format) {
     'wmv'  => 'video/x-ms-wmv',
   );
   $format = strtolower((string)$format);
-  return isset($types[$format]) ? $types[$format] : 'video/'.$format;
+  return $types[$format] ?? 'video/'.$format;
 }
 
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
@@ -455,7 +455,7 @@ function buildSelect($name, $contents, $behaviours=false) {
     }
     for ( $i = 0; $i < count($matches[1]); $i++ ) {
       $idx = $matches[1][$i];
-      $value = isset($value[$idx])?$value[$idx]:false;
+      $value = $value[$idx] ?? false;
     }
   } else {
     if ( isset($GLOBALS[$name]) )
@@ -754,7 +754,7 @@ function daemonStatus($daemon, $args=false) {
   if ( $args ) {
     $string .= ' '.(is_array($args) ? join(' ', $args) : $args);
   }
-  return ( strpos($daemon_status, "'$string' running") !== false );
+  return ( str_contains($daemon_status, "'$string' running") );
 }
 
 function zmcStatus($monitor) {
@@ -1018,7 +1018,7 @@ function addFilterTerm($filter, $position, $term=false) {
 
   if ( $term && $position == 0 )
     unset($term['cnj']);
-  array_splice($filter['Query']['terms'], $position, 0, array($term ? $term : array()));
+  array_splice($filter['Query']['terms'], $position, 0, array($term ?: array()));
 
   return $filter;
 }
@@ -1103,7 +1103,7 @@ function getPagination($pages, $page, $maxShortcuts, $query, $querySep='&amp;') 
 // parseSort() rewrites these legacy names in $_REQUEST, so compare against the new ones.
 function currentSortField($field) {
   $legacy = array('StartTime'=>'StartDateTime', 'DateTime'=>'StartDateTime', 'EndTime'=>'EndDateTime');
-  return isset($legacy[$field]) ? $legacy[$field] : $field;
+  return $legacy[$field] ?? $field;
 }
 
 function sortHeader($field, $querySep='&amp;', $extra='') {
@@ -1225,7 +1225,7 @@ function getcpus() {
 // fieldset tag, neither of which will work with strict XHTML Basic.
 function sidField() {
   if ( SID ) {
-    list($sessname, $sessid) = explode('=', SID);
+    [$sessname, $sessid] = explode('=', SID);
 ?>
     <input type="hidden" name="<?php echo $sessname ?>" value="<?php echo $sessid ?>"/>
 <?php
@@ -1481,7 +1481,7 @@ function langLocale($lang) {
     'no_nb' => 'nb_NO',
     'se_se' => 'sv_SE',
   );
-  return isset($locales[$lang]) ? $locales[$lang] : $lang;
+  return $locales[$lang] ?? $lang;
 }
 
 function getLanguages() {
@@ -1884,13 +1884,13 @@ function cache_bust($file) {
   $ext = strtolower($parts['extension'] ?? '');
   if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
     $content = @file_get_contents($srcPath);
-    if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
+    if ($content !== false && str_contains($content, 'sourceMappingURL=')) {
       $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
       $webRoot = realpath(ZM_PATH_WEB);
       $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
       $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix): string {
         $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
-        if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
+        if ($mapRef === '' || str_starts_with($mapRef, 'data:')) {
           return $matches[0];
         }
         $mapClean = strtok($mapRef, '?#');
@@ -1901,7 +1901,7 @@ function cache_bust($file) {
           $mapBase !== '' &&
           $mapSrcPath !== false &&
           $webPrefix !== false &&
-          strpos($mapSrcPath, $webPrefix) === 0 &&
+          str_starts_with($mapSrcPath, $webPrefix) &&
           is_file($mapSrcPath)
         ) {
           $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
@@ -2175,12 +2175,12 @@ function unparse_url($parsed_url, $substitutions = array() ) {
     }
   }
   $scheme   = isset($parsed_url['scheme']) ? $parsed_url['scheme'] . '://' : '';
-  $host     = isset($parsed_url['host']) ? $parsed_url['host'] : '';
+  $host     = $parsed_url['host'] ?? '';
   $port     = isset($parsed_url['port']) ? ':' . $parsed_url['port'] : '';
-  $user     = isset($parsed_url['user']) ? $parsed_url['user'] : '';
+  $user     = $parsed_url['user'] ?? '';
   $pass     = isset($parsed_url['pass']) ? ':' . $parsed_url['pass']  : '';
   $pass     = ($user || $pass) ? $pass.'@' : '';
-  $path     = isset($parsed_url['path']) ? $parsed_url['path'] : '';
+  $path     = $parsed_url['path'] ?? '';
   $query    = isset($parsed_url['query']) ? '?' . $parsed_url['query'] : '';
   $fragment = isset($parsed_url['fragment']) ? '#' . $parsed_url['fragment'] : '';
   return $scheme.$user.$pass.$host.$port.$path.$query.$fragment;
@@ -2296,7 +2296,7 @@ function scalar_values_differ($old, $new) {
   }
   if (is_bool($old)) $old = (int)$old;
   if (is_bool($new)) $new = (int)$new;
-  return (string)($old === null ? '' : $old) !== (string)($new === null ? '' : $new);
+  return (string)($old ?? '') !== (string)($new ?? '');
 }
 
 function array_recursive_diff($aArray1, $aArray2) {
@@ -2387,7 +2387,7 @@ function html_radio($name, $values, $selected=null, $options=array(), $attrs=arr
         %3$s</label></div>
         ', $name, $value, $label, ($value==$selected?' checked="checked"':''),
         $attributes_string,
-        (isset($options['id']) ? $options['id'] : ''),
+        ($options['id'] ?? ''),
         ( ( (!isset($options['inline'])) or $options['inline'] ) ? '-inline' : '')
       );
     if ( isset($options['container']) ) {
@@ -2809,9 +2809,7 @@ function dnsmasqConfText($config) {
 }
 
 function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
-  if ($skinsPath === null) {
-    $skinsPath = defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
-  }
+  $skinsPath ??= defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
   $map = array();
 
   if (!is_dir($skinsPath)) {

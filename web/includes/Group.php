@@ -118,7 +118,7 @@ class Group extends ZM_Object {
       if ($cookieValue && $cookieValue !== '') {
         // Try to decode JSON for array values
         $decoded = json_decode($cookieValue, true);
-        $selectedValue = ($decoded !== null) ? $decoded : $cookieValue;
+        $selectedValue = $decoded ?? $cookieValue;
       }
     }
 
@@ -220,7 +220,7 @@ class Group extends ZM_Object {
     if ( $options ) {
       $sql .= ' WHERE '. implode(' AND ', array(
         '`Deleted` != 1',
-        ( isset($options['groupSql']) ? $options['groupSql']:'')
+        ( $options['groupSql'] ?? '')
       ) ).' ORDER BY `Sequence` ASC';
     }
     $monitors_dropdown = array(''=>'All');

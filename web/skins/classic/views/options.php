@@ -476,6 +476,11 @@ foreach ( array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as 
           $shortName = preg_replace( '/^ZM_/', '', $name );
           $optionPromptText = !empty($OLANG[$shortName])?$OLANG[$shortName]['Prompt']:$value['Prompt'];
           $optionCanEdit = $canEdit && !$value['System'];
+          // A Private value (ZM_AUTH_HASH_SECRET and other credentials) is only for
+          // those who may change it: System=View can read this page, and the auth
+          // secret alone is enough to sign an admin token. refs GHSA-7g3f-93q8-fhwj
+          $valueHidden = !empty($value['Private']) && !$canEdit;
+          if ($valueHidden) $value['Value'] = '';
 ?>
         <div class="form-group form-row">
           <label for="<?php echo $name ?>" class="col-md-4 control-label text-md-right"><?php echo $shortName ?></label>
@@ -546,7 +551,9 @@ foreach ( array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as 
             <input type="text" class="form-control-sm" id="<?php echo $name ?>" name="newConfig[<?php echo $name ?>]" value="<?php echo validHtmlStr($value['Value']) ?>" <?php echo $optionCanEdit?'':' disabled="disabled"' ?>/>
 <?php
           }
-          if ($value['Value'] != constant($name)) {
+          if ($valueHidden) {
+            echo '<p class="form-text">'.translate('PrivateValueHidden').'</p>'.PHP_EOL;
+          } else if ($value['Value'] != constant($name)) {
             echo '<p class="warning">Note: This value has been overriden via configuration files in '.ZM_CONFIG. ' or ' . ZM_CONFIG_SUBDIR.'.<br/>The overriden value is: '.constant($name).'</p>'.PHP_EOL;
           }
 ?>

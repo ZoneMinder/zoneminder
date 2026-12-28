@@ -79,7 +79,7 @@ if ($path) {
   }
 } # end if path
 
-$show_hidden = isset($_REQUEST['show_hidden']) ? $_REQUEST['show_hidden'] : 0;
+$show_hidden = $_REQUEST['show_hidden'] ?? 0;
 
 function guess_material_icon($file) {
   $path_parts = pathinfo($file);

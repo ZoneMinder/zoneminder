@@ -499,8 +499,8 @@ function queryRequest($filter, $search, $advsearch, $sort, $offset, $order, $lim
   $totalDiskSpace = 0;
   $totalLength = 0;
   foreach ($filtered_rows as $row) {
-    $totalDiskSpace += isset($row['DiskSpace']) ? $row['DiskSpace'] : 0;
-    $totalLength += isset($row['Length']) ? $row['Length'] : 0;
+    $totalDiskSpace += $row['DiskSpace'] ?? 0;
+    $totalLength += $row['Length'] ?? 0;
   }
   $data['footerData'] = array(
     'DiskSpace' => human_filesize($totalDiskSpace),

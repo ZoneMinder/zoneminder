@@ -96,7 +96,7 @@ if (!empty($_REQUEST['proxy'])) {
     return;
   }
 
-  $host = isset($url_parts['host']) ? $url_parts['host'] : '';
+  $host = $url_parts['host'] ?? '';
   if ($host === '') {
     ZM\Warning('Image proxy requires a host in the url');
     return;
@@ -144,11 +144,11 @@ if (!empty($_REQUEST['proxy'])) {
   }
   $fetch_url .= (strpos($connect_ip, ':') !== false ? '['.$connect_ip.']' : $connect_ip);
   if (isset($url_parts['port'])) $fetch_url .= ':'.$url_parts['port'];
-  $fetch_url .= isset($url_parts['path']) ? $url_parts['path'] : '/';
+  $fetch_url .= $url_parts['path'] ?? '/';
   if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];
 
-  $username = isset($url_parts['user']) ? $url_parts['user'] : '';
-  $password = isset($url_parts['pass']) ? $url_parts['pass'] : '';
+  $username = $url_parts['user'] ?? '';
+  $password = $url_parts['pass'] ?? '';
 
   $method = 'GET';
   // preparing http options:

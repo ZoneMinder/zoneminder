@@ -117,8 +117,8 @@ case CMD_SET_EVENT :
   # Tell zms which event is next (dir=0) or prev (dir=1) in the UI's filter/sort
   # (refs #4186). See includes/stream_set_event.php.
   require_once('includes/stream_set_event.php');
-  $eventid = setEventIdFromRequest(isset($_REQUEST['eventid']) ? $_REQUEST['eventid'] : null);
-  $srcid = setEventIdFromRequest(isset($_REQUEST['srcid']) ? $_REQUEST['srcid'] : null);
+  $eventid = setEventIdFromRequest($_REQUEST['eventid'] ?? null);
+  $srcid = setEventIdFromRequest($_REQUEST['srcid'] ?? null);
   if ($eventid === null or $srcid === null) {
     ajaxError('Invalid event id for SET_EVENT', HTTP_STATUS_OK, STREAM_ERR_INVALID);
   }

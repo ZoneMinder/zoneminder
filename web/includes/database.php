@@ -54,7 +54,7 @@ function dbDsn($type, $hostValue, $name) {
     $portOrSocket = null;
     if ( preg_match('/^\[([^\]]+)\](?::(.*))?$/', $host, $matches) ) {
       $host = $matches[1];
-      $portOrSocket = isset($matches[2]) ? $matches[2] : null;
+      $portOrSocket = $matches[2] ?? null;
     } elseif ( preg_match('#^([^:]+):(/.*)$#', $host, $matches) ) {
       // A socket path may itself contain colons
       $host = $matches[1];
@@ -280,7 +280,7 @@ function dbQuery($sql, $params=NULL, $debug = false) {
 // Human-readable text of the most recent dbQuery() failure, or '' if the last
 // query succeeded. Only meaningful immediately after dbQuery() returns NULL.
 function dbLastError() {
-  return isset($GLOBALS['dbLastError']) ? $GLOBALS['dbLastError'] : '';
+  return $GLOBALS['dbLastError'] ?? '';
 }
 
 function dbFetchOne($sql, $col=false, $params=NULL) {

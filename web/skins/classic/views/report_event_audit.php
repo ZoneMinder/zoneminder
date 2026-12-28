@@ -49,7 +49,7 @@ if ( isset($_REQUEST['maxTime']) ) {
   $maxTime = date('Y-m-d H:i:s', time() - 3600);
 }
 
-$group_id = isset($_SESSION['GroupId']) ? $_SESSION['GroupId'] : null;
+$group_id = $_SESSION['GroupId'] ?? null;
 
 $filter = new ZM\Filter();
 $filter->addTerm(array('attr'=>'EndDateTime', 'op'=>'IS', 'val'=>'NULL', 'obr'=>'1'));

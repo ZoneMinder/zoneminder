@@ -39,7 +39,7 @@ function go2rtcStreamMonitorId($uri, &$why = null) {
 
   $src = null;
   $token = false;
-  $query = isset($parts['query']) ? $parts['query'] : '';
+  $query = $parts['query'] ?? '';
   foreach (explode('&', $query) as $pair) {
     if ($pair === '') continue;
     $kv = explode('=', $pair, 2);

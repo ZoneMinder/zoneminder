@@ -103,7 +103,7 @@ function isDefaultPassword($password) {
 // reCAPTCHA, so its POST doesn't need to pass it again.
 function isDefaultPasswordChangePost() {
   $nonce = requestString('password_change_nonce');
-  $expected = isset($_SESSION['passwordChangeNonce']) ? $_SESSION['passwordChangeNonce'] : null;
+  $expected = $_SESSION['passwordChangeNonce'] ?? null;
   return ($nonce !== null) and is_string($expected) and hash_equals($expected, $nonce);
 }
 
@@ -154,7 +154,7 @@ function passwordProblemText($problem) {
   if (function_exists('translate')) {
     $text = translate($problem);
   } else {
-    $text = isset($english[$problem]) ? $english[$problem] : $problem;
+    $text = $english[$problem] ?? $problem;
   }
   return ($problem === 'PasswordTooShort') ? sprintf($text, passwordMinLength()) : $text;
 }
@@ -231,7 +231,7 @@ function replaceDefaultPassword($account) {
 
   $new = requestString('new_password');
   $nonce = requestString('password_change_nonce');
-  $expected = isset($_SESSION['passwordChangeNonce']) ? $_SESSION['passwordChangeNonce'] : null;
+  $expected = $_SESSION['passwordChangeNonce'] ?? null;
   unset($_SESSION['passwordChangeNonce']);
 
   $problem = null;
@@ -308,7 +308,7 @@ function applyFirstRunSetup() {
   global $firstRunProblem;
 
   $nonce = requestString('first_run_nonce');
-  $expected = isset($_SESSION['firstRunNonce']) ? $_SESSION['firstRunNonce'] : null;
+  $expected = $_SESSION['firstRunNonce'] ?? null;
   unset($_SESSION['firstRunNonce']);
   $account = firstRunAccount();
   if (!$account or ($nonce === null) or !is_string($expected) or !hash_equals($expected, $nonce)) {
@@ -462,8 +462,8 @@ function authHashSessionAddrs() {
   }
   return authHashCandidateAddrs(
     getRemoteAddr(),
-    isset($_SESSION['prevRemoteAddr']) ? $_SESSION['prevRemoteAddr'] : '',
-    isset($_SESSION['prevRemoteAddrAt']) ? $_SESSION['prevRemoteAddrAt'] : 0,
+    $_SESSION['prevRemoteAddr'] ?? '',
+    $_SESSION['prevRemoteAddrAt'] ?? 0,
     time(),
     authHashTtl()
   );
@@ -490,8 +490,8 @@ function getAuthUser($auth) {
     // page-internal calls that don't carry user= on the URL.
     $requestedUser = requestString('user');
     if ($requestedUser === '') $requestedUser = null;
-    $sessionUser = isset($_SESSION['username']) ? $_SESSION['username'] : null;
-    $filterUser = $requestedUser !== null ? $requestedUser : $sessionUser;
+    $sessionUser = $_SESSION['username'] ?? null;
+    $filterUser = $requestedUser ?? $sessionUser;
 
     // The hash is a credential: log its fingerprint (zms logs the same tag).
     ZM\Debug("getAuthUser: validating auth ".ZM\logFingerprint($auth)." filterUser='".($filterUser ?? '')."' liveAddr='$liveAddr' candidateAddrs='".implode(',', $candidateAddrs)."' session_username='".($sessionUser ?? '')."'");
@@ -913,7 +913,7 @@ function get_auth_relay() {
       }
       return $relay;
     } else if (ZM_AUTH_RELAY == 'plain') {
-      return 'username='.urlencode(isset($_SESSION['username']) ? $_SESSION['username'] : '').'&password='.urlencode(isset($_SESSION['password']) ? $_SESSION['password'] : '');
+      return 'username='.urlencode($_SESSION['username'] ?? '').'&password='.urlencode($_SESSION['password'] ?? '');
     } else if (ZM_AUTH_RELAY == 'none') {
       if (isset($_SESSION['username'])) {
         return 'username='.urlencode($_SESSION['username']);
@@ -947,7 +947,7 @@ function zmuCredentials($password = null) {
   if (ZM_AUTH_RELAY == 'hashed') {
     $credentials .= ' -A '.generateAuthHash(false, true);
   } else if (ZM_AUTH_RELAY == 'plain') {
-    if ($password === null or $password === '') $password = isset($_SESSION['password']) ? $_SESSION['password'] : '';
+    if ($password === null or $password === '') $password = $_SESSION['password'] ?? '';
     $credentials .= ' -P '.escapeshellarg($password);
   }
   return $credentials;

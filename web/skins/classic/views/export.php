@@ -262,7 +262,7 @@ while ( $event_row = dbFetchNext($results) ) {
         <label for="exportFormat"><?php echo translate('ExportFormat') ?>
           <?php echo html_radio('exportFormat',
             array('tar'=>translate('ExportFormatTar'), 'zip' => translate('ExportFormatZip')),
-            (isset($_REQUEST['exportFormat'])?$_REQUEST['exportFormat']:'zip'), # default to zip
+            ($_REQUEST['exportFormat'] ?? 'zip'), # default to zip
             array(),
             array('data-on-click'=>'configureExportButton')
           ); ?>
@@ -272,7 +272,7 @@ while ( $event_row = dbFetchNext($results) ) {
         <label for="exportCompress"><?php echo translate('ExportCompress') ?>
           <?php echo html_radio('exportCompress',
             array('1'=>translate('Yes'), '0' => translate('No')),
-            (isset($_REQUEST['exportCompress'])?$_REQUEST['exportCompress']:'0'), # default to no
+            ($_REQUEST['exportCompress'] ?? '0'), # default to no
             array(),
             array('data-on-click'=>'configureExportButton')
           ); ?>

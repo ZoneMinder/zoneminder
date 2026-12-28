@@ -397,7 +397,7 @@ function queryRequest() {
   );
   
   foreach ($all_filtered_monitors as $monitor) {
-    $footer_totals['total_bandwidth'] += isset($monitor['CaptureBandwidth']) ? $monitor['CaptureBandwidth'] : 0;
+    $footer_totals['total_bandwidth'] += $monitor['CaptureBandwidth'] ?? 0;
     $footer_totals['total_fps'] += isset($monitor['CaptureFPS']) ? floatval($monitor['CaptureFPS']) : 0;
     $footer_totals['total_analysis_fps'] += isset($monitor['AnalysisFPS']) ? floatval($monitor['AnalysisFPS']) : 0;
     $footer_totals['total_zones'] += isset($monitor['ZoneCount']) ? intval($monitor['ZoneCount']) : 0;
@@ -423,7 +423,7 @@ function queryRequest() {
     $row['Enabled'] = $monitor['Enabled'];
     $row['Manufacturer'] = $monitor['Manufacturer'];
     $row['Model'] = $monitor['Model'];
-    $row['Sequence'] = isset($monitor['Sequence']) ? $monitor['Sequence'] : 0;
+    $row['Sequence'] = $monitor['Sequence'] ?? 0;
     
     $row['Deleted'] = $monitor['Deleted'] ? 1 : 0;
     $monitor['Status'] = consoleMonitorStatus($monitor);
@@ -431,7 +431,7 @@ function queryRequest() {
     
     // Server
     if (count($Servers)) {
-      $Server = isset($ServersById[$monitor['ServerId']]) ? $ServersById[$monitor['ServerId']] : new ZM\Server($monitor['ServerId']);
+      $Server = $ServersById[$monitor['ServerId']] ?? new ZM\Server($monitor['ServerId']);
       $row['Server'] = validHtmlStr($Server->Name());
       $row['ServerId'] = $monitor['ServerId'];
     }
@@ -500,25 +500,25 @@ function queryRequest() {
     $row['ZoneCount'] = $monitor['ZoneCount'];
     
     // FPS and bandwidth
-    $row['CaptureFPS'] = isset($monitor['CaptureFPS']) ? $monitor['CaptureFPS'] : '0.00';
-    $row['AnalysisFPS'] = isset($monitor['AnalysisFPS']) ? $monitor['AnalysisFPS'] : '0.00';
+    $row['CaptureFPS'] = $monitor['CaptureFPS'] ?? '0.00';
+    $row['AnalysisFPS'] = $monitor['AnalysisFPS'] ?? '0.00';
 
     // Format bandwidth with units (bytes per second) - use human_filesize for consistency
-    $bandwidth = isset($monitor['CaptureBandwidth']) ? $monitor['CaptureBandwidth'] : 0;
+    $bandwidth = $monitor['CaptureBandwidth'] ?? 0;
     if ($bandwidth > 0) {
       $row['CaptureBandwidth'] = human_filesize($bandwidth).'/s';
     } else {
       $row['CaptureBandwidth'] = '';
     }
-    $row['Analysing'] = isset($monitor['Analysing']) ? $monitor['Analysing'] : 'None';
-    $row['Recording'] = isset($monitor['Recording']) ? $monitor['Recording'] : 'None';
+    $row['Analysing'] = $monitor['Analysing'] ?? 'None';
+    $row['Recording'] = $monitor['Recording'] ?? 'None';
     // console.js treats this as both an enable flag AND the text to display:
     //   if (row.ONVIF_Event_Listener) html += "Use ONVIF '" + row.ONVIF_Event_Listener + "'"
     // So send the alarm text only when the listener is actually enabled, else 0.
     $row['ONVIF_Event_Listener'] = !empty($monitor['ONVIF_Event_Listener']) ? $monitor['ONVIF_Alarm_Text'] : 0;
-    $row['UpdatedOn'] = isset($monitor['UpdatedOn']) ? $monitor['UpdatedOn'] : '';
+    $row['UpdatedOn'] = $monitor['UpdatedOn'] ?? '';
     $row['Type'] = $monitor['Type'];
-    $row['Capturing'] = isset($monitor['Capturing']) ? $monitor['Capturing'] : 'None';
+    $row['Capturing'] = $monitor['Capturing'] ?? 'None';
     
     // Groups
     if (canView('Groups')) {
@@ -589,7 +589,7 @@ function queryRequest() {
       // (ZM's nph-zms can't produce frames when not decoding)
       if ($monitor['Analysing'] == 'None' && $monitor['Decoding'] == 'None') {
         $debugAttr .= ' data-debug-still="event"';
-        $event = isset($still_events_by_monitor_id[$monitor['Id']]) ? $still_events_by_monitor_id[$monitor['Id']] : null;
+        $event = $still_events_by_monitor_id[$monitor['Id']] ?? null;
         if ($event) {
           $stillSrc = $event->getThumbnailSrc(array(), '&amp;');
           // Default stream/video sources from event (may be overridden by live streaming below)
@@ -804,9 +804,8 @@ function exportMonitorsJSON() {
     }
 
     // Add group names
-    $monitor_data['Groups'] = isset($group_names_by_monitor[$db_row['Id']])
-      ? $group_names_by_monitor[$db_row['Id']]
-      : array();
+    $monitor_data['Groups'] = $group_names_by_monitor[$db_row['Id']]
+      ?? array();
 
     // Add zones
     $zones = ZM\Zone::find(array('MonitorId' => $db_row['Id']));

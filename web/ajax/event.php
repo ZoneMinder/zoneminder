@@ -84,7 +84,7 @@ if ( canView('Events') or canView('Snapshots') ) {
 
     $exportRoot = !empty($_REQUEST['exportFile']) ? preg_replace('/[^\w\-.]/', '', $_REQUEST['exportFile']) : '';
     if (empty($exportRoot)) $exportRoot = 'zmExport';
-    $exportConnkey = preg_replace('/[^\w\-.]/', '', isset($_REQUEST['connkey']) ? $_REQUEST['connkey'] : '');
+    $exportConnkey = preg_replace('/[^\w\-.]/', '', $_REQUEST['connkey'] ?? '');
 
     if ($exportFile = exportEvents(
       $exportIds,
@@ -107,8 +107,8 @@ if ( canView('Events') or canView('Snapshots') ) {
   case 'download' :
     require_once('includes/download_functions.php');
     $exportFormat = (isset($_REQUEST['exportFormat']) and in_array($_REQUEST['exportFormat'], ['tar', 'zip', 'noArchive'], true)) ? $_REQUEST['exportFormat'] : 'zip';
-    $exportConnkey = preg_replace('/[^\w\-.]/', '', isset($_REQUEST['connkey']) ? $_REQUEST['connkey'] : '');
-    $exportFileName = isset($_REQUEST['exportFileName']) ? $_REQUEST['exportFileName'] : '';
+    $exportConnkey = preg_replace('/[^\w\-.]/', '', $_REQUEST['connkey'] ?? '');
+    $exportFileName = $_REQUEST['exportFileName'] ?? '';
 
     if (!$exportFileName) $exportFileName = 'Export'.$exportConnkey;
     $exportFileName = preg_replace('/[^\p{L}\p{N}\-\.\(\)]/u', '', $exportFileName);

@@ -605,8 +605,8 @@ class Monitor extends ZM_Object {
         // instead of iterating all users to validate the auth hash
         if (!empty($_SESSION['username'])) $args['user'] = $_SESSION['username'];
       } elseif ( ZM_AUTH_RELAY == 'plain' ) {
-        $args['user'] = isset($_SESSION['username']) ? $_SESSION['username'] : '';
-        $args['pass'] = isset($_SESSION['password']) ? $_SESSION['password'] : '';
+        $args['user'] = $_SESSION['username'] ?? '';
+        $args['pass'] = $_SESSION['password'] ?? '';
       } elseif ( ZM_AUTH_RELAY == 'none' ) {
         $args['user'] = $_SESSION['username'] ?? '';
       }
@@ -929,7 +929,7 @@ class Monitor extends ZM_Object {
     # Convert from a command line params to an option array
     foreach (explode(' ', $command) as $option) {
       if (preg_match('/--([^=]+)(?:=(.+))?/', $option, $matches)) {
-        $options[$matches[1]] = isset($matches[2]) ? $matches[2] : 1;
+        $options[$matches[1]] = $matches[2] ?? 1;
       } else if ($option != '' and $option != 'quit' and $option != 'start' and $option != 'stop') {
         Warning("Ignored command for zmcontrol $option in $command");
       }
@@ -1005,7 +1005,7 @@ class Monitor extends ZM_Object {
     $options = array();
     foreach (explode(' ', $command) as $option) {
       if (preg_match('/--([^=]+)(?:=(.+))?/', $option, $matches)) {
-        $options[$matches[1]] = isset($matches[2]) ? $matches[2] : 1;
+        $options[$matches[1]] = $matches[2] ?? 1;
       }
     }
     if (!count($options))
@@ -1413,20 +1413,20 @@ class Monitor extends ZM_Object {
                 </div>
                 <div class="zoompan">';
 
-    $player = isset($options['player']) ? $options['player'] : $this->DefaultPlayer();
+    $player = $options['player'] ?? $this->DefaultPlayer();
 
     if ($this->Type() == 'WebSite') {
       $html .= getWebSiteUrl(
         'liveStream'.$this->Id(), $this->canEdit() ? $this->Path() : removeUserinfo($this->Path()),
-        ( isset($options['width']) ? $options['width'] : NULL ),
-        ( isset($options['height']) ? $options['height'] : NULL ),
+        ( $options['width'] ?? NULL ),
+        ( $options['height'] ?? NULL ),
         $this->Name()
       );
       //FIXME, the width and height of the image need to be scaled.
     } else if ((ZM_WEB_STREAM_METHOD == 'mpeg') && ZM_MPEG_LIVE_FORMAT) {
       $streamSrc = $this->getStreamSrc( array(
         'mode'   => 'mpeg',
-        'scale'  => (isset($options['scale'])?$options['scale']:100),
+        'scale'  => ($options['scale'] ?? 100),
         'bitrate'=> ZM_WEB_VIDEO_BITRATE,
         'maxfps' => ZM_WEB_VIDEO_MAXFPS,
         'format' => ZM_MPEG_LIVE_FORMAT
@@ -1458,8 +1458,8 @@ class Monitor extends ZM_Object {
       $options['mode'] = 'single';
       $streamSrc = $this->getStreamSrc($options);
       $html .= getImageStill('liveStream'.$this->Id(), $streamSrc,
-        (isset($options['width']) ? $options['width'] : null),
-        (isset($options['height']) ? $options['height'] : null),
+        ($options['width'] ?? null),
+        ($options['height'] ?? null),
         $this->Name());
     }
 

@@ -256,7 +256,7 @@ if ($forceCssEntry !== null) {
       if (!isset($skinCssMap[$defaultSkin])) {
         $defaultSkin = ZM_SKIN_DEFAULT;
       }
-      $cssList = isset($skinCssMap[$defaultSkin]) ? $skinCssMap[$defaultSkin] : array();
+      $cssList = $skinCssMap[$defaultSkin] ?? array();
       $configCats[$tab]['ZM_CSS_DEFAULT']['Hint'] = !empty($cssList) ? array_combine($cssList, $cssList) : array();
     }
     $configCats[$tab]['ZM_BANDWIDTH_DEFAULT']['Hint'] = $bandwidth_options;
@@ -348,9 +348,8 @@ if ($forceCssEntry !== null) {
             $fileConfig = applyForceSkinConfig(loadConfigFiles());
             foreach (['ZM_SKIN_DEFAULT' => 'ZM_FORCE_SKIN_DEFAULT', 'ZM_CSS_DEFAULT' => 'ZM_FORCE_CSS_DEFAULT'] as $optKey => $forceKey) {
               if (!isset($fileConfig[$optKey]) && (isset($fileConfig[$forceKey]) || defined($forceKey))) {
-                $fileConfig[$optKey] = isset($fileConfig[$forceKey])
-                  ? $fileConfig[$forceKey]
-                  : ['Value' => constant($forceKey), 'File' => 'PHP define(' . $forceKey . ')'];
+                $fileConfig[$optKey] = $fileConfig[$forceKey]
+                  ?? ['Value' => constant($forceKey), 'File' => 'PHP define(' . $forceKey . ')'];
               }
             }
             foreach ($configCats[$tab] as $name=>$value) {

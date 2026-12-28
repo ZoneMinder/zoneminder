@@ -25,7 +25,7 @@ if (!(canView('Events') or canView('Snapshots'))) {
   return;
 }
 
-$archivetype = isset($_REQUEST['type']) ? $_REQUEST['type'] : '';
+$archivetype = $_REQUEST['type'] ?? '';
 if ( !$archivetype ) {
   ZM\Error('No archive type given to archive.php. Please specify a tar or zip archive.');
   return;
@@ -54,7 +54,7 @@ if ( !$mimetype ) {
   return;
 }
 
-$connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+$connkey = $_REQUEST['connkey'] ?? '';
 # Must be a single path component, not a path. Stripping only '/' left '..'
 # intact (GHSA-fvx4-86xp-9v22).
 $filename = isset($_REQUEST['file']) ? safeExportComponent($_REQUEST['file']) : '';

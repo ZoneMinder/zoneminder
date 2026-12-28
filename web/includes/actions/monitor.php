@@ -157,7 +157,7 @@ if ($action == 'save') {
   # avformat_open_input with "Protocol not found" and zmdc restarts zmc in a
   # loop without pointing at the field. Absolute paths and ffmpeg's scheme-less
   # v4l2: form are valid, so allow those.
-  $type = isset($newMonitor['Type']) ? $newMonitor['Type'] : $monitor->Type();
+  $type = $newMonitor['Type'] ?? $monitor->Type();
   if ($type == 'Ffmpeg') {
     $path = array_key_exists('Path', $newMonitor) ? $newMonitor['Path'] : $monitor->Path();
     if ($path !== null and $path !== '' and strpos($path, '://') === false and

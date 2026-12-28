@@ -445,7 +445,7 @@ if ( count($other_zones) ) {
 									<th scope="row"><?php echo translate('Preset') ?></th>
 									<td colspan="2">
 <?php echo htmlSelect('presetSelector', $presetNames,
-  ( isset($_REQUEST['presetSelector']) ? $_REQUEST['presetSelector'] : null),
+  ( $_REQUEST['presetSelector'] ?? null),
   array(
     'data-on-change'   => 'applyPreset',
     'id'               => 'presetSelector',

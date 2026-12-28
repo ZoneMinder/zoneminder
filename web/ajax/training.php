@@ -8,7 +8,7 @@ if (!defined('ZM_OPT_TRAINING') or !ZM_OPT_TRAINING) {
   return;
 }
 
-$action = isset($_REQUEST['action']) ? $_REQUEST['action'] : '';
+$action = $_REQUEST['action'] ?? '';
 ZM\Debug('Training: action='.validHtmlStr($action).(isset($_REQUEST['eid']) ? ' eid='.validHtmlStr($_REQUEST['eid']) : ''));
 
 require_once('includes/Event.php');
@@ -482,7 +482,7 @@ switch ($action) {
       $cy = floatval($parts[2]);
       $bw = floatval($parts[3]);
       $bh = floatval($parts[4]);
-      $label = isset($labels[$classId]) ? $labels[$classId] : 'class_'.$classId;
+      $label = $labels[$classId] ?? 'class_'.$classId;
       // Order the corners and clip them to the image, matching save, so a label
       // whose box overhangs an edge does not show a box outside the frame
       $ax = ($cx - $bw / 2) * $imgW;
@@ -990,8 +990,8 @@ switch ($action) {
       $json = json_decode(trim($parts[1]), true);
       if ($json && isset($json['labels']) && isset($json['boxes'])) {
         for ($i = 0; $i < count($json['labels']); $i++) {
-          $box = isset($json['boxes'][$i]) ? $json['boxes'][$i] : [0,0,0,0];
-          $conf = isset($json['confidences'][$i]) ? $json['confidences'][$i] : 0;
+          $box = $json['boxes'][$i] ?? [0,0,0,0];
+          $conf = $json['confidences'][$i] ?? 0;
           $detections[] = [
             'label' => $json['labels'][$i],
             'confidence' => $conf,

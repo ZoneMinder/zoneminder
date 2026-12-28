@@ -33,7 +33,7 @@ class downloadingGeneratedEventFile {
 
     public function __construct() {
       register_shutdown_function(array($this, 'callRegisteredShutdown'));
-      $this->fileType = isset($_REQUEST['type']) ? $_REQUEST['type'] : '';
+      $this->fileType = $_REQUEST['type'] ?? '';
 
       switch ($this->fileType) {
         case 'tar.gz':
@@ -57,7 +57,7 @@ class downloadingGeneratedEventFile {
           $this->fileExt = NULL;
       }
 
-      $this->connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+      $this->connkey = $_REQUEST['connkey'] ?? '';
       # Both must be a single path component, not a path. Stripping only '/' used
       # to leave '..' intact, so export_root=.. climbed out of the downloads
       # directory into an arbitrary-file read and delete (GHSA-fvx4-86xp-9v22).

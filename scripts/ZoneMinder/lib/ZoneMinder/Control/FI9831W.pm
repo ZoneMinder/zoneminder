@@ -67,6 +67,11 @@ our @ISA = qw(ZoneMinder::Control::FoscamHD);
 # ===================================================================================================================================
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
+use URI::Escape qw( uri_escape_utf8 );
+
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
 use Time::HiRes qw( usleep );
 
 # Set $osd to "off" if you want disabled OSD i need to place this variable in another script because
@@ -107,7 +112,7 @@ sub open
     my $self = shift;
     $self->loadMonitor();
     use LWP::UserAgent;
-    $self->{ua} = LWP::UserAgent->new;
+    $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     #PP
     #$self->{ua}->agent( "ZoneMinder Control Agent/".ZoneMinder::Base::ZM_VERSION );
     $self->{ua}->agent( "ZoneMinder Control Agent/" );
@@ -128,15 +133,24 @@ sub printMsg
     Debug( $msg."[".$msg_len."]" );
 }
 
+sub encodeCredentialValue
+{
+    my $value = shift;
+    $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+    return $value;
+}
+
 sub sendCmd
 {
     my $self = shift;
     my $cmd = shift;
     my $result = undef;
-    printMsg( $cmd, "Tx" );
+    $self->printMsg( $cmd, "Tx" );
     my $temps = time();
     #PP - cleaned this up so it picks up the full auth from Control Devices
-    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/cgi-bin/CGIProxy.fcgi?cmd=".$cmd."&".$self->{Monitor}->{ControlDevice} );
+    my $device = $self->{Monitor}->{ControlDevice} // '';
+    $device =~ s{(^|&)(usr|pwd)=((?:(?!&[A-Za-z0-9_.-]+=).)*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/cgi-bin/CGIProxy.fcgi?cmd=".$cmd."&".$device );
     #my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/cgi-bin/CGIProxy.fcgi?usr%3Dadmin%26pwd%3D".$self->{Monitor}->{ControlDevice}."%26cmd%3D".$cmd."%26".$temps );
     my $res = $self->{ua}->request($req);
     if ( $res->is_success )
@@ -258,6 +272,7 @@ sub moveConLeft
     my $self = shift;
     my $params = shift;
     my $panspeed = $self->getParam( $params, 'panspeed' );
+    $panspeed = abs($panspeed - 4);
     # Normalisation en cas de valeur erronée dans la base de données
     if ( $panspeed > 4 ) {
             $panspeed = 4;
@@ -721,13 +736,21 @@ sub presetGoto
                        }
 }
 
+sub presetHome
+{
+    my $self = shift;
+    Debug( "Home Preset" );
+    my $cmd = "ptzReset";
+    $self->sendCmd( $cmd );
+}
+
 1;
 __END__
 # Below is stub documentation for your module. You'd better edit it!
 
-=head1 FI9831W
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for FOSCAM FI9831W
+ZoneMinder::Control::FI9831W - PTZ control for the Foscam FI9831W
 
 =head1 SYNOPSIS
 

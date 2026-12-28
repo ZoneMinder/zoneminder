@@ -55,6 +55,8 @@
 // Simple String Replacements
 $SLANG = array(
     'PrivateValueHidden'    => 'This value is private and is shown only to users who can edit System settings.',
+    'OptionSetInConfigFile' => 'Set by the system owner in %s.',
+    'OptionSetInConfigFileHidden' => 'Set by the system owner in %s. The value is not shown.',
     'SystemLog'             => 'System Log',
     'DateTime'              => 'Date/Time',
     'DiskSpace'             => 'Disk Space',
@@ -63,6 +65,7 @@ $SLANG = array(
     'FirstEvent'            => 'First Event',
     'HostName'              => 'Host Name',
     'LastEvent'             => 'Last Event',
+    'ManageTags'            => 'Manage Tags',
     'MaxGap'                => 'Max Gap',
     'MinGap'                => 'Min Gap',
     'MissingFiles'          => 'Missing Files',
@@ -77,12 +80,15 @@ $SLANG = array(
     '24BitColour'           => '24 bit colour',
     '32BitColour'           => '32 bit colour',
     '8BitGrey'              => '8 bit greyscale',
+    'AddAlias'              => 'Add alias, then Enter',
     'AddNewClass'           => 'Add New Class',
     'AddNewControl'         => 'Add New Control',
     'AddNewDataset'         => 'Add New Dataset',
     'AddNewModel'           => 'Add New Model',
     'AddNewMonitor'         => 'Add',
     'AddMonitorDisabled'    => 'Your user is not allowed to add a new monitor',
+    'AddReportDisabled'     => 'Your user is not allowed to add a new report',
+    'EditReportDisabled'    => 'Your user is not allowed to edit this report',
     'AddNewServer'          => 'Add New Server',
     'AddNewStorage'         => 'Add New Storage',
     'AddNewRole'            => 'Add New Role',
@@ -98,6 +104,7 @@ $SLANG = array(
     'AlarmPx'               => 'Alarm Px',
     'AlarmRefImageBlendPct' => 'Alarm Reference Image Blend %ge',
     'AlarmRGBUnset'         => 'You must set an alarm RGB colour',
+    'Aliases'               => 'Aliases',
     'All'                   => 'All',
     'AllTokensRevoked'      => 'All Tokens Revoked',
     'AnalysisFPS'           => 'Analysis FPS',
@@ -116,6 +123,8 @@ $SLANG = array(
     'AttrArchiveStatus'     => 'Archive Status',
     'AttrAvgScore'          => 'Avg. Score',
     'AttrCause'             => 'Cause',
+    'AttrDate'              => 'Date',
+    'AttrDateTime'          => 'Date/Time',
     'AttrStartDate'         => 'Start Date',
     'AttrEndDate'           => 'End Date',
     'AttrStartDateTime'     => 'Start Date/Time',
@@ -125,14 +134,19 @@ $SLANG = array(
     'AttrDiskBlocks'        => 'Disk Blocks',
     'AttrDiskPercent'       => 'Disk Percent',
     'AttrDuration'          => 'Duration',
+    'AttrEmailed'           => 'Emailed',
+    'AttrExecuted'          => 'Executed',
     'AttrFrames'            => 'Frames',
     'AttrId'                => 'Id',
     'AttrMaxScore'          => 'Max. Score',
+    'AttrMessaged'          => 'Messaged',
     'AttrMonitorId'         => 'Monitor Id',
     'AttrMonitorName'       => 'Monitor Name',
     'AttrSecondaryStorageArea' => 'Secondary Storage Area',
     'AttrStorageArea'       => 'Storage Area',
     'AttrFilterServer'      => 'Server Filter is Running On',
+    'AttrUploaded'          => 'Uploaded',
+    'AttrVideoed'           => 'Videoed',
     'AttrMonitorServer'     => 'Server Monitor is Running On',
     'AttrStorageServer'     => 'Server Hosting Storage',
     'AttrStateId'           => 'Run State',
@@ -148,6 +162,7 @@ $SLANG = array(
     'AudioMotionVersionNotInstalled' => 'Requires audio motion analyzer version "{AudioMotionVersionRequired}" to be installed~~Download link: https://cdn.jsdelivr.net/npm/audiomotion-analyzer@{AudioMotionVersionRequired}/src/audioMotion-analyzer.js or https://github.com/hvianna/audioMotion-analyzer/releases/tag/{AudioMotionVersionRequired}',
     'AudioMotionVersionWrongVersion' => 'The required analyzer version is "{AudioMotionVersionRequired}", but you have "{AudioMotionVersionInstalled}" installed~~Download link: https://cdn.jsdelivr.net/npm/audiomotion-analyzer@{AudioMotionVersionRequired}/src/audioMotion-analyzer.js or https://github.com/hvianna/audioMotion-analyzer/releases/tag/{AudioMotionVersionRequired}',
     'Auth'                  => 'Authentication',
+    'AutoResolution'        => 'Detect automatically',
     'AutoStopTimeout'       => 'Auto Stop Timeout',
     'AvgBrScore'            => 'Avg.<br/>Score',
     'BackgroundFilter'      => 'Run filter in background',
@@ -158,6 +173,8 @@ $SLANG = array(
     'BadChannel'            => 'Channel must be set to an integer of zero or more',
     'BadDevice'             => 'Device must be set to a valid value',
     'BadEncoderParameters'  => 'Encoder does not work well without at least a value for crf. Please see the help.',
+    'BadFfmpegOptions'      => 'Source -> Options must be key=value pairs separated by commas or new lines, such as tls_verify=0. Write ffmpeg command line flags like -tls_verify 0 without the dash and with =. Could not use:',
+    'BadFfmpegPathProtocol' => 'Source -> Path must start with a protocol such as rtsp://, or be an absolute file path.',
     'BadFormat'             => 'Format must be set to a valid value',
     'BadFPSReportInterval'  => 'FPS report interval buffer count must be an integer of 0 or more',
     'BadMotionFrameSkip'    => 'Motion Frame skip count must be an integer of zero or more',
@@ -241,6 +258,38 @@ $SLANG = array(
     'ActionTriggerAlarm'      => 'Alarm begins',
     'ActionTriggerAlarmEnd'     => 'Alarm ends',
     'ActionTriggerManual'     => 'Manually triggered',
+    'ActionTriggerSchedule'     => 'At a time',
+    'ActionSchedule'            => 'Schedule',
+    'ActionScheduleAdvanced'    => 'This schedule was set outside the editor and is shown as it stands. Clear the row and add it again to use the pickers.',
+    'CommandNotAllowed'         => 'That command is not permitted. ZM_ALLOWED_COMMANDS limits this to:',
+    'ScheduledTasks'            => 'Scheduled Tasks',
+    'ScheduledTasksHelp'        => 'Commands run on a schedule by cron, from the web user\'s own crontab. ZoneMinder rewrites only its own block there and leaves any other entries alone. These run as the web user, so adding one is the same level of trust as a filter that runs a command.',
+    'CronCommand'               => 'Command',
+    'CronCommandHelp'           => 'Run as the web user. A literal percent sign must be written \\%, because cron treats an unescaped one as the end of the command.',
+    'CronWhen'                  => 'When',
+    'CronAddTask'               => 'Add a scheduled task',
+    'CronEditTask'              => 'Edit scheduled task',
+    'CronAdvanced'              => 'Enter as cron',
+    'CronAdvancedHelp'          => 'Set by the pickers, or type five cron fields directly for anything they cannot express.',
+    'CronAnyServer'             => 'Every server',
+    'CronScheduleAsCron'        => '(as the cron field below)',
+    'CronNoTasks'               => 'No scheduled tasks yet.',
+    'CronBadSchedule'           => 'That is not a schedule this can run. Five cron fields are expected, for example "0 3 * * *".',
+    'CronBadCommand'            => 'That is not a command this can run. It must not be empty, must stay on one line, and any percent sign must be written \\%.',
+    'CronWriteFailed'           => 'Saved, but the crontab could not be written, so this will not run. See the log for why.',
+    'CronConfirmDelete'         => 'Delete the selected scheduled tasks?',
+    'ScheduleEvery'             => 'Every',
+    'ScheduleAt'                => 'at',
+    'ScheduleEveryDay'          => 'day',
+    'ScheduleEveryWeekday'      => 'weekday (Mon-Fri)',
+    'ScheduleEveryWeekend'      => 'weekend day (Sat & Sun)',
+    'ScheduleEveryMonday'       => 'Monday',
+    'ScheduleEveryTuesday'      => 'Tuesday',
+    'ScheduleEveryWednesday'    => 'Wednesday',
+    'ScheduleEveryThursday'     => 'Thursday',
+    'ScheduleEveryFriday'       => 'Friday',
+    'ScheduleEverySaturday'     => 'Saturday',
+    'ScheduleEverySunday'       => 'Sunday',
     'ActionLightOn'           => 'Turn light on',
     'ActionLightOff'          => 'Turn light off',
     'ActionIndicatorLightOn'  => 'Turn indicator on',
@@ -276,20 +325,28 @@ $SLANG = array(
     'ChooseLogFormat'       => 'Choose a log format',
     'ChooseLogSelection'    => 'Choose a log selection',
     'ChoosePreset'          => 'Choose Preset',
+    'ClassIndexInUse'       => 'Index %1$s is already used by %2$s in this dataset',
+    'ClassNameInUse'        => '%1$s is already in that dataset',
     'ClassLabel'            => 'Label',
     'ClearLogs'             => 'Clear Logs',
     'CloneMonitor'          => 'Clone',
+    'CloneZones'            => 'Also clone the zones',
     'ConcurrentFilter'      => 'Run filter concurrently',
     'ConfigOptions'         => 'ConfigOptions',
     'ConfigType'            => 'Config Type',
     'ConfiguredFor'         => 'Configured for',
     'ConfigURL'             => 'Config Base URL',
     'ConfirmAction'         => 'Action Confirmation',
+    'ClearAllLogs'          => 'Clear ALL Logs',
+    'ClearFilteredLogs'     => 'Clear Filtered Logs',
+    'ConfirmClearAllLogs'   => 'No rows are selected, so this will delete all log entries. Are you sure?',
+    'ConfirmClearFilteredLogs' => 'No rows are selected, so this will delete every log entry matching the current filter. Are you sure?',
     'ConfirmClearLogs'      => 'Are you sure you wish to delete the selected log entries?',
     'ConfirmClearLogsTitle' => 'Clear Logs Confirmation',
     'ConfirmDeleteControl'  => 'Warning, deleting a control will reset all monitors that use it to be uncontrollable.<br><br>Are you sure you wish to delete?',
     'ConfirmDeleteFiles'    => 'Are you sure you wish to delete the selected files?',
     'ConfirmDeleteGroups'   => 'Are you sure you wish to delete the selected groups?',
+    'ConfirmDeleteTag'      => 'Are you sure you wish to delete this unused tag?',
     'ConfirmDeleteDevices'  => 'Are you sure you wish to delete the selected devices?',
     'ConfirmDeleteEvents'   => 'Are you sure you wish to delete the selected events?',
     'MonitorFilters'        => 'Monitor Filters',
@@ -310,7 +367,7 @@ $SLANG = array(
     'ConfirmUnarchiveEvents'=> 'Are you sure you wish to unarchive the selected events?',
     'ConjAnd'               => 'and',
     'ConjOr'                => 'or',
-    'ContactAdmin'          => 'Please contact your adminstrator for details.',
+    'ContactAdmin'          => 'Please contact your administrator for details.',
     'ControlAddress'        => 'Control Address',
     'ControlCap'            => 'Control Capability',
     'ControlCaps'           => 'Control Capabilities',
@@ -318,10 +375,13 @@ $SLANG = array(
     'Controllable'          => 'Controllable',
     'ControlType'           => 'Control Type',
     'CycleWatch'            => 'Cycle Watch',
+    'DatasetNameInUse'      => 'A dataset named %1$s already exists',
     'DefaultRate'           => 'Default Rate',
     'DefaultScale'          => 'Default Scale',
     'DefaultCodec'          => 'Default Method For Event View',
     'DefaultView'           => 'Default View',
+    'DefaultPasswordChange' => 'This account uses the password admin, which everyone knows. Enter it again and choose a new password to log in.',
+    'RamAfterDetection'     => 'Known once the resolution is detected',
     'RecordingSource'       => 'Recording Source',
     'DeleteAndNext'         => 'Delete &amp; Next',
     'DeleteAndPrev'         => 'Delete &amp; Prev',
@@ -398,9 +458,12 @@ $SLANG = array(
     'FilterUnarchiveEvents' => 'Unarchive all matches',
     'FilterUpdateDiskSpace' => 'Update used disk space',
     'FilterDeleteEvents'    => 'Delete all matches',
+    'FilterExecuted'        => 'Filter executed. The number of events it matched is in the log.',
+    'FilterExecuteFailed'   => 'Filter failed to execute. See the log for the reason.',
     'FilterCopyEvents'      => 'Copy all matches',
     'FilterLockRows'        => 'Lock Rows',
     'FilterMoveEvents'      => 'Move all matches',
+    'FilterTagEvents'       => 'Tag all matches',
     'FilterEmailEvents'     => 'Email details of all matches',
     'FilterEmailTo'    			=> 'Email To',
     'FilterEmailSubject'	  => 'Email Subject',
@@ -413,18 +476,29 @@ $SLANG = array(
     'FilterUploadEvents'    => 'Upload all matches',
     'FilterUser'            => 'User to run filter as',
     'FilterVideoEvents'     => 'Create video for all matches',
+    'FirstRunAuthFixed'     => 'A setting in zm.conf or conf.d requires a login, so it can\'t be turned off here.',
+    'FirstRunAuthOff'       => 'Don\'t require a login',
+    'FirstRunAuthOffText'   => 'Anyone who can reach this server, including any web page opened in a browser on the same network, can view and control every camera and change every setting. You can turn logins on later in Options, System (OPT_USE_AUTH).',
+    'FirstRunAuthOn'        => 'Require a login (recommended)',
+    'FirstRunAuthOnText'    => 'Choose a password for the admin account. You can add users with their own permissions later in Options, Users.',
+    'FirstRunContinue'      => 'Continue without a login',
+    'FirstRunIntro'         => 'Choose whether ZoneMinder asks for a login. Until you do, the web interface, the API and camera streams can\'t be used.',
+    'FirstRunSetPassword'   => 'Set password and continue',
+    'FirstRunTitle'         => 'Set up ZoneMinder',
     'FlippedHori'           => 'Flipped Horizontally',
     'FlippedVert'           => 'Flipped Vertically',
     'ForceAlarm'            => 'Force Alarm',
     'FPS'                   => 'fps',
     'FPSReportInterval'     => 'FPS Report Interval',
     'FrameId'               => 'Frame Id',
+    'Free'                  => 'Free',
     'FrameRate'             => 'Frame Rate',
     'MotionFrameSkip'       => 'Motion Frame Skip',
     'GenerateVideo'         => 'Generate Video',
     'GeneratingVideo'       => 'Generating Video',
     'Generate QR Code'      => 'Generate QR Code',
     'GetCurrentLocation'    => 'Get Current Location',
+    'Go2RTCDisableBackchannel' => 'Disable Go2RTC audio backchannel',
     'GoToFrame'             => 'Go to Frame',
     'GoToZoneMinder'        => 'Go to ZoneMinder.com',
     'HasFocusSpeed'         => 'Has Focus Speed',
@@ -443,7 +517,9 @@ $SLANG = array(
     'ImagesPerClass'        => 'Images per class',
     'InsufficientPermissionsUser'=> 'Insufficient permissions for user',
     'MaxImageBufferCount'   => 'Maximum Image Buffer Size (frames)',
+    'IntelGpu'              => 'Intel GPU',
     'InvalidateTokens'      => 'Invalidate all generated tokens',
+    'IPAddress'             => 'IP Address',
     'KeyString'             => 'Key String',
     'LimitResultsPost'      => 'results only', // This is used at the end of the phrase 'Limit to first N results only'
     'LimitResultsPre'       => 'Limit to first', // This is used at the beginning of the phrase 'Limit to first N results only'
@@ -537,8 +613,11 @@ $SLANG = array(
     'NewLabel'              => 'New Label',
     'NewRole'               => 'New Role',
     'NewPassword'           => 'New Password',
+    'NewPasswordIsDefault'  => 'The new password must not be admin.',
+    'NewPasswordRequired'   => 'Enter a new password.',
     'NewState'              => 'New State',
     'NewUser'               => 'New User',
+    'NextFreeIndex'         => 'Next free',
     'NextFrame'             => 'Next Frame',
     'NextMonitor'           => 'Next Monitor',
     'NoDetectedCameras'     => 'No Detected Cameras',
@@ -556,11 +635,10 @@ $SLANG = array(
     'NumPresets'            => 'Num Presets',
     'ObjDetect'             => 'ObjDetect',
     'ObjectImageLive'       => 'Go back to the live view',
+    'ObjectImageLiveOff'    => 'Showing a still - use the image button to go live',
     'ObjectImageLoad'       => 'Replace this image',
     'ObjectImageNotAnImage' => 'That file could not be read as an image',
     'ObjectImageUse'        => 'Measure against a still image instead of the live view',
-    'ObjectSizeApply'       => 'Derive the detection settings from this object size',
-    'ObjectSizeApplyLabel'  => 'Apply',
     'ObjectSizeFilterTooSmall' => 'That object is narrower than the %sx%s filter, which erases it entirely. Reduce the filter size, or draw a box around a larger object.',
     'ObjectSizeHeight'      => 'Object height in pixels',
     'ObjectSizeInactive'    => 'Object measuring does not apply to Inactive or Privacy zones',
@@ -578,9 +656,15 @@ $SLANG = array(
     'ONVIF'                 => 'ONVIF',
     'ONVIF_Alarm_Text'      => 'ONVIF Alarm Text',
     'ONVIF_Event_Listener'  => 'ONVIF Event Listener',
+    'ONVIF_Event_Tags'      => 'Tag Events From ONVIF',
     'ONVIF_EVENTS_PATH'     => 'ONVIF Events Path',
     'ONVIF_Options'         => 'ONVIF Options',
     'ONVIF_URL'             => 'ONVIF URL',
+    'ONVIF_Subscription'    => 'ONVIF Subscription',
+    'OnvifStatusNotInUse'   => 'Not in use',
+    'OnvifStatusNotSubscribed' => 'Not subscribed (connecting or failing, see the logs)',
+    'OnvifStatusSubscribed' => 'Subscribed',
+    'OnvifStatusUnavailable' => 'Unavailable (capture is not running)',
     'ObjectTraining'        => 'Object Training',
     'OpBlank'               => 'is blank',
     'OpEq'                  => 'equal to',
@@ -608,11 +692,14 @@ $SLANG = array(
     'PanRight'              => 'Pan Right',
     'PanTilt'               => 'Pan/Tilt',
     'ParentGroup'           => 'Parent Group',
+    'PasswordHasNull'       => 'The new password must not contain a null character.',
+    'PasswordTooShort'      => 'The new password must have at least %d characters.',
     'PasswordsDifferent'    => 'The new and confirm passwords are different',
     'Password'              => 'Password',
     'PathToIndex'           => 'Path To Index',
     'PathToZMS'             => 'Path To ZMS',
     'PathToApi'             => 'Path To Api',
+    'PauseAll'              => 'Pause All',
     'PauseCycle'            => 'Pause Cycle',
     'PhoneBW'               => 'Phone&nbsp;B/W',
     'PixelDiff'             => 'Pixel Diff',
@@ -656,12 +743,14 @@ $SLANG = array(
     <li>Manufacturer</li>
     <li>Model</li>
     <li>Type</li>
-    <li>Function</li>
+    <li>Capturing, Analysing and Recording</li>
+    <li>Source path, with the user name, password and host removed</li>
     <li>Width</li>
     <li>Height</li>
     <li>Colours</li>
     <li>MaxFPS</li>
     <li>AlarmMaxFPS</li>
+    <li>Whether Janus, Go2RTC, RTSP2Web and the RTSP server are enabled</li>
    </ul>',
     'PrivacyConclusionText' => 'We are <u>NOT</u> collecting any image specific data from your cameras. We don’t know what your cameras are watching. This data will not be sold or used for any purpose not stated herein. By clicking accept, you agree to send us this data to help make ZoneMinder a better product. By clicking decline, you can still freely use ZoneMinder and all its features.',
     'Probe'                 => 'Probe',
@@ -707,8 +796,10 @@ $SLANG = array(
     'RequestMissing'        => 'The request is missing',
     'RequiresAudioMotionEnabled' => 'Requires installation of the file "skins/classic/assets/audioMotion-analyzer/src/audioMotion-analyzer.js"',
     'ResetEventCounts'      => 'Reset Event Counts',
+    'Restart'               => 'Restart',
     'RestrictedCameraIds'   => 'Restricted Camera Ids',
     'RestrictedMonitors'    => 'Restricted Monitors',
+    'ResumeAll'             => 'Resume All',
     'ReturnDelay'           => 'Return Delay',
     'ReturnLocation'        => 'Return Location',
     'RevokeAllTokens'       => 'Revoke All Tokens',
@@ -717,6 +808,7 @@ $SLANG = array(
     'Roles'                 => 'Roles',
     'RotateLeft'            => 'Rotate Left',
     'RotateRight'           => 'Rotate Right',
+    'RTSPServer'            => 'RTSP Server',
     'RTSPStreamName'        => 'RTSP Stream Name',
     'RTSPTransport'         => 'RTSP Transport Protocol',
     'RunAudit'              => 'Run Audit Process',
@@ -811,6 +903,7 @@ $SLANG = array(
     'TrainingDetectObjects' => 'Run object detection on current frame',
     'TrainingDetectRunning' => 'Running detection...',
     'TrainingDetectedObjects' => 'object(s) detected — accept or reject each',
+    'TrainingFailedCreateDirectory' => 'Failed to create training directory',
     'TrainingFailedToLoadEvent' => 'Failed to load event data',
     'TrainingFailedToLoadFrame' => 'Failed to load frame image',
     'TrainingGuidance'      => 'Training is generally possible with at least 50+ images per class. For best results, aim for 100+ images per class.',
@@ -840,6 +933,7 @@ $SLANG = array(
     'TurboPanSpeed'         => 'Turbo Pan Speed',
     'TurboTiltSpeed'        => 'Turbo Tilt Speed',
     'TZUnset'               => 'Unset - use value in php.ini',
+    'Undo'                  => 'Undo',
     'UnrecognisedAction'    => 'Unrecognised action',
     'UpdateAvailable'       => 'An update to ZoneMinder is available.',
     'UpdateNotNecessary'    => 'No update is necessary.',
@@ -887,8 +981,88 @@ $SLANG = array(
     'ZoneMinMaxBlobs'       => 'Min/Max Blobs',
     'ZoneMinMaxFiltArea'    => 'Min/Max Filtered Area',
     'ZoneMinMaxPixelThres'  => 'Min/Max Pixel Threshold (0-255)',
+    'ZoneNeedsResolution'   => 'Zones can be edited once the camera\'s resolution has been detected',
     'ZoneOverloadFrames'    => 'Overload Frame Ignore Count',
+    'ZoneLegendAlarm'     => 'min alarmed',
+    'ZoneLegendBlob'      => 'min blob',
+    'ZoneLegendBlobBox'   => 'largest blob',
+    'ZoneLegendEstimate'  => 'your setting (estimated)',
+    'ZoneLegendFilter'    => 'min filtered',
+    'ZoneLegendFrame'     => 'This frame:',
+    'ZoneLegendKernel'    => 'filter size',
+    'ZoneLegendObject'    => 'your setting',
+    'ZoneReplayLiveOff'     => 'Showing a recording - Exit to go live',
+    'ZoneReplayAlarmed'     => 'alarmed',
+    'ZoneReplayBlob'        => 'blob',
+    'ZoneReplayClose'       => 'Close the replay and return to the live view',
+    'ZoneReplayFails'     => 'fails',
+    'ZoneReplayFailsAt'   => 'fails at %1',
+    'ZoneReplayFiltered'    => 'filtered',
+    'ZoneReplayGot'       => 'got',
+    'ZoneReplayInAlarm'     => 'part of an alarm',
+    'ZoneReplayInAlarmKey'  => 'alarm (enough in a row)',
+    'ZoneReplayMin'       => 'min',
+    'ZoneReplayNext'        => 'Next frame with motion',
+    'ZoneReplayNoChange'    => 'no change',
+    'ZoneReplayRerun'       => 're-run to tell',
+    'ZoneReplayNoMotion'    => 'no motion',
+    'ZoneReplayOverload'    => 'skipped - overload',
+    'ZoneReplayPrev'        => 'Previous frame with motion',
+    'ZoneReplayScored'      => 'qualifies, too few in a row',
+    'ZoneReplayTimeline'    => 'One mark per frame: dark green is part of an alarm, light green qualifies but too few in a row, red fails. Click to jump.',
+    'ZoneTest'              => 'Try these settings on a past event',
+    'ZoneTestClosest'     => 'most stop at %1 - best %2 of %3',
+    'ZoneTestEventId'       => 'or event id',
+    'ZoneTestEventIdHelp'   => 'Any event id of this monitor; overrides the list',
+    'ZoneTestHelp'          => 'Re-runs detection on a recorded event with the settings in this form, saved or not. Nothing is written. Each zone is judged on its own, without Inclusive/Exclusive/Preclusive rules.',
+    'ZoneTestNeedSave'      => 'Save the zone once before testing it',
+    'ZoneTestNoEvents'      => 'This monitor has no recorded events to test against',
+    'ZoneTestNoVideo'       => 'no replay - this event kept no video or frames',
+    'ZoneTestNoZma'         => 'Needs the zma utility, which is not installed',
+    'ZoneTestNotDetecting'  => 'This zone is Inactive or Privacy - nothing to test',
+    'ZoneTestNotInARow'   => 'never %1 in a row',
+    'ZoneTestQualify'     => '%1/%2 frames qualify',
+    'ZoneTestRunning'       => 'Analysing the event…',
+    'ZoneTestStale'         => 'Threshold, filter or zone shape changed - run again',
+    'ZoneTestUnknown'       => '%1 need a re-run',
+    'ZoneTestUnsure'        => 'Can\'t tell',
+    'ZoneTestWouldAlarm'    => 'Would alarm',
+    'ZoneTestWouldNotAlarm' => 'Would not alarm',
     'ZoneExtendAlarmFrames' => 'Extend Alarm Frame Count',
+    'ZoneActive'            => 'Active',
+    'ZoneInclusive'         => 'Inclusive',
+    'ZoneExclusive'         => 'Exclusive',
+    'ZonePreclusive'        => 'Preclusive',
+    'ZoneInactive'          => 'Inactive',
+    'ZonePrivacy'           => 'Privacy',
+    'ZoneActiveDesc'        => 'Triggers an alarm when motion is detected within this zone',
+    'ZoneInclusiveDesc'     => 'Triggers an alarm only if an Active zone is also triggered',
+    'ZoneExclusiveDesc'     => 'Triggers an alarm only if no Active zone is triggered',
+    'ZonePreclusiveDesc'    => 'Prevents alarms from being triggered in other zones when motion is detected here',
+    'ZoneInactiveDesc'      => 'Ignores motion and does not trigger an alarm',
+    'ZonePrivacyDesc'       => 'Masks the area with solid black pixels during capture and analysis',
+    'ZoneCannotDeleteBuiltInPreset' => 'Built-in presets cannot be deleted.',
+    'ZoneCannotModifyBuiltInPreset' => 'Built-in presets cannot be modified.',
+    'ZoneConfirmDeletePreset'       => 'Are you sure you want to delete this preset?',
+    'ZoneDeletePresetDesc'          => 'Delete selected user preset',
+    'ZoneEnterPresetName'           => 'Enter zone preset name:',
+    'ZoneInvalidPresetName'         => 'Please enter a valid preset name that does not match a built-in preset.',
+    'ZoneLoadPresetDesc'            => 'Apply selected preset values to the zone',
+    'ZonePresetBestHigh'            => 'Best, high sensitivity',
+    'ZonePresetBestHighDesc'        => 'High accuracy with blob filtering (Blobs). Detects small objects while filtering noise.',
+    'ZonePresetBestLow'             => 'Best, low sensitivity',
+    'ZonePresetBestLowDesc'         => 'High accuracy with blob filtering (Blobs). Ignores noise and triggers on large objects.',
+    'ZonePresetBestMedium'          => 'Best, medium sensitivity',
+    'ZonePresetBestMediumDesc'      => 'High accuracy with blob filtering (Blobs). Recommended for most outdoor scenes.',
+    'ZonePresetDefault'             => 'Default',
+    'ZonePresetDefaultDesc'         => 'Standard balanced motion detection settings.',
+    'ZonePresetFastHigh'            => 'Fast, high sensitivity',
+    'ZonePresetFastHighDesc'        => 'Low CPU usage (AlarmedPixels). Detects small or subtle movements.',
+    'ZonePresetFastLow'             => 'Fast, low sensitivity',
+    'ZonePresetFastLowDesc'         => 'Low CPU usage (AlarmedPixels). Triggers only on large, high-contrast changes.',
+    'ZonePresetFastMedium'          => 'Fast, medium sensitivity',
+    'ZonePresetFastMediumDesc'      => 'Low CPU usage (AlarmedPixels). Balanced thresholds for general monitoring.',
+    'ZoneSavePresetDesc'            => 'Save current zone detection settings as a preset',
     'ZoomIn'                => 'Zoom In',
     'ZoomOut'               => 'Zoom Out',
     'zmNg Mobile App QR Code' => 'zmNg Mobile App QR Code',
@@ -899,7 +1073,7 @@ $SLANG = array(
     'es_ar' => 'Spanish Argentina',
     'es_es' => 'Spanish Spain',
     'en_gb' => 'British English',
-    'en_us' => 'Us English',
+    'en_us' => 'US English',
     'fr_fr' => 'French',
     'cs_cz' => 'Czech',
     'zh_cn' => 'Simplified Chinese',
@@ -918,6 +1092,9 @@ $SLANG = array(
     'dk_dk' => 'Danish',
     'ro_ro' => 'Romanian',
     'no_nb' => 'Norwegian',
+    'ba_ba' => 'Bosnian',
+    'big5_big5' => 'Traditional Chinese (Big5)',
+    'tr_tr' => 'Turkish',
   'option:router' => 'Gateway',
 );
 
@@ -1047,8 +1224,10 @@ if (!function_exists('zmVlang')) {
 $OLANG = array(
 	'OPTIONS_FFMPEG' => array(
     'Help' => '
-      Parameters in this field are passed on to FFmpeg. Multiple parameters can be separated by ,~~
+      Parameters in this field are passed on to FFmpeg as key=value pairs. Multiple parameters can be separated by , or put on separate lines.~~
+      An ffmpeg command line flag such as -tls_verify 0 is written tls_verify=0: no leading dash, and = between the name and the value.~~
       Examples (do not enter quotes)~~~~
+      "tls_verify=0" Accept the camera certificate without verifying it on rtsps:// sources~~~~
       "allowed_media_types=video" Set datatype to request from cam (audio, video, data)~~~~
       "reorder_queue_size=nnn" Set number of packets to buffer for handling of reordered packets
     '
@@ -1148,8 +1327,8 @@ Always: A zmc process will run and immediately connect and stay connected.~~~~
   'OPTIONS_RTSPSTREAMNAME' => array(
      'Help' => '
      If RTSPServer is enabled, this will be the endpoint it will be available at.
-     For example, if this is monitor ID 6, MIN_RTSP_PORT=20000 and RTSPServerName
-     is set to "my_camera", access the stream at rtsp://ZM_HOST:20006/my_camera
+     For example, if MIN_RTSP_PORT=20000 and RTSPStreamName
+     is set to "my_camera", access the stream at rtsp://ZM_HOST:20000/my_camera
      ',
     ),
   'OPTIONS_WHATTODISPLAY' => array(
@@ -1163,6 +1342,17 @@ Always: A zmc process will run and immediately connect and stay connected.~~~~
      The required version is reported below this setting, and is set by SUPPORTED_AUDIO_MOTION_ANALYZER_VERSION in skins/classic/js/audioMotionAnalyzer.js.
      ',
     ),
+  'OPTIONS_WALL_CLOCK_TIMESTAMPS' => array(
+    'Help' => 'Applies to Passthrough recording only (Encode always uses server time). Controls where ZoneMinder gets the timing for each frame: from the camera\'s video stream itself or from the server\'s system clock.~~~~'
+            . '- Off (Default - recommended for most cameras): ZoneMinder uses the original timestamps (PTS/DTS) embedded in the stream by the camera. This ensures smooth playback with consistent frame intervals, avoids distortion from network delays, and properly supports B-frames.~~'
+            . '- On: ZoneMinder ignores the camera\'s stream timestamps and assigns each frame the server\'s system clock time at the exact moment the packet arrives.~~~~'
+            . 'When to enable this option:~~'
+            . '- Your camera has buggy firmware that sends broken, jumping, or duplicate timestamps (causing \'non increasing dts\' warnings in logs, dropped recordings, or unplayable files).~~'
+            . '- The camera\'s internal clock drifts significantly (e.g., a 10-minute real-time recording plays back as 7 or 13 minutes).~~~~'
+            . 'Important caveats when enabled:~~'
+            . '- Over unstable networks (such as Wi-Fi or congested links), playback may appear slightly jittery because network packet delays are baked directly into frame timings.~~'
+            . '- Not recommended for streams containing B-frames, as presentation timestamps (PTS) are forced equal to decoding timestamps (DTS).'
+  ),
   'FUNCTION_ANALYSIS_ENABLED' => array(
     'Help' => '
       When to perform motion detection on the captured video.  
@@ -1180,6 +1370,7 @@ Always: every frame will be decoded, live view and thumbnails will be available.
 OnDemand: only do decoding when someone is watching.~~~~
 KeyFrames: Only keyframes will be decoded, so viewing frame rate will be very low, depending on the keyframe interval set in the camera.~~~~
 None: No frames will be decoded, live view and thumbnails will not be available~~~~
+With Analysis Source set to Secondary, motion detection runs on the SourceSecondPath stream and does not need the main stream decoded. Choose On Demand or Keyframes + Ondemand to save the CPU: the main stream is then decoded in full only while someone is watching.~~~~
 '
   ),
   'FUNCTION_RTSP2WEB_ENABLED' => array(
@@ -1191,6 +1382,18 @@ None: No frames will be decoded, live view and thumbnails will not be available~
     'Help' => '
       RTSP2Web supports MSE (Media Source Extensions), HLS (HTTP Live Streaming), and WebRTC.
       Each has its advantages, with WebRTC probably being the most performant, but also the most picky about codecs.'
+  ),
+  'FUNCTION_GO2RTC_DISABLE_BACKCHANNEL_FULL' => array(
+    'Help' => '
+      Enabled by default to prevent compatibility issues with some cameras, particularly Dahua models.~~
+      When live viewing through go2rtc is active, these issues may cause ONVIF events (such as motion or sound detection) to stop working and prevent ZoneMinder from recording events.~~~~
+      Disable this option if your camera requires RTSP backchannel functionality, or if you need two-way audio (talkback) through go2rtc.~~
+      If your camera works correctly with ONVIF events and recording while live viewing is active, you can also disable this option to retain the default backchannel behavior.'
+  ),
+  'FUNCTION_GO2RTC_DISABLE_BACKCHANNEL_SHORT' => array(
+    'Help' => '
+      Disable RTSP backchannel to prevent ONVIF event and recording issues with some cameras (particularly Dahua). 
+      Disable this option if two-way audio is required or your camera works correctly with backchannel enabled.'
   ),
   'FUNCTION_JANUS_ENABLED' => array(
     'Help' => '
@@ -1239,9 +1442,23 @@ None: No frames will be decoded, live view and thumbnails will not be available~
      help to get it to work... it is confirmed to work in some chinese cameras that do not implement ONVIF entirely
     '
    ),
+   'OPTIONS_ONVIF_Event_Tags' => array(
+    'Help' => '
+     Tag events raised by the ONVIF event listener with what the camera detected.~~
+     Object detections from the camera become the same tags object detection uses:
+     person, vehicle, animal, package, face, and doorbell for a doorbell press.~~
+     What a camera calls each object is set in Options, AI Classes, as the class
+     Aliases (PeopleDetect and Human are aliases of person). Add the words your
+     camera uses there. Saving a class restarts the monitors that tag events.~~
+     An alarm that names no object, such as plain motion or tampering, is tagged with
+     the name of its topic, for example MotionAlarm.~~
+     With this on, the event note just says ONVIF, as the tags say what was detected.
+    '
+   ),
    'OPTIONS_ONVIF_Alarm_Text' => array(
     'Help' => '
      Text associated with event when alarm is activated.~~
+     Several values can be given separated by commas, for example MotionAlarm,DetectedSound.~~
      Some standard values:~~
      - AnalyticsService~~
      - ConfigurationChanged~~
@@ -1270,6 +1487,32 @@ None: No frames will be decoded, live view and thumbnails will not be available~
   'ZM_TRAINING_DETECT_SCRIPT' => array(
     'Prompt' => 'Object detection script location',
     'Help' => 'Full path to the object detection script (e.g. /var/lib/zmeventnotification/bin/zm_detect.py).~~When set, a Detect button appears in the annotation editor that runs detection on the current frame.~~The script is called as: script -f image -m monitor_id~~Leave empty to disable automatic detection.'
+  ),
+  'OPTIONS_IMPORTANCE' => array(
+    'Help' => 'How much you care about this monitor being available.~~
+Normal: problems such as failing to connect to the camera are logged at their usual severity.~~
+Less important and Not important: those messages are logged at a lower severity, so a camera that is often switched off or out of range does not fill the log with errors.'
+  ),
+  'ZM_WEB_HOMEVIEW' => array(
+    'Help' => 'The page shown after logging in: the console, events, map, montage, montage review or watch.~~A user\'s own Home View setting overrides this.'
+  ),
+  'ZM_WEB_NAVBAR_LINKS' => array(
+    'Help' => 'Extra links to add to the navigation bar.~~Enter complete HTML a tags separated by commas, for example <a href="https://zoneminder.com">ZoneMinder</a>.'
+  ),
+  'ZM_OPT_ALS_PORT' => array(
+    'Help' => 'The port the alarm server listens on for alarms sent by a camera or other device.'
+  ),
+  'ZM_OPT_ALS_LOGENTRY' => array(
+    'Help' => 'When the alarm server receives a Human Detected alarm, add an entry to the ZoneMinder log.'
+  ),
+  'ZM_OPT_ALS_ALARM' => array(
+    'Help' => 'When the alarm server receives a Human Detected alarm, pass it on to ZoneMinder as an alarm.~~This does not work together with Trigger an event on Human Detected.'
+  ),
+  'ZM_OPT_ALS_TRIGGEREVENT' => array(
+    'Help' => 'When the alarm server receives a Human Detected alarm, trigger an event in ZoneMinder.~~Requires the zmTrigger option to be enabled.'
+  ),
+  'ZM_TELEMETRY_LAST_UPLOAD' => array(
+    'Help' => 'The time of the last telemetry upload, as a Unix timestamp. It is set by ZoneMinder after each upload and cannot be edited.'
   ),
 
 //    'LANG_DEFAULT' => array(

@@ -1,6 +1,6 @@
 use strict;
 use warnings;
-use Test::More tests => 24;
+use Test::More tests => 40;
 
 # Load the umbrella first. ZoneMinder::Config connects on include, so requiring
 # ZoneMinder::Database on its own re-enters it before its subs are defined.
@@ -33,6 +33,28 @@ is($dsn->('MariaDB', {%plain, ZM_DB_HOST => 'localhost:/run/mysqld/mysqld.sock'}
   'DBI:MariaDB:database=zm;mariadb_socket=/run/mysqld/mysqld.sock',
   'DBD::MariaDB takes mariadb_socket, not mysql_socket which it would ignore');
 
+is($dsn->('mysql', {%plain, ZM_DB_HOST => 'localhost:/run/my:sock'}),
+  'DBI:mysql:database=zm;mysql_socket=/run/my:sock',
+  'a socket path may contain a colon');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[::1]:'}),
+  'DBI:mysql:database=zm;host=::1',
+  'an empty port is no port');
+
+# --- IPv6 literals keep their colons, brackets are only delimiters ----------
+
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '2001:db8::5'}),
+  'DBI:mysql:database=zm;host=2001:db8::5',
+  'a bare IPv6 literal is the host with no port');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[2001:db8::5]:3307'}),
+  'DBI:mysql:database=zm;host=2001:db8::5;port=3307',
+  'a bracketed IPv6 host and port are split after the bracket');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[2001:db8::5]'}),
+  'DBI:mysql:database=zm;host=2001:db8::5',
+  'a bracketed IPv6 host without a port loses the brackets');
+is($dsn->('mysql', {%plain, ZM_DB_HOST => '[::1]:/run/mysqld/mysqld.sock'}),
+  'DBI:mysql:database=zm;mysql_socket=/run/mysqld/mysqld.sock',
+  'a bracketed IPv6 host can still name a socket');
+
 # --- TLS parameters carry the driver's prefix or are silently dropped --------
 
 my %ssl = (%plain,
@@ -50,11 +72,34 @@ like($maria_ssl, qr/;mariadb_ssl=1;/, 'mariadb_ssl=1');
 like($maria_ssl, qr/;mariadb_ssl_ca_file=\/etc\/ssl\/ca\.pem/, 'mariadb_ssl_ca_file');
 unlike($maria_ssl, qr/mysql_/, 'no mysql_ parameters leak into a DBD::MariaDB dsn');
 
-is($dsn->('MariaDB', {%ssl, ZM_DB_SSL_VERIFY_SERVER_CERT => 'off'}) =~
-  /;mariadb_ssl_verify_server_cert=(\d)/ ? $1 : 'absent', '0',
-  'a false-y verify setting disables verification under the mariadb prefix');
+my $maria_off = $dsn->('MariaDB', {%ssl, ZM_DB_SSL_VERIFY_SERVER_CERT => 'off'});
+like($maria_off, qr/;mariadb_ssl_optional=1(;|$)/,
+  'turning verification off makes TLS optional, the only way DBD::MariaDB skips it');
+unlike($maria_off, qr/verify_server_cert/,
+  'and does not send verify_server_cert=0, which DBD::MariaDB refuses to connect with');
+my $maria_on = $dsn->('MariaDB', {%ssl, ZM_DB_SSL_VERIFY_SERVER_CERT => '1'});
+like($maria_on, qr/;mariadb_ssl_verify_server_cert=1(;|$)/, 'turning it on verifies');
+unlike($maria_on, qr/ssl_optional/, 'and leaves TLS mandatory');
+like($dsn->('mysql', {%ssl, ZM_DB_SSL_VERIFY_SERVER_CERT => 'off'}),
+  qr/;mysql_ssl_verify_server_cert=0(;|$)/, 'DBD::mysql takes verify_server_cert=0');
 unlike($dsn->('MariaDB', \%ssl), qr/verify_server_cert/,
   'an unset verify setting leaves the driver default alone');
+
+# --- optional TLS must still end up encrypted ----------------------------------
+
+my $usable = ZoneMinder::Database->can('zmDbTlsAsConfigured');
+ok($usable, 'zmDbTlsAsConfigured is available');
+SKIP: {
+  skip 'no zmDbTlsAsConfigured', 5 if !$usable;
+  ok(!$usable->($maria_off, {mariadb_ssl_cipher => undef}),
+    'optional TLS that was not negotiated is refused');
+  ok(!$usable->($maria_off, {mariadb_ssl_cipher => ''}), 'an empty cipher is no TLS either');
+  ok($usable->($maria_off, {mariadb_ssl_cipher => 'TLS_AES_256_GCM_SHA384'}),
+    'optional TLS that was negotiated is fine');
+  ok($usable->($dsn->('MariaDB', \%plain), {mariadb_ssl_cipher => undef}),
+    'a plain connection is fine when no TLS was asked for');
+  ok($usable->($mysql_ssl, {}), 'DBD::mysql enforces TLS itself');
+}
 
 # --- attributes --------------------------------------------------------------
 

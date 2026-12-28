@@ -27,7 +27,7 @@ global $user;
 ?>
 const ZM_WEB_VIEWING_TIMEOUT=<?php echo (ZM_WEB_VIEWING_TIMEOUT==''?'0':ZM_WEB_VIEWING_TIMEOUT)?>;
 const AJAX_TIMEOUT = <?php echo ZM_WEB_AJAX_TIMEOUT ?>;
-const navBarRefresh = <?php echo 1000*ZM_WEB_REFRESH_NAVBAR ?>;
+const navBarRefresh = <?php echo 1000*(int)ZM_WEB_REFRESH_NAVBAR ?>;
 const currentView = '<?php echo $view ?>';
 const homeView = '<?php echo getHomeView() ?>';
 const navbar_type = '<?php echo $navbar_type ?>';
@@ -99,7 +99,7 @@ const imagePrefix = '<?php echo '?view=image&eid=' ?>';
 
 // The page's one copy of the authentication credential. ZMAuth derives the bare
 // hash from the relay, so the two can never disagree; see web/js/auth-helpers.js.
-var zmAuth = new ZMAuth('<?php echo get_auth_relay() ?>');
+var zmAuth = new ZMAuth(<?php echo json_encode(get_auth_relay()) ?>);
 var user = <?php echo $user ? json_encode($user->expose(['Password'])) : '{}'; ?>;
 var running = <?php echo daemonCheck()?'true':'false' ?>;
 
@@ -131,6 +131,7 @@ const CMD_SCALE = <?php echo CMD_SCALE ?>;
 const CMD_PREV = <?php echo CMD_PREV ?>;
 const CMD_NEXT = <?php echo CMD_NEXT ?>;
 const CMD_SEEK = <?php echo CMD_SEEK ?>;
+const CMD_SET_EVENT = <?php echo CMD_SET_EVENT ?>;
 const CMD_QUERY = <?php echo CMD_QUERY ?>;
 const CMD_QUIT = <?php echo CMD_QUIT ?>;
 const CMD_MAXFPS = <?php echo CMD_MAXFPS ?>;
@@ -143,19 +144,37 @@ stateStrings[STATE_PREALARM] = "<?php echo translate('Prealarm') ?>";
 stateStrings[STATE_ALARM] = "<?php echo translate('Alarm') ?>";
 stateStrings[STATE_ALERT] = "<?php echo translate('Alert') ?>";
 
+const AUDIO_MOTION_MODULE_URL = <?php
+  $f = getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js');
+  echo json_encode($f !== false ? cache_bust($f) : null, JSON_UNESCAPED_SLASHES);
+?>;
+
 <?php
 global $user;
 if ($user) {
   // Only include config if logged in or auth turned off. The login view doesn't require any config.
   global $zm_config;
   foreach ($zm_config as $name=>$c) {
+    // A password option is never exported, whatever its Private flag says: a table made
+    // from an older zm_create.sql has every flag 0 until zmupdate.pl repairs it.
+    if (isset($c['Type']) and ($c['Type'] == 'password')) continue;
     if (empty($c['Private'])) {
       if (empty($c['Value'])) {
         echo 'const '. $name . ' = \'\';'.PHP_EOL;
       } else if (isset($c['Type']) and $c['Type'] == 'integer' and $c['Value'] != '') {
         echo 'const '. $name . ' = '.$c['Value'].';'.PHP_EOL;
       } else {
-        echo 'const '. $name . ' = '.json_encode($c['Value']).';'.PHP_EOL;
+        // An option that holds a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry
+        // user:password@ for the server side (zmc); every logged-in user gets this file,
+        // whatever their permissions, so the browser gets the URL without it. The stream
+        // servers' URLs lose credentials given as parameters too; other options keep them,
+        // because the browser needs the key in ZM_OPT_GEOLOCATION_TILE_PROVIDER.
+        $value = $c['Value'];
+        if (in_array($name, array('ZM_GO2RTC_PATH', 'ZM_RTSP2WEB_PATH', 'ZM_JANUS_PATH')))
+          $value = ZM\configValueWithoutCredentials($value);
+        else if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
+          $value = ZM\removeUserinfo($value);
+        echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
       }
     }
   }

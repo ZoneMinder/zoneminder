@@ -1,0 +1,64 @@
+name: CI PHP Tests
+
+on:
+  push:
+    branches:
+      - '*'
+  pull_request:
+    branches: [ master ]
+
+# A newer push to a pull request cancels the run for the old commit. Branch pushes
+# get a group each (run_id), so they always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  php-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The tests stub the database, config and session themselves, so they need
+      # only the PHP CLI and the sqlite PDO driver some of them use as a fake DB.
+      - name: Install the sqlite PDO driver
+        run: |
+          if ! php -m | grep -qi '^pdo_sqlite$'; then
+            sudo apt-get update
+            sudo apt-get install -y php-sqlite3
+          fi
+          php --version
+          php -m | grep -i sqlite
+      - name: Run the PHP tests
+        run: |
+          run_test() {
+            local rc=0 out
+            # A test that loads web/includes/config.php needs the cmake-generated
+            # config and a ZoneMinder database, so it runs on an install, not here.
+            if grep -qE "require(_once)?[[:space:]]*\(?[[:space:]]*'config\.php'" "$1"; then
+              out="skipped, needs a configured install and database"
+            else
+              out=$(timeout 60 php "$1" 2>&1) || rc=$?
+            fi
+            # Several tests run at once, so print each result in one piece.
+            exec 9>"$RUNNER_TEMP/php-tests.lock"
+            flock 9
+            echo "--- $1"
+            echo "$out"
+            if [ $rc -ne 0 ]; then
+              echo "--- $1: FAILED (exit $rc)"
+              return 1
+            fi
+          }
+          export -f run_test
+          # Every file runs even after one fails, so a single CI run reports all
+          # the broken tests, not just the first. Then xargs exits non-zero.
+          printf '%s\0' tests/php/*.php |
+            xargs -0 -n 1 -P "$(nproc)" bash -c 'run_test "$1"' _
+      # An audit rather than a test, so the tests/php glob above does not pick
+      # it up. It reads the sources and takes paths relative to the repo root.
+      - name: Audit the stored filter selections
+        run: php tests/audit-filter-cookies.php

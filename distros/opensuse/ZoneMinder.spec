@@ -131,6 +131,12 @@ BuildRequires:  vorbis-tools
 BuildRequires:  pkgconfig(libvncclient)
 
 Requires:       apache2
+# zmc loads libavdevice at runtime, so rpm cannot detect it from the binary
+%if %{with mp_package}
+Requires:       libavdevice.so.60()(64bit)
+%else
+Requires:       libavdevice.so.58()(64bit)
+%endif
 Requires:       iproute2
 Requires:       mod_php_any
 Requires:       mysql
@@ -143,8 +149,10 @@ Requires:       perl-Crypt-Eksblowfish
 Requires:       perl-Crypt-SSLeay
 Requires:       perl-DBD-mysql
 Requires:       perl-DBI
+Requires:       perl-Data-Dump
 Requires:       perl-Data-UUID
 Requires:       perl-Date-Manip
+Requires:       perl-DateTime
 Requires:       perl-IO-Socket-Multicast
 Requires:       perl-JSON-MaybeXS
 Requires:       perl-MIME-Lite
@@ -155,6 +163,8 @@ Requires:       perl-SOAP-WSDL
 Requires:       perl-Sys-CPU
 Requires:       perl-Sys-MemInfo
 Requires:       perl-Sys-Mmap
+Requires:       perl-URI-Encode
+Requires:       perl-XML-LibXML
 Requires:       perl-XML-Parser
 Requires:       perl-libwww-perl
 Requires:       php

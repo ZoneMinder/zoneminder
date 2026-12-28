@@ -23,14 +23,20 @@
 #include "zm_monitor.h"
 #include "zm_signal.h"
 
+#include <algorithm>
 #include <cmath>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 constexpr Seconds StreamBase::MAX_STREAM_DELAY;
 constexpr Milliseconds StreamBase::MAX_SLEEP;
+
+bool StreamBase::encodeJpeg(const Image &image, unsigned char *buffer, size_t capacity, size_t *size) const {
+  return image.EncodeJpeg(buffer, capacity, size, quality);
+}
 
 StreamBase::~StreamBase() {
   delete vid_stream;
@@ -114,7 +120,9 @@ void StreamBase::updateFrameRate(double fps) {
   if (max_fps > 0.0) {
     // Min frame repeat?
     // We want to keep the frame skip easy... problem is ... if effective = 31 and max = 30 then we end up with 15.5 fps.
-    while ( (int)effective_fps > (int)max_fps ) {
+    // Compare as doubles: casting an infinite or huge maxfps to int is undefined and
+    // wraps to INT_MIN, which never lets this loop finish.
+    while (std::floor(effective_fps) > std::floor(max_fps)) {
       effective_fps /= 2.0;
       frame_mod *= 2;
       Debug(3, "Changing fps to be < max %.2f EffectiveFPS:%.2f, FrameMod:%d",
@@ -141,19 +149,33 @@ void StreamBase::checkCommandQueue() {
       if (nbytes < 0) {
         if (errno != EAGAIN) {
           Error("recvfrom(), errno = %d, error = %s", errno, strerror(errno));
+          std::this_thread::sleep_for(Milliseconds(100));
         }
       } else {
         Debug(2, "Message length is (%d)", nbytes);
         processCommand(&msg);
-        got_command = true;
+        // A status query doesn't change the picture, so it doesn't need a frame.
+        if (msg.msg_data[0] != CMD_QUERY) got_command = true;
       }
     } else if (connkey) {
       Warning("No sd in checkCommandQueue, comms not open for connkey %06d?", connkey);
+      std::this_thread::sleep_for(Milliseconds(250));
     } else {
       // Perfectly valid if only getting a snapshot
       Debug(1, "No sd in checkCommandQueue, comms not open.");
+      std::this_thread::sleep_for(Milliseconds(250));
     }
   } // end while !zm_terminate
+
+  // Nothing reads the socket from here on, but the stream thread can take a
+  // while to wind down (blocked writing to a client that has gone away, say),
+  // and the destructor that would otherwise close it runs only after that.
+  // Until then a command sent to us is accepted and never answered, so
+  // web/ajax/stream.php sits out its whole MSG_TIMEOUT before reporting a
+  // timeout. Closing now makes it see a missing socket and report no_socket
+  // straight away. sd is only used from this thread, and closeComms() leaves
+  // nothing for the destructor's call to do.
+  closeComms();
 }  // end void StreamBase::checkCommandQueue()
 
 int StreamBase::preScaleDimensions(int base_width, int base_height, int &width, int &height) const {
@@ -170,6 +192,7 @@ int StreamBase::preScaleDimensions(int base_width, int base_height, int &width, 
   // negative av_image_get_buffer_size result into an unsigned size and allocate
   // on it, so leave anything degenerate to the path that already rejects it.
   if ((scaled_width <= 0) or (scaled_height <= 0)) return 0;
+  if (av_image_check_size(scaled_width, scaled_height, 0, nullptr) < 0) return 0;
 
   width = scaled_width;
   height = scaled_height;
@@ -190,7 +213,7 @@ Image *StreamBase::prepareImage(Image *image, int pre_scaled_by) {
     // last_crop in the wrong units for every later frame. refs #3681
     Debug(3, "Sending pre-scaled %dx%d, scale %d", image->Width(), image->Height(), pre_scaled_by);
     last_scale = pre_scaled_by;
-    last_zoom = ZM_SCALE_BASE;
+    unzoomedFrameSent();
     return image;
   }
 
@@ -208,6 +231,12 @@ Image *StreamBase::prepareImage(Image *image, int pre_scaled_by) {
   const unsigned short cur_x = x.load();
   const unsigned short cur_y = y.load();
 
+  if (cur_zoom == ZM_SCALE_BASE) {
+    // Not zoomed, so a later zoom-in starts from the whole frame
+    last_crop = Box();
+    last_crop_width = last_crop_height = 0;
+  }
+
   if (cur_zoom != 100) {
     int base_image_width = image->Width(),
         base_image_height = image->Height(),
@@ -218,10 +247,21 @@ Image *StreamBase::prepareImage(Image *image, int pre_scaled_by) {
      * However if we have zoomed before, then we are zooming into the previous cutout
      * The box stored in last_crop should be in base_image units, So we need to turn x,y into percentages, then apply to last_crop
      */
-    if (!last_crop.Hi().x_ && !last_crop.Hi().y_) last_crop = Box({0, 0}, {base_image_width, base_image_height});
+    if (!last_crop.Hi().x_ && !last_crop.Hi().y_) {
+      last_crop = Box({0, 0}, {base_image_width, base_image_height});
+    } else if (last_crop_width && (last_crop_width != base_image_width || last_crop_height != base_image_height)) {
+      // Keep the same part of the picture in the new frame's coordinates.
+      Debug(2, "Rescaling crop from %dx%d to %dx%d", last_crop_width, last_crop_height,
+            base_image_width, base_image_height);
+      last_crop = Box({last_crop.Lo().x_ * base_image_width / last_crop_width,
+                       last_crop.Lo().y_ * base_image_height / last_crop_height},
+                      {last_crop.Hi().x_ * base_image_width / last_crop_width,
+                       last_crop.Hi().y_ * base_image_height / last_crop_height});
+    }
 
-    double x_percent = static_cast<double>(cur_x * ZM_SCALE_BASE) / base_image_width;
-    double y_percent = static_cast<double>(cur_y * ZM_SCALE_BASE) / base_image_height;
+    // A click sent before a change of resolution can lie outside this frame.
+    double x_percent = static_cast<double>(std::min<int>(cur_x, base_image_width) * ZM_SCALE_BASE) / base_image_width;
+    double y_percent = static_cast<double>(std::min<int>(cur_y, base_image_height) * ZM_SCALE_BASE) / base_image_height;
     Debug(2, "click percent %dx%d => %.2fx%.2f", cur_x, cur_y, x_percent, y_percent);
 
     // If we were previously zoomed in, then the coordinate percentages are into the crop, so calculate the click coordinates in base image
@@ -278,8 +318,17 @@ Image *StreamBase::prepareImage(Image *image, int pre_scaled_by) {
     }
 
     Debug(3, "Cropping to %d,%d -> %d,%d %dx%din blown up image", lo_x, lo_y, hi_x, hi_y, hi_x-lo_x, hi_y-lo_y);
-    // Scaled back to base_image dimensions
-    last_crop = Box({lo_x*ZM_SCALE_BASE/zoom, lo_y*ZM_SCALE_BASE/zoom}, {hi_x*ZM_SCALE_BASE/zoom, hi_y*ZM_SCALE_BASE/zoom});
+    // Scaled back to base_image dimensions; kept while the view is unchanged, since redoing it rounds towards 0,0.
+    if ((cur_zoom != last_zoom) || (cur_x != last_x) || (cur_y != last_y))
+      last_crop = Box({lo_x*ZM_SCALE_BASE/cur_zoom, lo_y*ZM_SCALE_BASE/cur_zoom}, {hi_x*ZM_SCALE_BASE/cur_zoom, hi_y*ZM_SCALE_BASE/cur_zoom});
+    last_crop_width = base_image_width;
+    last_crop_height = base_image_height;
+    // Zooming in and out at an edge shrinks the crop a little each time, until it
+    // leaves the frame or turns inside out. Keep it in the frame, else use the whole frame.
+    last_crop = Box({std::max(last_crop.Lo().x_, 0), std::max(last_crop.Lo().y_, 0)},
+                    {std::min(last_crop.Hi().x_, base_image_width - 1), std::min(last_crop.Hi().y_, base_image_height - 1)});
+    if ((last_crop.Lo().x_ >= last_crop.Hi().x_) || (last_crop.Lo().y_ >= last_crop.Hi().y_))
+      last_crop = Box({0, 0}, {base_image_width - 1, base_image_height - 1});
 
     Debug(3, "Cropping to %d,%d -> %d,%d", last_crop.Lo().x_, last_crop.Lo().y_, last_crop.Hi().x_, last_crop.Hi().y_);
     if ( !image_copied ) {
@@ -292,11 +341,18 @@ Image *StreamBase::prepareImage(Image *image, int pre_scaled_by) {
     image->Scale(disp_image_width, disp_image_height);
   } else if (cur_scale != ZM_SCALE_BASE) {
     Debug(3, "scaling by %d from %dx%d", cur_scale, image->Width(), image->Height());
+    // The source may be a shared-memory frame we must not modify, so scale
+    // into a reusable scratch image instead of in place.
     static Image copy_image;
-    copy_image.Assign(*image);
-    image = &copy_image;
-    image_copied = true;
-    image->Scale(cur_scale);
+    unsigned int new_width = (image->Width() * cur_scale) / ZM_SCALE_BASE;
+    unsigned int new_height = (image->Height() * cur_scale) / ZM_SCALE_BASE;
+    if (av_image_check_size(new_width, new_height, 0, nullptr) >= 0
+        && copy_image.ScaleFrom(*image, new_width, new_height)) {
+      image = &copy_image;
+      image_copied = true;
+    } else {
+      Debug(1, "Cannot scale %dx%d by %d, sending unscaled", image->Width(), image->Height(), cur_scale);
+    }
   }
   Debug(3, "Sending %dx%d", image->Width(), image->Height());
 
@@ -318,8 +374,11 @@ bool StreamBase::sendTextFrame(const char *frame_text) {
   int labelsize = 2;
 
   if (monitor) {
-    width = monitor->Width();
-    height = monitor->Height();
+    // An Auto monitor has no size until its camera has first been seen
+    if (monitor->Width() and monitor->Height()) {
+      width = monitor->Width();
+      height = monitor->Height();
+    }
     colours = monitor->Colours();
     subpixelorder = monitor->SubpixelOrder();
     labelsize = monitor->LabelSize();
@@ -346,14 +405,17 @@ bool StreamBase::sendTextFrame(const char *frame_text) {
         return false;
       }
     }
-    /* double pts = */ vid_stream->EncodeFrame(image.Buffer(), image.Size());
+    // The text is drawn at the current monitor's size and colours, which need
+    // not be those the stream was opened with: event frames are RGB24, and
+    // gapless playback can move to another monitor (refs #4186).
+    /* double pts = */ vid_stream->EncodeImage(image);
   } else {
     static unsigned char buffer[ZM_MAX_IMAGE_SIZE];
     size_t n_bytes = 0;
 
-    image.EncodeJpeg(buffer, &n_bytes);
+    encodeJpeg(image, buffer, sizeof(buffer), &n_bytes);
 
-    if (type == STREAM_JPEG) {
+    if (type == STREAM_JPEG || type == STREAM_RAW || type == STREAM_ZIP) {
       if (0 > fputs("--" BOUNDARY "\r\n", stdout)) {
         Debug(1, "Error sending  --" BOUNDARY "\r\n");
         return false;
@@ -389,9 +451,10 @@ void StreamBase::openComms() {
     unsigned int length = snprintf(
                             sock_path_lock,
                             sizeof(sock_path_lock),
-                            "%s/zms-%06d.lock",
+                            "%s/zms-%06d-%d.lock",
                             staticConfig.PATH_SOCKS.c_str(),
-                            connkey
+                            connkey,
+                            owner
                           );
     if ( length >= sizeof(sock_path_lock) ) {
       Warning("Socket lock path was truncated.");
@@ -432,9 +495,10 @@ void StreamBase::openComms() {
     length = snprintf(
                loc_sock_path,
                sizeof(loc_sock_path),
-               "%s/zms-%06ds.sock",
+               "%s/zms-%06d-%ds.sock",
                staticConfig.PATH_SOCKS.c_str(),
-               connkey
+               connkey,
+               owner
              );
     if ( length >= sizeof(loc_sock_path) ) {
       Warning("Socket path was truncated.");
@@ -453,7 +517,7 @@ void StreamBase::openComms() {
       Fatal("Can't bind: %s", strerror(errno));
     }
 
-    snprintf(rem_sock_path, sizeof(rem_sock_path), "%s/zms-%06dw.sock", staticConfig.PATH_SOCKS.c_str(), connkey);
+    snprintf(rem_sock_path, sizeof(rem_sock_path), "%s/zms-%06d-%dw.sock", staticConfig.PATH_SOCKS.c_str(), connkey, owner);
     strncpy(rem_addr.sun_path, rem_sock_path, sizeof(rem_addr.sun_path));
     rem_addr.sun_family = AF_UNIX;
 
@@ -474,8 +538,8 @@ void StreamBase::closeComms() {
     // Remove our command socket, but only while we still hold the lock, and only
     // if we actually got the lock.
     //
-    // Note this is zms-<connkey>s.sock, not the .lock file. A second zms sharing
-    // this connkey is blocked in flock(LOCK_EX) on the .lock file, and the first
+    // Note this is zms-<connkey>-<owner>s.sock, not the .lock file. A second zms sharing
+    // this connkey and owner is blocked in flock(LOCK_EX) on the .lock file, and the first
     // thing it does after winning that lock is unlink this very path itself
     // ("Unlink before bind" in openComms()). It never reads our socket file, so
     // removing it here only does early what our successor would do anyway.
@@ -503,6 +567,18 @@ void StreamBase::closeComms() {
     }
   }
 } // end void StreamBase::closeComms
+
+size_t StreamBase::zipImageToTempBuffer(const Image &image) {
+#if HAVE_ZLIB_H
+  // compress2 writes up to compressBound() bytes, which is more than the image when it does not compress.
+  unsigned long zip_buffer_size = compressBound(image.Size());
+  reserveTempImgBuffer(zip_buffer_size);
+  if (!image.Zip(temp_img_buffer, &zip_buffer_size)) return 0;
+  return zip_buffer_size;
+#else
+  return 0;
+#endif // HAVE_ZLIB_H
+}
 
 void StreamBase::reserveTempImgBuffer(size_t size) {
   if (temp_img_buffer_size < size) {

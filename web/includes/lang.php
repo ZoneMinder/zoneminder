@@ -20,6 +20,7 @@
 
 function translate($name) {
   global $SLANG;
+  if (is_array($name)) return '';
   // The isset is more performant
   if (( isset($SLANG[$name]) || array_key_exists($name, $SLANG) )) {
     return $SLANG[$name];
@@ -75,7 +76,7 @@ function loadLanguage($prefix='') {
 
 if ( $langFile = loadLanguage() ) {
   require_once($langFile);
-  if (false === strpos($langFile, 'en_gb.php')) {
+  if (!str_contains($langFile, 'en_gb.php')) {
     $fallbackLangFile = 'lang/en_gb.php';
     if ( file_exists($fallbackLangFile) ) {
       $SLANG_USER = (isset($SLANG) && is_array($SLANG)) ? $SLANG : array();

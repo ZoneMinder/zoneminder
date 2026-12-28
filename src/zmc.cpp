@@ -45,7 +45,7 @@ possible, this should run at more or less constant speed.
 
  -d, --device <device_path>         - For local cameras, device to access. e.g /dev/video0 etc
  -f, --file <file_path>           - For local images, jpg file to access.
- -m, --monitor_id             - ID of the monitor to analyse
+ -m, --monitor <monitor_id>     - ID of the monitor to analyse
  -h, --help                 - Display usage information
  -v, --version              - Print the installed version of ZoneMinder
 
@@ -64,11 +64,15 @@ possible, this should run at more or less constant speed.
 #include "zm_time.h"
 #include "zm_utils.h"
 
+#include <algorithm>
+#include <cerrno>
+#include <climits>
+#include <functional>
 #include <getopt.h>
 #include <iostream>
 #include <unistd.h>
 
-void Usage() {
+static void Usage(int status = 1) {
   fprintf(stderr, "zmc -d <device_path> or -r <proto> -H <host> -P <port> -p <path> or -f <file_path> or -m <monitor_id>\n");
 
   fprintf(stderr, "Options:\n");
@@ -81,7 +85,56 @@ void Usage() {
   fprintf(stderr, "  -m, --monitor <monitor_id> : For sources associated with a single monitor\n");
   fprintf(stderr, "  -h, --help                 : This screen\n");
   fprintf(stderr, "  -v, --version              : Report the installed version of ZoneMinder\n");
-  exit(0);
+  exit(status);
+}
+
+// -r takes the protocol and -h is a flag
+static const char *const kZmcShortOptions = "d:r:H:P:p:f:m:hv";
+
+// The -m argument: a positive integer. Returns -1 for anything else.
+static int ParseMonitorId(const char *arg) {
+  if (!arg || !*arg) return -1;
+  char *end = nullptr;
+  errno = 0;
+  long id = strtol(arg, &end, 10);
+  if (errno || *end || id <= 0 || id > INT_MAX) return -1;
+  return static_cast<int>(id);
+}
+
+// Pacing feedback for one monitor's configured frame rate. The interval
+// measured for the next frame already includes the sleep taken after the
+// previous one, so the stored sleep is added back before working out how much
+// longer to wait. It has to be per monitor: sharing it lets one monitor's
+// delay leak into another's interval, roughly halving everyone's pacing.
+class CapturePacer {
+ public:
+  Microseconds SleepFor(Microseconds delay, Microseconds delta_time) {
+    Microseconds sleep = delay - (delta_time - sleep_);
+    // Limit negative feedback: an error can lose seconds and then run too
+    // fast for a while, so rather accept the frame loss. Likewise a long
+    // exposure should not build up credit and burst later.
+    if (sleep < (delay * -1)) sleep = delay * -1;
+    sleep_ = sleep;
+    // Never wait longer than one frame interval, whatever the measured delta was
+    if (sleep > delay) return delay;
+    return sleep;
+  }
+
+ private:
+  Microseconds sleep_ = Microseconds(0);
+};
+
+// Wait up to total, calling tick() about every 100ms; returns false when stop() ends the wait early.
+static bool InterruptibleSleep(std::chrono::milliseconds total, const std::function<bool()> &stop,
+                               const std::function<void()> &tick) {
+  const auto end = std::chrono::steady_clock::now() + total;
+  while (!stop()) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= end) return true;
+    if (tick) tick();
+    std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(std::chrono::milliseconds(100), end - now));
+  }
+  return false;
 }
 
 int main(int argc, char *argv[]) {
@@ -113,7 +166,7 @@ int main(int argc, char *argv[]) {
   while (1) {
     int option_index = 0;
 
-    int c = getopt_long(argc, argv, "d:H:P:p:f:m:h:v", long_options, &option_index);
+    int c = getopt_long(argc, argv, kZmcShortOptions, long_options, &option_index);
     if ( c == -1 ) {
       break;
     }
@@ -121,6 +174,9 @@ int main(int argc, char *argv[]) {
     switch (c) {
     case 'd':
       device = optarg;
+      break;
+    case 'r':
+      protocol = optarg;
       break;
     case 'H':
       host = optarg;
@@ -135,9 +191,15 @@ int main(int argc, char *argv[]) {
       file = optarg;
       break;
     case 'm':
-      monitor_id = atoi(optarg);
+      monitor_id = ParseMonitorId(optarg);
+      if (monitor_id < 0) {
+        fprintf(stderr, "Error, invalid monitor id '%s'\n", optarg);
+        Usage();
+      }
       break;
     case 'h':
+      Usage(0);
+      break;
     case '?':
       Usage();
       break;
@@ -153,8 +215,8 @@ int main(int argc, char *argv[]) {
   if ( optind < argc ) {
     fprintf(stderr, "Extraneous options, ");
     while ( optind < argc )
-      printf("%s ", argv[optind++]);
-    printf("\n");
+      fprintf(stderr, "%s ", argv[optind++]);
+    fprintf(stderr, "\n");
     Usage();
   }
 
@@ -162,13 +224,11 @@ int main(int argc, char *argv[]) {
   if ( modes > 1 ) {
     fprintf(stderr, "Only one of device, host/port/path, file or monitor id allowed\n");
     Usage();
-    exit(0);
   }
 
   if ( modes < 1 ) {
     fprintf(stderr, "One of device, host/port/path, file or monitor id must be specified\n");
     Usage();
-    exit(0);
   }
 
   char log_id_string[32] = "";
@@ -190,6 +250,7 @@ int main(int argc, char *argv[]) {
   zmLoadDBConfig();
   logInit(log_id_string);
 
+  RecordCaptureCpu();
   HwCapsDetect();
 #if HAVE_LIBCURL
   curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -202,7 +263,7 @@ int main(int argc, char *argv[]) {
   } else
 #endif  // ZM_HAS_V4L2
     if ( host[0] ) {
-      if ( !port )
+      if (!port[0])
         port = "80";
       monitors = Monitor::LoadRemoteMonitors(protocol, host, port, path, Monitor::CAPTURE);
     } else if ( file[0] ) {
@@ -219,6 +280,23 @@ int main(int argc, char *argv[]) {
     exit(-1);
   } else {
     Debug(2, "%zu monitors loaded", monitors.size());
+  }
+
+  // If any monitor this process serves asked for CPU affinity, pin this capture
+  // thread to the capture CPU's cache set, so the worker threads it spawns --
+  // pinned to the same set -- stay cache-local to it.
+  //
+  // A single zmc serves more than one monitor only for legacy V4L2 capture cards
+  // sharing one device. The capture thread's affinity -- and the affinity its
+  // worker threads inherit -- is process-wide, so mixing opted-in and opted-out
+  // monitors on such a device is not supported: opted-out monitors' workers would
+  // inherit the restriction. Set CPUAffinity the same for all monitors sharing a
+  // capture device (and the pairing is unlikely in practice).
+  for (const std::shared_ptr<Monitor> &monitor : monitors) {
+    if (monitor->CPUAffinity()) {
+      PinSelfToCaptureCpuSet();
+      break;
+    }
   }
 
   Info("Starting Capture version %s", ZM_VERSION);
@@ -241,6 +319,8 @@ int main(int argc, char *argv[]) {
   // per-edge events ride the monitor stream socket (no-op until it exists,
   // which is after the first successful prime; observable on every reconnect).
   std::vector<bool> monitor_faulted(monitors.size(), false);
+  Seconds reconnect_delay = Seconds(0);
+  bool resized_last_time = false;
 
   while (!zm_terminate) {
     result = 0;
@@ -260,6 +340,32 @@ int main(int argc, char *argv[]) {
       // camera ever comes up (the listener needs no camera, only lifecycle
       // events until the first HELLO).
       monitor->StartStreamSocket();
+      monitor->StartSecondaryStream();
+
+      // connect() sizes shared memory, so an Auto monitor has to know its size
+      // by now. There is no shared memory yet, and so no heartbeat to keep fresh.
+      Seconds resolve_delay = Seconds(0);
+      int resolve_log_count = 0;
+      while (!zm_terminate and !zm_reload and !monitor->ResolveCameraSize()) {
+        if (resolve_log_count % 60 == 0) {
+          logPrintf(Logger::ERROR + monitor->Importance(), "Unable to find out the camera resolution of monitor %d %s",
+              monitor->Id(), monitor->Name());
+        } else {
+          Debug(1, "Unable to find out the camera resolution");
+        }
+        resolve_log_count++;
+        if (resolve_delay < Seconds(static_cast<int>(config.watch_max_delay))) {
+          resolve_delay++;
+        }
+        InterruptibleSleep(std::chrono::duration_cast<std::chrono::milliseconds>(resolve_delay),
+                           []() { return zm_terminate.load() or zm_reload.load(); }, []() {});
+      }
+      if (zm_terminate) break;
+      if (zm_reload) {
+        // The camera may stay away for days, so don't make the reload wait for it
+        result = -1;
+        break;
+      }
 
       bool connection_failed = false;
       while (!monitor->connect() and !zm_terminate) {
@@ -283,13 +389,19 @@ int main(int argc, char *argv[]) {
 
       if (monitor->StartupDelay() > 0) {
         Debug(1, "Doing startup sleep for %ds", monitor->StartupDelay());
-        std::this_thread::sleep_for(Seconds(monitor->StartupDelay()));
+        // Keep the heartbeat fresh, or zmwatch restarts us for being stuck.
+        for (int i = 0; i < monitor->StartupDelay() and !zm_terminate; i++) {
+          monitor->SetHeartbeatTime(std::chrono::system_clock::now());
+          std::this_thread::sleep_for(Seconds(1));
+        }
       }
+      if (zm_terminate) break;
 
       Seconds sleep_time = Seconds(0);
       bool priming_failed = false;
       while ((monitor->PrimeCapture() <= 0) and !zm_terminate) {
-        if (prime_capture_log_count % 60) {
+        if (monitor->ResizePending()) break;
+        if (prime_capture_log_count % 60 == 0) {
           logPrintf(Logger::ERROR + monitor->Importance(), "Failed to prime capture of initial monitor");
         } else {
           Debug(1, "Failed to prime capture of initial monitor");
@@ -306,10 +418,18 @@ int main(int argc, char *argv[]) {
           sleep_time++;
         }
 
-        std::this_thread::sleep_for(sleep_time);
-        monitor->SetHeartbeatTime(std::chrono::system_clock::now());
+        // Keep the heartbeat fresh and stay responsive to SIGTERM while waiting.
+        InterruptibleSleep(std::chrono::duration_cast<std::chrono::milliseconds>(sleep_time),
+                           []() { return zm_terminate.load(); },
+                           [&monitor]() { monitor->SetHeartbeatTime(std::chrono::system_clock::now()); });
       }
       if (zm_terminate) break;
+      if (monitor->ResizePending()) {
+        // Shared memory has to be mapped again at the new size
+        result = -1;
+        break;
+      }
+      monitor->ResetFPSBaseline();
       if (priming_failed)
         monitor->SendStreamHealthEvent(zm::stream_socket::kEventPrimeCaptureRestored,
                                        "Capture priming restored");
@@ -329,10 +449,14 @@ int main(int argc, char *argv[]) {
     // and the Close()/disconnect() loop after it must, or the monitors started
     // so far keep their threads and are never freed (their zones hold them).
 
-    std::vector<SystemTimePoint> last_capture_times = std::vector<SystemTimePoint>(monitors.size());
-    Microseconds sleep_time = Microseconds(0);
+    TimePoint connect_time = std::chrono::steady_clock::now();
+    int failed_monitor_id = monitors[0]->Id();
+    // Pacing is measured on the steady clock, so a step of the system clock cannot stretch a sleep
+    std::vector<TimePoint> last_capture_times(monitors.size());
+    std::vector<CapturePacer> capture_pacers(monitors.size());
 
-    while (!zm_terminate) {
+    // Skipped when a monitor above has to be resized first
+    while (!zm_terminate and result == 0) {
       for (size_t i = 0; i < monitors.size(); i++) {
         monitors[i]->CheckAction();
 
@@ -340,26 +464,23 @@ int main(int argc, char *argv[]) {
           SystemTimePoint now = std::chrono::system_clock::now();
           monitors[i]->SetHeartbeatTime(now);
 
-          time_t last_viewed = monitors[i]->getLastViewed();
-          int64 since_last_view = static_cast<int64>(std::chrono::duration_cast<Seconds>(now.time_since_epoch()).count()) - last_viewed;
-          Debug(1, "Last view %jd= %" PRId64 " seconds since last view", last_viewed, since_last_view);
-          if (!last_viewed or (since_last_view > 10)) {
-            // Nobody is watching — pause if running, otherwise stay paused.
-            // Keep capturing until we have written at least one image so that
-            // the console thumbnail and mode=single have something to show.
-            // Pause() no longer resets last_write_index, so once we have an
-            // image this stays true and we don't Pause/Play cycle.
-            if (monitors[i]->GetLastWriteIndex() != -1) {
-              if (monitors[i]->getCamera()->isPrimed()) {
-                monitors[i]->Pause();
-              }
-              std::this_thread::sleep_for(Microseconds(100000));
-              result = 0;
-              continue;
-            }
-          } else if (!monitors[i]->getCamera()->isPrimed()) {
-            if (1 > (result = monitors[i]->Play())) {
+          // Captures while watched, through an alarm and its post-event frames,
+          // and when a linked monitor alarms; otherwise pauses once it has one
+          // image for thumbnails and mode=single.
+          const Monitor::OndemandStep step = monitors[i]->CheckOndemand();
+          if (step == Monitor::OndemandStep::PAUSE) monitors[i]->Pause();
+          if (step == Monitor::OndemandStep::PAUSE or step == Monitor::OndemandStep::SLEEP) {
+            monitors[i]->UpdateFPS();
+            std::this_thread::sleep_for(Microseconds(100000));
+            result = 0;
+            continue;
+          }
+          if (step == Monitor::OndemandStep::PLAY) {
+            const int play_result = monitors[i]->Play();
+            if (1 > play_result) {
+              result = play_result;
               Debug(1, "Failed to play");
+              failed_monitor_id = monitors[i]->Id();
               break;
             }
           }
@@ -371,6 +492,7 @@ int main(int argc, char *argv[]) {
           monitors[i]->SendStreamHealthEvent(zm::stream_socket::kEventCaptureFailed,
                                              "Pre-capture failed");
           monitor_faulted[i] = true;
+          failed_monitor_id = monitors[i]->Id();
           result = -1;
           break;
         }
@@ -381,6 +503,7 @@ int main(int argc, char *argv[]) {
           monitors[i]->SendStreamHealthEvent(zm::stream_socket::kEventCaptureFailed,
                                              "Capture failed");
           monitor_faulted[i] = true;
+          failed_monitor_id = monitors[i]->Id();
           result = -1;
           break;
         }
@@ -390,6 +513,7 @@ int main(int argc, char *argv[]) {
           monitors[i]->SendStreamHealthEvent(zm::stream_socket::kEventCaptureFailed,
                                              "Post-capture failed");
           monitor_faulted[i] = true;
+          failed_monitor_id = monitors[i]->Id();
           result = -1;
           break;
         }
@@ -397,28 +521,27 @@ int main(int argc, char *argv[]) {
         if (!result) monitors[i]->UpdateFPS();
 
         SystemTimePoint now = std::chrono::system_clock::now();
+        TimePoint steady_now = std::chrono::steady_clock::now();
         monitors[i]->SetHeartbeatTime(now);
+
+        if (reconnect_delay > Seconds(0) and (std::chrono::steady_clock::now() - connect_time >= Seconds(10))) {
+          reconnect_delay = Seconds(0);
+        }
 
         // capture_delay is the amount of time we should sleep in useconds to achieve the desired framerate.
         Microseconds delay = (monitors[i]->GetState() == Monitor::ALARM) ? monitors[i]->GetAlarmCaptureDelay()
                              : monitors[i]->GetCaptureDelay();
         if (delay != Microseconds(0)) {
           if (last_capture_times[i].time_since_epoch() != Seconds(0)) {
-            Microseconds delta_time = std::chrono::duration_cast<Microseconds>(now - last_capture_times[i]);
+            Microseconds delta_time = std::chrono::duration_cast<Microseconds>(steady_now - last_capture_times[i]);
 
             // You have to add back in the previous sleep time
-            sleep_time = delay - (delta_time - sleep_time);
-
-            // Limit negative since feedback - if an error occurred can loose seconds and then run too fast for a while so rather accept the frame loss
-            // Or if the camera exposure is longer than intended FPS (eg at night) don't build up a huge negative that will disable the FPS limit later and OOM (eg at dawn)
-            if (sleep_time < (delay * -1)) {
-              sleep_time = delay * -1;
-            }
+            Microseconds sleep_time = capture_pacers[i].SleepFor(delay, delta_time);
 
             Debug(4,
                   "Sleep time is %" PRIi64 " us from now: %.3f s last: %.3f s delta % " PRIi64 " us delay: %" PRIi64 " us",
                   static_cast<int64>(Microseconds(sleep_time).count()),
-                  FPSeconds(now.time_since_epoch()).count(),
+                  FPSeconds(steady_now.time_since_epoch()).count(),
                   FPSeconds(last_capture_times[i].time_since_epoch()).count(),
                   static_cast<int64>(delta_time.count()),
                   static_cast<int64>(Microseconds(delay).count()));
@@ -429,7 +552,7 @@ int main(int argc, char *argv[]) {
             }
           }  // end if has a last_capture time
 
-          last_capture_times[i] = now;
+          last_capture_times[i] = steady_now;
         }  // end if delay
       }  // end foreach n_monitors
 
@@ -439,6 +562,8 @@ int main(int argc, char *argv[]) {
       }
     }  // end while ! zm_terminate and connected
 
+    FPSeconds capture_duration = std::chrono::steady_clock::now() - connect_time;
+
     for (std::shared_ptr<Monitor> & monitor : monitors) {
       monitor->SetHeartbeatTime(std::chrono::system_clock::now());
       monitor->Close();
@@ -446,16 +571,53 @@ int main(int argc, char *argv[]) {
       monitor->disconnect();
     }
 
+    const auto resized = std::find_if(monitors.begin(), monitors.end(),
+        [](const std::shared_ptr<Monitor> &monitor) { return monitor->ResizePending(); });
+    const bool resizing = resized != monitors.end();
+
+    if ((result < 0) and !zm_reload and !zm_terminate) {
+      if (resizing and !resized_last_time) {
+        // Not a failure, so no wait. A camera that changes size again before
+        // anything is captured does get one.
+        Info("Monitor %d camera resolution changed, reconnecting", (*resized)->Id());
+      } else if (capture_duration < Seconds(10)) {
+        Seconds max_delay = std::max(Seconds(1), Seconds(static_cast<int>(config.watch_max_delay)));
+        if (reconnect_delay == Seconds(0)) {
+          reconnect_delay = Seconds(1);
+        } else {
+          reconnect_delay = std::min(reconnect_delay * 2, max_delay);
+        }
+        Warning("Monitor %d capture failed %.1fs after connecting, waiting %ds before reconnecting",
+                resizing ? (*resized)->Id() : failed_monitor_id, capture_duration.count(),
+                static_cast<int>(reconnect_delay.count()));
+
+        auto wait_until = std::chrono::steady_clock::now() + reconnect_delay;
+        while (!zm_terminate and !zm_reload and (std::chrono::steady_clock::now() < wait_until)) {
+          std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(
+              Milliseconds(100), wait_until - std::chrono::steady_clock::now()));
+        }
+      } else {
+        reconnect_delay = Seconds(0);
+      }
+    }
+
+    resized_last_time = resizing;
+
     if (zm_reload) {
+      // Clear first so a SIGHUP that arrives while reloading is not lost.
+      zm_reload = false;
       zmLoadStaticConfig();
       zmLoadDBConfig();
       for (std::shared_ptr<Monitor> &monitor : monitors) {
         monitor->Reload();
       }
+      // Capture CPU affinity is deliberately not re-evaluated here. It is applied
+      // once at startup (above), and changing a monitor's CPUAffinity restarts its
+      // zmc -- the web UI stops and starts the daemon on any monitor edit -- which
+      // re-runs that startup pin. A bare SIGHUP reload leaves the existing pinning
+      // in place rather than trying to restore a pre-pin mask it never recorded.
       // The dbQueue and stream socket threads are still running and logging.
       logReload(log_id_string);
-
-      zm_reload = false;
     }  // end if zm_reload
   }  // end while ! zm_terminate outer connection loop
 

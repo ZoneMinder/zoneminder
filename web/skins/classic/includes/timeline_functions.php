@@ -2,7 +2,7 @@
 
 function getDateScale($scales, $range, $minLines, $maxLines) {
 	foreach ( $scales as $scale ) {
-		$align = isset($scale['align'])?$scale['align']:1;
+		$align = $scale['align'] ?? 1;
 		$scaleRange = (int)($range/($scale['factor']*$align));
 		//echo "S:".$scale['name'].", A:$align, SR:$scaleRange<br>";
 		if ( $scaleRange >= $minLines ) {
@@ -21,6 +21,16 @@ function getDateScale($scales, $range, $minLines, $maxLines) {
 	return $scale;
 }
 
+// A time from the request, or null when it is not a real date or time (including
+// an impossible day strtotime() would roll into the next month), so a garbage
+// value is ignored instead of becoming 1970 or a different day.
+function validTimelineTime($time) {
+	if ( !is_string($time) || strtotime($time) === false ) return null;
+	$parsed = date_parse($time);
+	if ( !$parsed || $parsed['error_count'] || $parsed['warning_count'] ) return null;
+	return $time;
+}
+
 function getYScale($range, $minLines, $maxLines) {
 	$scale['range'] = $range;
 	$scale['divisor'] = 1;
@@ -33,7 +43,7 @@ function getYScale($range, $minLines, $maxLines) {
 }
 
 function getSlotFrame($slot) {
-	$slotFrame = isset($slot['frame'])?$slot['frame']['FrameId']:1;
+	$slotFrame = $slot['frame']['FrameId'] ?? 1;
   # FIXME what's with this false?
 	if ( false && $slotFrame ) {
 		$slotFrame -= $monitor['PreEventCount'];
@@ -158,7 +168,9 @@ function _extractDatetimeRange(&$node, &$minTime, &$maxTime, &$expandable, $subO
 
   if ( $node['data']['type'] == 'cnj' && $node['data']['value'] == 'or' ) {
     $subOr = true;
-  } else if ( !empty($node['left']['data']['dtAttr']) ) {
+  } else if ( !empty($node['left']['data']['dtAttr']) and
+    // Terms on the current date and time test the clock, not the event, so they do not bound the window.
+    !in_array($node['left']['data']['value'], array('CurrentDateTime', 'CurrentDate', 'CurrentTime', 'CurrentWeekday')) ) {
     if ( $subOr ) {
       $expandable = false;
     } elseif ( $node['data']['type'] == 'op' ) {

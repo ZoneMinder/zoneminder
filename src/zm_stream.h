@@ -24,7 +24,9 @@
 #include "zm_logger.h"
 #include "zm_mpeg.h"
 #include "zm_time.h"
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <sys/un.h>
@@ -52,6 +54,7 @@ class StreamBase {
   static const StreamType DEFAULT_TYPE = STREAM_JPEG;
   enum { DEFAULT_RATE=ZM_RATE_BASE };
   enum { DEFAULT_SCALE=ZM_SCALE_BASE };
+  enum { MAX_SCALE=16*ZM_SCALE_BASE };
   enum { DEFAULT_ZOOM=ZM_SCALE_BASE };
   enum { DEFAULT_MAXFPS=10 };
   enum { DEFAULT_BITRATE=100000 };
@@ -82,8 +85,8 @@ class StreamBase {
     // CMD_PLAY resumes or starts playback at normal speed (1x, i.e. replay_rate = ZM_RATE_BASE).
     // Use CMD_VARPLAY to resume at an arbitrary rate.
     CMD_PLAY,
-    // CMD_STOP halts all streaming activity.  Unlike CMD_PAUSE, no keepalive frames are sent
-    // and the stream does no work until a new command is received.
+    // CMD_STOP halts streaming until a new command is received.  The current frame is still
+    // re-sent every few seconds so that a viewer that has gone away is noticed.
     CMD_STOP,
     CMD_FASTFWD,
     CMD_SLOWFWD,
@@ -110,6 +113,21 @@ class StreamBase {
     CMD_ANALYZE_ON,
     CMD_ANALYZE_OFF,
     CMD_ZOOMSTOP,
+    // Tell an event stream which event to load next/prev, computed UI-side so the
+    // filter/sort the user is viewing is honoured without reimplementing filters
+    // in C++ (refs #4186). MSG payload:
+    //   msg_data[1]     = direction (0 = next, 1 = prev)
+    //   msg_data[2..9]  = target event id, big-endian uint64 (0 = the filter has
+    //                     no neighbour in this direction -> stop at the boundary)
+    //   msg_data[10..15]= the event the UI computed this against, big-endian
+    //                     48-bit (source event id). The stream honours a hint
+    //                     only while this still matches the event playing, so a
+    //                     hint that arrives after playback has moved on is
+    //                     ignored instead of mis-steering the next transition.
+    //                     48 bits is ample for any real event id; a larger id
+    //                     would simply fail the match and fall back, never
+    //                     mis-match to a wrong event.
+    CMD_SET_EVENT,
     CMD_QUERY=99
   } MsgCommand;
 
@@ -129,12 +147,20 @@ class StreamBase {
   std::atomic<int> zoom;
   int last_zoom;
   Box last_crop;
+  // The frame size last_crop is in. Event playback can move to a monitor with
+  // a different resolution.
+  int last_crop_width, last_crop_height;
   int bitrate;
+  // JPEG quality for this stream, 1-100; 0 uses ZM_JPEG_STREAM_QUALITY.
+  int quality;
   unsigned short last_x, last_y;
   std::atomic<unsigned short> x, y;
   bool send_analysis;
   bool send_objdetect;
   int connkey;
+  // Id of the user zms authenticated (0 without authentication). Part of the
+  // socket and lock names, so stream commands reach only that user's streams.
+  int owner;
   int sd;
   char loc_sock_path[108];
   struct sockaddr_un loc_addr;
@@ -187,6 +213,13 @@ class StreamBase {
   // callers that have to colour convert anyway and can therefore scale in the
   // same swscale pass. 0 means the image is at full size. See #3681.
   Image *prepareImage(Image *image, int pre_scaled_by = 0);
+  // For a frame that went out unzoomed, through prepareImage or not, so a later
+  // zoom-in starts from the whole frame.
+  void unzoomedFrameSent() {
+    last_zoom = ZM_SCALE_BASE;
+    last_crop = Box();
+    last_crop_width = last_crop_height = 0;
+  }
 
   // Dimensions a caller should produce the source image at so the scale folds
   // into a colour conversion it has to do anyway. Returns the scale used, which
@@ -196,6 +229,8 @@ class StreamBase {
   void checkCommandQueue();
   virtual void processCommand(const CmdMsg *msg)=0;
   void reserveTempImgBuffer(size_t size);
+  // Compresses the image into temp_img_buffer, which may be reallocated. Returns the compressed length, 0 on failure.
+  size_t zipImageToTempBuffer(const Image &image);
 
  public:
   StreamBase():
@@ -209,7 +244,10 @@ class StreamBase {
     last_scale(DEFAULT_SCALE),
     zoom(DEFAULT_ZOOM),
     last_zoom(DEFAULT_ZOOM),
+    last_crop_width(0),
+    last_crop_height(0),
     bitrate(DEFAULT_BITRATE),
+    quality(0),
     last_x(0),
     last_y(0),
     x(0),
@@ -217,6 +255,7 @@ class StreamBase {
     send_analysis(false),
     send_objdetect(false),
     connkey(0),
+    owner(0),
     sd(-1),
     lock_fd(-1),
     paused(false),
@@ -262,14 +301,29 @@ class StreamBase {
   void setStreamFormat(const char *p_format) {
     format = p_format;
   }
+  static int clampScale(int p_scale) {
+    if (p_scale <= 0)
+      return DEFAULT_SCALE;
+    return p_scale > MAX_SCALE ? static_cast<int>(MAX_SCALE) : p_scale;
+  }
+  // The scale= query parameter of zms.
+  static int ParseScaleParam(const char *value) {
+    // Anything that is not a positive number, a negative one included, is 100%.
+    const long parsed = strtol(value, nullptr, 10);
+    return clampScale(parsed > MAX_SCALE ? static_cast<int>(MAX_SCALE) : static_cast<int>(std::max(parsed, 0L)));
+  }
+  // The time= query parameter of zms, in seconds. The double is often a hair
+  // below the time given, so it is rounded to whole microseconds, as frame times
+  // are; truncating it to a nanosecond clock landed just before that frame.
+  static SystemTimePoint ParseTimeParam(const char *value) {
+    return SystemTimePoint(std::chrono::round<Microseconds>(FPSeconds(atof(value))));
+  }
   void setStreamScale(int p_scale) {
-    scale = p_scale;
-    if ( !scale )
-      scale = DEFAULT_SCALE;
+    scale = clampScale(p_scale);
   }
   void setStreamReplayRate(int p_rate) {
     Debug(1, "Setting replay_rate %d", p_rate);
-    replay_rate = p_rate;
+    replay_rate = p_rate ? p_rate : DEFAULT_RATE;
   }
   void setStreamMaxFPS(double p_maxfps) {
     Debug(1, "Setting max fps to %f", p_maxfps);
@@ -278,8 +332,23 @@ class StreamBase {
   void setStreamBitrate(int p_bitrate) {
     bitrate = p_bitrate;
   }
+  // The quality= query parameter of zms. Anything that is not 1-100 keeps the
+  // configured ZM_JPEG_STREAM_QUALITY.
+  static int ParseQualityParam(const char *value) {
+    const long parsed = strtol(value, nullptr, 10);
+    return (parsed >= 1 && parsed <= 100) ? static_cast<int>(parsed) : 0;
+  }
+  void setStreamQuality(int p_quality) {
+    quality = (p_quality >= 1 && p_quality <= 100) ? p_quality : 0;
+  }
+  int streamQuality() const { return quality; }
+  // Every JPEG a stream sends is encoded here, at the stream's quality.
+  bool encodeJpeg(const Image &image, unsigned char *buffer, size_t capacity, size_t *size) const;
   void setStreamQueue(int p_connkey) {
     connkey = p_connkey;
+  }
+  void setStreamOwner(int p_owner) {
+    owner = p_owner;
   }
   void setFramesToSend(int p_frames_to_send) { frames_to_send = p_frames_to_send; }
   bool sendTextFrame(const char *text);

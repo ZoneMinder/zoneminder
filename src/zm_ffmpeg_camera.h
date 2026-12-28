@@ -21,6 +21,7 @@
 #define ZM_FFMPEG_CAMERA_H
 
 #include "zm_camera.h"
+#include "zm_ffmpeg.h"
 #include "zm_time.h"
 
 #include <memory>
@@ -44,6 +45,12 @@ struct RealtimePaceDecision {
 };
 RealtimePaceDecision ComputeRealtimePace(
     int64_t ts_us, int64_t anchor_ts_us, Microseconds elapsed, Microseconds cap);
+// "input_format=<name>" in the monitor Options forces the demuxer ffmpeg uses,
+// like ffmpeg's -f flag, for sources whose format cannot be probed. The key is
+// removed from `opts` so it is not reported as an unrecognised option. Returns
+// null, leaving ffmpeg to probe, when the key is absent or names no demuxer.
+decltype(av_find_input_format(nullptr)) FindForcedInputFormat(AVDictionary **opts);
+
 //
 // Class representing 'ffmpeg' cameras, i.e. those which are
 // accessed using ffmpeg multimedia framework
@@ -102,6 +109,16 @@ class FfmpegCamera : public Camera {
   int stream_width;   /* What the camera is actually sending */
   int stream_height;
 
+  // Read the size out of each keyframe's headers without decoding it. Only set for
+  // a monitor on Auto resolution, and for a codec that has a parser.
+  AVCodecParserContext *size_parser;
+  AVCodecContext       *size_context;
+  Vector2              keyframe_size;  // of the first keyframe since the stream was opened
+
+  void OpenSizeParser();
+  // True when this packet is a keyframe of another size than the first one.
+  bool KeyframeSizeChanged(const AVPacket *pkt);
+
  public:
   FfmpegCamera(
     const Monitor *monitor,
@@ -127,6 +144,7 @@ class FfmpegCamera : public Camera {
   const std::string &Options() const { return mOptions; }
   const std::string &Method() const { return mMethod; }
 
+  Vector2 SourceSize() const override { return {stream_width, stream_height}; }
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

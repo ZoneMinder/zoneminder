@@ -28,6 +28,7 @@
 #include <limits>
 #include <grp.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
@@ -127,10 +128,20 @@ void StreamSocket::ApplyPermissions() {
             config_.group.c_str(), path_.c_str(), strerror(errno));
 }
 
+namespace {
+// A uid list restricts peers when it was set, also when none of its entries parsed.
+bool UidsRestricted(const StreamSocket::Config &config) {
+  return config.uids_configured or !config.allowed_uids.empty();
+}
+}  // namespace
+
 StreamSocket::Config StreamSocket::ConfigFromStatic() {
   Config config;
   config.group = staticConfig.STREAM_SOCKET_GROUP;
-  config.allowed_uids = ParseAllowedUids(staticConfig.STREAM_SOCKET_ALLOWED_UIDS);
+  config.allowed_uids = ParseAllowedUids(staticConfig.STREAM_SOCKET_ALLOWED_UIDS, &config.uids_configured);
+  if (config.uids_configured and config.allowed_uids.empty())
+    Warning("StreamSocket: no usable uid in ZM_STREAM_SOCKET_ALLOWED_UIDS,"
+            " only uid %u may connect", static_cast<unsigned int>(geteuid()));
   if (staticConfig.STREAM_SOCKET_MAX_CLIENTS > 0)
     config.max_clients = staticConfig.STREAM_SOCKET_MAX_CLIENTS;
   if (staticConfig.STREAM_SOCKET_QUEUE_BYTES > 0)
@@ -142,12 +153,16 @@ StreamSocket::Config StreamSocket::ConfigFromStatic() {
   return config;
 }
 
-std::vector<uid_t> StreamSocket::ParseAllowedUids(const std::string &value) {
+std::vector<uid_t> StreamSocket::ParseAllowedUids(const std::string &value, bool *configured) {
   std::vector<uid_t> uids;
+  if (configured)
+    *configured = false;
   for (const std::string &token : Split(value, ',')) {
     std::string trimmed = Trim(token, " \t");
     if (trimmed.empty())
       continue;
+    if (configured)
+      *configured = true;
     errno = 0;
     char *end = nullptr;
     unsigned long uid = strtoul(trimmed.c_str(), &end, 10);
@@ -174,7 +189,7 @@ bool StreamSocket::CheckPeer(int fd, uid_t &uid, pid_t &pid) const {
   socklen_t len = sizeof(cred);
   if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
     Warning("StreamSocket: SO_PEERCRED failed on %s: %s", path_.c_str(), strerror(errno));
-    return config_.allowed_uids.empty();
+    return !UidsRestricted(config_);
   }
   uid = cred.uid;
   pid = cred.pid;
@@ -182,20 +197,24 @@ bool StreamSocket::CheckPeer(int fd, uid_t &uid, pid_t &pid) const {
   gid_t gid = 0;
   if (getpeereid(fd, &uid, &gid) != 0) {
     Warning("StreamSocket: getpeereid failed on %s: %s", path_.c_str(), strerror(errno));
-    return config_.allowed_uids.empty();
+    return !UidsRestricted(config_);
   }
   pid = 0;
 #else
-  if (!config_.allowed_uids.empty()) {
+  if (UidsRestricted(config_)) {
     Warning("StreamSocket: peer credentials unavailable on this platform,"
             " ZM_STREAM_SOCKET_ALLOWED_UIDS is not enforced on %s", path_.c_str());
   }
   return true;
 #endif
-  if (config_.allowed_uids.empty() or uid == geteuid())
+  return UidAllowed(config_, uid);
+}
+
+bool StreamSocket::UidAllowed(const Config &config, uid_t uid) {
+  if (!UidsRestricted(config) or uid == geteuid())
     return true;
-  return std::find(config_.allowed_uids.begin(), config_.allowed_uids.end(), uid)
-         != config_.allowed_uids.end();
+  return std::find(config.allowed_uids.begin(), config.allowed_uids.end(), uid)
+         != config.allowed_uids.end();
 }
 
 namespace {
@@ -389,6 +408,11 @@ void StreamSocket::SetSnapshotEvent(std::vector<uint8_t> payload) {
   snapshot_payload_ = std::move(payload);
 }
 
+size_t StreamSocket::ClientCount() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return clients_.size();
+}
+
 void StreamSocket::InvalidateKeyframe() {
   std::lock_guard<std::mutex> lock(mutex_);
   keyframe_.reset();
@@ -525,8 +549,50 @@ void StreamSocket::SendStatsLocked(Client &client, TimePoint now) {
   EnqueueLocked(client, stats);
 }
 
+// A consumer that reads drains the periodic STATS within moments, so bytes that
+// were written over a second ago and are still unread, observed continuously
+// for the stall timeout, mean it holds a slot without consuming anything.
+// Only Linux reports a socket's unread bytes through TIOCOUTQ; elsewhere it is a
+// terminal ioctl that does not, so such a client is not detected there.
+bool StreamSocket::IsUnreadTooLong(Client &client, TimePoint now) const {
+  using namespace std::chrono_literals;
+  if (now - client.last_progress < 1s)
+    return false;
+#if defined(__linux__)
+  int unread = 0;
+  if (ioctl(client.sock->getDesc(), TIOCOUTQ, &unread) != 0 or unread <= 0) {
+    client.unread_since = TimePoint{};
+    return false;
+  }
+  // A gap between observations means traffic in between; start over
+  if (client.unread_since == TimePoint{} or now - client.unread_seen > 2s)
+    client.unread_since = now;
+  client.unread_seen = now;
+  return now - client.unread_since > config_.stall_timeout;
+#else
+  return false;
+#endif
+}
+
+// At most one rejection warning per interval, so a flood of refused
+// connections cannot write a database log row for each of them.
+void StreamSocket::LogRejected(const char *reason, uid_t uid, pid_t pid) {
+  using namespace std::chrono_literals;
+  ++rejected_since_log_;
+  TimePoint now = std::chrono::steady_clock::now();
+  if (last_reject_log_ != TimePoint{} and now - last_reject_log_ < 60s)
+    return;
+  Warning("StreamSocket: rejecting client uid %u pid %d on %s: %s"
+          " (%zu rejected since the last message)",
+          uid, pid, path_.c_str(), reason, rejected_since_log_);
+  last_reject_log_ = now;
+  rejected_since_log_ = 0;
+}
+
 void StreamSocket::AcceptClient() {
-  while (true) {
+  // Bounded so a connection flood cannot keep Run() from draining and
+  // stall-checking the established clients; the rest is accepted next pass.
+  for (int accepted = 0; accepted < kMaxAcceptsPerPass; ++accepted) {
     int fd = ::accept(listener_.getDesc(), nullptr, nullptr);
     if (fd < 0) {
       if (errno != EAGAIN and errno != EWOULDBLOCK and errno != EINTR)
@@ -539,15 +605,13 @@ void StreamSocket::AcceptClient() {
     uid_t uid = 0;
     pid_t pid = 0;
     if (!CheckPeer(fd, uid, pid)) {
-      Warning("StreamSocket: rejecting client uid %u pid %d on %s (not in allowed uids)",
-              uid, pid, path_.c_str());
+      LogRejected("not in allowed uids", uid, pid);
       continue;  // sock destructor closes the connection
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
     if (clients_.size() >= config_.max_clients) {
-      Warning("StreamSocket: rejecting client uid %u pid %d on %s (%zu clients connected)",
-              uid, pid, path_.c_str(), clients_.size());
+      LogRejected("too many clients", uid, pid);
       continue;
     }
 
@@ -575,8 +639,8 @@ void StreamSocket::AcceptClient() {
     if (keyframe_)
       EnqueueLocked(*client, keyframe_);
 
-    Info("StreamSocket: monitor %u client connected uid %u pid %d (%zu clients)",
-         monitor_id_, uid, pid, clients_.size() + 1);
+    Debug(1, "StreamSocket: monitor %u client connected uid %u pid %d (%zu clients)",
+          monitor_id_, uid, pid, clients_.size() + 1);
     clients_.push_back(std::move(client));
   }
 }
@@ -646,11 +710,14 @@ void StreamSocket::Run() {
         remove = true;
 
       if (!remove and (revents & POLLIN)) {
-        // Protocol v1 has no client->server messages; discard inbound bytes,
-        // a zero read means the peer closed.
+        // Protocol v1 has no client->server messages: a zero read means the
+        // peer closed, and anything else is a protocol violation.
         uint8_t buffer[256];
         ssize_t bytes = ::recv(client.sock->getDesc(), buffer, sizeof(buffer), 0);
-        if (bytes == 0)
+        if (bytes > 0)
+          Debug(1, "StreamSocket: monitor %u dropping client uid %u pid %d that sent data",
+                monitor_id_, client.uid, client.pid);
+        if (bytes >= 0)
           remove = true;
       }
 
@@ -665,14 +732,18 @@ void StreamSocket::Run() {
                   " (%zu bytes queued, %" PRIu64 " dropped)",
                   monitor_id_, client.uid, client.pid, client.queued_bytes, client.dropped);
           remove = true;
+        } else if (client.queued_bytes == 0 and IsUnreadTooLong(client, now)) {
+          Warning("StreamSocket: monitor %u disconnecting client uid %u pid %d that is not"
+                  " reading its socket", monitor_id_, client.uid, client.pid);
+          remove = true;
         }
       }
 
       if (remove) {
         std::lock_guard<std::mutex> lock(mutex_);
-        Info("StreamSocket: monitor %u client uid %u pid %d disconnected"
-             " (sent %" PRIu64 ", dropped %" PRIu64 ")",
-             monitor_id_, client.uid, client.pid, client.sent, client.dropped);
+        Debug(1, "StreamSocket: monitor %u client uid %u pid %d disconnected"
+              " (sent %" PRIu64 ", dropped %" PRIu64 ")",
+              monitor_id_, client.uid, client.pid, client.sent, client.dropped);
         it = clients_.erase(it);
       } else {
         ++it;

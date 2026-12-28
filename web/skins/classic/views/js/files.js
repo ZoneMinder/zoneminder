@@ -15,6 +15,9 @@ function setButtonStates() {
     }
   }
   document.getElementById('btnDeleteFiles').disabled = disabled;
+  // The header toggle describes every row, so reconcile it after any change.
+  const header = form.querySelector('input[name="toggleCheck"]');
+  if (header) syncFormCheckboxHeader(header);
 }
 
 function deleteFiles() {

@@ -6,12 +6,18 @@ class HostController extends AppController {
   public $components = array('RequestHandler');
 
   public function daemonCheck($daemon=false, $args=false) {
+    # Same rule as daemonControl() for check and status: System View or Edit.
+    global $user;
+    if ($user and (!$user->canView('System'))) {
+      throw new UnauthorizedException(__('Insufficient privileges'));
+    }
     # To try to prevent abuse here, we are only going to allow certain characters in the daemon and args.
     $count = 0;
     $safe_daemon = $daemon ? preg_replace('/[^A-Za-z0-9\- \.]/', '', $daemon, -1, $count) : false;
-    if ($count) Error("Invalid characters found in daemon string ($daemon). Potential attack?");
+    if ($count) ZM\Error("Invalid characters found in daemon string ($daemon). Potential attack?");
+    $count = 0;
     $safe_args = $args ? preg_replace('/[^A-Za-z0-9\- \.]/', '', $args, -1, $count) : false;
-    if ($count) Error("Invalid characters found in args string ($args). Potential attack?");
+    if ($count) ZM\Error("Invalid characters found in args string ($args). Potential attack?");
 
     $string = ZM_PATH_BIN.'/zmdc.pl check';
     if ($safe_daemon) {
@@ -38,16 +44,16 @@ class HostController extends AppController {
     } else {
       $permission = 'Edit';
     }
-    $allowed = (!$user) || ($user->System() == $permission );
+    $allowed = (!$user) || ($user->canEdit('System')) || ($permission == 'View' && $user->canView('System'));
     if ( !$allowed ) {
       throw new UnauthorizedException(__("Insufficient privileges"));
       return;
     }
     # To try to prevent abuse here, we are only going to allow certain characters in the daemon and args.
     $safe_daemon = preg_replace('/[^A-Za-z0-9\-\.]/', '', $daemon, -1, $count);
-    if ($count) Error("Invalid characters found in daemon string ($daemon). Potential attack?");
+    if ($count) ZM\Error("Invalid characters found in daemon string ($daemon). Potential attack?");
     $safe_command = preg_replace('/[^a-z]/', '', $command, -1, $count);
-    if ($count) Error("Invalid characters found in command string ($command). Potential attack?");
+    if ($count) ZM\Error("Invalid characters found in command string ($command). Potential attack?");
     $string = ZM_PATH_BIN."/zmdc.pl $safe_command $safe_daemon";
     $result = exec($string);
     $this->set(array(
@@ -60,7 +66,7 @@ class HostController extends AppController {
     # getSysLoadHTML() in the web ui renders nothing without canView('System'),
     # so the same figure is not handed out here to an account without it.
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
     $load = sys_getloadavg();
@@ -87,19 +93,24 @@ class HostController extends AppController {
     $username = $this->request->query('user') ? $this->request->query('user') : $this->request->data('user');
     if ( !$username )
       $username = $this->request->query('username') ? $this->request->query('username') : $this->request->data('username');
-    $password = $this->request->query('pass') ? $this->request->query('pass') : $this->request->data('pass');
-    if ( !$password )
-      $password = $this->request->query('password') ? $this->request->query('password') : $this->request->data('password');
+    $password = $this->requestPassword();
+    $hasPassword = $password !== null;
 
     $token = $this->request->query('token') ? $this->request->query('token') : $this->request->data('token');
 
-    if ( !($username && $password) && !$token ) {
+    if ( !($username && $hasPassword) && !$token ) {
       throw new UnauthorizedException(__('No identity provided'));
+    }
+    if ( $username && $hasPassword && $token ) {
+      // beforeFilter() authenticates the token after the password and keeps the token's
+      // user, so the refresh token minted below would be issued to whoever the token
+      // belongs to. A login takes one or the other.
+      throw new UnauthorizedException(__('Log in with a user name and password or with a token, not both'));
     }
 
     $cred = [];
 
-    if ( $username && $password ) {
+    if ( $username && $hasPassword ) {
       // Mint the token for the account that actually authenticated, never for
       // a name taken from the request. beforeFilter() authenticates from
       // user=/pass= (and zm_authenticate_request() from username=/password=),
@@ -121,7 +132,7 @@ class HostController extends AppController {
       $login_array['access_token'] = $cred[0];
       $login_array['access_token_expires'] = $cred[1];
 
-      if ( $username && $password ) {
+      if ( $username && $hasPassword ) {
         $login_array['refresh_token'] = $cred[2];
         $login_array['refresh_token_expires'] = $cred[3];
       }
@@ -160,7 +171,8 @@ class HostController extends AppController {
       if ( ZM_AUTH_RELAY == 'hashed' ) {
         $credentials = 'auth='.generateAuthHash(ZM_AUTH_HASH_IPS, true);
       } else {
-        $credentials = 'user='.$_SESSION['Username'].'&pass=';
+        global $user;
+        $credentials = 'user='.urlencode($user->Username()).'&pass=';
         $appendPassword = 1;
       }
     }
@@ -190,7 +202,7 @@ class HostController extends AppController {
     /* we won't support AUTH_HASH_IPS in token mode
       reasons:
       a) counter-intuitive for mobile consumers
-      b) zmu will never be able to to validate via a token if we sign
+      b) zmu will never be able to validate via a token if we sign
          it after appending REMOTE_ADDR
 
     if (ZM_AUTH_HASH_IPS) {
@@ -250,7 +262,10 @@ class HostController extends AppController {
     # cannot view a monitor was being told that it exists and how much disk it
     # uses. Report only on the monitors it may see.
     if ($mid) {
-      $one = $this->Monitor->find('first', array('conditions' => array('Id' => $mid)));
+      $one = $this->Monitor->find('first', array('conditions' => array('Id' => $mid, 'Monitor.Deleted' => 0)));
+      if (!$one) {
+        throw new NotFoundException(__('Invalid monitor'));
+      }
       $zm_monitor = new ZM\Monitor($one['Monitor']);
       if (!$zm_monitor->canView()) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
@@ -267,12 +282,22 @@ class HostController extends AppController {
     }
 
     if ( $mid ) {
-      // Get disk usage for $mid
-      ZM\Debug("Executing du -s0 $zm_dir_events/$mid | awk '{print \$1}'");
-      $usage = shell_exec("du -s0 ".escapeshellarg($zm_dir_events.'/'.$mid)." | awk '{print \$1}'");
+      $one = $this->Monitor->find('first', array('conditions' => array('Id' => $mid)));
+      $zm_monitor = new ZM\Monitor($one['Monitor']);
+      $name = $zm_monitor->Name();
+      $color = $zm_monitor->WebColour();
+      $space = $this->_getMonitorDiskUsage($zm_monitor, $mid, $zm_dir_events);
+
+      $usage = array(
+        $name => array(
+          'space' => $space,
+          'color' => $color
+        )
+      );
     } else {
       $monitors = $this->Monitor->find('all', array(
-        'fields' => array('Id', 'Name', 'WebColour')
+        'fields' => array('Id', 'Name', 'WebColour', 'StorageId'),
+        'conditions' => array('Monitor.Deleted' => 0),
       ));
       $usage = array();
 
@@ -284,20 +309,16 @@ class HostController extends AppController {
         $name = $value['Monitor']['Name'];
         $color = $value['Monitor']['WebColour'];
 
-        $space = shell_exec("du -s0 $zm_dir_events/$id | awk '{print $1}'");
-        if ( $space == null ) {
-          $space = 0;
-        }
-        $space = $space/1024/1024;
+        $space = $this->_getMonitorDiskUsage($zm_monitor, $id, $zm_dir_events);
 
         $usage[$name] = array(
-          'space' => rtrim($space),
+          'space' => $space,
           'color' => $color
         );
       }
 
       // Add total usage to array
-      $space = shell_exec( "df $zm_dir_events |tail -n1 | awk '{print $3 }'");
+      $space = shell_exec( "df ".escapeshellarg($zm_dir_events)." |tail -n1 | awk '{print $3 }'");
       $space = $space/1024/1024;
       $usage['Total'] = array(
         'space' => rtrim($space),
@@ -309,6 +330,20 @@ class HostController extends AppController {
       'usage' => $usage,
       '_serialize' => array('usage')
     ));
+  }
+
+  private function _getMonitorDiskUsage($zm_monitor, $monitorId, $zm_dir_events) {
+    $storage = $zm_monitor->Storage();
+    $storagePath = $storage->Path();
+    $basePath = $storagePath ? $storagePath : $zm_dir_events;
+    $path = $basePath . '/' . $monitorId;
+
+    $space = shell_exec("du -s0 ".escapeshellarg($path)." | awk '{print \$1}'");
+    if ( $space == null ) {
+      $space = 0;
+    }
+    $space = $space/1024/1024;
+    return rtrim($space);
   }
 
   function getTimeZone() {

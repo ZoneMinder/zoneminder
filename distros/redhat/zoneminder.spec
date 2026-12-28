@@ -9,7 +9,7 @@
 %global ceb_version 1.0-zm
 
 # RtspServer is configured as a git submodule
-%global rtspserver_commit     24e6b7153aa561ecc4123cc7c8fc1b530cde0bc9
+%global rtspserver_commit     a8781ec608d0252d4752b64fe2b199b35bcc1695
 
 # CxxUrl is configured as a git submodule
 %global CxxUrl_version     eaf46c0207df24853a238d4499e7f4426d9d234c
@@ -113,8 +113,10 @@ ZoneMinder user base.
 %package common
 Summary: Common files for ZoneMinder, not tied to a specific web server
 
+# The post-install script makes the self-signed TLS cert with openssl
+Requires(post): openssl
 Requires: php-mysqli
-Requires: php-common
+Requires: php-common >= 8.0
 Requires: php-gd
 Requires: php-intl
 Requires: php-mbstring
@@ -122,12 +124,28 @@ Requires: php-process
 Requires: php-json
 Requires: php-pecl-apcu
 Requires: net-tools
+# arp-scan powers the optional "probe network for cameras" feature. A weak
+# dependency rather than a hard one: the monitor probe degrades gracefully when
+# it is absent, and EPEL 10 has no arp-scan package, where a hard Requires would
+# make the package uninstallable.
+Recommends: arp-scan
 Requires: psmisc
 Requires: polkit
 Requires: libjpeg-turbo
 Requires: %{_bindir}/ffmpeg
+# zmc loads libavdevice at runtime, so rpm cannot detect it from the binary
+%if "%{__isa_bits}" == "64"
+Requires: libavdevice.so.%(pkg-config --modversion libavdevice | cut -d. -f1)()(64bit)
+%else
+Requires: libavdevice.so.%(pkg-config --modversion libavdevice | cut -d. -f1)
+%endif
 Requires: perl(:MODULE_COMPAT_%(eval "`%{__perl} -V:version`"; echo $version))
 Requires: perl(DBD::mysql)
+# DBD::mysql on Fedora 45 can't log in to MariaDB (its MySQL 9 client has no
+# mysql_native_password); ZoneMinder uses DBD::MariaDB when it is installed.
+%if 0%{?fedora} >= 45
+Requires: perl(DBD::MariaDB)
+%endif
 Requires: perl(Archive::Tar)
 Requires: perl(Archive::Zip)
 Requires: perl(MIME::Entity)
@@ -136,6 +154,7 @@ Requires: perl(Net::SMTP)
 Requires: perl(Net::FTP)
 Requires: perl(LWP::Protocol::https)
 Requires: perl(Module::Load::Conditional)
+Requires: perl(XML::LibXML)
 Requires: ca-certificates
 Requires: zip
 %{?systemd_requires}
@@ -213,8 +232,8 @@ rm -rf ./dep/CxxUrl
 mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
 
 # Change the following default values
-./utils/zmeditconfigdata.sh ZM_OPT_CONTROL yes
-./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES no
+./utils/zmeditconfigdata.sh ZM_OPT_CONTROL 1
+./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES 0
 
 %build
 # Disable LTO due to top level asm
@@ -225,6 +244,7 @@ mv -f CxxUrl-%{CxxUrl_version} ./dep/CxxUrl
         -DZM_WEB_USER="%{zmuid_final}" \
         -DZM_WEB_GROUP="%{zmgid_final}" \
         -DZM_TARGET_DISTRO="%{zmtargetdistro}" \
+        -DPERL_EXECUTABLE=%{__perl} \
         -DZM_PATH_ARP="/usr/sbin/ip neigh" \
         -DZM_PATH_ARP_SCAN="/usr/sbin/arp-scan" \
         -DZM_PATH_IP="/usr/sbin/ip" \
@@ -354,7 +374,7 @@ ln -sf %{_sysconfdir}/zm/www/zoneminder.nginx.conf %{_sysconfdir}/zm/www/zonemin
 # nothing
 
 %files common
-%license COPYING
+%license COPYING COPYRIGHT
 %doc README.md distros/redhat/readme/README distros/redhat/readme/README.httpd distros/redhat/readme/README.nginx distros/redhat/readme/README.https
 
 # We want these two folders to have "normal" read permission
@@ -394,6 +414,7 @@ ln -sf %{_sysconfdir}/zm/www/zoneminder.nginx.conf %{_sysconfdir}/zm/www/zonemin
 %{_bindir}/zmonvif-probe.pl
 %{_bindir}/zmonvif-trigger.pl
 %{_bindir}/zmstats.pl
+%{_bindir}/zmneolink.pl
 %{_bindir}/zmrecover.pl
 %{_bindir}/zm_rtsp_server
 

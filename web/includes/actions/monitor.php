@@ -33,6 +33,9 @@ if ($action == 'save') {
       ZM\Warning('You do not have permission to edit this monitor');
       return;
     }
+    // The monitor being edited is mid. newMonitor[Id] is only for picking the
+    // id of a new monitor; here it would save this form over another monitor.
+    unset($_REQUEST['newMonitor']['Id']);
     if (ZM_OPT_X10) {
       $x10Monitor = dbFetchOne('SELECT * FROM TriggersX10 WHERE MonitorId=?', NULL, array($mid));
       if (!$x10Monitor) $x10Monitor = array();
@@ -58,6 +61,32 @@ if ($action == 'save') {
   # For convenience
   $newMonitor = $_REQUEST['newMonitor'];
 
+  # A clone copies the source monitor, but the clone form does not render every
+  # per-monitor field: image settings are changed from Watch -> settings and
+  # Enabled from the console, so neither is posted. Take their stored values
+  # from the source instead of letting the insert fall back to the class defaults.
+  if (empty($_REQUEST['mid']) and !empty($_REQUEST['dupId'])) {
+    $cloneId = validCardinal($_REQUEST['dupId']);
+    if ($cloneId and canEdit('Monitors', $cloneId)) {
+      $cloneMonitor = new ZM\Monitor($cloneId);
+      if ($cloneMonitor->Id()) {
+        foreach (array('Brightness', 'Contrast', 'Hue', 'Colour', 'Enabled') as $field) {
+          if (!array_key_exists($field, $newMonitor)) {
+            $newMonitor[$field] = $cloneMonitor->$field();
+          }
+        }
+      }
+    }
+  }
+
+  # A monitor stored without a Name is a blank entry in the list and gets a
+  # storage link named after the id; the API requires a Name on create.
+  if (!isset($newMonitor['Name']) or !is_string($newMonitor['Name']) or trim($newMonitor['Name']) === '') {
+    ZM\Warning('Refusing to save monitor '.$mid.' with an empty Name');
+    $error_message .= 'Monitor Name is required<br/>';
+    return;
+  }
+
   # Validate Device path to prevent command injection (CVE-worthy).
   # Only Local monitors pass Device to a shell; for other Types the field
   # is unused and may legitimately hold legacy values (e.g. an RTSP URL).
@@ -69,6 +98,8 @@ if ($action == 'save') {
     }
   }
 
+  if (isset($newMonitor['Manufacturer']))
+    $newMonitor['Manufacturer'] = is_string($newMonitor['Manufacturer']) ? trim($newMonitor['Manufacturer']) : '';
   if (!$newMonitor['ManufacturerId'] and ($newMonitor['Manufacturer'] != '')) {
     # Need to add a new Manufacturer entry
     $newManufacturer = ZM\Manufacturer::find_one(array('Name'=>$newMonitor['Manufacturer']));
@@ -82,9 +113,15 @@ if ($action == 'save') {
     unset($newMonitor['Manufacturer']);
   }
 
+  if (isset($newMonitor['Model']))
+    $newMonitor['Model'] = is_string($newMonitor['Model']) ? trim($newMonitor['Model']) : '';
   if (!$newMonitor['ModelId'] and ($newMonitor['Model'] != '')) {
     # Need to add a new Model entry
-    $newModel = ZM\Model::find_one(array('Name'=>$newMonitor['Model']));
+    # Model names are only unique per manufacturer, so look under this one.
+    $newModel = ZM\Model::find_one(array(
+      'Name'=>$newMonitor['Model'],
+      'ManufacturerId'=>$newMonitor['ManufacturerId'] ?: null
+    ));
     if (!$newModel) {
       $newModel = new ZM\Model();
       if (!$newModel->save(array(
@@ -100,32 +137,39 @@ if ($action == 'save') {
 
   $monitor = new ZM\Monitor($mid);
 
+  // A monitor deleted in another tab loads empty. Saving it would insert a new
+  // monitor with the same Id, so refuse when the edit request names a missing row.
+  if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
+    $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
+    ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
+
+  # A new monitor may reuse the Id of a deleted one. A live monitor with that Id
+  # would be overwritten by a user who may only create monitors.
+  if (empty($_REQUEST['mid']) and $mid and $monitor->Id() and !$monitor->Deleted()) {
+    $error_message .= 'A monitor with Id '.validInt($mid).' already exists.<br/>';
+    ZM\Warning('Refused to create monitor '.$mid.': a monitor with that Id exists');
+    return;
+  }
+
+  # Refuse an Ffmpeg source path with no protocol. ffmpeg then fails in
+  # avformat_open_input with "Protocol not found" and zmdc restarts zmc in a
+  # loop without pointing at the field. Absolute paths and ffmpeg's scheme-less
+  # v4l2: form are valid, so allow those.
+  $type = $newMonitor['Type'] ?? $monitor->Type();
+  if ($type == 'Ffmpeg') {
+    $path = array_key_exists('Path', $newMonitor) ? $newMonitor['Path'] : $monitor->Path();
+    if ($path !== null and $path !== '' and !str_contains($path, '://') and
+        !str_starts_with($path, '/') and stripos($path, 'v4l2:') !== 0) {
+      $error_message .= translate('BadFfmpegPathProtocol').'</br>';
+      ZM\Warning('Refused to save monitor '.$mid.': Source Path must start with a protocol such as rtsp://');
+      return;
+    }
+  }
+
   // Define a field type for anything that's not simple text equivalent
-  $types = array(
-      'Triggers' => array(),
-      'Controllable' => 0,
-      'TrackMotion' => 0,
-      'ModectDuringPTZ' =>  0,
-      'Enabled' => 0,
-      'DecodingEnabled' => 0,
-      'RTSP2WebEnabled' => 0,
-      'Go2RTCEnabled' => 0,
-      'JanusEnabled' => 0,
-      'JanusAudioEnabled' => 0,
-      'Restream' => 0,
-//       'Janus_RTSP_Session_Timeout' => 0,
-      'Exif' => 0,
-      'V4LMultiBuffer'  => '',
-      'WallClockTimestamps' => '',
-      'RecordAudio' => 0,
-      'Method' => 'raw',
-      'GroupIds'  =>  array(),
-      'LinkedMonitors'  => array(),
-      'MQTT_Enabled'  =>  0,
-      'RTSPServer' => 0,
-      'SectionLengthWarn' => 0,
-      'SOAP_wsa_compl' => 0 
-      );
+  $types = monitorFormUncheckedDefaults();
 
   # Checkboxes don't return an element in the POST data, so won't be present in newMonitor.
   # So force a value for these fields.
@@ -138,6 +182,13 @@ if ($action == 'save') {
     }
   } # end foreach type
 
+  if ($type == 'Ffmpeg') {
+    # No size means that zmc takes it from the camera
+    foreach (array('Width', 'Height') as $field) {
+      if (empty($newMonitor[$field]) and (isset($newMonitor[$field]) or !$monitor->Id())) $newMonitor[$field] = 0;
+    }
+  }
+
   if (isset($newMonitor['ServerId']) and ($newMonitor['ServerId'] == 'auto')) {
     $newMonitor['ServerId'] = dbFetchOne(
       'SELECT Id FROM Servers WHERE Status=\'Running\' ORDER BY FreeMem DESC, CpuLoad ASC LIMIT 1', 'Id');
@@ -147,9 +198,9 @@ if ($action == 'save') {
       ZM\Debug('Auto selecting server to '.ZM_SERVER_ID);
     }
   }
-  if (!empty($newMonitor['ManufacturerId']) and empty($newMonitor['Manufacturer']))
+  if (empty($newMonitor['Manufacturer']))
     unset($newMonitor['Manufacturer']);
-  if (!empty($newMonitor['ModelId']) and empty($newMonitor['Model']))
+  if (empty($newMonitor['Model']))
     unset($newMonitor['Model']);
 
   $refused = $monitor->commandFieldChangesNotAllowed($newMonitor);
@@ -160,8 +211,10 @@ if ($action == 'save') {
   }
 
   $changes = $monitor->changes($newMonitor);
-  ZM\Debug('Changes: '. print_r($changes, true));
+  ZM\Debug('Changes: '. print_r(ZM\redactForLog($changes), true));
   $restart = false;
+  $zmcStopped = false;
+  $actionsChanged = false;
 
   if (count($changes)) {
     // monitor->Id() has a value when the db record exists
@@ -178,6 +231,7 @@ if ($action == 'save') {
       # If we change anything that changes the shared mem size, zma can complain.  So let's stop first.
       if ($monitor->Type() != 'WebSite') {
         $monitor->zmcControl('stop');
+        $zmcStopped = true;
         if ($monitor->Controllable()) {
           $monitor->sendControlCommand('stop');
         }
@@ -204,7 +258,7 @@ if ($action == 'save') {
                 if (is_link($linkPath)) {
                   $absolutePath = realpath($linkPath);
                   if ($oldLinkPath == $linkPath) $oldLinkPathFound = true;
-                  if ($absolutePath == $Storage->Path().'/'.$mid) {
+                  if ($absolutePath == $storagePath.$mid) {
                     ZM\Debug("Deleting old link in storage '" . $Storage->Name() . "' " . $linkPath);
                     unlink($linkPath);
                   }
@@ -238,9 +292,35 @@ if ($action == 'save') {
           // on resolution change. Only handle rotation (swap x/y) and rescale
           // threshold pixel counts.
           $newA = $newW * $newH;
-          $oldA = $oldMonitor->Width() * $oldMonitor->Height();
+          $oldA = $oldMonitor->CaptureWidth() * $oldMonitor->CaptureHeight();
 
-          if ( ($newW == $oldMonitor->Height()) and ($newH == $oldMonitor->Width()) ) {
+          // Coordinates without a decimal point are pixels to zmc. Turn those
+          // zones into percentage zones at the old size first, otherwise the
+          // rotation below writes them with decimals, which zmc reads as
+          // percentages, and a resize leaves them covering the wrong area.
+          foreach ( $zones as &$zone ) {
+            if ( $oldA <= 0 or str_contains($zone['Coords'], '.') ) continue;
+            $points = coordsToPoints($zone['Coords']);
+            if ( !$points ) continue;
+            convertPixelPointsToPercent($points, $oldMonitor->CaptureWidth(), $oldMonitor->CaptureHeight(), true);
+            $zonePixelArea = getPolyArea($points) / 10000.0 * $oldA;
+            $newZone = $zone;
+            $newZone['Units'] = 'Percent';
+            $newZone['Coords'] = pointsToCoords($points);
+            $newZone['Area'] = getPolyArea($points);
+            convertZoneThresholdsToPercent($newZone, $zonePixelArea, true);
+            $zoneChanges = getFormChanges($zone, $newZone, $types);
+            if ( count($zoneChanges) ) {
+              if ( !dbQuery('UPDATE Zones SET '.implode(', ', $zoneChanges).' WHERE MonitorId=? AND Id=?',
+                array($mid, $zone['Id'])) ) {
+                $error_message .= 'Error updating zone '.validInt($zone['Id']).' after resize: '.dbLastError().'<br/>';
+              }
+            }
+            $zone = $newZone;
+          }
+          unset($zone);
+
+          if ( ($newW == $oldMonitor->CaptureHeight()) and ($newH == $oldMonitor->CaptureWidth()) ) {
             // Rotation: swap x,y percentage coords
             foreach ( $zones as $zone ) {
               $newZone = $zone;
@@ -251,17 +331,22 @@ if ($action == 'save') {
                 $points[$i]['y'] = $x;
               }
               $newZone['Coords'] = pointsToCoords($points);
-              $changes = getFormChanges($zone, $newZone, $types);
+              $zoneChanges = getFormChanges($zone, $newZone, $types);
 
-              if ( count($changes) ) {
-                dbQuery('UPDATE Zones SET '.implode(', ', $changes).' WHERE MonitorId=? AND Id=?',
-                  array($mid, $zone['Id']));
+              if ( count($zoneChanges) ) {
+                if ( !dbQuery('UPDATE Zones SET '.implode(', ', $zoneChanges).' WHERE MonitorId=? AND Id=?',
+                  array($mid, $zone['Id'])) ) {
+                  $error_message .= 'Error updating zone '.validInt($zone['Id']).' after resize: '.dbLastError().'<br/>';
+                }
               }
             } # end foreach zone
-          } else if ($oldA > 0 && $newA != $oldA) {
+          } else if ($oldA > 0 && $newA > 0 && $newA != $oldA) {
             // Non-rotation resize: coords stay the same (percentages),
             // but rescale threshold pixel counts by area ratio
             foreach ( $zones as $zone ) {
+              // Percent zones carry thresholds that are a percentage of the
+              // zone, so they do not change with the area.
+              if ($zone['Units'] == 'Percent') continue;
               $newZone = $zone;
               $newZone['MinAlarmPixels'] = intval(round(($zone['MinAlarmPixels']*$newA)/$oldA));
               $newZone['MaxAlarmPixels'] = intval(round(($zone['MaxAlarmPixels']*$newA)/$oldA));
@@ -270,11 +355,13 @@ if ($action == 'save') {
               $newZone['MinBlobPixels'] = intval(round(($zone['MinBlobPixels']*$newA)/$oldA));
               $newZone['MaxBlobPixels'] = intval(round(($zone['MaxBlobPixels']*$newA)/$oldA));
 
-              $changes = getFormChanges($zone, $newZone, $types);
+              $zoneChanges = getFormChanges($zone, $newZone, $types);
 
-              if ( count($changes) ) {
-                dbQuery('UPDATE Zones SET '.implode(', ', $changes).' WHERE MonitorId=? AND Id=?',
-                  array($mid, $zone['Id']));
+              if ( count($zoneChanges) ) {
+                if ( !dbQuery('UPDATE Zones SET '.implode(', ', $zoneChanges).' WHERE MonitorId=? AND Id=?',
+                  array($mid, $zone['Id'])) ) {
+                  $error_message .= 'Error updating zone '.validInt($zone['Id']).' after resize: '.dbLastError().'<br/>';
+                }
               }
             } // end foreach zone
           } // end if rotation or just size change
@@ -294,25 +381,31 @@ if ($action == 'save') {
 
       if ( $monitor->insert($changes) ) {
         $mid = $monitor->Id();
-        // Zone coords are now stored as percentages (0-100)
-        $zoneWidth = $newMonitor['Width'];
-        $zoneHeight = $newMonitor['Height'];
-        if (isset($newMonitor['Orientation']) &&
-            ($newMonitor['Orientation'] == 'ROTATE_90' || $newMonitor['Orientation'] == 'ROTATE_270')) {
-          $zoneWidth = $newMonitor['Height'];
-          $zoneHeight = $newMonitor['Width'];
+        $dupId = empty($_REQUEST['dupId']) ? 0 : validCardinal($_REQUEST['dupId']);
+        $dupZones = (!empty($_REQUEST['cloneZones']) and $dupId and canView('Monitors', $dupId))
+          ? dbFetchAll('SELECT * FROM Zones WHERE MonitorId=?', NULL, array($dupId)) : array();
+        foreach ($dupZones as $dupZone) {
+          unset($dupZone['Id']);
+          $dupZone['MonitorId'] = $mid;
+          $zone = new ZM\Zone();
+          if (!$zone->save($dupZone)) {
+            $error_message .= $zone->get_last_error();
+            ZM\Error('Error cloning zone: '.$error_message);
+          }
         }
-        $zoneArea = $zoneWidth * $zoneHeight;
+        // Zone coords and thresholds are stored as percentages (0-100)
         $zone = new ZM\Zone();
-        if (!$zone->save(['MonitorId'=>$monitor->Id(), 'Name'=>'All',
+        if ($dupZones) {
+          // zones were cloned, no default zone needed
+        } else if (!$zone->save(['MonitorId'=>$monitor->Id(), 'Name'=>'All',
           'Units'=>'Percent',
           'Coords'=>'0.00,0.00 100.00,0.00 100.00,100.00 0.00,100.00',
           'Area'=>10000,
-          'MinAlarmPixels'=>intval(($zoneArea*.05)/100),
-          'MaxAlarmPixels'=>intval(($zoneArea*75)/100),
-          'MinFilterPixels'=>intval(($zoneArea*.05)/100),
-          'MaxFilterPixels'=>intval(($zoneArea*75)/100),
-          'MinBlobPixels'=>intval(($zoneArea*.05)/100)
+          'MinAlarmPixels'=>0.05,
+          'MaxAlarmPixels'=>75,
+          'MinFilterPixels'=>0.05,
+          'MaxFilterPixels'=>75,
+          'MinBlobPixels'=>0.05
         ])) {
           $error_message .= $zone->get_last_error();
           ZM\Error('Error adding zone:' . $error_message);
@@ -320,7 +413,7 @@ if ($action == 'save') {
         ZM\AuditAction('create', 'monitor', $mid, 'Name: '.($newMonitor['Name'] ?? ''));
       } else {
         $dbError = $monitor->get_last_error();
-        $error_message .= 'Error saving new Monitor: '.($dbError ? $dbError : 'unknown database error').'<br/>';
+        $error_message .= 'Error saving new Monitor: '.($dbError ?: 'unknown database error').'<br/>';
         ZM\Error('Error saving new Monitor: '.$dbError);
         return;
       }
@@ -343,9 +436,14 @@ if ($action == 'save') {
     }
 
     if ( isset($changes['GroupIds']) ) {
-      dbQuery('DELETE FROM Groups_Monitors WHERE MonitorId=?', array($mid));
-      foreach ( $changes['GroupIds'] as $group_id ) {
-        dbQuery('INSERT INTO Groups_Monitors (GroupId, MonitorId) VALUES (?,?)', array($group_id, $mid));
+      if ( !dbQuery('DELETE FROM Groups_Monitors WHERE MonitorId=?', array($mid)) ) {
+        $error_message .= 'Error clearing groups: '.dbLastError().'<br/>';
+      } else {
+        foreach ( $changes['GroupIds'] as $group_id ) {
+          if ( !dbQuery('INSERT INTO Groups_Monitors (GroupId, MonitorId) VALUES (?,?)', array($group_id, $mid)) ) {
+            $error_message .= 'Error adding monitor to group '.validInt($group_id).': '.dbLastError().'<br/>';
+          }
+        }
       }
     } // end if there has been a change of groups
 
@@ -364,12 +462,18 @@ if ($action == 'save') {
 
     if ( count($x10Changes) ) {
       if ( $x10Monitor && isset($_REQUEST['newX10Monitor']) ) {
-        dbQuery('UPDATE TriggersX10 SET '.implode(', ', $x10Changes).' WHERE MonitorId=?', array($mid));
+        if ( !dbQuery('UPDATE TriggersX10 SET '.implode(', ', $x10Changes).' WHERE MonitorId=?', array($mid)) ) {
+          $error_message .= 'Error saving X10 settings: '.dbLastError().'<br/>';
+        }
       } else if ( !$user->unviewableMonitorIds() ) {
         if ( !$x10Monitor ) {
-          dbQuery('INSERT INTO TriggersX10 SET MonitorId = ?, '.implode(', ', $x10Changes), array($mid));
+          if ( !dbQuery('INSERT INTO TriggersX10 SET MonitorId = ?, '.implode(', ', $x10Changes), array($mid)) ) {
+            $error_message .= 'Error saving X10 settings: '.dbLastError().'<br/>';
+          }
         } else {
-          dbQuery('DELETE FROM TriggersX10 WHERE MonitorId = ?', array($mid));
+          if ( !dbQuery('DELETE FROM TriggersX10 WHERE MonitorId = ?', array($mid)) ) {
+            $error_message .= 'Error saving X10 settings: '.dbLastError().'<br/>';
+          }
         }
       }
       $restart = true;
@@ -378,25 +482,85 @@ if ($action == 'save') {
 
   if ( isset($_REQUEST['newAction']) and is_array($_REQUEST['newAction']) ) {
     require_once('includes/MonitorAction.php');
+    require_once('includes/CronTab.php');
 
     $submitted_ids = array();
     foreach ( $_REQUEST['newAction'] as $posted ) {
+      if ( !is_array($posted) ) continue;
+
       # A row with no target is how the editor expresses "unused": the spare
       # blank row on every page, or an existing action the operator cleared.
-      $target = empty($posted['TargetMonitorId']) ? 0 : validInt($posted['TargetMonitorId']);
-      $action_id = empty($posted['Id']) ? 0 : validInt($posted['Id']);
+      $target = (empty($posted['TargetMonitorId']) or is_array($posted['TargetMonitorId'])) ? 0 : validInt($posted['TargetMonitorId']);
+      $action_id = (empty($posted['Id']) or is_array($posted['Id'])) ? 0 : validInt($posted['Id']);
 
       if ( !$target ) {
-        if ( $action_id )
+        if ( $action_id ) {
           dbQuery('DELETE FROM MonitorActions WHERE Id=? AND MonitorId=?', array($action_id, $mid));
+          $actionsChanged = true;
+        }
+        continue;
+      }
+
+      # The same right ajax/control.php demands when an action is fired by hand.
+      # Without it a user who may edit this monitor could store an action whose
+      # alarms drive a light or speaker on a monitor they have no Control over.
+      if ( !canView('Control', $target) ) {
+        $error_message .= 'Ignoring action: no Control permission on monitor '.validInt($target).'.<br/>';
         continue;
       }
 
       # Never store an action the target cannot perform. The editor filters the
       # dropdown, but the request is not to be trusted. A disabled select is
       # not submitted at all, so the key may simply be absent.
-      $action_type = isset($posted['ActionType']) ? $posted['ActionType'] : '';
-      $trigger_on = isset($posted['TriggerOn']) ? $posted['TriggerOn'] : 'EventStart';
+      $action_type = (isset($posted['ActionType']) and is_string($posted['ActionType'])) ? $posted['ActionType'] : '';
+      $trigger_on = (isset($posted['TriggerOn']) and is_string($posted['TriggerOn'])) ? $posted['TriggerOn'] : 'EventStart';
+
+      $valid_triggers = array('EventStart', 'EventEnd', 'Alarm', 'AlarmEnd', 'Manual', 'Schedule');
+      if ( !in_array($trigger_on, $valid_triggers, true) ) {
+        $error_message .= 'Ignoring action: "'.validHtmlStr($trigger_on).'" is not a trigger.<br/>';
+        continue;
+      }
+      $valid_action_types = array('LightOn', 'LightOff', 'IndicatorLightOn', 'IndicatorLightOff', 'AudioPlay', 'AudioStop');
+      if ( !in_array($action_type, $valid_action_types, true) ) {
+        $error_message .= 'Ignoring action: "'.validHtmlStr($action_type).'" is not an action type.<br/>';
+        continue;
+      }
+
+      # The editor collects "Every <when> at <time>"; cron's five fields are
+      # what gets stored and written to the crontab. A schedule it could not
+      # draw comes back untouched in ScheduleRaw so editing a row does not
+      # destroy one that was set another way.
+      #
+      # Built and validated here rather than trusted from the browser: this
+      # string ends up in a crontab line, so the one check that matters has to
+      # be on this side of the request.
+      $schedule = '';
+      if ( $trigger_on == 'Schedule' ) {
+        if ( isset($posted['ScheduleRaw']) and is_string($posted['ScheduleRaw']) and (trim($posted['ScheduleRaw']) !== '') ) {
+          $schedule = trim($posted['ScheduleRaw']);
+        } else {
+          $frequency = (isset($posted['ScheduleFrequency']) and is_string($posted['ScheduleFrequency'])) ? $posted['ScheduleFrequency'] : '';
+          $time = (isset($posted['ScheduleTime']) and is_string($posted['ScheduleTime'])) ? trim($posted['ScheduleTime']) : '';
+          # <input type="time"> gives HH:MM, and HH:MM:SS where seconds are on.
+          if ( !preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', $time, $hm) ) {
+            $error_message .= 'Ignoring action: "'.validHtmlStr($time).
+              '" is not a time of day.<br/>';
+            continue;
+          }
+          $schedule = cronFromParts($frequency, intval($hm[1]), intval($hm[2]));
+          if ($schedule === null) {
+            $error_message .= 'Ignoring action: could not make a schedule from "'.
+              validHtmlStr($frequency).'" at "'.validHtmlStr($time).'".<br/>';
+            continue;
+          }
+        }
+
+        if ( !cronScheduleIsValid($schedule) ) {
+          $error_message .= 'Ignoring action: "'.validHtmlStr($schedule).
+            '" is not a schedule this can run.<br/>';
+          continue;
+        }
+      }
 
       $target_monitor = ZM\Monitor::find_one(array('Id'=>$target));
       $allowed = ZM\MonitorAction::typesForMonitor($target_monitor);
@@ -409,8 +573,9 @@ if ($action == 'save') {
         'MonitorId'       => $mid,
         'TargetMonitorId' => $target,
         'TriggerOn'       => $trigger_on,
+        'Schedule'        => $schedule,
         'ActionType'      => $action_type,
-        'AudioFile'       => (!isset($posted['AudioFile']) or $posted['AudioFile'] === '')
+        'AudioFile'       => (!isset($posted['AudioFile']) or is_array($posted['AudioFile']) or $posted['AudioFile'] === '')
                                ? null : validInt($posted['AudioFile']),
         'Enabled'         => empty($posted['Enabled']) ? 0 : 1,
       );
@@ -420,17 +585,33 @@ if ($action == 'save') {
       if ( !$action ) $action = new ZM\MonitorAction();
 
       if ( $action->Id() ) {
-        $action->save($values);
-        $submitted_ids[] = $action->Id();
+        if ( count($action->changes($values)) ) $actionsChanged = true;
+        if ( $action->save($values) ) {
+          $submitted_ids[] = $action->Id();
+        } else {
+          $error_message .= 'Error saving monitor action: '.$action->get_last_error().'<br/>';
+        }
       } else if ( $action->insert($values) ) {
+        $actionsChanged = true;
         $submitted_ids[] = $action->Id();
       } else {
         $error_message .= 'Error saving monitor action: '.$action->get_last_error().'<br/>';
       }
     } # end foreach posted action
 
-    # zmc re-reads the action list on restart, so a change here needs one.
+    # zmc only re-reads the action list on restart or reload. If nothing above
+    # stopped it, start would find it running and do nothing.
     $restart = true;
+    if ( $actionsChanged and !$zmcStopped and $monitor->Type() != 'WebSite' ) {
+      $monitor->zmcControl('reload');
+    }
+
+    # cron owns the scheduled ones, so the crontab is rebuilt from the table
+    # on every save. Doing it here rather than on a timer means the crontab
+    # cannot drift from what the operator just agreed to.
+    if ( cronRebuildScheduledActions() === false )
+      $error_message .= 'Saved, but the crontab could not be updated, so '.
+        'scheduled actions will not run. See the log for why.<br/>';
   } # end if newAction
 
   if ( $restart ) {
@@ -440,6 +621,7 @@ if ($action == 'save') {
       if ( $monitor->Controllable() ) {
         $monitor->sendControlCommand('start');
       }
+      $monitor->zmtrackControl('start');
     }
     // really should thump zmwatch and maybe zmtrigger too.
     //daemonControl( 'restart', 'zmwatch.pl' );

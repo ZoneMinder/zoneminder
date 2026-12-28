@@ -55,6 +55,11 @@ test('value containing = keeps the trailing equals', () => {
       ZM.parseParams('x264-params=keyint=30:bframes=0'),
       [{key: 'x264-params', value: 'keyint=30:bframes=0'}]);
 });
+test('# starts a comment to the end of the line', () => {
+  assert.deepStrictEqual(
+      ZM.parseParams('# 1 is best, 51 is worst\n#crf=18\npreset=fast # g=5\ng=30'),
+      [{key: 'preset', value: 'fast'}, {key: 'g', value: '30'}]);
+});
 test('all-separator input returns empty array', () => {
   assert.deepStrictEqual(ZM.parseParams(',,,'), []);
 });
@@ -180,6 +185,27 @@ test('findTemplateByName: no match returns null', () => {
 test('findTemplateByName: unknown encoder returns null', () => {
   const t = ZM.findTemplateByName('libsvtav1', 'Balanced', NAME_FIXTURE);
   assert.strictEqual(t, null);
+});
+
+console.log('\nencoderMatchesCodec');
+test('auto codec or encoder matches anything', () => {
+  assert.strictEqual(ZM.encoderMatchesCodec('auto', 'libx264'), true);
+  assert.strictEqual(ZM.encoderMatchesCodec('hevc', 'auto'), true);
+  assert.strictEqual(ZM.encoderMatchesCodec('', 'libx265'), true);
+});
+test('each codec keeps only its encoders', () => {
+  const encoders = ['libx264', 'h264_nvenc', 'libx265', 'hevc_vaapi', 'libvpx-vp9',
+    'vp9_qsv', 'libsvtav1', 'av1_nvenc'];
+  const expected = {
+    h264: ['libx264', 'h264_nvenc'],
+    hevc: ['libx265', 'hevc_vaapi'],
+    vp9: ['libvpx-vp9', 'vp9_qsv'],
+    av1: ['libsvtav1', 'av1_nvenc'],
+  };
+  for (const codec in expected) {
+    assert.deepStrictEqual(
+        encoders.filter((e) => ZM.encoderMatchesCodec(codec, e)), expected[codec]);
+  }
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

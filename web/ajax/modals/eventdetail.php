@@ -2,7 +2,7 @@
 // This is the HTML representing the Event Detail modal on the Events page
 
 $eid = isset($_REQUEST['eid']) ? validCardinal($_REQUEST['eid']) : '';
-$eids = isset($_REQUEST['eids']) ? $_REQUEST['eids'] : '';
+$eids = $_REQUEST['eids'] ?? '';
 
 $result = '';
 $inputs = '';
@@ -45,9 +45,11 @@ if ( $eid ){ // Single Event Mode
     if ( !isset($newEvent) ) {
       $newEvent = $row;
     } else {
-      if ( $newEvent['Cause'] && $newEvent['Cause'] != $row['Cause'] )
+      if ( $newEvent['Name'] && scalar_values_differ($newEvent['Name'], $row['Name']) )
+        $newEvent['Name'] = '';
+      if ( $newEvent['Cause'] && scalar_values_differ($newEvent['Cause'], $row['Cause']) )
         $newEvent['Cause'] = '';
-      if ( $newEvent['Notes'] && $newEvent['Notes'] != $row['Notes'] )
+      if ( $newEvent['Notes'] && scalar_values_differ($newEvent['Notes'], $row['Notes']) )
         $newEvent['Notes'] = '';
     }
   }
@@ -79,7 +81,7 @@ if ( $eid ){ // Single Event Mode
             <tbody>
               <tr>
                 <th scope="row"><?php echo translate('Name') ?></th>
-                <td><input type="text" name="newEvent[Name]" value="<?php echo validHtmlStr($newEvent['Name']) ?>" size="32"/></td>
+                <td><input type="text" name="newEvent[Name]" value="<?php echo validHtmlStr($newEvent['Name']) ?>" size="32" maxlength="64"/></td>
               </tr>
               <tr>
                 <th scope="row"><?php echo translate('Cause') ?></th>
@@ -93,7 +95,7 @@ if ( $eid ){ // Single Event Mode
           </table>
       </div>
       <div class="modal-footer">
-        <button type="submit" name="action" id="eventDetailSaveBtn" class="btn btn-primary" value="save" <?php echo !canEdit('Events') ? $disabled : $null .'>'. translate('Save') ?></button>
+        <button type="submit" id="eventDetailSaveBtn" class="btn btn-primary" <?php echo !canEdit('Events') ? $disabled : $null .'>'. translate('Save') ?></button>
         <button type="button" class="btn btn-secondary" data-dismiss="modal"><?php echo translate('Cancel') ?></button>
       </div>
       </form>

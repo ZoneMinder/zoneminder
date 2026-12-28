@@ -73,11 +73,13 @@ if ($preference) {
   foreach (explode(',', $preference->Value()) as $id) {
     if (isset($monitors_by_id[$id])) {
       $sorted_monitors[] = $monitors_by_id[$id];
+      unset($monitors_by_id[$id]);
     } else {
       ZM\Debug("Ordered monitor not found in monitorsById $id");
     }
   }
-  if (count($sorted_monitors)) $displayMonitors = $sorted_monitors;
+  // A monitor the saved order does not list (added since) goes after the listed ones.
+  if (count($sorted_monitors)) $displayMonitors = array_merge($sorted_monitors, array_values($monitors_by_id));
 }
 
 $liveMode = 0; // default to live
@@ -89,9 +91,24 @@ if ( isset($_REQUEST['live']) && ($_REQUEST['live'] != '0') )
 
 // The default (nothing at all specified) is for 1 hour so we do not read the whole database
 
+// A real date and time: not unparsable (false, which would put a window around 1970) and not an
+// impossible day such as 31 February, which strtotime() rolls into the next month.
+$validRequestTime = function($time): bool {
+  if (!is_string($time) or strtotime($time) === false) return false;
+  $parsed = date_parse($time);
+  return $parsed and !$parsed['error_count'] and !$parsed['warning_count'];
+};
+
+// A rejected bound counts as not given, both for the window below and for the
+// filter terms built from the request.
+foreach (array('minTime', 'maxTime') as $bound) {
+  if (isset($_REQUEST[$bound]) and !$validRequestTime($_REQUEST[$bound])) unset($_REQUEST[$bound]);
+}
+
 if (isset($_REQUEST['current'])) {
   $defaultCurrentTime = validHtmlStr($_REQUEST['current']);
   $defaultCurrentTimeSecs = strtotime($defaultCurrentTime);
+  if (!$validRequestTime($_REQUEST['current'])) unset($defaultCurrentTimeSecs);
 }
 
 // Range precedence: deprecated minTime/maxTime URL params (kept for old bookmarks)
@@ -119,6 +136,13 @@ if ( !isset($_REQUEST['minTime']) && !isset($_REQUEST['maxTime']) ) {
 
   if (isset($_REQUEST['maxTime']))
     $maxTime = validHtmlStr($_REQUEST['maxTime']);
+
+  // Only one end given: derive the other as the no-parameter default does
+  if (!isset($maxTime)) {
+    $maxTime = date('Y-m-d H:i:s', time());
+  } else if (!isset($minTime)) {
+    $minTime = date('Y-m-d H:i:s', strtotime($maxTime) - 3600);
+  }
 }
 
 // AS a special case a "all" is passed in as an extreme interval - if so, clear them here and let the database query find them
@@ -242,7 +266,9 @@ $eventsSql = 'SELECT
 
 $monitor_ids_sql = '';
 if (count($user->unviewableMonitorIds())) {
-  $eventsSql .= ' AND E.MonitorId IN ('.implode(',', $user->viewableMonitorIds()).')';
+  // IN () is a syntax error, so a user who can view no monitor matches nothing
+  $viewableMonitorIds = $user->viewableMonitorIds();
+  $eventsSql .= ' AND E.MonitorId IN ('.(count($viewableMonitorIds) ? implode(',', $viewableMonitorIds) : '0').')';
 }
 if ( count($selected_monitor_ids) ) {
   $monitor_ids_sql = ' IN (' . implode(',', array_map('intval', $selected_monitor_ids)).')';
@@ -250,12 +276,13 @@ if ( count($selected_monitor_ids) ) {
 }
 
 $fitMode = 1;
-if (isset($_REQUEST['fit']))
-  $fitMode = validCardinal($_REQUEST['fit']);
+$fit = isset($_REQUEST['fit']) ? validCardinal($_REQUEST['fit']) : '';
+if ($fit !== '')
+  $fitMode = $fit;
 
 if (isset($_REQUEST['scale'])) {
-  $defaultScale = validCardinal($_REQUEST['scale']);
-  if ($defaultScale > 1.1) $defaultScale = 1.0;
+  $defaultScale = (float)validNum($_REQUEST['scale']);
+  if ($defaultScale <= 0 or $defaultScale > 1.1) $defaultScale = 1.0;
 } else {
   $defaultScale = 1;
 }
@@ -279,18 +306,28 @@ for ( $i = 0; $i < count($speeds); $i++ ) {
 }
 
 $initialDisplayInterval = 100;
-if (isset($_REQUEST['displayinterval']))
-  $initialDisplayInterval = validCardinal($_REQUEST['displayinterval']);
+// The page adapts its interval in tenths of a millisecond and sends it back as it is
+$displayInterval = isset($_REQUEST['displayinterval']) ? validNum($_REQUEST['displayinterval']) : '';
+if (is_numeric($displayInterval) and $displayInterval >= 0)
+  $initialDisplayInterval = (float)$displayInterval;
 
 $minTimeSecs = $maxTimeSecs = 0;
 if (isset($minTime) && isset($maxTime)) {
   if ($minTime >= $maxTime) {
-    if (!isset($error_message)) $error_message = '';
+    $error_message ??= '';
     $error_message .= 'Invalid minTime and maxTime specified.<br/>';
     if ($minTime > $maxTime) {
       $temp = $minTime;
-      $maxTime = $minTime;
-      $minTime = $temp;
+      $minTime = $maxTime;
+      $maxTime = $temp;
+      $terms = $filter->terms();
+      foreach ($terms as &$term) {
+        if ($term['attr'] != 'DateTime' and $term['attr'] != 'StartDateTime') continue;
+        if ($term['op'] == '>=' or $term['op'] == '>') $term['val'] = $minTime;
+        else if ($term['op'] == '<=' or $term['op'] == '<') $term['val'] = $maxTime;
+      }
+      unset($term);
+      $filter->terms($terms);
     }
   }
   $minTimeSecs = strtotime($minTime);
@@ -414,7 +451,7 @@ if (count($filter->terms())) {
           <button type="button" id="panright"  data-on-click="click_panright"   ><?php echo translate('Pan') ?> &gt;</button>
 <?php
   if ($liveMode) {
-    if (defined('ZM_FEATURES_SNAPSHOTS') and ZM_FEATURES_SNAPSHOTS) { ?>
+    if (defined('ZM_FEATURES_SNAPSHOTS') and ZM_FEATURES_SNAPSHOTS and canEdit('Snapshots')) { ?>
           <button type="button" name="snapshotBtn" data-on-click-this="takeSnapshot">
             <i class="material-icons md-18">camera_enhance</i>
             &nbsp;<?php echo translate('Snapshot') ?>
@@ -423,6 +460,7 @@ if (count($filter->terms())) {
     }
   } else if (count($displayMonitors) != 0) {
 ?>
+          <button type="button" id="eventsButton" data-on-click="click_events"><?php echo translate('Events') ?></button>
           <button type="button" id="downloadVideo" data-on-click="click_download"><?php echo translate('Download Video') ?></button>
 <?php } // end if !live ?>
 <button type="button" id="collapse" data-flip-control-object="#timelinediv" data-flip-control-run-after-func="drawGraph" title="<?php echo translate('Toggle timeline visibility');?>"> <!-- OR run redrawScreen? -->
@@ -444,7 +482,7 @@ if (count($filter->terms())) {
 <?php
   // Monitor images - these had to be loaded after the monitors used were determined (after loading events)
   foreach ( $monitors as $m ) {
-    echo '<canvas title="'.$m->Id().' '.validHtmlStr($m->Name()).'" width="'.($m->Width() * $defaultScale).'" height="'.($m->Height() * $defaultScale).'" id="Monitor'.$m->Id().'" style="border:1px solid '.validHtmlStr($m->WebColour()).'" monitor_id="'.$m->Id().'">No Canvas Support!!</canvas>
+    echo '<canvas title="'.$m->Id().' '.validHtmlStr($m->Name()).'" width="'.($m->CaptureWidth() * $defaultScale).'" height="'.($m->CaptureHeight() * $defaultScale).'" id="Monitor'.$m->Id().'" style="border:1px solid '.validHtmlStr($m->WebColour()).'" monitor_id="'.$m->Id().'">No Canvas Support!!</canvas>
 ';
   }
 ?>

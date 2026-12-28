@@ -78,6 +78,35 @@ function updateFooter(footer) {
   }
 }
 
+// The dot colour per status, as the monitor rows use them: capturing, a daemon
+// without frames, no daemon. Deleted (only with that filter) and unknown are grey.
+const statusDotClass = {
+  Connected: 'infoText',
+  Running: 'warnText',
+  NotRunning: 'errorText',
+};
+
+// Fill the status breakdown in the button row: a dot and a count per status over
+// the monitors the filters select, with the label and share in its title.
+// Redrawn only when it changes.
+function updateStatusBreakdown(statusCounts) {
+  const line = $j('.statusBreakdown');
+  if (!line.length || !Array.isArray(statusCounts)) return;
+  const total = statusCounts.reduce(function(sum, s) {
+    return sum + s.count;
+  }, 0);
+  const entries = statusCounts.map(function(s) {
+    const pct = total ? Math.round(1000 * s.count / total) / 10 : 0;
+    const tip = s.label + ': ' + s.count + ' (' + pct + '%)';
+    return $j('<span class="status"></span>').attr({'data-status': s.status, 'title': tip}).append(
+        $j('<i class="material-icons" aria-hidden="true">lens</i>').addClass(statusDotClass[s.status] || 'text-muted'),
+        $j('<span class="sr-only"></span>').text(s.label + ' '),
+        $j('<span class="count"></span>').text(s.count));
+  });
+  const html = $j('<div></div>').append(entries).html();
+  if (line.html() != html) line.html(html);
+}
+
 // Called by bootstrap-table to retrieve monitor data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
@@ -176,6 +205,7 @@ function ajaxRequest(params) {
       if (data.footer) {
         updateFooter(data.footer);
       }
+      updateStatusBreakdown(data.statusCounts);
     },
     error: function(jqXHR) {
       // An aborted request is superseded by a newer one; that newer request
@@ -220,7 +250,8 @@ function processRows(rows) {
     } else if ((!row.Status || row.Status == 'NotRunning') && row.Type != 'WebSite') {
       source_class = 'errorText';
       source_class_reason = 'Not Running';
-    } else {
+    } else if (row.Capturing != 'Ondemand') {
+      // An on-demand monitor only captures while someone is watching, so no fps is normal
       if (row.CaptureFPS == '0.00') {
         source_class = 'errorText';
         source_class_reason = 'No capture FPS';
@@ -269,8 +300,30 @@ function processRows(rows) {
     var tz_difference = (-1 * date.getTimezoneOffset() * 60) - server_utc_offset;
     now -= tz_difference;
 
-    if (!row.UpdatedOn || (new Date(row.UpdatedOn).getTime() < now - fps_report_seconds * 1000)) {
-      functionHtml = 'Offline<br/>';
+    if (!row.UpdatedOn || (new Date(String(row.UpdatedOn).replace(' ', 'T')).getTime() / 1000 < now - fps_report_seconds)) {
+      var last_seen = '';
+      if (row.UpdatedOn) {
+        var updated = new Date(String(row.UpdatedOn).replace(' ', 'T'));
+        var updated_seconds = updated.getTime() / 1000;
+        if (!isNaN(updated_seconds)) {
+          var age_seconds = now - Math.floor(updated_seconds);
+          var age_text;
+          if (age_seconds < 3600) {
+            age_text = Math.max(1, Math.floor(age_seconds / 60)) + ' min ago';
+          } else if (age_seconds < 86400) {
+            age_text = Math.floor(age_seconds / 3600) + ' h ago';
+          } else {
+            age_text = Math.floor(age_seconds / 86400) + ' d ago';
+          }
+          // Build the age with DOM text/attr so any value is escaped for us.
+          last_seen = '<br/>' + $j('<span>')
+              .addClass('small text-nowrap text-muted')
+              .attr('title', updated.toLocaleString())
+              .text(age_text)
+              .prop('outerHTML');
+        }
+      }
+      functionHtml = 'Offline' + last_seen + '<br/>';
     } else {
       functionHtml = '';
       if (row.Analysing && row.Analysing != 'None') {
@@ -308,7 +361,7 @@ function processRows(rows) {
     } else {
       sourceHtml = row.Source;
     }
-    sourceHtml += '<br/>' + row.Width + 'x' + row.Height;
+    if (row.Width > 0) sourceHtml += '<br/>' + row.Width + 'x' + row.Height;
     row.Source = sourceHtml;
 
     // Format event count columns
@@ -337,19 +390,15 @@ function processRows(rows) {
 
 function setButtonStates() {
   const selections = table.bootstrapTable('getSelections');
-  const form = document.forms['monitorFiltersForm'];
-
-  if (selections && selections.length > 0) {
-    form.editBtn.disabled = false;
-    form.deleteBtn.disabled = false;
-    form.selectBtn.disabled = false;
-    form.cloneBtn.disabled = false;
-  } else {
-    form.editBtn.disabled = true;
-    form.deleteBtn.disabled = true;
-    form.selectBtn.disabled = true;
-    form.cloneBtn.disabled = true;
-  }
+  const form = document.forms['monitorForm'];
+  if (!form) return;
+  const any = selections && selections.length > 0;
+  form.editBtn.disabled = !any;
+  form.deleteBtn.disabled = !any;
+  form.selectBtn.disabled = !any;
+  form.restartBtn.disabled = !any;
+  // Clone copies a single monitor, so it needs exactly one selected row.
+  form.cloneBtn.disabled = !(selections && selections.length == 1);
 }
 
 function scanNetwork(element) {
@@ -411,6 +460,23 @@ function deleteMonitor(element) {
 
     form.submit();
   }
+}
+
+function restartMonitor(element) {
+  const selections = table.bootstrapTable('getSelections');
+  if (!selections || selections.length == 0) return;
+
+  const form = element.form;
+  form.elements['action'].value = 'restart';
+  selections.forEach(function(sel) {
+    var input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'markMids[]';
+    input.value = sel._id;
+    form.appendChild(input);
+  });
+
+  form.submit();
 }
 
 function selectMonitor(element) {
@@ -488,23 +554,7 @@ function initPage() {
   }
 
   // Enable or disable buttons based on current selection and user rights
-  table.on('check.bs.table uncheck.bs.table check-all.bs.table uncheck-all.bs.table',
-      function() {
-        const selections = table.bootstrapTable('getSelections');
-        const form = document.forms['monitorForm'];
-        if (selections.length > 0) {
-          form.editBtn.disabled = false;
-          form.deleteBtn.disabled = false;
-          form.selectBtn.disabled = false;
-          form.cloneBtn.disabled = false;
-        } else {
-          form.editBtn.disabled = true;
-          form.deleteBtn.disabled = true;
-          form.selectBtn.disabled = true;
-          form.cloneBtn.disabled = true;
-        }
-      }
-  );
+  table.on('check.bs.table uncheck.bs.table check-all.bs.table uncheck-all.bs.table check-some.bs.table uncheck-some.bs.table load-success.bs.table', setButtonStates);
 
   // Setup automatic refresh with table refresh instead of page reload
   if (consoleRefreshTimeout > 0) {
@@ -613,10 +663,19 @@ function sortMonitors(button) {
 
 function applySort(event, ui) {
   var monitor_ids = $j(this).sortable('toArray');
+  // The server assigns ascending Sequence in posted order, so reverse when sorted desc.
+  var options = table.bootstrapTable('getOptions');
+  if (options.sortName == 'Sequence' && options.sortOrder == 'desc') monitor_ids.reverse();
   var data = {monitor_ids: monitor_ids, action: 'sort'};
 
-  $j.post(thisUrl + '?request=console', data)
-      .fail(logAjaxFail);
+  // The server saves nothing and answers 200 with result=Error when it cannot
+  // store the order; a saved order answers with an empty body.
+  $j.post(thisUrl + '?request=console', data, function(response) {
+    if (response && response.result == 'Error') {
+      alert(response.message);
+      table.bootstrapTable('refresh');
+    }
+  }).fail(logAjaxFail);
 } // end function applySort(event,ui)
 
 $j(document).ready(initPage);

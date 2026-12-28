@@ -32,12 +32,13 @@ if ( $sid and ! $Server->Id() ) return;
           echo getCSRFinputHTML();
           ?>
           <input type="hidden" name="object" value="server"/>
+          <input type="hidden" name="action" value="save"/>
           <input type="hidden" name="id" value="<?php echo $sid ?>"/>
           <table class="table-sm">
             <tbody>
               <tr class="Name">
                 <th scope="row"><?php echo translate('Name') ?></th>
-                <td><input type="text" name="newServer[Name]" value="<?php echo validHtmlStr($Server->Name()) ?>"/></td>
+                <td><input type="text" name="newServer[Name]" value="<?php echo validHtmlStr($Server->Name()) ?>" maxlength="64"/></td>
               </tr>
               <tr class="Protocol">
                 <th scope="row"><?php echo translate('Protocol') ?></th>
@@ -49,7 +50,7 @@ if ( $sid and ! $Server->Id() ) return;
               </tr>
               <tr class="Port">
                 <th scope="row"><?php echo translate('Port') ?></th>
-                <td><input type="number" name="newServer[Port]" value="<?php echo validCardinal($Server->Port()) ?>" step="1" min="1" max="65536"/></td>
+                <td><input type="number" name="newServer[Port]" value="<?php echo validCardinal($Server->Port()) ?>" step="1" min="1" max="65535"/></td>
               </tr>
               <tr class="PathToIndex">
                 <th scope="row"><?php echo translate('PathToIndex') ?></th>

@@ -50,7 +50,29 @@ our @ISA = qw(ZoneMinder::Control);
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
+
 use Time::HiRes qw( usleep );
+
+use URI::Escape qw( uri_escape_utf8 );
+
+# Encode the credential values of a "user=xxx&pwd=yyy" ControlDevice for the query
+# string, leaving %XX sequences alone because existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
+sub controlDeviceQuery {
+  my $self = shift;
+  my $device = $self->{Monitor}->{ControlDevice} // '';
+  $device =~ s{(^|&)(user|usr|pwd)=((?:(?!&[A-Za-z0-9_.-]+=).)*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+  return $device;
+}
+
  
 sub open
 {
@@ -59,7 +81,7 @@ sub open
     $self->loadMonitor();
 
     use LWP::UserAgent;
-    $self->{ua} = LWP::UserAgent->new;
+    $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent/".ZoneMinder::Base::ZM_VERSION );
 
     $self->{state} = 'open';
@@ -84,8 +106,8 @@ sub sendCmd
     printMsg( $cmd, "Tx" );
 
     #print( "http://$address/$cmd\n" );
-    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->{Monitor}->{ControlDevice} );
-	Info( "http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->{Monitor}->{ControlDevice} );
+    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->controlDeviceQuery() );
+	Info( urlForLog("http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->controlDeviceQuery()) );
     my $res = $self->{ua}->request($req);
 
     if ( $res->is_success )
@@ -107,6 +129,13 @@ sub cameraReset
 	Debug( "Camera Reset" );
 	my $cmd = "reboot.cgi?";
 	$self->sendCmd( $cmd );
+}
+
+# The control ui sends 'reset'; cameraReset is the old name.
+sub reset
+{
+	my $self = shift;
+	$self->cameraReset();
 }
  
 #Up Arrow
@@ -245,6 +274,65 @@ sub moveStop
 	my $cmd = "decoder_control.cgi?command=1&onestep=1&";
 	$self->sendCmd( $cmd );
 }
+
+# The Controls row selects relative moves, and the commands above are the
+# camera's one step moves (onestep=1), so the moveRel names the ui uses call
+# them unchanged.
+sub moveRelUp
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConUp( $params );
+}
+
+sub moveRelDown
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConDown( $params );
+}
+
+sub moveRelLeft
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConLeft( $params );
+}
+
+sub moveRelRight
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConRight( $params );
+}
+
+sub moveRelUpRight
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConUpRight( $params );
+}
+
+sub moveRelDownRight
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConDownRight( $params );
+}
+
+sub moveRelUpLeft
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConUpLeft( $params );
+}
+
+sub moveRelDownLeft
+{
+	my $self = shift;
+	my $params = shift;
+	$self->moveConDownLeft( $params );
+}
  
 #Move Camera to Home Position
 sub presetHome
@@ -317,40 +405,16 @@ sub sleep
 }
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Database - Perl extension for blah blah blah
-
-=head1 SYNOPSIS
-
-  use ZoneMinder::Control::Wanscam
-  blah blah blah
+ZoneMinder::Control::WanscamHW0025 - PTZ control for the Wanscam HW0025
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
+Control module for the Wanscam HW0025 IP camera. It is also known to work with
+the IPCC-7210W.
 
-Blah blah blah.
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+Used by zmcontrol.pl for monitors whose control type has this protocol.
 
 =head1 AUTHOR
 

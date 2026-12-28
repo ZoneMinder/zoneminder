@@ -140,6 +140,31 @@ TEST_CASE("StreamSocket lifecycle", "[stream_socket]") {
   REQUIRE(stat(kSockPath, &st) != 0);
 }
 
+TEST_CASE("StreamSocket::ClientCount follows consumers as they come and go", "[stream_socket]") {
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  REQUIRE(socket.ClientCount() == 0);
+
+  auto wait_for_count = [&](size_t count) {
+    for (int i = 0; i < 300 and socket.ClientCount() != count; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return socket.ClientCount() == count;
+  };
+  {
+    TestClient first;
+    REQUIRE(first.Connect());
+    REQUIRE(wait_for_count(1));
+    {
+      TestClient second;
+      REQUIRE(second.Connect());
+      REQUIRE(wait_for_count(2));
+    }
+    REQUIRE(wait_for_count(1));
+  }
+  REQUIRE(wait_for_count(0));
+  socket.Stop();
+}
+
 TEST_CASE("StreamSocket sends HELLO first, then media", "[stream_socket]") {
   StreamSocket server(1, kSockPath);
   REQUIRE(server.Start());
@@ -500,6 +525,39 @@ TEST_CASE("StreamSocket::ParseAllowedUids", "[stream_socket]") {
     REQUIRE(StreamSocket::ParseAllowedUids("4294967296").empty());  // 2^32 would truncate to 0
   }
   REQUIRE(StreamSocket::ParseAllowedUids("33,-1,1000") == std::vector<uid_t>{33, 1000});
+}
+
+TEST_CASE("StreamSocket: a uid list with no usable entry allows only our own uid", "[stream_socket]") {
+  const uid_t self = geteuid();
+  const uid_t other = self + 1;
+  StreamSocket::Config config;
+
+  // No list: every peer the filesystem permissions let in
+  config.allowed_uids = StreamSocket::ParseAllowedUids("", &config.uids_configured);
+  REQUIRE_FALSE(config.uids_configured);
+  REQUIRE(StreamSocket::UidAllowed(config, other));
+  config.allowed_uids = StreamSocket::ParseAllowedUids(" , ", &config.uids_configured);
+  REQUIRE_FALSE(config.uids_configured);
+  REQUIRE(StreamSocket::UidAllowed(config, other));
+
+  // User names where numbers belong: nothing parses, and that must not read as "no list"
+  config.allowed_uids = StreamSocket::ParseAllowedUids("www-data, go2rtc", &config.uids_configured);
+  REQUIRE(config.allowed_uids.empty());
+  REQUIRE(config.uids_configured);
+  REQUIRE_FALSE(StreamSocket::UidAllowed(config, other));
+  REQUIRE(StreamSocket::UidAllowed(config, self));
+
+  // A list with a usable entry is unchanged: that uid and our own, nobody else
+  config.allowed_uids = StreamSocket::ParseAllowedUids("bogus," + std::to_string(other), &config.uids_configured);
+  REQUIRE(config.uids_configured);
+  REQUIRE(StreamSocket::UidAllowed(config, other));
+  REQUIRE(StreamSocket::UidAllowed(config, self));
+  REQUIRE_FALSE(StreamSocket::UidAllowed(config, other + 1));
+
+  // A Config filled in by hand, without the flag, still restricts
+  StreamSocket::Config by_hand;
+  by_hand.allowed_uids = {other};
+  REQUIRE_FALSE(StreamSocket::UidAllowed(by_hand, other + 1));
 }
 
 TEST_CASE("StreamSocket drops media for a stream with no HELLO", "[stream_socket]") {
@@ -867,5 +925,84 @@ TEST_CASE("StreamSocket ignores media for a stream id that is not audio or video
   REQUIRE(message.header.type == static_cast<uint8_t>(MessageType::Media));
   REQUIRE(message.header.sequence == 1);  // only the two video packets counted
 
+  server.Stop();
+}
+
+namespace {
+// Reads until the server closes the connection; false if it never does
+bool ReadUntilEof(TestClient &client, std::chrono::milliseconds timeout) {
+  ReceivedMessage message;
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (!client.ReadMessage(message, std::chrono::milliseconds(200))) {
+      char byte;
+      ssize_t bytes = ::recv(client.sock_.getDesc(), &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+      if (bytes == 0)
+        return true;
+    }
+  }
+  return false;
+}
+}  // namespace
+
+TEST_CASE("StreamSocket accepts every client of a connection burst", "[stream_socket]") {
+  StreamSocket::Config config;
+  config.max_clients = 32;
+  StreamSocket server(1, kSockPath, config);
+  REQUIRE(server.Start());
+  codec_parameters_ptr par = make_h264_parameters();
+  server.SetVideoParams(par.get(), {0, 0});
+
+  std::vector<std::unique_ptr<TestClient>> clients;
+  for (int i = 0; i < 24; ++i) {
+    clients.push_back(std::make_unique<TestClient>());
+    REQUIRE(clients.back()->Connect());
+  }
+  for (auto &client : clients) {
+    ReceivedMessage message;
+    REQUIRE(client->ReadMessage(message));
+    REQUIRE(message.header.type == static_cast<uint8_t>(MessageType::Hello));
+  }
+  server.Stop();
+}
+
+// Unread bytes are only measurable on Linux (see StreamSocket::IsUnreadTooLong).
+#if defined(__linux__)
+TEST_CASE("StreamSocket drops a client that never reads its socket", "[stream_socket]") {
+  StreamSocket::Config config;
+  config.stall_timeout = std::chrono::milliseconds(2500);
+  config.stats_interval = std::chrono::milliseconds(1500);
+  StreamSocket server(1, kSockPath, config);
+  REQUIRE(server.Start());
+  codec_parameters_ptr par = make_h264_parameters();
+  server.SetVideoParams(par.get(), {0, 0});
+
+  TestClient silent;
+  REQUIRE(silent.Connect());
+  TestClient reader;
+  REQUIRE(reader.Connect());
+
+  // The reader keeps consuming STATS; the silent client does not
+  ReceivedMessage message;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+  while (std::chrono::steady_clock::now() < deadline)
+    REQUIRE(reader.ReadMessage(message, std::chrono::milliseconds(3000)));
+
+  REQUIRE(ReadUntilEof(silent, std::chrono::seconds(2)));
+  REQUIRE(reader.ReadMessage(message, std::chrono::milliseconds(3000)));
+  server.Stop();
+}
+#endif  // __linux__
+
+TEST_CASE("StreamSocket disconnects a client that sends data", "[stream_socket]") {
+  StreamSocket server(1, kSockPath);
+  REQUIRE(server.Start());
+
+  TestClient client;
+  REQUIRE(client.Connect());
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(::send(client.sock_.getDesc(), "garbage", 7, MSG_NOSIGNAL) == 7);
+
+  REQUIRE(ReadUntilEof(client, std::chrono::seconds(3)));
   server.Stop();
 }

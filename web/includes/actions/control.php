@@ -18,6 +18,12 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
+// Control can be switched off in Options, as for the ajax and API entry points
+if ( !defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL ) {
+  ZM\Warning('Control is disabled');
+  return;
+}
+
 // Monitor control actions, require a monitor id and control view permissions for that monitor
 if ( empty($_REQUEST['mid']) ) {
   ZM\Warning('Settings requires a monitor id');
@@ -35,8 +41,12 @@ if ( $action == 'control' ) {
   $monitor = new ZM\Monitor($mid);
 
   $ctrlCommand = buildControlCommand($monitor);
-  $monitor->sendControlCommand($ctrlCommand);
+  if (!$monitor->sendControlCommand($ctrlCommand)) {
+    // Stay on the control page, which shows the error, rather than going back as if it worked.
+    $error_message .= 'Failed to send the control command to monitor '.$mid.'.<br/>';
+    return;
+  }
   // Back to the page the command came from, if that is on this server.
-  $redirect = localRedirectUrl(isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '', '?view=control&mid='.$mid);
+  $redirect = localRedirectUrl($_SERVER['HTTP_REFERER'] ?? '', '?view=control&mid='.$mid);
 }
 ?>

@@ -24,6 +24,7 @@
 #include "zm_define.h"
 #include "zm_logger.h"
 
+#include <cstdint>
 #include <list>
 #include <memory>
 #include <string>
@@ -96,8 +97,53 @@ extern "C" {
 
 }
 
+// Rate limiting for the libav log callback. libavcodec can report the same
+// complaint (e.g. an SEI message the parser dislikes) once per frame at
+// AV_LOG_ERROR, which ZoneMinder maps to Warning -- a database insert per
+// frame, indefinitely, for something that changes nothing. Count the repeats
+// and print one line an interval instead.
+struct AvLogRepeat {
+  struct Entry {
+    std::string message;
+    int level = 0;
+    int64_t last_logged_us = 0;
+    // Updated on every occurrence, printed or not; eviction goes by this.
+    int64_t last_seen_us = 0;
+    uint64_t suppressed = 0;
+  };
+  // Each distinct message is tracked separately, not just the previous one. A
+  // decoder complaining about a stream cycles through variants -- one camera
+  // alternates between three SEI sizes -- and remembering only the last message
+  // suppresses none of them, because every message differs from the one before.
+  //
+  // Bounded, and the entry seen longest ago is evicted when full, so a source
+  // that emits endlessly varying text costs a fixed amount and simply stops
+  // being limited rather than growing without end, while a message that keeps
+  // repeating stays tracked.
+  std::vector<Entry> recent;
+};
+
+// How many distinct messages are tracked before the oldest is evicted.
+constexpr size_t kAvLogRepeatTracked = 32;
+
+// Whether to print this message now. suppressed_out receives how many messages
+// were dropped since the last print, so the caller can say so.
+// level is the ZoneMinder level the message is logged at: the same text at
+// another level is tracked separately, since it can go to other sinks.
+bool av_log_should_print(AvLogRepeat &state, const std::string &message, int level,
+                         int64_t now_us, int64_t interval_us,
+                         uint64_t *suppressed_out);
+
+// Whether a message at this ZM level is a candidate for repeat suppression,
+// given the logger's configured database and file thresholds. FATAL/PANIC are
+// never suppressed (logPrint turns them into process termination) and debug is
+// never suppressed (so trace sequences stay intact); anything else is limited
+// only when it reaches a persistent sink (database or file).
+bool av_log_level_rate_limited(int log_level, int database_level, int file_level);
+
 /* A single function to initialize ffmpeg, to avoid multiple initializations */
 void FFMPEGInit();
+bool zm_load_avdevice();
 void FFMPEGDeInit();
 
 enum _AVPIXELFORMAT GetFFMPEGPixelFormat(unsigned int p_colours, unsigned p_subpixelorder);
@@ -150,6 +196,7 @@ void zm_dump_stream(AVStream *st);
 void zm_dump_stream_format(AVFormatContext *ic, int i, int index, int is_output);
 void zm_dump_codec(const AVCodecContext *codec);
 void zm_dump_codecpar(const AVCodecParameters *par);
+void zm_clear_incompatible_codec_tag(const AVOutputFormat *format, AVCodecParameters *par);
 
 #if LIBAVUTIL_VERSION_CHECK(57, 28, 100, 28, 0)
 #define zm_dump_frame(frame, text) Debug(1, "%s: format %d %s sample_rate %" PRIu32 " nb_samples %d" \
@@ -262,6 +309,15 @@ void zm_sws_set_ranges(struct SwsContext *ctx,
                        enum AVPixelFormat original_src_fmt,
                        enum AVPixelFormat original_dst_fmt);
 
+// Sets rtsp_transport from a monitor's Method ("rtpRtsp" -> tcp, ...) when url
+// is RTSP. Returns false for an unknown method; other URLs are left alone.
+bool SetRtspTransport(AVDictionary **opts, const std::string &url, const std::string &method);
+
+// The camera's wall clock time for this packet, in microseconds since the
+// Unix epoch, or 0 if it has none. FFmpeg's RTP reader attaches it
+// (AV_PKT_DATA_PRFT) once the stream's first RTCP sender report is in.
+int64_t PacketCameraTimeUs(const AVPacket *packet);
+
 bool is_video_stream(const AVStream *);
 bool is_audio_stream(const AVStream *);
 bool is_video_context(const AVCodec *);
@@ -341,6 +397,15 @@ std::list<const CodecData*> get_decoder_data(int wanted_codec, const std::string
 // Returns an opened AVCodecContext (caller frees with avcodec_free_context) or
 // nullptr. When non-null, *codec_out receives the chosen AVCodec.
 AVCodecContext *open_fallback_decoder(const AVCodecParameters *codecpar, const AVCodec **codec_out = nullptr);
+// Like av_dict_parse_string() with "=" between key and value, but an entry with
+// no '=' or no value is skipped with a warning. av_dict_parse_string() would
+// otherwise make it the front of the next entry's key (or take the next entry
+// as its value), silently dropping that option. When separators include '#',
+// a '#' starts a comment that runs to the end of the line.
+int zm_parse_options(AVDictionary **pm, const std::string &options, const char *separators);
+// Reads a non-negative number the way ffmpeg options do, so "2M" and "500k"
+// work. Returns false, leaving out untouched, for anything else.
+bool zm_parse_option_number(const char *text, uint64_t &out);
 int setup_hwaccel(AVCodecContext *codec_ctx, const CodecData *codec_data,AVBufferRef * &hw_device_ctx, const std::string &device, int width, int height);
 int libjpeg_to_ffmpeg_qv(int libjpeg_quality);
 enum AVPixelFormat get_hw_format(AVCodecContext *ctx, const enum AVPixelFormat *pix_fmts);
@@ -370,6 +435,23 @@ std::vector<enum AVHWDeviceType> hwaccel_candidate_types(const std::string &hwac
 // decoder could be opened at all.
 AVCodecContext *open_video_decoder(
     AVStream *stream,
+    const std::string &decoder_name,
+    const std::string &hwaccel_name,
+    const std::string &hwaccel_device,
+    const std::string &options,
+    const std::string &label,
+    AVPixelFormat &hw_pix_fmt,
+    AVBufferRef *&hw_device_ctx);
+
+// The same, for a caller that has codec parameters and no AVStream, such as a
+// sink on a relay. framerate goes on the context as given. pkt_timebase is the
+// time base of the packets that will be sent, and is set when it is not 0.
+//
+// FFmpeg_Decoder wraps this and owns what it returns; prefer that.
+AVCodecContext *open_video_decoder(
+    const AVCodecParameters *codecpar,
+    AVRational framerate,
+    AVRational pkt_timebase,
     const std::string &decoder_name,
     const std::string &hwaccel_name,
     const std::string &hwaccel_device,

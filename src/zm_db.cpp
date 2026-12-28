@@ -18,13 +18,16 @@
 //
 #include "zm_db.h"
 
+#include "zm_config.h"
 #include "zm_logger.h"
 #include "zm_signal.h"
+#include "zm_utils.h"
 #include <algorithm>
 #include <cctype>
 #include <cinttypes>
 #include <cstdlib>
 #include <random>
+#include <sys/time.h>
 #include <unistd.h>
 
 MYSQL dbconn;
@@ -33,6 +36,45 @@ zmDbQueue  dbQueue;
 unsigned long db_thread_id;
 
 bool zmDbConnected = false;
+
+bool zmDbHostAndPort(const std::string &value, std::string &host,
+                     std::string &portOrSocket) {
+  portOrSocket.clear();
+
+  if (!value.empty() && value[0] == '[') {
+    std::string::size_type close = value.find(']');
+    if (close != std::string::npos) {
+      host = value.substr(1, close - 1);
+      if (close + 1 < value.size() && value[close + 1] == ':') {
+        portOrSocket = value.substr(close + 2);
+        return !portOrSocket.empty();
+      }
+      return false;
+    }
+  }
+
+  // A socket path may itself contain colons.
+  std::string::size_type first_colon = value.find(':');
+  bool has_socket = first_colon != std::string::npos
+      && value.compare(first_colon + 1, 1, "/") == 0;
+
+  // A bare IPv6 literal has no port: every colon is part of the address.
+  if (!has_socket && std::count(value.begin(), value.end(), ':') > 1) {
+    host = value;
+    return false;
+  }
+
+  std::string::size_type colon = value.find(':');
+  if (colon == std::string::npos) {
+    host = value;
+    return false;
+  }
+
+  host = value.substr(0, colon);
+  portOrSocket = value.substr(colon + 1);
+  // An empty port is no port
+  return !portOrSocket.empty();
+}
 
 bool zmDbConnect() {
   // For some reason having these lines causes memory corruption and crashing on newer debian/ubuntu
@@ -48,9 +90,14 @@ bool zmDbConnect() {
   }
 
   if ( !staticConfig.DB_SSL_CA_CERT.empty() ) {
-    mysql_options(&dbconn, MYSQL_OPT_SSL_KEY,    staticConfig.DB_SSL_CLIENT_KEY.c_str());
-    mysql_options(&dbconn, MYSQL_OPT_SSL_CERT,   staticConfig.DB_SSL_CLIENT_CERT.c_str());
-    mysql_options(&dbconn, MYSQL_OPT_SSL_CA,     staticConfig.DB_SSL_CA_CERT.c_str());
+    mysql_options(&dbconn, MYSQL_OPT_SSL_CA, staticConfig.DB_SSL_CA_CERT.c_str());
+
+    // Only for mutual TLS. The client library tries to load an empty path and
+    // then fails to connect, so leave out what is not set.
+    if ( !staticConfig.DB_SSL_CLIENT_KEY.empty() )
+      mysql_options(&dbconn, MYSQL_OPT_SSL_KEY, staticConfig.DB_SSL_CLIENT_KEY.c_str());
+    if ( !staticConfig.DB_SSL_CLIENT_CERT.empty() )
+      mysql_options(&dbconn, MYSQL_OPT_SSL_CERT, staticConfig.DB_SSL_CLIENT_CERT.c_str());
 
     // Whether to verify the server certificate. When enabled this is full
     // identity verification (the certificate must chain to the CA and its
@@ -81,11 +128,14 @@ bool zmDbConnect() {
     }
   }
 
-  std::string::size_type colonIndex = staticConfig.DB_HOST.find(":");
-  if ( colonIndex == std::string::npos ) {
+  std::string dbHost;
+  std::string dbPortOrSocket;
+  bool havePortOrSocket =
+    zmDbHostAndPort(staticConfig.DB_HOST, dbHost, dbPortOrSocket);
+  if ( !havePortOrSocket ) {
     if ( !mysql_real_connect(
            &dbconn,
-           staticConfig.DB_HOST.c_str(),
+           dbHost.c_str(),
            staticConfig.DB_USER.c_str(),
            staticConfig.DB_PASS.c_str(),
            nullptr, 0, nullptr, 0) ) {
@@ -93,33 +143,29 @@ bool zmDbConnect() {
       mysql_close(&dbconn);
       return false;
     }
+  } else if ( !dbPortOrSocket.empty() && dbPortOrSocket[0] == '/' ) {
+    if ( !mysql_real_connect(
+           &dbconn,
+           nullptr,
+           staticConfig.DB_USER.c_str(),
+           staticConfig.DB_PASS.c_str(),
+           nullptr, 0, dbPortOrSocket.c_str(), 0) ) {
+      Error("Can't connect to server: %s", mysql_error(&dbconn));
+      mysql_close(&dbconn);
+      return false;
+    }
   } else {
-    std::string dbHost = staticConfig.DB_HOST.substr(0, colonIndex);
-    std::string dbPortOrSocket = staticConfig.DB_HOST.substr(colonIndex+1);
-    if ( !dbPortOrSocket.empty() && dbPortOrSocket[0] == '/' ) {
-      if ( !mysql_real_connect(
-             &dbconn,
-             nullptr,
-             staticConfig.DB_USER.c_str(),
-             staticConfig.DB_PASS.c_str(),
-             nullptr, 0, dbPortOrSocket.c_str(), 0) ) {
-        Error("Can't connect to server: %s", mysql_error(&dbconn));
-        mysql_close(&dbconn);
-        return false;
-      }
-    } else {
-      if ( !mysql_real_connect(
-             &dbconn,
-             dbHost.c_str(),
-             staticConfig.DB_USER.c_str(),
-             staticConfig.DB_PASS.c_str(),
-             nullptr,
-             atoi(dbPortOrSocket.c_str()),
-             nullptr, 0) ) {
-        Error("Can't connect to server: %s", mysql_error(&dbconn));
-        mysql_close(&dbconn);
-        return false;
-      }
+    if ( !mysql_real_connect(
+           &dbconn,
+           dbHost.c_str(),
+           staticConfig.DB_USER.c_str(),
+           staticConfig.DB_PASS.c_str(),
+           nullptr,
+           atoi(dbPortOrSocket.c_str()),
+           nullptr, 0) ) {
+      Error("Can't connect to server: %s", mysql_error(&dbconn));
+      mysql_close(&dbconn);
+      return false;
     }
   }
   if ( mysql_select_db(&dbconn, staticConfig.DB_NAME.c_str()) ) {
@@ -295,7 +341,11 @@ int zmDbDo(const std::string &query) {
     if (retry_after_contention(err, query, contention_attempts)) continue;
 
     Error("Can't run query %s: %d %s", query.c_str(), rc, reason.c_str());
-    return rc;
+    return 0;
+  }
+  if (rc) {
+    Error("Can't run query %s while terminating: %s", query.c_str(), mysql_error(&dbconn));
+    return 0;
   }
 
   Debug(1, "Success running sql query %s, thread_id: %lu", query.c_str(), db_thread_id);
@@ -319,6 +369,10 @@ uint64_t zmDbDoInsert(const std::string &query) {
     if (retry_after_contention(err, query, contention_attempts)) continue;
 
     Error("Can't run query %s: %d %s", query.c_str(), rc, reason.c_str());
+    return 0;
+  }
+  if (rc) {
+    Error("Can't run query %s while terminating: %s", query.c_str(), mysql_error(&dbconn));
     return 0;
   }
   uint64_t id = mysql_insert_id(&dbconn);
@@ -358,8 +412,12 @@ zmDbRow::~zmDbRow() {
   row = nullptr;
 }
 
-zmDbQueue::zmDbQueue() :
-  mTerminate(false) {
+zmDbQueue::zmDbQueue(size_t max_log_rows) :
+  mMaxLogRows(max_log_rows),
+  mLogRows(0),
+  mDroppedLogs(0),
+  mTerminate(false),
+  mDone(false) {
   mThread = std::thread(&zmDbQueue::process, this);
 }
 
@@ -378,18 +436,79 @@ void zmDbQueue::stop() {
   if (mThread.joinable()) mThread.join();
 }
 
+namespace {
+
+// Written straight to the database: going through the logger would queue
+// another row.
+void write_dropped_summary(size_t dropped) {
+  struct timeval now;
+  gettimeofday(&now, nullptr);
+  Logger::DatabaseLogPause pause_db_logging;
+  zmDbDo(stringtf(
+           "INSERT INTO `Logs` "
+           "( `TimeKey`, `Component`, `ServerId`, `Pid`, `Level`, `Code`, `Message`, `File`, `Line` )"
+           " VALUES "
+           "( %jd.%06jd, '%s', %d, %d, %d, 'WAR', '%zu log messages dropped, database log queue full', 'zm_db.cpp', 0 )",
+           static_cast<intmax_t>(now.tv_sec), static_cast<intmax_t>(now.tv_usec),
+           zmDbEscapeString(Logger::fetch()->id()).c_str(), staticConfig.SERVER_ID, getpid(),
+           Logger::WARNING, dropped));
+}
+
+}  // namespace
+
+bool zmDbQueue::stop(std::chrono::milliseconds wait) {
+  bool done;
+  {
+    std::unique_lock<std::mutex> lock(mMutex);
+    mTerminate = true;
+    mCondition.notify_all();
+    done = mDoneCondition.wait_for(lock, wait, [this] { return mDone; });
+  }
+
+  if (mThread.joinable()) {
+    if (done) mThread.join();
+    else mThread.detach();
+  }
+  return done;
+}
+
+bool zmDbQueue::drain(std::chrono::milliseconds wait) {
+  std::unique_lock<std::mutex> lock(mMutex);
+  // Only wait for what is queued now: rows pushed while waiting (logs, status,
+  // the next event) don't hold the caller up.
+  const uint64_t target = mPushed;
+  return mIdleCondition.wait_for(lock, wait, [this, target]{ return mFinished >= target; });
+}
+
 void zmDbQueue::process() {
   std::unique_lock<std::mutex> lock(mMutex);
 
-  while (!mTerminate and !zm_terminate) {
+  while (!mTerminate) {
     if (mQueue.empty()) {
       mCondition.wait(lock);
     }
-    while (!mQueue.empty()) {
+    while (!mQueue.empty() or mDroppedLogs) {
+      size_t dropped = 0;
+      if (mDroppedLogs and mLogRows <= mMaxLogRows / 2) {
+        dropped = mDroppedLogs;
+        mDroppedLogs = 0;
+      }
       size_t backlog = mQueue.size();
-      std::string sql = std::move(mQueue.front().first);
-      bool log_row = mQueue.front().second;
-      mQueue.pop();
+      std::string sql;
+      bool log_row = false;
+      if (!mQueue.empty()) {
+        sql = std::move(mQueue.front().first);
+        log_row = mQueue.front().second;
+        mQueue.pop();
+        if (log_row) --mLogRows;
+      }
+      const bool took_row = !sql.empty();
+      if (dropped) {
+        lock.unlock();
+        write_dropped_summary(dropped);
+        lock.lock();
+      }
+      if (!took_row) continue;
       // My idea for leaving the locking around each sql statement is to allow
       // other db writers to get a chance
       lock.unlock();
@@ -411,17 +530,39 @@ void zmDbQueue::process() {
         zmDbDo(sql);
       }
       lock.lock();
+      ++mFinished;
+      mIdleCondition.notify_all();
     }
   }
+  mDone = true;
+  mDoneCondition.notify_all();
 }  // end void zmDbQueue::process()
 
-void zmDbQueue::push(std::string &&sql, bool log_row) {
+void zmDbQueue::push(std::string &&sql, bool log_row, bool keep) {
   {
     std::unique_lock<std::mutex> lock(mMutex);
     if (mTerminate) return;
+    if (log_row) {
+      if (mLogRows >= mMaxLogRows and !keep) {
+        ++mDroppedLogs;
+        return;
+      }
+      ++mLogRows;
+    }
     mQueue.emplace(std::move(sql), log_row);
+    ++mPushed;
   }
   mCondition.notify_all();
+}
+
+size_t zmDbQueue::logRowsQueued() {
+  std::unique_lock<std::mutex> lock(mMutex);
+  return mLogRows;
+}
+
+size_t zmDbQueue::logRowsDropped() {
+  std::unique_lock<std::mutex> lock(mMutex);
+  return mDroppedLogs;
 }
 
 namespace {

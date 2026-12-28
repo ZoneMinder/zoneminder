@@ -22,18 +22,36 @@ var NextEventDefVideoPath = "";
 var currEventId = null;
 var CurEventDefVideoPath = null;
 var vid = null;
-var spf = Math.round((eventData.Length / eventData.Frames)*1000000 )/1000000;//Seconds per frame for videojs frame by frame.
+// Seconds per frame for video.js frame stepping, from the event as it is now. Without a usable frame count (an event still recording has none) assume 25 fps.
+function frameSeconds() {
+  const spf = parseFloat(eventData.Length) / parseFloat(eventData.Frames);
+  return (isFinite(spf) && spf > 0) ? Math.round(spf*1000000)/1000000 : 1/25;
+}
 var intervalRewind;
+var gapCountdownTimer = null; // countdown to the next event after a gap
 var revSpeed = .5;
 var cueFrames = null; //make cueFrames available even if we don't send another ajax query
 var cueSeries = null; //parsed levels for the cue graph, rebuilt whenever it is rendered
 var streamCmdInterval = null;
 var streamStatus = null;
 var lastEventId = 0;
+// The next/prev events we tell zms about; see event-zms-hints.js. Set in initPage.
+let zmsHints = null;
 var zmsBroke = false; //Use alternate navigation if zms has crashed
 var wasHidden = false;
 var availableTags = [];
 var selectedTags = [];
+var addingTagIds = {}; // tags with an addtag request in flight, so a second Enter or click can't add one twice
+var realEventWidth = 0;
+// The monitor the page's elements (stream, zoom buttons, zones, PanZoom) were
+// built for. On the zms path eventData can move on to another monitor's event
+// without a page load (refs #4186); see domMonitorId().
+let pageMonitorId = null;
+// Whether the zones were showing when hidden for another monitor's event, or
+// null while they are not hidden for that reason.
+let zonesShownBeforeHiding = null;
+var realEventHeight = 0;
+var prevStateStarted = null;
 
 var PrevCoordinatFrame = {x: null, y: null};
 var coordinateMouse = {
@@ -47,20 +65,33 @@ var currentScale = 100; // Temporarily, because need to put things in order with
 
 $j(document).on("keydown", "", function(e) {
   e = e || window.event;
+  // The image viewer (GLightbox) handles its own keys while it is open.
+  if (isLightboxOpen()) return;
   if (!$j(".tag-input").is(":focus")) {
+    // Keys typed into a field, or used to pick from a select, are that
+    // control's own and must not drive the player or the page.
+    const typing = !!(e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName));
     if ( $j(".modal").is(":visible") ) {
       if (e.key === "Enter") {
+        // Enter in the notes textarea is a new line, not Save.
+        if (e.target && e.target.tagName === 'TEXTAREA') return;
         if ( $j("#deleteConfirm").is(":visible") ) {
           $j("#delConfirmBtn").click();
         } else if ( $j("#eventDetailModal").is(":visible") ) {
           $j("#eventDetailSaveBtn").click();
         }
       } else if (e.key === "Escape") {
+        // Modals emitted with data-keyboard="false", such as the event edit
+        // modal, refuse keyboard dismissal. Escape here must not override
+        // that and throw away what was typed.
+        const modal = (e.target && e.target.closest && e.target.closest('.modal')) ||
+          (document.querySelector && document.querySelector('.modal.show'));
+        if (modal && modal.getAttribute('data-keyboard') === 'false') return;
         $j(".modal").modal('hide');
       } else {
         console.log('Modal is visible: key not implemented: ', e.key, '  keyCode: ', e.keyCode);
       }
-    } else {
+    } else if (!typing) {
       if (e.key === "ArrowLeft" && !e.altKey) {
         prevEvent();
       } else if (e.key === "ArrowRight" && !e.altKey) {
@@ -105,6 +136,14 @@ function streamReq(data) {
       .fail(logAjaxFail);
 }
 
+// hh:mm:ss for a number of milliseconds. The hours do not wrap at 24, as a
+// gap between two events can be longer than a day.
+function formatCountdown(ms) {
+  const total = Math.floor(Math.max(ms, 0) / 1000);
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  return pad(Math.floor(total / 3600)) + ':' + pad(Math.floor(total % 3600 / 60)) + ':' + pad(total % 60);
+}
+
 // Function called when video.js hits the end of the video
 function vjsReplay() {
   switch ( replayMode.value ) {
@@ -123,16 +162,13 @@ function vjsReplay() {
           streamNext(true);
           return;
         }
-        const date = Date.parse(eventData.EndDateTime);
-        if (!date) {
+        const endTime = Date.parse(String(eventData.EndDateTime).replace(' ', 'T'));
+        if (isNaN(endTime)) {
           console.error('Got no date from ', eventData);
           streamNext(true);
           return;
-        } else if (typeof date.getTime === 'undefined') {
-          console.log("Failed to get valid date object from EndDateTime in ", eventData);
         } else {
-          const endTime = date.getTime();
-          const nextStartTime = nextEventStartTime.getTime(); //nextEventStartTime.getTime() is a mootools workaround, highjacks Date.parse
+          const nextStartTime = nextEventStartTime;
           if ( nextStartTime <= endTime ) {
             streamNext(true);
             return;
@@ -140,16 +176,17 @@ function vjsReplay() {
           vid.pause();
           const overLaid = $j("#videoobj");
           overLaid.append('<p class="vjsMessage" style="height: '+overLaid.height()+'px; line-height: '+overLaid.height()+'px;"></p>');
-          const gapDuration = (new Date().getTime()) + (nextStartTime - endTime);
+          const gapEnd = Date.now() + (nextStartTime - endTime);
           const messageP = $j('.vjsMessage');
-          const x = setInterval(function() {
-            const now = new Date().getTime();
-            const remainder = new Date(Math.round(gapDuration - now)).toISOString().substr(11, 8);
-            messageP.html(remainder + ' to next event.');
-            if ( remainder < 0 ) {
-              clearInterval(x);
+          clearInterval(gapCountdownTimer);
+          gapCountdownTimer = setInterval(function() {
+            const remainder = gapEnd - Date.now();
+            if ( remainder <= 0 ) {
+              clearInterval(gapCountdownTimer);
               streamNext(true);
+              return;
             }
+            messageP.html(formatCountdown(remainder) + ' to next event.');
           }, 1000);
         } // end if valid date object
       } // end if have nextEventId
@@ -180,12 +217,13 @@ function setAlarmCues(data) {
 }
 
 function renderAlarmCues(containerEl) {
-  const event_length = (!cueFrames.length || (eventData.Length > cueFrames[cueFrames.length - 1].Delta)) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
+  // Length and Delta are decimal columns, sent as text: compare them as numbers.
+  const event_length = (!cueFrames.length || (parseFloat(eventData.Length) > parseFloat(cueFrames[cueFrames.length - 1].Delta))) ? eventData.Length : cueFrames[cueFrames.length - 1].Delta;
   const width = containerEl.width();
 
   const label_count = 10;
   const label_seconds = parseFloat(event_length / label_count);
-  const date = new Date(eventData.StartDateTime);
+  const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   const labels = [];
   for (let i = 0; i < label_count; i += 1) {
     labels.push({t: i * label_seconds, text: date.toLocaleTimeString()});
@@ -236,15 +274,25 @@ function deltaScale() {
   return parseInt(currentScale/100*$j('#streamQuality').val()); // "-" - Decrease quality, "+" - Increase image quality in %
 }
 
+// The monitor id in the page's element ids and PanZoom, which stay those of the
+// event the page was loaded for. The first call is before zms can have moved on.
+function domMonitorId() {
+  if (pageMonitorId === null) pageMonitorId = eventData.MonitorId;
+  return pageMonitorId;
+}
+
 function changeScale() {
+  // `eventData.Width` & `eventData.Height` may be set incorrectly in the monitor settings (in terms of both resolution and aspect ratio), while `realEventWidth` might not yet be defined because the video has not finished loading.
+  const eventDataWidth = (realEventWidth !=0) ? realEventWidth : eventData.Width;
+  const eventDataHeight = (realEventHeight !=0) ? realEventHeight : eventData.Height;
   const scaleSel = $j('#scale').val();
+  const stream = document.getElementById('videoFeedStream' + domMonitorId());
   let newWidth;
   let newHeight;
   const eventViewer = $j(vid ? '#videoobj' : '#evtStream');
-
   const alarmCue = $j('#alarmCues');
   const bottomEl = $j('#replayStatus');
-  const landscape = eventData.width / eventData.height > 1 ? true : false; //Image orientation.
+  const landscape = eventDataWidth / eventDataHeight > 1 ? true : false; //Image orientation.
 
   setCookie('zmEventScale'+eventData.MonitorId, scaleSel);
 
@@ -252,40 +300,47 @@ function changeScale() {
   /*!!! Because of this, the Scale is not correct. For example, when recording in 4k, Capture Resolution = FHD, the image with a width of 600px looks terrible! */
 
   let newSize;
+  let streamOverflow = 'hidden';
   if (scaleSel == '100') {
     //Actual, 100% of original size
-    newWidth = eventData.Width;
-    newHeight = eventData.Height;
+    newWidth = eventDataWidth;
+    newHeight = eventDataHeight;
     currentScale = 100;
+    streamOverflow = 'auto hidden';
   } else if (scaleSel == '0') {
     //Auto, Width is calculated based on the occupied height so that the image and control buttons occupy the visible part of the screen.
-    newSize = scaleToFit(eventData.Width, eventData.Height, eventViewer, bottomEl, $j('#wrapperEventVideo'));
+    newSize = scaleToFit(eventDataWidth, eventDataHeight, eventViewer, bottomEl, $j('#wrapperEventVideo'));
     newWidth = newSize.width;
     newHeight = newSize.height;
     currentScale = newSize.autoScale ? newSize.autoScale : 100;
   } else if (scaleSel == 'fit_to_width') {
     //Fit to screen width
-    newSize = scaleToFit(eventData.Width, eventData.Height, eventViewer, false, $j('#wrapperEventVideo'));
+    newSize = scaleToFit(eventDataWidth, eventDataHeight, eventViewer, false, $j('#wrapperEventVideo'));
     newWidth = newSize.width;
     newHeight = newSize.height;
     currentScale = newSize.autoScale ? newSize.autoScale : 100;
   } else if (scaleSel.indexOf("px") > -1) {
-    newSize = scaleToFit(eventData.Width, eventData.Height, eventViewer, false, $j('#wrapperEventVideo')); // Only for calculating the maximum width!
+    newSize = scaleToFit(eventDataWidth, eventDataHeight, eventViewer, false, $j('#wrapperEventVideo')); // Only for calculating the maximum width!
     let w = 0;
     let h = 0;
     if (landscape) {
       w = Math.min(stringToNumber(scaleSel), newSize.width);
-      h = w / (eventData.Width / eventData.Height);
+      h = w / (eventDataWidth / eventDataHeight);
     } else {
       h = Math.min(stringToNumber(scaleSel), newSize.height);
-      w = h * (eventData.Width / eventData.Height);
+      w = h * (eventDataWidth / eventDataHeight);
     }
     newWidth = parseInt(w);
     newHeight = parseInt(h);
-    currentScale = parseInt(w / eventData.Width * 100);
+    currentScale = parseInt(w / eventDataWidth * 100);
   }
 
-  console.log(`Real dimensions: ${eventData.Width} X ${eventData.Height}, Scale: ${currentScale}, deltaScale: ${deltaScale()}, New dimensions: ${newWidth} X ${newHeight}`);
+  // videoFeedStream is absent when the player is sized before the page DOM is
+  // built (gapless playback sizes on DOMContentLoaded), so guard the element
+  // rather than dereferencing a null style.
+  if (stream) stream.style.overflow = streamOverflow;
+
+  console.log(`Real dimensions: ${eventDataWidth} X ${eventDataHeight}, Scale: ${currentScale}, deltaScale: ${deltaScale()}, New dimensions: ${newWidth} X ${newHeight}`);
 
   eventViewer.width(newWidth);
   eventViewer.height(newHeight);
@@ -300,7 +355,7 @@ function changeScale() {
   }
   if (cueFrames) {
     //just re-render alarmCues.  skip ajax call
-    alarmCue.html(renderAlarmCues(videoFeed));
+    alarmCue.html(renderAlarmCues(eventViewer));
   }
 
   setButtonSizeOnStream();
@@ -359,6 +414,18 @@ function changeReplayMode() {
   refreshWindow();
 }
 
+// rate is in % so 100 would be 1x. The rate the page opened with is the cookie's
+// or the request's. A native player cannot start in reverse or stopped, so for
+// those the select says what is actually playing rather than the saved rate.
+function applyInitialRate() {
+  if (rate > 0) {
+    vid.playbackRate(rate/100);
+  } else {
+    $j('select[name="rate"]').val(100);
+    setCookie('zmEventRate', 100);
+  }
+}
+
 function changeRate() {
   const rate = parseInt($j('select[name="rate"]').val());
 
@@ -375,7 +442,8 @@ function changeRate() {
       clearInterval(intervalRewind);
       intervalRewind = setInterval(function() {
         if (vid.currentTime() <= 0) {
-          clearInterval(intervalRewind);
+          // As the pause button does: the ticks left playbackRate at 0, so Play would not move
+          stopFastRev();
           vid.pause();
         } else {
           vid.playbackRate(0);
@@ -438,6 +506,14 @@ function getCmdResponse(respObj, respText) {
     lastEventId = eventId; //Only fires on first load.
   }
 
+  // zms is answering for eventId, so its hints can be sent now. When it has
+  // moved to a new event, ask for that event's neighbours straight away rather
+  // than after eventQuery returns: zms waits at the end of the event for them.
+  if (zmsHints.needsLookup(parseInt(eventId), streamStatus.rate < 0, Date.now(), streamStatus.paused == true)) {
+    nearEventsQuery(eventId);
+  }
+  sendZmsHints(eventId);
+
   if (streamStatus.paused == true) {
     streamPause();
   } else {
@@ -446,11 +522,11 @@ function getCmdResponse(respObj, respText) {
     streamPlay();
   }
   $j('#progressValue').html(secsToTime(parseInt(streamStatus.progress)));
-  var clockTime = new Date(eventData.StartDateTime);
+  var clockTime = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
   clockTime.setTime(clockTime.getTime() + (streamStatus.progress * 1000));
   $j('#currentTimeValue').html(clockTime.toLocaleTimeString());
   //$j('#zoomValue').html(streamStatus.zoom);
-  const pz = zmPanZoom.panZoom[eventData.MonitorId];
+  const pz = zmPanZoom.panZoom[domMonitorId()];
   if (pz) $j('#zoomValue').html(pz.getScale().toFixed(1));
   //if (streamStatus.zoom == '1.0') {
   //  setButtonState('zoomOutBtn', 'unavail');
@@ -458,8 +534,8 @@ function getCmdResponse(respObj, respText) {
   //  setButtonState('zoomOutBtn', 'inactive');
   //}
 
-  if (currentScale && (streamStatus.scale !== undefined) && (streamStatus.scale != currentScale + deltaScale())) {
-    console.log("Stream not scaled, re-applying, current: ", currentScale + deltaScale(), " stream: ", streamStatus.scale);
+  if (currentScale && (streamStatus.scale !== undefined) && (streamStatus.scale != zmsScale(currentScale))) {
+    console.log("Stream not scaled, re-applying, current: ", zmsScale(currentScale), " stream: ", streamStatus.scale);
     streamScale(currentScale);
   }
   const fps = document.getElementById('fpsValue');
@@ -471,9 +547,7 @@ function getCmdResponse(respObj, respText) {
     updateProgressBar();
   }
 
-  if (zmAuth.update(streamStatus)) {
-    console.log("Changed auth to " + zmAuth.hash);
-  }
+  zmAuth.update(streamStatus);
 } // end function getCmdResponse( respObj, respText )
 
 function pauseClicked() {
@@ -489,6 +563,7 @@ function pauseClicked() {
 }
 
 function streamPause() {
+  if (!isLightboxOpen()) prevStateStarted = 'paused';
   $j('#modeValue').html('Paused');
 
   $j('#pauseBtn').hide();
@@ -499,7 +574,7 @@ function streamPause() {
   setButtonState('slowFwdBtn', 'inactive');
   setButtonState('slowRevBtn', 'inactive');
   setButtonState('fastRevBtn', 'unavail');
-  const audioMotion = document.querySelector('audio-motion#audioVisualization' + eventData.MonitorId);
+  const audioMotion = document.querySelector('audio-motion#audioVisualization' + domMonitorId());
   if (audioMotion && audioMotion.pause) audioMotion.pause();
 }
 
@@ -535,6 +610,7 @@ function vjsPlay() { //catches if we change mode programatically
 }
 
 function streamPlay() {
+  if (!isLightboxOpen()) prevStateStarted = 'played';
   $j('#pauseBtn').show();
   $j('#playBtn').hide();
   setButtonState('pauseBtn', 'inactive');
@@ -591,7 +667,7 @@ function streamFastFwd(action) {
   setButtonState('slowRevBtn', 'unavail');
   setButtonState('fastRevBtn', 'inactive');
   if (vid) {
-    if (revSpeed != .5) stopFastRev();
+    if (intervalRewind) stopFastRev();
     const next = stepRate(rates, vid.playbackRate()*100, 1);
     if (next === null) {
       // Already at the fastest rate. streamPlay() re-enables this button
@@ -614,7 +690,7 @@ function streamFastFwd(action) {
 
 function streamSlowFwd(action) {
   if (vid) {
-    vid.currentTime(vid.currentTime() + spf);
+    vid.currentTime(vid.currentTime() + frameSeconds());
   } else {
     streamReq({command: CMD_SLOWFWD});
   }
@@ -622,7 +698,7 @@ function streamSlowFwd(action) {
 
 function streamSlowRev(action) {
   if (vid) {
-    vid.currentTime(vid.currentTime() - spf);
+    vid.currentTime(vid.currentTime() - frameSeconds());
   } else {
     streamReq({command: CMD_SLOWREV});
   }
@@ -671,10 +747,11 @@ function streamFastRev(action) {
     }
     clearInterval(intervalRewind);
     $j('select[name="rate"]').val(next);
-    setCookie('zmEventRate', vid.playbackRate()*100);
+    setCookie('zmEventRate', next);
     intervalRewind = setInterval(function() {
       if (vid.currentTime() <= 0) {
-        clearInterval(intervalRewind);
+        // As the pause button does: the ticks left playbackRate at 0, so Play would not move
+        stopFastRev();
         vid.pause();
       } else {
         vid.playbackRate(0);
@@ -721,6 +798,7 @@ function streamNext(action) {
     return;
   }
 
+  clearInterval(gapCountdownTimer);
   $j(".vjsMessage").remove();//This shouldn't happen
   if (nextEventId == 0) { //handles deleting last event.
     pauseClicked();
@@ -754,6 +832,15 @@ function streamNext(action) {
     streamPlay();
   }
 } // end function streamNext(action)
+
+// The event is gone: show the next one, or the previous one when it was the last.
+function eventDeleted() {
+  if (nextEventId == 0 && prevEventId != 0) {
+    streamPrev(true);
+    return;
+  }
+  streamNext(true);
+}
 
 function tagAndNext(action) {
   addTag(availableTags[0]);
@@ -840,10 +927,15 @@ function streamZoomOut() {
 }
 */
 
-function streamScale(scale) {
+// The scale zms is asked for: the stream quality applied, and never over 100%.
+function zmsScale(scale) {
   scale += deltaScale();
+  return (scale>100) ? 100 : scale;
+}
+
+function streamScale(scale) {
   if (document.getElementById('evtStream')) {
-    streamReq({command: CMD_SCALE, scale: (scale>100) ? 100 : scale});
+    streamReq({command: CMD_SCALE, scale: zmsScale(scale)});
   }
 }
 
@@ -870,10 +962,25 @@ function restartZmsStream(onReady) {
   }
   const url = new URL(img.src);
   url.searchParams.set('scale', currentScale);
+  // Restart on the event zms was playing, not the one the page opened on: it
+  // moves on by itself, and can be on another monitor's event by now.
+  if (lastEventId && url.searchParams.get('event') != String(lastEventId)) {
+    url.searchParams.set('event', lastEventId);
+    url.searchParams.delete('frame');
+  }
   img.src = '';
   img.onload = function() {
     img.onload = null;
     zmsBroke = false;
+    if (!vid) {
+      // streamQuery cleared the interval while zms was broke; re-arm it so the
+      // progress bar and status readouts resume.
+      clearInterval(streamCmdInterval);
+      streamCmdInterval = setInterval(streamQuery, streamTimeout);
+    }
+    // The new zms has none of the next/prev hints; resend them with its first
+    // status reply.
+    zmsHints.reset();
     if (onReady) onReady();
   };
   img.src = url.href;
@@ -907,14 +1014,19 @@ function getEventResponse(respObj, respText) {
     return;
   }
 
+  const previousEvent = eventData;
   eventData = respObj.event;
+  const eventChanged = previousEvent && previousEvent.Id != eventData.Id;
   getStat();
   currEventId = eventData.Id;
   $j('#eventTitle').html('Event '+currEventId); // FIXME should translate Event
 
-  // Refresh the status of the archive buttons
-  archiveBtn.prop('disabled', !(!eventData.Archived && canEdit.Events));
-  unarchiveBtn.prop('disabled', !(eventData.Archived && canEdit.Events));
+  // Refresh the status of the archive and delete buttons
+  setArchiveButtons();
+  if (eventChanged) {
+    setDownloadLink();
+    refreshSelectedTags();
+  }
 
   history.replaceState(null, null, '?view=event&eid=' + eventData.Id + filterQuery + sortQuery); //if popup removed, check if this allows forward
   if ( vid && CurEventDefVideoPath ) {
@@ -923,14 +1035,51 @@ function getEventResponse(respObj, respText) {
     addVideoTimingTrack(vid, LabelFormat, eventData.MonitorName, eventData.Length, eventData.StartDateTime);
     CurEventDefVideoPath = null;
     $j('#modeValue').html('Replay');
-    $j('#zoomValue').html('1');
-    $j('#rate').val('100');
+    $j('select[name="rate"]').val('100');
     //vjsPanZoom('zoomOut');
+  } else {
+    zmsEventChanged(previousEvent);
+  }
+} // end function getEventResponse
+
+// The archive, unarchive and delete buttons follow the event being shown. An
+// archived event cannot be deleted.
+function setArchiveButtons() {
+  archiveBtn.prop('disabled', !(!eventData.Archived && canEdit.Events));
+  unarchiveBtn.prop('disabled', !(eventData.Archived && canEdit.Events));
+  deleteBtn.prop('disabled', !(!eventData.Archived && canEdit.Events));
+  deleteBtn.prop('title', eventData.Archived ? "You cannot delete an archived event." : "");
+}
+
+// event.php renders the Download link for the page's event; point it at the
+// event now shown. An empty DownloadUrl means no video, so hide it as event.php does.
+function setDownloadLink() {
+  const url = eventData.DownloadUrl;
+  downloadBtn.attr('href', url || '');
+  if (url) downloadBtn.show(); else downloadBtn.hide();
+}
+
+// zms moved on to eventData by itself, possibly to another monitor's event.
+function zmsEventChanged(previousEvent) {
+  if (!previousEvent || previousEvent.Width != eventData.Width || previousEvent.Height != eventData.Height) {
+    // Size the image and zms's scale for this event's frames, not the last's.
+    changeScale();
   } else {
     drawProgressBar();
   }
-  nearEventsQuery(eventData.Id);
-} // end function getEventResponse
+  // The zones drawn are the page's monitor's; don't lay them over another camera.
+  const zones = $j('#zones' + domMonitorId());
+  const button = document.getElementById('toggleZonesButton');
+  if (eventData.MonitorId != domMonitorId()) {
+    if (zonesShownBeforeHiding === null) zonesShownBeforeHiding = zones.is(':visible');
+    zones.hide();
+    if (button) button.disabled = true;
+  } else if (zonesShownBeforeHiding !== null) {
+    if (button) button.disabled = false;
+    if (zonesShownBeforeHiding) zones.show();
+    zonesShownBeforeHiding = null;
+  }
+}
 
 function eventQuery(eventId) {
   var data = {};
@@ -946,21 +1095,75 @@ function getNearEventsResponse(respObj, respText) {
   if (checkStreamForErrors('getNearEventsResponse', respObj)) {
     return;
   }
+  // On the zms path the event can change under us. A response for an event zms
+  // has already left would set the wrong Prev/Next and hints, so drop it; the
+  // query for the event playing now is already on its way.
+  const srcEventId = parseInt(respObj.nearevents.EventId);
+  if (vid == null && lastEventId && srcEventId != parseInt(lastEventId)) {
+    return;
+  }
   prevEventId = parseInt(respObj.nearevents.PrevEventId);
   nextEventId = parseInt(respObj.nearevents.NextEventId);
-  prevEventStartTime = Date.parse(respObj.nearevents.PrevEventStartTime);
-  nextEventStartTime = Date.parse(respObj.nearevents.NextEventStartTime);
+  prevEventStartTime = Date.parse(String(respObj.nearevents.PrevEventStartTime).replace(' ', 'T'));
+  nextEventStartTime = Date.parse(String(respObj.nearevents.NextEventStartTime).replace(' ', 'T'));
   PrevEventDefVideoPath = respObj.nearevents.PrevEventDefVideoPath;
   NextEventDefVideoPath = respObj.nearevents.NextEventDefVideoPath;
 
   $j('#prevBtn').prop('disabled', prevEventId == 0 ? true : false).attr('class', prevEventId == 0 ? 'unavail' : 'inactive');
   $j('#nextBtn').prop('disabled', nextEventId == 0 ? true : false).attr('class', nextEventId == 0 ? 'unavail' : 'inactive');
+
+  // When zms is playing (not video.js), tell it which events are next/prev in
+  // this filter and sort, so its gapless advance follows them across monitors
+  // (refs #4186). Before zms has answered a status query they wait for its
+  // first reply; see getCmdResponse.
+  if (vid == null) {
+    zmsHints.set(srcEventId, nextEventId, prevEventId, Date.now());
+    if (lastEventId) sendZmsHints(lastEventId);
+  }
+}
+
+// Send zms the hints for eventId, the event it reports playing, if they have
+// not reached it yet.
+function sendZmsHints(eventId) {
+  for (const hint of zmsHints.take(parseInt(eventId))) {
+    const data = {
+      command: CMD_SET_EVENT,
+      dir: hint.dir,
+      eventid: hint.eventid,
+      srcid: hint.srcid,
+      connkey: connKey,
+      view: 'request',
+      request: 'stream',
+    };
+    if (zmAuth.hash) data.auth = zmAuth.hash;
+    // Not getCmdResponse: a hint that fails to reach zms is sent again on the
+    // next status reply, and must not mark zms broken, which stops the polling.
+    // A refusal (bad id, no permission) won't change on retry, so it is final.
+    $j.getJSON(zmAuth.appendTo(monitorUrl), data)
+        .done(function(respObj) {
+          const refused = respObj && respObj.result == 'Error' && respObj.reason == 'invalid';
+          const delivered = respObj && (respObj.result != 'Error' || refused);
+          if (!delivered || refused) console.log('SET_EVENT not applied', respObj);
+          zmsHints.response(hint.batch, delivered);
+        })
+        .fail(function() {
+          zmsHints.response(hint.batch, false);
+        });
+  }
 }
 
 function nearEventsQuery(eventId) {
+  const lookup = zmsHints.lookingUp(parseInt(eventId), Date.now());
   $j.getJSON(thisUrl + '?view=request&request=status&entity=nearevents&id='+eventId+filterQuery+sortQuery)
-      .done(getNearEventsResponse)
-      .fail(logAjaxFail);
+      .done(function(respObj, respText) {
+        // A lookup given up on can answer after its retry; its neighbours are
+        // older, and would replace the retry's.
+        if (zmsHints.isLatestLookup(lookup)) getNearEventsResponse(respObj, respText);
+      })
+      .fail(logAjaxFail)
+      .always(function() {
+        zmsHints.lookupDone(lookup);
+      });
 }
 
 function getFrameResponse(respObj, respText) {
@@ -1049,16 +1252,17 @@ function updateProgressBar() {
     if (videoDuration && isFinite(videoDuration) && videoDuration > parseFloat(eventData.Length)) {
       eventData.Length = videoDuration;
     }
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (currentTime * 1000));
   } else {
     if (!streamStatus) return;
     var currentTime = streamStatus.progress;
-    var progressDate = new Date(eventData.StartDateTime);
+    var progressDate = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     progressDate.setTime(progressDate.getTime() + (streamStatus.progress*1000));
   }
   const progressBox = $j("#progressBox");
-  let curWidth = (currentTime / parseFloat(eventData.Length)) * 100;
+  const eventLength = parseFloat(eventData.Length);
+  let curWidth = (eventLength > 0) ? (currentTime / eventLength) * 100 : 0;
   if (curWidth > 100) curWidth = 100;
 
   progressBox.css('width', curWidth + '%');
@@ -1066,26 +1270,61 @@ function updateProgressBar() {
   $j('#currentTimeValue').html(progressDate.toLocaleTimeString());
 } // end function updateProgressBar()
 
-// Handles seeking when clicking on the progress bar.
+// Scrubbing the progress bar. zms is only sent a seek every scrubInterval ms
+// while dragging so a fast mouse does not flood the command socket; the final
+// position on release is always sent.
+const scrubInterval = 100;
+let scrubbing = false;
+let scrubLastSent = 0;
+
+// Seconds into the event for a pointer at pageX, clamped to the bar.
+function scrubSeekTime(pageX, barLeft, barWidth, length) {
+  if (!(barWidth > 0)) return 0;
+  const x = Math.min(Math.max(pageX - barLeft, 0), barWidth);
+  return (x / barWidth) * length;
+}
+
+// Whether a seek should be sent now. force is set on press and release.
+function scrubShouldSend(now, lastSent, force) {
+  return force || (now - lastSent >= scrubInterval);
+}
+
+function scrubTo(pageX, force) {
+  const bar = $j('#progressBar');
+  const seekTime = scrubSeekTime(pageX, bar.offset().left, bar.width(), parseFloat(eventData.Length));
+  const now = Date.now();
+  if (!scrubShouldSend(now, scrubLastSent, force)) return;
+  scrubLastSent = now;
+  streamSeek(seekTime);
+}
+
+// Handles seeking and scrubbing on the progress bar.
 function progressBarNav() {
   console.log('progress');
   const progressBar = $j('#progressBar');
-  progressBar.click(function(e) {
-    let x = e.pageX - $j(this).offset().left;
-    if (x<0) x=0;
-    const seekTime = (x / $j('#progressBar').width()) * parseFloat(eventData.Length);
-
-    const date = new Date(eventData.StartDateTime);
-    date.setTime(date.getTime() + (seekTime*1000));
-    console.log("clicked at ", x, seekTime, date.toLocaleTimeString(), "from pageX", e.pageX, "offsetleft", $j(this).offset().left );
-    streamSeek(seekTime);
+  // Pressing on the bar seeks, and dragging scrubs: the position follows the
+  // pointer until it is released, even if it leaves the bar. See #4851.
+  progressBar.on('pointerdown', function(e) {
+    if (e.button) return; // primary button or touch only
+    e.preventDefault();
+    scrubbing = true;
+    scrubLastSent = 0;
+    scrubTo(e.pageX, true);
+  });
+  $j(document).on('pointermove', function(e) {
+    if (scrubbing) scrubTo(e.pageX, false);
+  });
+  $j(document).on('pointerup pointercancel', function(e) {
+    if (!scrubbing) return;
+    scrubTo(e.pageX, true);
+    scrubbing = false;
   });
   progressBar.mouseover(function(e) {
     let x = e.pageX - $j(this).offset().left;
     if (x<0) x=0;
     const seekTime = (x / $j('#progressBar').width()) * parseFloat(eventData.Length);
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
     console.log("mouseovered at ", x, seekTime, date.toLocaleTimeString(), "from pageX", e.pageX, "offsetleft", $j(this).offset().left );
 
@@ -1110,7 +1349,7 @@ function progressBarNav() {
 
     const indicator = document.getElementById('indicator');
 
-    const date = new Date(eventData.StartDateTime);
+    const date = new Date(String(eventData.StartDateTime).replace(' ', 'T'));
     date.setTime(date.getTime() + (seekTime*1000));
 
     indicator.innerHTML = indicatorText(date, seekTime);
@@ -1247,6 +1486,17 @@ function handleMove(event) {
 */
 }
 
+// A delete that was refused (archived since the page loaded, no permission, the
+// files could not be removed) is answered with HTTP 200 and result=Error, so
+// done() runs for it too. Says whether the event is gone.
+function deleteAnswered(data) {
+  if (data && data.result == 'Ok') return true;
+  const message = (data && data.message) ? data.message : 'The event was not deleted';
+  console.error('delete refused', message);
+  alert(message);
+  return false;
+}
+
 // Manage the DELETE CONFIRMATION modal button
 function manageDelConfirmModalBtns() {
   document.getElementById("delConfirmBtn").addEventListener("click", function onDelConfirmClick(evt) {
@@ -1266,7 +1516,12 @@ function manageDelConfirmModalBtns() {
     $j.getJSON(thisUrl + '?request=event&action=delete&id='+eventData.Id)
         .done(function(data) {
           $j('#deleteConfirm').modal('hide');
-          streamNext(true);
+          if (!deleteAnswered(data)) {
+            // The stream was stopped before asking; bring it back.
+            if (!vid) restartZmsStream();
+            return;
+          }
+          eventDeleted();
         })
         .fail(logAjaxFail);
   });
@@ -1300,17 +1555,17 @@ function getStat() {
     //switch ( ( eventData[key] && eventData[key].length ) ? key : 'n/a') {
     switch (key) {
       case 'Name':
-        tdString = eventData[key] + ' (Id:' + eventData['Id'] + ')';
+        tdString = escapeHTML(eventData[key]) + ' (Id:' + eventData['Id'] + ')';
         break;
       case 'Frames':
-        tdString = '<a href="?view=frames&amp;eid=' + eventData.Id + '">' + eventData[key] + '</a>';
-        tdString += ' Alarm:' + '<a href="?view=frames&amp;eid=' + eventData.Id + '">' + eventData['AlarmFrames'] + '</a>';
+        tdString = '<a href="?view=frames&amp;eid=' + eventData.Id + '">' + (eventData[key] ?? 0) + '</a>';
+        tdString += ' Alarm:' + '<a href="?view=frames&amp;eid=' + eventData.Id + '">' + (eventData['AlarmFrames'] ?? 0) + '</a>';
         break;
       //case 'AlarmFrames':
       //  tdString = '<a href="?view=frames&amp;eid=' + eventData.Id + '">' + eventData[key] + '</a>';
       //  break;
       case 'Location':
-        tdString = eventData.Latitude + ', ' + eventData.Longitude;
+        tdString = (parseFloat(eventData.Latitude) || parseFloat(eventData.Longitude)) ? eventData.Latitude + ', ' + eventData.Longitude : '';
         break;
       //case 'MonitorId':
       //  if (canView["Monitors"]) {
@@ -1321,21 +1576,21 @@ function getStat() {
       //  break;
       case 'MonitorName':
         if (canView["Monitors"]) {
-          tdString = '('+ eventData.MonitorId +') '+ eventData.MonitorName+ '&nbsp';
+          tdString = '('+ eventData.MonitorId +') '+ escapeHTML(eventData.MonitorName)+ '&nbsp';
           tdString += '<div style="display:inline-block">';
           tdString += '<button id="eventLiveBtn" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="'+translate["Live"]+'" ><i class="fa fa-television"></i></button>';
           tdString += '<button id="eventEditBtn" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="'+translate["Edit"]+'" ><i class="fa fa-edit"></i></button>';
           tdString += '<button id="eventAllEvents" class="btn btn-normal" data-toggle="tooltip" data-placement="top" title="'+translate["All Events"]+'" ><i class="fa fa-film"></i></button>';
           tdString += '</div>';
         } else {
-          tdString = eventData[key];
+          tdString = escapeHTML(eventData[key]);
         }
         break;
       //case 'MaxScore':
       //  tdString = '<a href="?view=frame&amp;eid=' + eventData.Id + '&amp;fid=0">' + eventData[key] + '</a>';
       //  break;
       case 'Score':
-        tdString = 'Total:' + eventData['TotScore'] + ' '+ '<a href="?view=frame&amp;eid=' + eventData.Id + '&amp;fid=0">' + 'Max:' + eventData['MaxScore'] + '</a>' + ' Avg:' + eventData['AvgScore'];
+        tdString = 'Total:' + (eventData['TotScore'] ?? 0) + ' '+ '<a href="?view=frame&amp;eid=' + eventData.Id + '&amp;fid=0">' + 'Max:' + (eventData['MaxScore'] ?? 0) + '</a>' + ' Avg:' + (eventData['AvgScore'] ?? 0);
         break;
       case 'n/a':
         tdString = 'n/a';
@@ -1344,10 +1599,18 @@ function getStat() {
         tdString = eventData.Width + 'x' + eventData.Height;
         break;
       case 'DiskSpace':
-        tdString = eventData[key] + ' on ' + eventData['Storage'];
+        // The page prints a formatted size; the status request answers with bytes.
+        // A new event has no size yet, so leave the cell empty rather than "null on <storage>".
+        if (eventData[key] == null) {
+          tdString = '';
+          break;
+        }
+        tdString = escapeHTML(/^\d+$/.test(String(eventData[key])) ? human_filesize(parseInt(eventData[key])) : eventData[key]) + ' on ' + escapeHTML(eventData['Storage']);
         break;
       case 'Path':
-        tdString = '<a href="?view=files&amp;path='+eventData.Path+'">'+eventData.Path+'</a>';
+        // The status request does not carry the path of an event zms moved on to.
+        if (!eventData.Path) return true;
+        tdString = '<a href="?view=files&amp;path='+encodeURIComponent(eventData.Path)+'">'+escapeHTML(eventData.Path)+'</a>';
         break;
       //case 'Archived':
       //case 'Emailed':
@@ -1359,13 +1622,16 @@ function getStat() {
         break;
       case 'Length':
         if (eventData[key]) {
-          const date = new Date(0); // Have to init it fresh.  setSeconds seems to add time, not set it.
-          date.setSeconds(eventData[key]);
-          tdString = date.toISOString().substr(11, 8);
+          // Not a Date: its time of day wraps at 24 hours, and events can run longer.
+          const totalSecs = Math.floor(eventData[key]) || 0;
+          tdString = String(Math.floor(totalSecs / 3600)).padStart(2, '0') + ':' +
+              String(Math.floor((totalSecs % 3600) / 60)).padStart(2, '0') + ':' +
+              String(totalSecs % 60).padStart(2, '0');
         }
         break;
       default:
-        tdString = eventData[key];
+        // Values from the event (Cause, Notes, dates) are text, not markup
+        tdString = escapeHTML(eventData[key]);
     }
 
     var td = $j('<td>').html(tdString);
@@ -1418,14 +1684,79 @@ function onStatsResize(vidWidth) {
   }
 }
 
+// Poll zms for the progress box and time display, and hook up clicks on the stream.
+function startZmsPlayback() {
+  // Other paths clear this interval without resetting it, so always restart it.
+  clearInterval(streamCmdInterval);
+  streamCmdInterval = setInterval(streamQuery, streamTimeout); //Timeout is refresh rate for progressBox and time display
+  if (canStreamNative) {
+    if (!$j('#videoFeed')) {
+      console.log('No element with id tag videoFeed found.');
+    } else {
+      let streamImg = $j('#videoFeed img');
+      if (!streamImg) {
+        streamImg = $j('#videoFeed object');
+      }
+      const observedObject = panZoomEnabled ? 'body' : streamImg;
+      $j(observedObject).click(function(event) {
+        handleClick(event);
+      });
+      $j(streamImg).mousemove(function(event) {
+        handleMove(event);
+      });
+    }
+  }
+}
+
+// The zms <img> showed its first frame. A command sent before zms was listening
+// (the first query, or changeScale()'s scale) answers no_socket, which sets
+// zmsBroke and makes streamQuery() stop polling; zms is up now, so resume it.
+function zmsStreamReady() {
+  if (vid || !zmsBroke) return;
+  zmsBroke = false;
+  clearInterval(streamCmdInterval);
+  streamCmdInterval = setInterval(streamQuery, streamTimeout);
+}
+
+// codec=auto picked the native player, but it could not play this finished event
+// (canPlayType() said "maybe"). Play it through zms instead, as the page would
+// have if the probe had said no.
+function switchToZmsPlayer() {
+  // A reverse rate drives the native player from intervalRewind; with vid gone each
+  // tick would throw, and zms controls never stop that timer.
+  stopRewind();
+  // Start zms at 1x. Its URL carries the rate PHP rendered the page with (from
+  // the request or the zmEventRate cookie), which the native player may have
+  // moved away from since; set the URL, the control and the cookie alike.
+  zmPlayerData.zmsImgSrc = EventStream.withZmsRate(zmPlayerData.zmsImgSrc, 100);
+  $j('select[name="rate"]').val(100);
+  setCookie('zmEventRate', 100);
+  // The native player may have read this file's frame size before it failed.
+  // zms moves on to other events by itself, and changeScale() prefers this
+  // size over eventData's, so a next event of another resolution would be
+  // sized as this one. zms is sized from eventData, as when it is chosen at load.
+  realEventWidth = 0;
+  realEventHeight = 0;
+  vid = null;
+  EventStream.buildZmsImg(zmPlayerData, eventData);
+  $j('#streamQualityControl').show();
+  $j('#fps').show();
+  // The native player may have paused first (autoplay blocked), which labelled the
+  // mode Paused. zms starts in replay, and nothing on its path sets the label back.
+  $j('#modeValue').html('Replay');
+  startZmsPlayback();
+  changeScale();
+}
+
 function initPage() {
-  const stream = document.getElementById('videoFeedStream' + eventData.MonitorId);
+  zmsHints = ZM_EventZmsHints.create();
+  const stream = document.getElementById('videoFeedStream' + domMonitorId());
   if (stream) {
     stream.addEventListener('zm:tracksReceived', (e) => {
       if (e.detail.stream.audioTrack) connectAudioMotion(e.detail.monitorId);
     });
   } else {
-    console.warn(`No stream found for monitor with ID=${eventData.MonitorId}. Listener for 'zm:tracksReceived' not added.`);
+    console.warn(`No stream found for monitor with ID=${domMonitorId()}. Listener for 'zm:tracksReceived' not added.`);
   }
 
   getAvailableTags();
@@ -1439,29 +1770,71 @@ function initPage() {
     showEventStats(false);
   } else {
     showEventStats(true);
-    onStatsResize(eventData.Width);
   }
-  if (eventData.DefaultVideo) {
-    canPlayCodec(eventData.DefaultVideo);
+  // codec=auto rendered no player (event.php) — choose one now based on whether
+  // this browser can natively decode the recording's codec. Build it before the
+  // #videoobj lookup below so the existing native/zms setup runs unchanged. vid
+  // must be assigned synchronously here: it is the dispatch switch for every
+  // control (play/seek/rate/...). autoChosePlayer also tells the changeScale()
+  // guard below to size an auto-built native player, which the DOMContentLoaded
+  // sizer could not (it ran before this built the <video>).
+  let autoChosePlayer = false;
+  if (typeof eventCodec !== 'undefined' && eventCodec === 'auto'
+      && typeof EventStream !== 'undefined'
+      && typeof zmPlayerData !== 'undefined' && zmPlayerData
+      && !document.getElementById('videoobj') && !document.getElementById('evtStream')) {
+    autoChosePlayer = true;
+    // With Scale=Auto the placeholder set the cell's height until it went.
+    EventStream.onPlaceholderRemoved = changeScale;
+    EventStream.onZmsReady = zmsStreamReady;
+    const choice = EventStream.chooseEventPlayer(zmPlayerData, eventData, switchToZmsPlayer);
+    if (choice.mode === 'video') {
+      vid = choice.vid;
+      // The native player replaces the zms-form controls event.php rendered for auto.
+      $j('#streamQualityControl').hide();
+      $j('#fps').hide();
+    }
   }
 
   //FIXME prevent blocking...not sure what is happening or best way to unblock
   const video_element = document.getElementById('videoobj');
   if (video_element) {
     vid = videojs('videoobj');
+    vid.ready(function() { // We cannot use vid.on('ready', function(event), because the initial setup is already being performed in event.php.
+      const videoElement = this.tech().el();
+      // We are waiting for the metadata in order to obtain the actual dimensions of the video frame.
+      videoElement.addEventListener('loadedmetadata', function() {
+        realEventWidth = videoElement.videoWidth;
+        realEventHeight = videoElement.videoHeight;
+        // For codec=auto the player is built after DOMContentLoaded, so the
+        // changeScale() in initPage ran while realEventWidth/Height were still 0
+        // and sized from the (often wrong) monitor eventData dimensions. Now that
+        // the real frame size is known, size once more so Scale=Auto is correct
+        // (regression #6612). Harmless for the server-rendered player: it just
+        // recomputes to the same dimensions.
+        changeScale();
+      });
+
+      // It is necessary to reset the hardcoded dimensions in `event.php` via `$videoSizeStyle`, because `video.js` modifies the DOM structure, and in `changeScale()` we specify dimensions specifically for `#videoobj`.
+      // #videoobj will be assigned to the video tag wrapper, while #videoobj_html5_api will be assigned to the video tag itself.
+      videoElement.style.width = '100%';
+      videoElement.style.height = 'auto';
+    });
     addVideoTimingTrack(vid, LabelFormat, eventData.MonitorName, eventData.Length, eventData.StartDateTime);
     //$j('.vjs-progress-control').append('<div id="alarmCues" class="alarmCues"></div>');//add a place for videojs only on first load
     vid.on('ended', function(event) {
+      const progressBox = $j("#progressBox");
+      progressBox.css('width', '100%');
       vjsReplay();
       eventData._playing = false;
     });
     vid.on('play', function(event) {
       streamPlay();
-      if (!eventData._playing) getTracksFromStream(getMonitorStream(eventData.MonitorId));
+      if (!eventData._playing) getTracksFromStream(getMonitorStream(domMonitorId()));
       eventData._playing = true;
     });
     vid.on('playing', function(event) { // Required for HLS with AUTOPLAY in Firefox, as on.play doesn't work in this case.
-      if (!eventData._playing) getTracksFromStream(getMonitorStream(eventData.MonitorId));
+      if (!eventData._playing) getTracksFromStream(getMonitorStream(domMonitorId()));
       eventData._playing = true;
     });
     vid.on('pause', function(event) {
@@ -1485,37 +1858,18 @@ function initPage() {
       $j('#progressValue').html(secsToTime(Math.floor(vid.currentTime())));
     });
     vid.on('ratechange', function() {
+      // The rewind sets the player rate to 0 on every tick; the rate select and cookie hold the reverse rate
+      if (intervalRewind) return;
       rate = vid.playbackRate() * 100;
       $j('select[name="rate"]').val(rate);
       setCookie('zmEventRate', rate);
     });
 
-    // rate is in % so 100 would be 1x
-    if (rate > 0) {
-      // rate should be 100 = 1x, etc.
-      vid.playbackRate(rate/100);
-    }
+    applyInitialRate();
   } else {
-    streamCmdInterval = setInterval(streamQuery, streamTimeout); //Timeout is refresh rate for progressBox and time display
-    if (canStreamNative) {
-      if (!$j('#videoFeed')) {
-        console.log('No element with id tag videoFeed found.');
-      } else {
-        let streamImg = $j('#videoFeed img');
-        if (!streamImg) {
-          streamImg = $j('#videoFeed object');
-        }
-        const observedObject = panZoomEnabled ? 'body' : streamImg;
-        $j(observedObject).click(function(event) {
-          handleClick(event);
-        });
-        $j(streamImg).mousemove(function(event) {
-          handleMove(event);
-        });
-      }
-    }
+    startZmsPlayback();
   } // end if videojs or mjpeg stream
-  $j('#currentTimeValue').html(new Date(eventData.StartDateTime).toLocaleTimeString());
+  $j('#currentTimeValue').html(new Date(String(eventData.StartDateTime).replace(' ', 'T')).toLocaleTimeString());
   nearEventsQuery(eventData.Id);
   initialAlarmCues(eventData.Id); //call ajax+renderAlarmCues
   document.querySelectorAll('select[name="rate"]').forEach(function(el) {
@@ -1523,19 +1877,25 @@ function initPage() {
   });
   console.log('progress');
   progressBarNav();
-  console.log('changescale');
-  changeScale();
+  // For a server-rendered video.js player, changeScale() already ran from the
+  // 'DOMContentLoaded' listener, so skip it here. The zms path (no vid) still
+  // needs it, and so does an auto-built native player: its <video> did not exist
+  // when DOMContentLoaded fired, so the sizer there found no player.
+  if (!vid || autoChosePlayer) {
+    console.log('changescale');
+    changeScale();
+  }
+  // Now that the player has its size, put back the zoom remembered for this
+  // monitor.
+  restoreEventZoom();
   console.log('changeStreamQality');
   changeStreamQuality();
 
   // enable or disable buttons based on current selection and user rights
-  archiveBtn.prop('disabled', !(!eventData.Archived && canEdit.Events));
-  unarchiveBtn.prop('disabled', !(eventData.Archived && canEdit.Events));
+  setArchiveButtons();
   editBtn.prop('disabled', !canEdit.Events);
   exportBtn.prop('disabled', !canView.Events);
   downloadBtn.prop('disabled', !canView.Events);
-  deleteBtn.prop('disabled', !(!eventData.Archived && canEdit.Events));
-  deleteBtn.prop('title', eventData.Archived ? "You cannot delete an archived event." : "");
 
   // Don't enable the back button if there is no previous zm page to go back to
   backBtn.prop('disabled', !document.referrer.length);
@@ -1557,6 +1917,11 @@ function initPage() {
     evt.preventDefault();
     $j.getJSON(thisUrl + '?request=events&task=archive&eids[]='+eventData.Id)
         .done( function(data) {
+          // ajaxError() answers 200 with result=Error, so done() runs for a refusal too.
+          if (data.result == 'Error') {
+            alert(Array.isArray(data.message) ? data.message.join("\n") : data.message);
+            return;
+          }
           //FIXME: update the status of the archive button reather than reload the whole page
           window.location.reload(true);
         })
@@ -1572,6 +1937,11 @@ function initPage() {
     evt.preventDefault();
     $j.getJSON(thisUrl + '?request=events&task=unarchive&eids[]='+eventData.Id)
         .done( function(data) {
+          // ajaxError() answers 200 with result=Error, so done() runs for a refusal too.
+          if (data.result == 'Error') {
+            alert(Array.isArray(data.message) ? data.message.join("\n") : data.message);
+            return;
+          }
           //FIXME: update the status of the unarchive button rather than reload the whole page
           window.location.reload(true);
         })
@@ -1611,23 +1981,23 @@ function initPage() {
     videoEvent();
   });
 
-  // Manage the generate Live button
-  bindButton('#eventLiveBtn', 'click', null, function onLiveClick(evt) {
+  // Manage the generate Live, Edit and All Events buttons. getStat() rebuilds
+  // them on every event change, so they are handled by delegation on the table.
+  eventStatsTable.on('click', '#eventLiveBtn', function onLiveClick(evt) {
     evt.preventDefault();
     eventLive();
   });
 
-  // Manage the generate Edit button
-  bindButton('#eventEditBtn', 'click', null, function onEditClick(evt) {
+  eventStatsTable.on('click', '#eventEditBtn', function onEditClick(evt) {
     evt.preventDefault();
     eventEdit();
   });
 
-  // Manage the generate All Events button
-  bindButton('#eventAllEvents', 'click', null, function onAllEventsClick(evt) {
+  eventStatsTable.on('click', '#eventAllEvents', function onAllEventsClick(evt) {
     evt.preventDefault();
     viewAllEvents();
   });
+
   // Manage the Event STATISTICS Button
   bindButton('#statsBtn', 'click', null, function onStatsClick(evt) {
     evt.preventDefault();
@@ -1641,7 +2011,9 @@ function initPage() {
       setCookie(cookie, 'on');
       showEventStats(true);
     }
-    changeScale();
+    setTimeout(function() {// Time required for DOM repainting
+      changeScale();
+    }, 200);
   });
 
   // Manage the FRAMES Button
@@ -1661,7 +2033,7 @@ function initPage() {
     if (window.event.shiftKey) {
       $j.getJSON(thisUrl + '?request=event&action=delete&id='+eventData.Id)
           .done(function(data) {
-            streamNext(true);
+            if (deleteAnswered(data)) eventDeleted();
           })
           .fail(logAjaxFail);
     } else {
@@ -1819,7 +2191,7 @@ function initPage() {
         zoomOffset: -1,
         accessToken: ZM_OPT_GEOLOCATION_ACCESS_TOKEN,
       }).addTo(map);
-      const marker = L.marker([eventData.Latitude, eventData.Longitude], {draggable: 'false'});
+      const marker = L.marker([eventData.Latitude, eventData.Longitude], {draggable: false});
       marker.addTo(map);
       map.invalidateSize();
     } else {
@@ -1831,7 +2203,7 @@ function initPage() {
       //Displaying "Scale" and other buttons at the top of the monitor image
       function() {
         //const id = stringToNumber(this.id); //Montage & Watch page
-        const id = eventData.MonitorId; // Event page
+        const id = domMonitorId(); // Event page
         //$j('#button_zoom' + id).stop(true, true).slideDown('fast');
         const _imageFeed = document.getElementById('videoFeedStream'+id);
         if (!_imageFeed || (_imageFeed && _imageFeed.getAttribute('data-not-display-video') !== 'true')) {
@@ -1840,7 +2212,7 @@ function initPage() {
       },
       function() {
         //const id = stringToNumber(this.id); //Montage & Watch page
-        const id = eventData.MonitorId; // Event page
+        const id = domMonitorId(); // Event page
         //$j('#button_zoom' + id).stop(true, true).slideUp('fast');
         $j('#button_zoom' + id).addClass('hidden');
       }
@@ -1850,7 +2222,7 @@ function initPage() {
     //Updating Scale. When quickly scrolling the mouse wheel or quickly pressing Zoom In/Out, you should not set Scale very often.
     if (updateScale) {
       const eventViewer = $j(vid ? '#videoobj' : '#evtStream');
-      const panZoomScale = panZoomEnabled ? zmPanZoom.panZoom[eventData.MonitorId].getScale() : 1;
+      const panZoomScale = panZoomEnabled ? zmPanZoom.panZoom[domMonitorId()].getScale() : 1;
       const newSize = scaleToFit(eventData.Width, eventData.Height, eventViewer, false, $j('#videoFeed'), panZoomScale);
       scale = newSize.autoScale > 100 ? 100 : newSize.autoScale;
       currentScale = scale;
@@ -1861,7 +2233,27 @@ function initPage() {
 
   const toggleZonesButton = document.getElementById('toggleZonesButton');
   if (toggleZonesButton) toggleZonesButton.addEventListener('click', toggleZones);
+
+  if (window.lightbox) {
+    bindLightboxEvents(window.lightbox);
+  } else {
+    document.addEventListener('zm:lightboxReady', (event) => {
+      bindLightboxEvents(event.detail);
+    }, {once: true});
+  }
 } // end initPage
+
+function bindLightboxEvents(lightbox) {
+  lightbox.on('open', () => {
+    // Viewer opened.
+    if (prevStateStarted == 'played') pauseClicked();
+  });
+
+  lightbox.on('close', () => {
+    // Viewer closed.
+    if (prevStateStarted == 'played') playClicked();
+  });
+}
 
 function addOrCreateTag(tagValue, buttonPressed = null) {
   const tagNames = availableTags.map((t) => t.Name.toLowerCase());
@@ -1919,14 +2311,20 @@ function formatTag(tag) {
   const tagElement = $j('<div>', {class: 'tag'});
   tagElement.data('tag', tag);
   tagElement.append($j('<span>', {class: 'tag-text', text: tagName}));
-  tagElement.append($j('<span>', {class: 'tag-remove', text: '\u00D7'}));
-  $j('.tag-dropdown').before(tagElement);
+  // Removing a tag needs Events edit; don't offer it to users who can't.
+  if (canEdit.Events) tagElement.append($j('<span>', {class: 'tag-remove', text: '\u00D7'}));
+  $j('#tags').append(tagElement);
 }
 
 function addTag(tag, buttonPressed = null) {
-  if (tag && (tag.Name.trim() !== '') && !isDup(tag.Name)) {
+  if (canEdit.Events && tag && (tag.Name.trim() !== '') && !isDup(tag.Name) && !addingTagIds[tag.Id]) {
+    addingTagIds[tag.Id] = true;
     $j.getJSON(thisUrl + '?request=event&action=addtag&tid=' + tag.Id + '&id=' + eventData.Id)
         .done(function(data) {
+          if (data.result != 'Ok') {
+            console.error('addtag refused', data.message);
+            return;
+          }
           formatTag(tag);
           selectedTags.push(tag);
 
@@ -1935,7 +2333,10 @@ function addTag(tag, buttonPressed = null) {
           availableTags.splice(0, 0, availableTags.splice(index, 1)[0]);
           if (["Enter", " ", ","].includes(buttonPressed)) $j('#tagInput').focus();
         })
-        .fail(logAjaxFail);
+        .fail(logAjaxFail)
+        .always(function() {
+          delete addingTagIds[tag.Id];
+        });
   } else {
     $j('.tag-dropdown-content').hide();
   }
@@ -1944,8 +2345,13 @@ function addTag(tag, buttonPressed = null) {
 }
 
 function removeTag(tag) {
+  if (!canEdit.Events) return;
   $j.getJSON(thisUrl + '?request=event&action=removetag&tid=' + tag.Id + '&id=' + eventData.Id)
       .done(function(data) {
+        if (data.result != 'Ok') {
+          console.error('removetag refused', data.message);
+          return;
+        }
         $j('.tag-text').filter(function() {
           return $j(this).text() === tag.Name;
         }).parent().remove();
@@ -1957,8 +2363,14 @@ function removeTag(tag) {
 }
 
 function createTag(tagName, buttonPressed = null) {
-  $j.getJSON(thisUrl + '?request=tags&action=createtag&tname=' + tagName)
+  if (!canEdit.Events) return;
+  $j.getJSON(thisUrl + '?request=tags&action=createtag&tname=' + encodeURIComponent(tagName))
       .done(function(data) {
+        if (data.result != 'Ok') {
+          console.error('createtag refused', data.message);
+          alert(data.message);
+          return;
+        }
         if (data.response.length > 0) {
           var tag = data.response[0];
           if (availableTags) {
@@ -1974,14 +2386,24 @@ function createTag(tagName, buttonPressed = null) {
 function getAvailableTags() {
   $j.getJSON(thisUrl + '?request=tags&action=getavailabletags')
       .done(function(data) {
-        availableTags = data.response;
+        // An error reply has no response; keep a list so the tag input still works.
+        availableTags = Array.isArray(data.response) ? data.response : [];
       })
       .fail(logAjaxFail);
 }
 
+// zms moved on to another event: show its tags, not the last event's.
+function refreshSelectedTags() {
+  $j('.tags-container .tag').remove();
+  selectedTags = [];
+  getSelectedTags();
+}
+
 function getSelectedTags() {
-  $j.getJSON(thisUrl + '?request=event&action=getselectedtags&id=' + eventData.Id)
+  const eventId = eventData.Id;
+  $j.getJSON(thisUrl + '?request=event&action=getselectedtags&id=' + eventId)
       .done(function(data) {
+        if (eventData.Id != eventId) return; // zms moved on again
         selectedTags = data.response;
         if (!selectedTags) {
           console.log(data);
@@ -1993,19 +2415,19 @@ function getSelectedTags() {
 }
 
 function toggleZones(e) {
-  const zones = $j('#zones'+eventData.MonitorId);
+  const zones = $j('#zones'+domMonitorId());
   const button = document.getElementById('toggleZonesButton');
   if (zones.length) {
     if (zones.is(":visible")) {
       zones.hide();
       button.setAttribute('title', showZonesString);
       $j('#toggleZonesButton .material-icons').text('layers');
-      setCookie('zmEventShowZones'+eventData.MonitorId, '0');
+      setCookie('zmEventShowZones'+domMonitorId(), '0');
     } else {
       zones.show();
       button.setAttribute('title', hideZonesString);
       $j('#toggleZonesButton .material-icons').text('layers_clear');
-      setCookie('zmEventShowZones'+eventData.MonitorId, '1');
+      setCookie('zmEventShowZones'+domMonitorId(), '1');
     }
   } else {
     console.error("Zones svg not found");
@@ -2030,6 +2452,34 @@ function fullscreenClicked() {
     console.log(content);
     openFullscreen(content);
   }
+}
+
+// The PanZoom zoom level is remembered per monitor, like the video scale, so
+// reviewing the same detail across a camera's events does not mean zooming in
+// again on every event. Only the scale is kept, never the pan position.
+// Panning fires panzoomchange too, so only write the cookie when the level changes.
+let storedEventZoom = null;
+function storeEventZoom(scale) {
+  const value = scale.toFixed(1);
+  if (value === storedEventZoom) return;
+  storedEventZoom = value;
+  setCookie('zmEventZoom' + domMonitorId(), value);
+}
+
+function restoreEventZoom() {
+  if (typeof panZoomEnabled === 'undefined' || !panZoomEnabled) return;
+  const stored = parseFloat(getCookie('zmEventZoom' + domMonitorId()));
+  if (!(stored > 1)) return;
+  const panZoom = zmPanZoom.panZoom && zmPanZoom.panZoom[domMonitorId()];
+  if (panZoom) panZoom.zoom(stored, {animate: false});
+}
+
+// Keeps the Zoom readout on the PanZoom scale, including for video.js events
+// where no zms status arrives to refresh it. Every zoom path (buttons, wheel,
+// pinch) ends in a panzoomchange, so this is also where the level is stored.
+function panZoomEventPanzoomchange(event) {
+  $j('#zoomValue').html(event.detail.scale.toFixed(1));
+  storeEventZoom(event.detail.scale);
 }
 
 function panZoomIn(el) {

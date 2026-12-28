@@ -22,10 +22,16 @@ $mids = null;
 if ( isset($_REQUEST['mid']) ) {
   $mids = array();
   $mids[] = validInt($_REQUEST['mid']);
-} else if ( isset($_REQUEST['mids']) ) {
+} else if ( isset($_REQUEST['mids']) and is_array($_REQUEST['mids']) ) {
   $mids = array_map(function($mid){return validCardinal($mid);}, $_REQUEST['mids'] );
 } else if ($user->unviewableMonitorIds()) {
-  $mids = dbFetchAll('SELECT Id FROM Monitors WHERE Deleted=false AND Id IN ('.implode(',', array_map(function(){return '?';}, $user->viewableMonitorIds())).')', 'Id', $user->viewableMonitorIds());
+  $viewableMonitorIds = $user->viewableMonitorIds();
+  if ( count($viewableMonitorIds) ) {
+    $mids = dbFetchAll('SELECT Id FROM Monitors WHERE Deleted=false AND Id IN ('.implode(',', array_map(function(): string{return '?';}, $viewableMonitorIds)).')', 'Id', $viewableMonitorIds);
+  } else {
+    // IN () is a syntax error, so a user who can view no monitor has no zones
+    $mids = array();
+  }
 } else {
   $mids = dbFetchAll('SELECT Id FROM Monitors WHERE Deleted=false', 'Id');
 }
@@ -35,6 +41,12 @@ if ( !($mids and count($mids)) ) {
   return;
 }
 $monitors = ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Monitor', array('Id'=>$mids));
+# A monitor the user may not view is left out, as a monitor that does not exist is.
+$mids = array_values(array_filter($mids, function($mid) use ($monitors): bool { return isset($monitors[$mid]) and $monitors[$mid]->canView(); }));
+if ( !count($mids) ) {
+  $view = 'error';
+  return;
+}
 
 xhtmlHeaders(__FILE__, translate('Zones'));
 getBodyTopHTML();
@@ -51,10 +63,10 @@ echo getNavBarHTML();
       </div>
     </div>
     <div id="content">
-      <form name="contentForm" id="contentForm" method="post" action="?view=<?php echo $view ?>">
 <?php
   foreach ( $mids as $mid ) {
     $monitor = $monitors[$mid];
+    $hasSize = ($monitor->ViewWidth() and $monitor->ViewHeight());
     # ViewWidth() and ViewHeight() are already rotated
     $minX = 0;
     $maxX = 100;
@@ -64,6 +76,10 @@ echo getNavBarHTML();
     $zones = array();
     foreach ( dbFetchAll('SELECT * FROM Zones WHERE MonitorId=? ORDER BY Area DESC', NULL, array($mid)) as $row ) {
       $row['Points'] = coordsToPoints($row['Coords']);
+      # Percent coordinates are always written with decimals; without any they are pixels
+      if (!str_contains($row['Coords'], '.')) {
+        convertPixelPointsToPercent($row['Points'], $monitor->ViewWidth(), $monitor->ViewHeight(), true);
+      }
 
       $row['OutOfBounds'] = false;
       foreach ($row['Points'] as $point) {
@@ -73,8 +89,8 @@ echo getNavBarHTML();
         }
       }
 
-      convertPixelPointsToPercent($row['Points'], $monitor->ViewWidth(), $monitor->ViewHeight());
       limitPoints($row['Points'], $minX, $minY, $maxX, $maxY);
+      $row['Area'] = getPolyArea($row['Points']);
       $row['Coords'] = pointsToCoords($row['Points']);
       $row['AreaCoords'] = preg_replace('/\s+/', ',', $row['Coords']);
       $zones[] = $row;
@@ -83,9 +99,15 @@ echo getNavBarHTML();
     $options = array('zones'=>true, 'state'=>true, 'mode'=>'single', 'width'=>'auto');
 ?>
     <div class="Monitor">
-        <input type="hidden" name="mids[]" value="<?php echo $mid ?>"/>
+      <form name="contentForm" method="post" action="?view=<?php echo $view ?>">
+<?php foreach ( $mids as $page_mid ) { ?>
+        <input type="hidden" name="mids[]" value="<?php echo $page_mid ?>"/>
+<?php } ?>
         <?php echo $monitor->getStreamHTML($options); ?>
         <div class="zones">
+<?php if (!$hasSize) { ?>
+          <p class="warning"><?php echo translate('ZoneNeedsResolution') ?></p>
+<?php } ?>
           <table id="zonesTable" class="major">
             <thead>
               <tr>
@@ -100,14 +122,14 @@ echo getNavBarHTML();
   foreach ($zones as $zone) {
 ?>
               <tr>
-                <td class="colName"><?php echo makeLink('?view=zone&mid='.$mid.'&zid='.$zone['Id'], validHtmlStr($zone['Name']), true, 'data-on-click-true="streamCmdQuit"');
+                <td class="colName"><?php echo makeLink('?view=zone&mid='.$mid.'&zid='.$zone['Id'], validHtmlStr($zone['Name']), $hasSize, 'data-on-click-true="streamCmdQuit"');
                   if ($zone['OutOfBounds']) {
                     echo ' <span class="text-warning" title="'.htmlspecialchars('Zone coordinates extend beyond image dimensions ('.$monitor->ViewWidth().'x'.$monitor->ViewHeight().'). Points have been clamped.').'">&nbsp;<i class="fa fa-exclamation-triangle"></i></span>';
                   }
                 ?></td>
                 <td class="colType"><?php echo validHtmlStr($zone['Type']) ?></td>
                 <td class="colUnits"><?php echo intval($zone['Area'] / 10000 * $monitor->ViewWidth() * $monitor->ViewHeight()) ?>&nbsp;/&nbsp;<?php echo sprintf('%.2f', $zone['Area'] / 100) ?></td>
-                <td class="colMark"><input type="checkbox" name="markZids[]" value="<?php echo $zone['Id'] ?>" data-on-click-this="configureDeleteButton"<?php if ( !canEdit('Monitors') ) { ?> disabled="disabled"<?php } ?>/></td>
+                <td class="colMark"><input type="checkbox" name="markZids[]" value="<?php echo $zone['Id'] ?>" data-on-click-this="configureDeleteButton"<?php if ( !$monitor->canEdit() ) { ?> disabled="disabled"<?php } ?>/></td>
               </tr>
 <?php
   }
@@ -115,7 +137,7 @@ echo getNavBarHTML();
             </tbody>
           </table>
           <div id="contentButtons">
-            <button type="button" data-on-click-this="AddNewZone" data-url="?view=zone&amp;mid=<?php echo $monitor->Id() ?>&amp;zid=0" <?php echo canEdit('Monitors') ? '' : 'disabled="disabled"' ?>>
+            <button type="button" data-on-click-this="AddNewZone" data-url="?view=zone&amp;mid=<?php echo $monitor->Id() ?>&amp;zid=0" <?php echo ($hasSize and $monitor->canEdit()) ? '' : 'disabled="disabled"' ?>>
               <i class="material-icons">add_circle</i><span class="text"><?php echo translate('Add New Zone') ?></span>
             </button>
             <button type="submit" name="action" id="deleteBtn" value="delete" disabled="disabled">
@@ -124,11 +146,11 @@ echo getNavBarHTML();
           </div>
         </div><!--zones-->
         <br class="clear"/>
+      </form>
       </div><!--Monitor-->
 <?php 
   } # end foreach monitor
 ?>
-      </form>
     </div>
   </div>
 <?php

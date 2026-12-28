@@ -62,6 +62,7 @@ our $VERSION = $ZoneMinder::Base::VERSION;
  
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
+use URI::Escape qw( uri_escape_utf8 );
  
 use Time::HiRes qw( usleep );
  
@@ -73,7 +74,8 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
+	# Bounded by the shared control timeout instead of LWP's 180 s default
+	$self->{ua} = MyAgent->new(timeout => ZoneMinder::Control::HTTP_TIMEOUT());
 	$self->{ua}->agent( "ZoneMinder Control Agent/" );
  
 	$self->{state} = 'open';
@@ -94,17 +96,26 @@ sub printMsg
 	Debug( $msg."[".$msg_len."]" );
 }
  
+sub encodeCredentialValue
+{
+	my $value = shift;
+	$value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+	return $value;
+}
+ 
 sub sendCmd
 {
 	my $self = shift;
 	my $cmd = shift;
 	my $result = undef;
-	printMsg( $cmd, "Tx" );
+	$self->printMsg( $cmd, "Tx" );
  
 	# PP Old cameras also support onstep=1 but it is too granular. Instead using moveCon and stop after interval
 	# PP - cleaned up URL to take it properly from Control device
 	# Control device needs to be of format user=xxx&pwd=yyy
-	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->{Monitor}->{ControlDevice});
+	my $device = $self->{Monitor}->{ControlDevice} // '';
+	$device =~ s{(^|&)(user|pwd)=([^&]*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$device);
 	print ("Sending $req\n");
 	my $res = $self->{ua}->request($req);
  
@@ -136,6 +147,7 @@ sub moveConUp
 {
 	my $self = shift;
 	Debug( "Move Up" );
+	$stop_command = 1;
 	my $cmd = "decoder_control.cgi?command=0";
 	$self->sendCmd( $cmd );
 	$self->autoStop( $self->{Monitor}->{AutoStopTimeout} );
@@ -146,6 +158,7 @@ sub moveConDown
 {
 	my $self = shift;
 	Debug( "Move Down" );
+	$stop_command = 3;
 	my $cmd = "decoder_control.cgi?command=2";
 	$self->sendCmd( $cmd );
 	$self->autoStop( $self->{Monitor}->{AutoStopTimeout} );
@@ -156,6 +169,7 @@ sub moveConLeft
 {
 	my $self = shift;
 	Debug( "Move Left" );
+	$stop_command = 7;
 	my $cmd = "decoder_control.cgi?command=6";
 	$self->sendCmd( $cmd );
 	$self->autoStop( $self->{Monitor}->{AutoStopTimeout} );
@@ -166,6 +180,7 @@ sub moveConRight
 {
 	my $self = shift;
 	Debug( "Move Right" );
+	$stop_command = 5;
 	my $cmd = "decoder_control.cgi?command=4";
 	$self->sendCmd( $cmd );
 	$self->autoStop( $self->{Monitor}->{AutoStopTimeout} );
@@ -217,7 +232,7 @@ sub moveStop
 {
 	my $self = shift;
 	Debug( "Move Stop" );
-	my $cmd = "decoder_control.cgi?command=1";
+	my $cmd = "decoder_control.cgi?command=" . ($stop_command || 1);
 	$self->sendCmd( $cmd );
 }
 
@@ -230,7 +245,7 @@ sub autoStop
     {
        Debug( "Auto Stop" );
        usleep( $autostop );
-	my $cmd = "decoder_control.cgi?command=1";
+	my $cmd = "decoder_control.cgi?command=" . ($stop_command || 1);
        $self->sendCmd( $cmd );
     }
 }
@@ -250,7 +265,7 @@ sub presetSet
     my $self = shift;
     my $params = shift;
     my $preset = $self->getParam( $params, 'preset' );
-	my $presetCmd = 30 + ($preset*2);
+	my $presetCmd = 30 + (($preset-1)*2);
     Debug( "Set Preset $preset with cmd $presetCmd" );
     my $cmd = "decoder_control.cgi?command=$presetCmd";
     $self->sendCmd( $cmd );
@@ -262,7 +277,7 @@ sub presetGoto
     my $self = shift;
     my $params = shift;
     my $preset = $self->getParam( $params, 'preset' );
-    my $presetCmd = 31 + ($preset*2);
+    my $presetCmd = 31 + (($preset-1)*2);
     Debug( "Goto Preset $preset with cmd $presetCmd" );
     my $cmd = "decoder_control.cgi?command=$presetCmd";
     $self->sendCmd( $cmd );
@@ -273,7 +288,7 @@ sub wake
 {
 	my $self = shift;
 	Debug( "Wake - IR on" );
-	my $cmd = "decoder_control.cgi?command=95";
+	my $cmd = "decoder_control.cgi?command=94";
 	$self->sendCmd( $cmd );
 }
  
@@ -282,16 +297,16 @@ sub sleep
 {
 	my $self = shift;
 	Debug( "Sleep - IR off" );
-	my $cmd = "decoder_control.cgi?command=94";
+	my $cmd = "decoder_control.cgi?command=95";
 	$self->sendCmd( $cmd );
 }
  
 1;
 __END__
 
-=head1 FI8918W
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for FOSCAM FI8918W
+ZoneMinder::Control::FI8918W - PTZ control for the Foscam FI8918W
 
 =head1 SYNOPSIS
 

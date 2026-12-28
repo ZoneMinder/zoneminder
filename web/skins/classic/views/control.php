@@ -22,6 +22,11 @@ if ( !canView('Control') ) {
   $view = 'error';
   return;
 }
+// Control can be switched off in Options
+if ( !defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL ) {
+  $view = 'error';
+  return;
+}
 
 $params = array();
 $groupSql = '';
@@ -32,7 +37,7 @@ if ( !empty($_REQUEST['group']) ) {
 
 $mid = !empty($_REQUEST['mid']) ? validInt($_REQUEST['mid']) : 0;
 
-$sql = "SELECT * FROM Monitors WHERE `Capturing` != 'None' AND `Controllable` = 1$groupSql ORDER BY `Sequence`";
+$sql = "SELECT * FROM Monitors WHERE `Deleted` = 0 AND `Capturing` != 'None' AND `Controllable` = 1$groupSql ORDER BY `Sequence`";
 $mids = array();
 foreach ( dbFetchAll($sql, false, $params) as $row ) {
   if ( !visibleMonitor($row['Id']) ) {
@@ -47,6 +52,17 @@ foreach ( getSkinIncludes('includes/control_functions.php') as $includeFile )
   require_once $includeFile;
 
 $monitor = new ZM\Monitor($mid);
+if ( $mid and ( !$monitor->Id() or $monitor->Deleted() or !visibleMonitor($mid) ) ) {
+  // A stale link to a monitor that does not exist or was deleted, or one this user may not see
+  $view = 'error';
+  return;
+}
+if ( $mid and !isset($mids[$mid]) ) {
+  // A monitor that exists but is not in the list (not controllable, not capturing,
+  // or outside the selected group) gets no PTZ panel.
+  $mid = 0;
+  $monitor = new ZM\Monitor($mid);
+}
 
 $focusWindow = true;
 

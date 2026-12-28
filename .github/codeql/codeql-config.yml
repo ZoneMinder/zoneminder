@@ -10,3 +10,11 @@ paths-ignore:
   - web/skins/classic/js/dateTimePicker/
   - web/skins/classic/js/bootstrap-4.5.0.js
   - web/js/hls-1.6.13/
+  - web/js/adapter.js
+  - web/js/fontfaceobserver/
+  - web/skins/classic/js/Chart.js
+  - web/skins/classic/js/jquery-3.7.1.js
+  - web/skins/classic/js/luxon-3.4.4.js
+  - web/skins/classic/js/qrcode.js
+  - web/skins/classic/js/tableExport.js
+  - web/skins/classic/js/video.js

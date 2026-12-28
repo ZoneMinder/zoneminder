@@ -62,6 +62,23 @@ TEST_CASE("Buffer::read_into refuses a read the buffer cannot hold", "[Buffer]")
   REQUIRE(buffer.read_into(p.fds[0], 16) == 5);
 }
 
+TEST_CASE("Buffer::append refuses a length the buffer cannot grow to", "[Buffer]") {
+  Buffer buffer(8);
+  buffer.append("abc", 3);
+  // expand() will not grow past kMaxAllocation, so append() must not copy either:
+  // before the fix this memcpy'd INT_MAX + 1 bytes from a 4-byte source into an
+  // 8-byte allocation.
+  const char source[] = "xyz";
+  // volatile keeps the compiler from proving the old overflow at build time.
+  volatile unsigned int too_long = static_cast<unsigned int>(INT_MAX) + 1u;
+  REQUIRE(buffer.append(source, too_long) == 3);
+  REQUIRE(buffer.size() == 3);
+  REQUIRE(std::memcmp(buffer.head(), "abc", 3) == 0);
+  // A length that fits still appends.
+  REQUIRE(buffer.append(source, 3) == 6);
+  REQUIRE(std::memcmp(buffer.head(), "abcxyz", 6) == 0);
+}
+
 TEST_CASE("Buffer::expand keeps the data when it moves or grows", "[Buffer]") {
   Buffer buffer(8);
   buffer.append("abcdefgh", 8);
@@ -97,4 +114,26 @@ TEST_CASE("RemoteCameraHttp::ParseContentLength bounds the announced length", "[
   REQUIRE(RemoteCameraHttp::ParseContentLength("", image_size) < 0);
   // A huge configured frame still yields a length an int can hold.
   REQUIRE(RemoteCameraHttp::ParseContentLength("2147483647", 4000000000ull) < 0);
+}
+
+TEST_CASE("RemoteCameraHttp::ParseBoundary strips quotes and leading dashes", "[RemoteCameraHttp]") {
+  REQUIRE(RemoteCameraHttp::ParseBoundary("frame") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("\"frame\"") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("--frame") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("\"--frame\"") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("frame\r\n") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("\"frame\"; charset=x") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("frame; foo=bar") == "frame");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("") == "");
+  REQUIRE(RemoteCameraHttp::ParseBoundary("\"") == "");
+}
+
+TEST_CASE("RemoteCameraHttp::IsBoundaryLine accepts any run of dashes", "[RemoteCameraHttp]") {
+  REQUIRE(RemoteCameraHttp::IsBoundaryLine("--frame\r\n", "frame", 5));
+  REQUIRE(RemoteCameraHttp::IsBoundaryLine("----frame\r\n", "frame", 5));
+  REQUIRE(RemoteCameraHttp::IsBoundaryLine("--FRAME\r\n", "frame", 5));
+  REQUIRE_FALSE(RemoteCameraHttp::IsBoundaryLine("-frame\r\n", "frame", 5));
+  REQUIRE_FALSE(RemoteCameraHttp::IsBoundaryLine("frame\r\n", "frame", 5));
+  REQUIRE_FALSE(RemoteCameraHttp::IsBoundaryLine("--other\r\n", "frame", 5));
+  REQUIRE_FALSE(RemoteCameraHttp::IsBoundaryLine("Content-Type: image/jpeg\r\n", "frame", 5));
 }

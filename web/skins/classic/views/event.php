@@ -34,7 +34,7 @@ $fid = !empty($_REQUEST['fid']) ? validInt($_REQUEST['fid']) : 1;
 $Event = new ZM\Event($eid);
 $monitor = $Event->Monitor();
 
-if (!$monitor->canView()) {
+if (!$Event->canView()) {
   $view = 'error';
   return;
 }
@@ -103,7 +103,7 @@ $codecs = array(
   'MJPEG' => translate('MJPEG'),
 );
 $codec = 'auto';
-if (isset($_REQUEST['codec'])) {
+if (isset($_REQUEST['codec']) and is_string($_REQUEST['codec'])) {
   $codec = $_REQUEST['codec'];
   $_SESSION['zmEventCodec'.$Event->MonitorId()] = $codec;
 } else if ( isset($_SESSION['zmEventCodec'.$Event->MonitorId()]) ) {
@@ -132,7 +132,7 @@ else
   $streamMode = 'video';
 
 $replayMode = '';
-if (isset($_REQUEST['replayMode'])) {
+if (isset($_REQUEST['replayMode']) and is_string($_REQUEST['replayMode'])) {
   if (isset($replayModes[$_REQUEST['replayMode']])) {
     $replayMode = $_REQUEST['replayMode'];
   } else {
@@ -143,7 +143,7 @@ if (isset($_REQUEST['replayMode'])) {
     $replayMode = $_COOKIE['replayMode'];
   } else {
     ZM\Warning('Invalid value for replayMode in cookies. Removing.');
-    zm_setcookie('replayMode', '', time()-86400);
+    zm_setcookie('replayMode', '', array('expires'=>time()-86400));
   }
 } else {
   $preference = $user->Preference('replayMode');
@@ -160,8 +160,36 @@ if ((!$replayMode) or !$replayModes[$replayMode]) {
   $replayMode = 'none';
 }
 
-$video_tag = ($codec == 'MP4') || ($codec == 'MP4HLS') ||
-  ((false !== strpos($Event->DefaultVideo(), 'h264') || false !== strpos($Event->DefaultVideo(), 'av1')) && ($codec === 'auto'));
+# Player selection.  The three explicit codec choices force a specific player
+# server-side; 'auto' emits no player here and lets JavaScript pick one after
+# the page renders, based on whether the browser can natively decode this
+# event's codec (PHP cannot know that).  See js/EventStream.js chooseEventPlayer().
+$force_native = ($codec == 'MP4') || ($codec == 'MP4HLS'); # native <video>
+$force_zms    = ($codec == 'MJPEG');                       # zms re-stream
+$auto         = !$force_native && !$force_zms;             # JS decides
+# Kept for the downstream uses that only care whether a <video> is server-rendered
+# (the stream-quality control at ~255 and the fps span at ~559).  For 'auto' both
+# render in their zms form and the JS hides them if it picks the native player.
+$video_tag = $force_native;
+
+# HLS is a native-playback source.  Compute it once here so both the force-native
+# branch and the 'auto' data emitted to JS can reference it.
+$has_hls = file_exists($Event->Path() . '/index.m3u8')
+  && (($codec == 'MP4HLS') || ($codec == 'auto'));
+$hlsSrc = '';
+if ($has_hls) {
+  $hlsServer = $Event->Server();
+  $hlsSrc = $hlsServer->PathToIndex() . '?view=view_hls&amp;eid=' . $Event->Id();
+  if (ZM_OPT_USE_AUTH) {
+    if (ZM_AUTH_RELAY == 'hashed') {
+      $hlsSrc .= '&amp;auth=' . generateAuthHash(ZM_AUTH_HASH_IPS);
+    } else if (ZM_AUTH_RELAY == 'plain') {
+      $hlsSrc .= '&amp;user=' . urlencode($_SESSION['username'] ?? '') . '&amp;pass=' . urlencode($_SESSION['password'] ?? '');
+    } else if (ZM_AUTH_RELAY == 'none') {
+      $hlsSrc .= '&amp;user=' . urlencode($_SESSION['username'] ?? '');
+    }
+  }
+}
 
 
 // These are here to figure out the next/prev event, however if there is no filter, then default to one that specifies the Monitor
@@ -176,8 +204,9 @@ if ( !isset($_REQUEST['filter']) ) {
 }
 parseSort();
 $filter = ZM\Filter::parse($_REQUEST['filter']);
-if (count($filter->terms())==1 and $filter->has_term('Id')) {
-  # Special case, coming from filter specifying this exact event.
+$idTerm = $filter->has_term('Id');
+if (count($filter->terms())==1 and $idTerm and !is_array($idTerm['val']) and !str_contains($idTerm['val'], ',')) {
+  # Special case, coming from filter specifying this exact event. A list of events is kept.
   $filter->terms([]);
   $filter->addTerm(['attr' => 'MonitorId', 'op' => '=', 'val' => $Event->MonitorId(), 'cnj' => 'and']);
 }
@@ -187,7 +216,7 @@ $connkey = generateConnKey();
 $whatDisplay = (isset($_COOKIE["zmWhatDisplay"])) ? strtolower($_COOKIE["zmWhatDisplay"]) : 'default';
 $dataNotDisplayVideo = 'false';
 
-if (false !== strpos($whatDisplay, 'default')) { // Default monitor settings
+if (str_contains($whatDisplay, 'default')) { // Default monitor settings
   if (false === (strpos(strtolower($monitor->WhatDisplay()), 'video'))) $dataNotDisplayVideo = 'true';
 } else {
   if (false === (strpos($whatDisplay, 'video'))) $dataNotDisplayVideo = 'true';
@@ -205,7 +234,7 @@ if ( !$Event->Id() ) {
 }
 
 if ( $Event->Id() and !file_exists($Event->Path()) )
-  echo '<div class="error">Event was not found at '.$Event->Path().'.  It is unlikely that playback will be possible.</div>';
+  echo '<div class="error">Event was not found at '.validHtmlStr($Event->Path()).'.  It is unlikely that playback will be possible.</div>';
 ?>
 
 <!-- BEGIN HEADER -->
@@ -270,7 +299,7 @@ if ( $Event->Id() and !file_exists($Event->Path()) )
               'VideoAudioVisualization'=>translate('Video and audio visualization')
             ];
             $whatDisplaySelected = 'Default'; // Default
-            if (isset($_REQUEST['whatDisplay']) and isset($whatDisplayOptions[$_REQUEST['whatDisplay']])) {
+            if (isset($_REQUEST['whatDisplay']) and is_string($_REQUEST['whatDisplay']) and isset($whatDisplayOptions[$_REQUEST['whatDisplay']])) {
               $whatDisplaySelected = validHtmlStr($_REQUEST['whatDisplay']);
             } else if (isset($_COOKIE['zmWhatDisplay']) and isset($whatDisplayOptions[$_COOKIE['zmWhatDisplay']])) {
               $whatDisplaySelected = validHtmlStr($_COOKIE['zmWhatDisplay']);
@@ -294,24 +323,29 @@ $showEventStats = !(isset($_COOKIE['zmEventStats']) and $_COOKIE['zmEventStats']
 ?>
             <div id = "eventStats" class="col <?php echo $showEventStats ? 'col-sm-3' : 'col-sm-12' ?> eventStats">
               <div class="tags-container">
-                <div class="tag-dropdown">
-                  <!-- input type has to be "search" (not "text") so that the Enter button (not Next) works on mobile Chrome browser. -->
-                  <input type="search" id="tagInput" class="tag-input" placeholder="Add tag" data-role="tagsinput">
-                  <div class="tag-dropdown-content"></div>
+                <div id="tags"></div>
+                <div class="tag-controls">
+                  <div class="tag-dropdown">
+                    <!-- input type has to be "search" (not "text") so that the Enter button (not Next) works on mobile Chrome browser. -->
+                    <input type="search" id="tagInput" class="tag-input" placeholder="Add tag" data-role="tagsinput"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?>>
+                    <div class="tag-dropdown-content"></div>
+                  </div>
+                  <div id="wrapperTagBtn">
+                    <button type="button" id="tagPrevBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the previous event') ?>" class="inactive" data-on-click-true="tagAndPrev">
+                      <i class="material-icons md-18"
+                        style="-moz-transform: scaleX(-1);
+                          -o-transform: scaleX(-1);
+                          -webkit-transform: scaleX(-1);
+                          transform: scaleX(-1);
+                          filter: FlipH;
+                          -ms-filter: 'FlipH';">
+                          label</i>
+                    </button>
+                    <button type="button" id="tagNextBtn"<?php echo canEdit('Events') ? '' : ' disabled="disabled"' ?> title="<?php echo translate('Apply the last tag, then play the next event') ?>" class="inactive" data-on-click-true="tagAndNext">
+                      <i class="material-icons md-18">label</i>
+                    </button>
+                  </div>
                 </div>
-                <button type="button" id="tagPrevBtn" title="<?php echo translate('Apply the last tag, then play the previous event') ?>" class="inactive" data-on-click-true="tagAndPrev">
-                  <i class="material-icons md-18"
-                    style="-moz-transform: scaleX(-1);
-                      -o-transform: scaleX(-1);
-                      -webkit-transform: scaleX(-1);
-                      transform: scaleX(-1);
-                      filter: FlipH;
-                      -ms-filter: 'FlipH';">
-                      label</i>
-                </button>
-                <button type="button" id="tagNextBtn" title="<?php echo translate('Apply the last tag, then play the next event') ?>" class="inactive" data-on-click-true="tagAndNext">
-                  <i class="material-icons md-18">label</i>
-                </button>
               </div><!--tags-container-->
               <div id="eventStatsDetails"<?php echo $showEventStats ? '' : ' style="display:none;"' ?>>
               <!-- VIDEO STATISTICS TABLE -->
@@ -330,21 +364,21 @@ if (defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION) {
 <?php 
 if (file_exists($Event->Path().'/alarm.jpg')) {
   echo '
-<a href="?view=image&eid='. $Event->Id().'&amp;fid=alarm">
+<a href="?view=image&eid='. $Event->Id().'&amp;fid=alarm" class="glightbox">
   <img src="?view=image&eid='. $Event->Id().'&amp;fid=alarm&width='.ZM_WEB_LIST_THUMB_WIDTH.'" width="'.ZM_WEB_LIST_THUMB_WIDTH.'" alt="First alarmed frame" title="First alarmed frame"/>
 </a>    
 ';
 }
 if (file_exists($Event->Path().'/snapshot.jpg')) {
   echo '
-<a href="?view=image&eid='. $Event->Id().'&amp;fid=snapshot">
+<a href="?view=image&eid='. $Event->Id().'&amp;fid=snapshot" class="glightbox">
   <img src="?view=image&eid='. $Event->Id().'&amp;fid=snapshot&width='.ZM_WEB_LIST_THUMB_WIDTH.'" width="'.ZM_WEB_LIST_THUMB_WIDTH.'" alt="Frame with the most motion" title="Frame with the most motion"/>
 </a>
 ';
 }
 if (file_exists($Event->Path().'/objdetect.jpg')) {
   echo '
-<a href="?view=image&eid='. $Event->Id().'&amp;fid=objdetect">
+<a href="?view=image&eid='. $Event->Id().'&amp;fid=objdetect" class="glightbox">
   <img src="?view=image&eid='. $Event->Id().'&amp;fid=objdetect" width="'.ZM_WEB_LIST_THUMB_WIDTH.'" alt="Detected Objects" title="Detected Objects"/>
 </a>
 ';
@@ -367,28 +401,12 @@ if (file_exists($Event->Path().'/objdetect.jpg')) {
                     </div>
                   </div>
                   <div id="videoFeedStream<?php echo $Event->MonitorId()?>" data-not-display-video="<?php echo $dataNotDisplayVideo?>">
-                    <div id="zoompan" class="zoompan">
+                    <div id="zoompan" class="zoompan<?php echo $auto ? ' zoompan-auto' : '' ?>">
 <?php
-if ($video_tag) {
-  // Prefer HLS byte-range playback when the manifest exists on disk and the
-  // user picked MP4HLS / auto. Explicit MP4 must stay native ("play the mp4
-  // file directly"); explicit MJPEG never reaches here because $video_tag is
-  // false for it.
-  $has_hls = file_exists($Event->Path() . '/index.m3u8')
-    && (($codec == 'MP4HLS') || ($codec == 'auto'));
-  if ($has_hls) {
-    $Server = $Event->Server();
-    $hlsSrc = $Server->PathToIndex() . '?view=view_hls&amp;eid=' . $Event->Id();
-    if (ZM_OPT_USE_AUTH) {
-      if (ZM_AUTH_RELAY == 'hashed') {
-        $hlsSrc .= '&amp;auth=' . generateAuthHash(ZM_AUTH_HASH_IPS);
-      } else if (ZM_AUTH_RELAY == 'plain') {
-        $hlsSrc .= '&amp;user=' . $_SESSION['username'] . '&amp;pass=' . $_SESSION['password'];
-      } else if (ZM_AUTH_RELAY == 'none') {
-        $hlsSrc .= '&amp;user=' . $_SESSION['username'];
-      }
-    }
-  }
+if ($force_native) {
+  // Explicit MP4 / MP4HLS: render the native <video> server-side.  $has_hls /
+  // $hlsSrc were computed above.  Explicit MJPEG renders the zms branch below;
+  // 'auto' renders neither and lets JavaScript choose after load.
 ?>
                   <video id="videoobj" class="video-js"<?php echo $videoSizeStyle ?>
                    <?php echo $scale ? 'width="'.reScale($Event->Width(), $scale).'"' : '' ?>
@@ -414,7 +432,7 @@ if ($video_tag) {
                         array_map(function($r){return $r/100;},
                           array_filter(
                             array_keys($rates),
-                            function($r){return $r >= 0 ? true : false;}
+                            function($r): bool{return $r >= 0 ? true : false;}
                           ))) ?>];
                       var player = videojs('videoobj', {
                         controls: true,
@@ -429,10 +447,6 @@ if ($video_tag) {
                         liveTracker: {
                           trackingThreshold: 0
                         }
-                      });
-                      player.zoomrotate({
-                        zoom: 1,
-                        rotate: 0
                       });
 <?php if ($has_hls && !$Event->EndDateTime()): ?>
                       // Live HLS: retry on errors — the manifest grows as recording continues.
@@ -460,7 +474,7 @@ if ($video_tag) {
                     });
                   </script>
 <?php
-} else {
+} elseif ($force_zms) {
   if ( (ZM_WEB_STREAM_METHOD == 'mpeg') && ZM_MPEG_LIVE_FORMAT ) {
     $streamSrc = $Event->getStreamSrc(array('mode'=>'mpeg', 'scale'=>($scale > 0 ? $scale : 100), 'rate'=>$rate, 'bitrate'=>ZM_WEB_VIDEO_BITRATE, 'maxfps'=>ZM_WEB_VIDEO_MAXFPS, 'format'=>ZM_MPEG_REPLAY_FORMAT, 'replay'=>$replayMode),'&amp;');
     outputVideoStream('evtStream', $streamSrc, reScale( $Event->Width(), $scale ).'px', reScale( $Event->Height(), $scale ).'px', ZM_MPEG_LIVE_FORMAT );
@@ -474,7 +488,15 @@ if ($video_tag) {
       ($scale ? reScale($Event->Height(), $scale).'px' : 'auto'),
       validHtmlStr($Event->Name()));
   } // end if stream method
-} /*end if !DefaultVideo*/
+} else {
+  // codec == 'auto': commit to no player server-side.  Show a single frame as a
+  // placeholder; js/EventStream.js chooseEventPlayer() (called from initPage)
+  // builds the native <video> or the zms <img> after load and removes this.
+  $placeholder_fid = file_exists($Event->Path().'/snapshot.jpg') ? 'snapshot' : $fid;
+?>
+                  <img id="eventPlaceholder" class="eventPlaceholder"<?php echo $videoSizeStyle ?> src="?view=image&amp;eid=<?php echo $Event->Id() ?>&amp;fid=<?php echo $placeholder_fid ?>" alt="<?php echo validHtmlStr($Event->Name()) ?>"/>
+<?php
+} /*end player choice*/
 ?>
                     </div><!--".zoompan"-->
                   </div><!--"#videoFeedStream"-->
@@ -497,7 +519,7 @@ if ($video_tag) {
                 </div><!--videoFeed-->
 <?php
 if (defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) echo '
-                <audio-motion id="audioVisualization'.$monitor->Id().'" class="audio-visualization">
+                <audio-motion id="audioVisualization'.$monitor->Id().'" class="audio-visualization hidden">
                   <div id="audioControlPanel'.$monitor->Id().'" class="audio-control-panel">
                     <div id="volumeControls'.$monitor->Id().'" class="disabled volume">
                       <div id="volumeSlider'.$monitor->Id().'" data-volume="50" data-muted="true" class="volumeSlider noUi-horizontal noUi-base noUi-round"></div>
@@ -587,7 +609,8 @@ if (defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) echo '
   </div><!--page-->
   <link href="skins/<?php echo $skin ?>/js/video-js.css" rel="stylesheet">
   <script src="skins/<?php echo $skin ?>/js/video.min.js"></script>
-  <script src="./js/videojs.zoomrotate.js"></script>
+  <script src="<?php echo cache_bust('skins/classic/views/js/event-zms-hints.js') ?>"></script>
+  <script src="<?php echo cache_bust('js/EventStream.js') ?>"></script>
 <?php
   echo output_link_if_exists(array('css/base/zones.css'));
   echo output_script_if_exists(array('js/leaflet/leaflet.js'), false);

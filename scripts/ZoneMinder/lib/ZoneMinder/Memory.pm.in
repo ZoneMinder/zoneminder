@@ -183,12 +183,14 @@ our %mem_data = (
     control_state    => { type=>'uint8[256]', seq=>$mem_seq++ },
     alarm_cause      => { type=>'int8[256]', seq=>$mem_seq++ },
     stream_socket_path => { type=>'int8[64]', seq=>$mem_seq++ }, # was video_fifo; now the media stream socket path
-    reserved_path2   => { type=>'int8[64]', seq=>$mem_seq++ }, # retired audio_fifo; kept reserved at this offset/size, free for future reuse
+    width            => { type=>'uint32', seq=>$mem_seq++ }, # of the pictures zmc writes; these and reserved_path2 fill the retired audio_fifo slot
+    height           => { type=>'uint32', seq=>$mem_seq++ },
+    reserved_path2   => { type=>'int8[56]', seq=>$mem_seq++ },
     janus_pin        => { type=>'int8[64]', seq=>$mem_seq++ },
     last_analysis_index => { type=>'int32', seq=>$mem_seq++ },
     analysis_image_count => { type=>'int32', seq=>$mem_seq++ },
     audio_level_until => { type=>'uint32', seq=>$mem_seq++ },
-    analysis_pad     => { type=>'uint8[4]', seq=>$mem_seq++ },
+    onvif_status     => { type=>'uint32', seq=>$mem_seq++ }, # 0 not in use, 1 not subscribed, 2 subscribed
   }
   },
   trigger_data => { type=>'TriggerData', seq=>$mem_seq++, 'contents'=> {
@@ -567,22 +569,25 @@ sub zmGetMonitorActions {
 sub zmMonitorEnable {
   my $monitor = shift;
 
+  return undef if !zmMemVerify($monitor);
   my $action = zmMemRead($monitor, 'shared_data:action');
-  $action |= ACTION_SUSPEND;
+  $action |= ACTION_RESUME;
   zmMemWrite($monitor, {'shared_data:action' => $action});
 }
 
 sub zmMonitorDisable {
   my $monitor = shift;
 
+  return undef if !zmMemVerify($monitor);
   my $action = zmMemRead($monitor, 'shared_data:action');
-  $action |= ACTION_RESUME;
+  $action |= ACTION_SUSPEND;
   zmMemWrite($monitor, {'shared_data:action' => $action});
 }
 
 sub zmMonitorSuspend {
   my $monitor = shift;
 
+  return undef if !zmMemVerify($monitor);
   my $action = zmMemRead($monitor, 'shared_data:action');
   $action |= ACTION_SUSPEND;
   zmMemWrite($monitor, {'shared_data:action' => $action});
@@ -591,6 +596,7 @@ sub zmMonitorSuspend {
 sub zmMonitorResume {
   my $monitor = shift;
 
+  return undef if !zmMemVerify($monitor);
   my $action = zmMemRead($monitor, 'shared_data:action');
   $action |= ACTION_RESUME;
   zmMemWrite($monitor, {'shared_data:action' => $action});
@@ -667,7 +673,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::MappedMem - ZoneMinder Mapped Memory access module
+ZoneMinder::Memory - ZoneMinder Mapped Memory access module
 
 =head1 SYNOPSIS
 

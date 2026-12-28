@@ -31,7 +31,12 @@ if ( !canView('Events') ) {
 }
 
 # in index.php we do ob_end_start but there can be no output before view_video and we often don't have enough ram to buffer the content.
-ob_end_clean();
+# Clear every level: a buffered handler or zlib.output_compression can leave more than one open.
+while (ob_get_level()) {
+  ob_end_clean();
+}
+# A large recording can take longer than the default max_execution_time.
+set_time_limit(0);
 require_once('includes/Event.php');
 require_once('includes/HttpRange.php');
 
@@ -41,8 +46,14 @@ $mode = (!empty($_REQUEST['mode'])) ? $_REQUEST['mode'] : '';
 
 $Event = null;
 
-$event_id = !empty($_REQUEST['eid']) ? $_REQUEST['eid']
-  : (!empty($_REQUEST['event_id']) ? $_REQUEST['event_id'] : null);
+// validInt, not the raw request value: an array (eid[Id]=..&eid[MonitorId]=..)
+// would otherwise be handed to new ZM\Event() and taken as a forged DB row,
+// letting the request choose MonitorId (to pass canView) and the StorageId /
+// Scheme / Id that Path() builds from -- an arbitrary file read below
+// (refs GHSA-6h8f-gx4m-qqw4). An array reduces to '', so the id must be a plain
+// number that ZM\Event loads from the database.
+$event_id = !empty($_REQUEST['eid']) ? validInt($_REQUEST['eid'])
+  : (!empty($_REQUEST['event_id']) ? validInt($_REQUEST['event_id']) : null);
 
 if ($event_id !== null) {
   $Event = new ZM\Event($event_id);
@@ -62,7 +73,13 @@ if ($event_id !== null) {
     ZM\Warning('Event '.$event_id.' access denied');
     die();
   }
-  if (!empty($_REQUEST['file'])) {
+  // Path() is '' when the event's path can't be built (it logs why). Every path
+  // below would then be in the filesystem root, so there is no video to serve.
+  if ($Event->Path() === '') {
+    header('HTTP/1.0 404 Not Found');
+    die();
+  }
+  if (!empty($_REQUEST['file']) and is_string($_REQUEST['file'])) {
     $path = $Event->Path().'/'.basename($_REQUEST['file']);
   } else {
     $path = $Event->Path().'/'.$Event->DefaultVideo();
@@ -80,11 +97,16 @@ if ($Event && !$errorText) {
   }
   if ($shouldUseMp4Fallback) {
     $dir = $Event->Path();
-    // Look for the final renamed mp4 first, then incomplete
-    $candidates = glob($dir.'/'.$Event->Id().'-video.*.mp4');
-    if (!$candidates) $candidates = glob($dir.'/incomplete.*.mp4');
-    if ($candidates) {
-      $path = $candidates[0];
+    // Look for the final renamed recording first, then incomplete, in any
+    // container a monitor can record
+    foreach (array($Event->Id().'-video', 'incomplete') as $name) {
+      foreach (array('mp4', 'mkv', 'webm') as $extension) {
+        $candidates = glob($dir.'/'.$name.'.*.'.$extension);
+        if ($candidates) {
+          $path = $candidates[0];
+          break 2;
+        }
+      }
     }
   }
 }
@@ -95,7 +117,8 @@ if ( $errorText ) {
   die();
 } 
 
-if ( ! ($fh = @fopen($path, 'rb') ) ) {
+# fopen() succeeds on a directory, which is what the path is for an event without a video
+if ( !@is_file($path) or ! ($fh = @fopen($path, 'rb') ) ) {
   ZM\Error('Can\'t open video at '.$path);
   header('HTTP/1.0 404 Not Found');
   die();
@@ -132,7 +155,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
     fclose($fh);
     exit();
   } else if ($range !== false) {
-    list($begin, $end) = $range;
+    [$begin, $end] = $range;
     $partial = true;
     ZM\Debug("Using Range $begin-$end of $size");
   }
@@ -143,8 +166,8 @@ if (isset($_SERVER['HTTP_RANGE'])) {
 $length = $end - $begin + 1;
 if ($length < 0) $length = 0;
 
-$path_info = pathinfo($path ? $path : (($Event) ? $Event->DefaultVideo() : ''));
-header('Content-type: video/'.$path_info['extension']);
+$path_info = pathinfo($path ?: (($Event) ? $Event->DefaultVideo() : ''));
+header('Content-type: '.videoMimeType($path_info['extension'] ?? ''));
 header('Accept-Ranges: bytes');
 header('Content-Length: '.$length);
 # This is so that Save Image As give a useful filename

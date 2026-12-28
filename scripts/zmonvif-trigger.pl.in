@@ -96,7 +96,6 @@ sub handler { # 1st argument is signal name
     kill(15 ,$daemon_pid) ;
     Info(" sent kill signal to child , now waitpid...") ;
     waitpid($daemon_pid, 0);
-    confess();
   }
     Info("Exiting ..") ;
   exit(0);
@@ -106,7 +105,9 @@ $SIG{INT} = \&handler;
 $SIG{HUP} = \&handler;
 $SIG{QUIT} = \&handler;
 $SIG{TERM} = \&handler;
-$SIG{__DIE__} = \&handler;
+# a die caught by an eval anywhere (SOAP::Lite, DBI, ZoneMinder modules) must not
+# shut the daemon down or kill the subscription renewal process
+$SIG{__DIE__} = sub { return if $^S; handler(@_); };
 
 # =========================================================================
 # Debug
@@ -151,7 +152,7 @@ sub xs_duration {
   my $d = $seconds;
   my $str;
   if($d > 0) {
-    $str = "P". $d;
+    $str = "P". $d . "D";
   }
   else {
     $str = "P";
@@ -212,7 +213,8 @@ sub xs_duration {
 
     my %new_monitors = ();
 
-    my $sql = "SELECT * FROM Monitors WHERE Capturing != 'None' AND ONVIF_URL != ''";
+    # A deleted monitor keeps Capturing and ONVIF_URL, so it must be excluded explicitly. Same as zmtrigger.pl.in loadMonitors.
+    my $sql = "SELECT * FROM Monitors WHERE Deleted=0 AND Capturing != 'None' AND ONVIF_URL != ''";
     my $sth = $dbh->prepare_cached($sql) or Fatal("Can't prepare '$sql': ".$dbh->errstr());
     my $res = $sth->execute() or Fatal("Can't execute: ".$sth->errstr());
     while ( my $monitor = $sth->fetchrow_hashref() ) {
@@ -260,18 +262,53 @@ sub xs_duration {
     }
   }
 
+  # The daemon that receives notifications and the one that renews subscriptions
+  # are separate processes, so a raised alarm is recorded as a file.
+  sub alarm_marker {
+    my ($monitorId) = @_;
+    my ($id) = $monitorId =~ /^(\d+)$/ or return;
+    return $ZoneMinder::Config::Config{ZM_PATH_SOCKS}."/zmonvif-trigger.$id.alarm";
+  }
+
+  sub raised {
+    my ($self, $monitorId) = @_;
+    my $marker = alarm_marker($monitorId);
+    return ($marker and -e $marker) ? 1 : 0;
+  }
+
+  sub mark_raised {
+    my ($monitorId, $raised) = @_;
+    my $marker = alarm_marker($monitorId) or return;
+    if ( !$raised ) {
+      unlink($marker);
+    } elsif ( open(my $fh, '>', $marker) ) {
+      close($fh);
+    } else {
+      Warning("Can't create $marker: $!");
+    }
+  }
+
   sub eventOn {
     my ($self, $monitorId, $score, $cause, $text, $showtext) = @_;
     #	Info( "Trigger '$trigger'\n" );
     Info("On: $monitorId, $score, $cause, $text, $showtext");
     my %monitors = $self->monitors();
     my $monitor = $monitors{$monitorId};
+    if ( !$monitor ) {
+      Warning("Can't find monitor $monitorId");
+      return;
+    }
+    mark_raised($monitorId, 1);
     if ( defined $script ) {
       #      eval {
       system($script, 'On', $monitor->{Name}, $monitor->{Path}, $cause);
       # this goes to "stopped" in ffmpeg when executed from shell - why?
       #      }
     } else {
+      if ( !zmMemVerify($monitor) ) {
+        Warning("Can't verify shared memory for monitor $monitorId");
+        return;
+      }
       # encode() ensures that no utf-8 is written to mmap'ed memory.
       zmTriggerEventOn($monitor, $score, encode('utf-8', $cause), encode('utf-8', $text));
       zmTriggerShowtext($monitor, encode('utf-8', $showtext)) if defined($showtext);
@@ -284,11 +321,20 @@ sub xs_duration {
     Info("Off: $monitorId, $score, $cause, $text, $showtext");
     my %monitors = $self->monitors();
     my $monitor = $monitors{$monitorId};
+    if ( !$monitor ) {
+      Warning("Can't find monitor $monitorId");
+      return;
+    }
+    mark_raised($monitorId, 0);
     if ( defined $script ) {
       #      eval {
       system($script, 'Off', $monitor->{Name}, $monitor->{Path}, $cause);
       #      }
     } else {
+      if ( !zmMemVerify($monitor) ) {
+        Warning("Can't verify shared memory for monitor $monitorId");
+        return;
+      }
       my $last_event = zmGetLastEvent($monitor);
       zmTriggerEventOff($monitor);
       # encode() ensures that no utf-8 is written to mmap'ed memory.
@@ -351,29 +397,90 @@ $SOAP::Constants::DO_NOT_CHECK_MUSTUNDERSTAND = 1;
     #    Data::Dump::dump($som);
     my $action = $som->valueof('/Envelope/Header/Action');
     Debug('  Action = '.$action);
-    my $msg = $som->match('/Envelope/Body/Notify/NotificationMessage');
-    my $topic = $msg->valueof('Topic');
-    my $msg2  = $msg->match('Message/Message');
-    #    Data::Dump::dump($msg2->current());
-    my $time = $msg2->dataof()->attr->{'UtcTime'};
+    # A Notify can carry several messages; they are the first children of Notify
+    my $count = () = $som->dataof('/Envelope/Body/Notify/NotificationMessage');
+    foreach my $i ( 1 .. $count ) {
+      my $msg = $som->match("/Envelope/Body/Notify/[$i]");
+      my $topic = $msg->valueof('Topic');
+      my $msg2  = $msg->match('Message/Message');
+      #    Data::Dump::dump($msg2->current());
+      my $time = $msg2->dataof()->attr->{'UtcTime'};
+      my $operation = $msg2->dataof()->attr->{'PropertyOperation'};
 
-    my (%source, %data);
-    foreach my $item ($msg2->dataof('Source/SimpleItem')) {
-      $source{$item->attr->{Name}} = $item->attr->{Value};
-      #      print $item->attr->{Name} ."=>". $item->attr->{Value} ."\n";
-    }
-    foreach my $item ($msg2->dataof('Data/SimpleItem')) {
-      $data{$item->attr->{Name}} = $item->attr->{Value};
-    }
-    Debug("Ref=$id, Topic=$topic, $time, Rule=$source{Rule}, isMotion=$data{IsMotion}");
-    if ( lc($data{IsMotion}) eq 'true' ) {
-      $zm->eventOn($id, 100, $source{Rule}, $time);
-    } elsif ( lc($data{IsMotion}) eq 'false' ) {
-      $zm->eventOff($id, 100, $source{Rule}, $time);
+      my (%source, %data);
+      foreach my $item ($msg2->dataof('Source/SimpleItem')) {
+        $source{$item->attr->{Name}} = $item->attr->{Value};
+        #      print $item->attr->{Name} ."=>". $item->attr->{Value} ."\n";
+      }
+      foreach my $item ($msg2->dataof('Data/SimpleItem')) {
+        $data{$item->attr->{Name}} = $item->attr->{Value};
+      }
+      main::handle_notification($zm, $id, $topic, $time, \%source, \%data, $operation);
     }
     return ();
   }
 } # end Consumer
+
+# The C++ listener (src/zm_monitor_onvif.cpp, interpret_alarm_value) reads
+# these values as inactive and any other value as active.
+sub onvif_value_is_inactive {
+  my ($value) = @_;
+  return 1 if !defined $value or $value eq '';
+  return 1 if lc($value) =~ /^(?:false|inactive|off|no|idle|normal|closed)$/;
+  return 1 if $value =~ /^0+$/;
+  return 0;
+}
+
+# A Data item that reports the alarm state, not one that describes an object.
+# This is the Perl form of the C++ is_state_simple_item.
+sub onvif_state_item_name {
+  my ($name) = @_;
+  return 0 if !defined $name;
+  my $lower = lc($name);
+  return 1 if $lower =~ /^is/;
+  return 1 if $lower =~ /(?:state|alarm)$/;
+  return 1 if $lower =~ /^(?:state|logicalstate|active|value|alarm|motion)$/;
+  return 0;
+}
+
+# Cameras report the state as IsMotion, State or another state item, and some
+# leave out the Rule. A Deleted message says the camera no longer reports that
+# topic, so the alarm it started has ended.
+sub handle_notification {
+  my ($zm, $id, $topic, $time, $source, $data, $operation) = @_;
+  $topic = '' if !defined $topic;
+  $time = '' if !defined $time;
+  my $cause = $source->{Rule};
+  $cause = $topic if !defined $cause or $cause eq '';
+  my %monitors = $zm->monitors();
+  if ( !$monitors{$id} ) {
+    Warning("Notification for unknown monitor $id");
+    return;
+  }
+  if ( defined $operation and $operation eq 'Deleted' ) {
+    Debug("Ref=$id, Topic=$topic, $time, Rule=$cause, deleted");
+    $zm->eventOff($id, 100, $cause, $time);
+    return;
+  }
+  # Any active state item wins, so a detection reported next to an inactive
+  # one (Tapo: IsVehicle=false, IsPeople=true) is not dropped.
+  my $state;
+  foreach my $name (sort keys %$data) {
+    next if !onvif_state_item_name($name);
+    if ( !onvif_value_is_inactive($data->{$name}) ) {
+      $state = 1;
+      last;
+    }
+    $state = 0 if !defined $state;
+  }
+  $state = '' if !defined $state;
+  Debug("Ref=$id, Topic=$topic, $time, Rule=$cause, state=$state");
+  if ( $state eq '1' ) {
+    $zm->eventOn($id, 100, $cause, $time);
+  } elsif ( $state eq '0' ) {
+    $zm->eventOff($id, 100, $cause, $time);
+  }
+}
 
 # =========================================================================
 
@@ -531,6 +638,56 @@ sub renew {
   die $result if not $result;
 }
 
+# die handler would exit the whole daemon, so a failure for one camera
+# must be caught with it disabled
+sub subscribe_monitor {
+  my ($monitor, $localaddr, $transport) = @_;
+  my $submgr_svc = eval {
+    local $SIG{__DIE__} = 'DEFAULT';
+    my $client = $monitor->{onvif_client};
+    $client->get_endpoint('events')->set_transport($transport);
+    subscribe($client, $localaddr, 'tns1:RuleEngine//.',
+      SUBSCRIPTION_RENEW_INTERVAL, $monitor->{Id});
+  };
+  if ( !$submgr_svc ) {
+    Warning('Subscription failed for monitor #'.$monitor->{Id}.($@ ? ": $@" : ''));
+    delete $monitor->{submgr_svc};
+    return;
+  }
+  $monitor->{submgr_svc} = $submgr_svc;
+}
+
+sub renew_monitor {
+  my ($zm, $monitor, $localaddr, $transport) = @_;
+  if ( defined $monitor->{submgr_svc} ) {
+    eval {
+      local $SIG{__DIE__} = 'DEFAULT';
+      renew($monitor->{submgr_svc}, SUBSCRIPTION_RENEW_INTERVAL + SUBSCRIPTION_RENEW_EARLY);
+    };
+    return if !$@;
+    my $error = $@;
+    Warning('Renewal failed for monitor #'.$monitor->{Id}.": $error");
+    # A subscription that could not be renewed is gone, and nothing is left to
+    # report the end of an alarm we raised. Clear it before resubscribing, as
+    # the C++ listener does, unless the camera said Renew is not supported.
+    # eventOff ends whatever alarm is running, so only for one of ours.
+    if ( $error !~ /ActionNotSupported/ and $zm->raised($monitor->{Id}) ) {
+      $zm->eventOff($monitor->{Id}, 100, 'ONVIF subscription lost', '');
+    }
+  }
+  # lost or never made subscription, try to make a new one
+  subscribe_monitor($monitor, $localaddr, $transport);
+}
+
+# host:port the cameras send notifications to. Without -l the daemon listens
+# on all interfaces, so use the host name the daemon url reports.
+sub consumer_address {
+  my ($localip, $url) = @_;
+  my ($host, $port) = $url =~ m|^\w+://(.*):(\d+)/?$|;
+  $host = $localip if defined $localip and $localip ne '';
+  return $host . ':' . $port;
+}
+
 sub events {
   my ($localip, $localport) = @_;
 
@@ -567,10 +724,7 @@ sub events {
   #};
 
   my $daemon = start_daemon($localip, $localport, $zm);
-  my $port = $daemon->url;
-  $port =~ s|^.*:||;
-  $port =~ s|/.*$||;
-  my $localaddr = $localip . ':' . $port;
+  my $localaddr = consumer_address($localip, $daemon->url);
 
   Info('Daemon uses local address '.$localaddr);
 
@@ -580,23 +734,7 @@ sub events {
     local_address => $localip );
 
   foreach my $monitor (values(%monitors)) {
-
-    my $client = $monitor->{onvif_client};
-    my $event_svc = $client->get_endpoint('events');
-    $event_svc->set_transport($transport);
-    #      print "Sending from local address " .
-    #        $event_svc->get_transport()->local_address . "\n";
-
-    my $submgr_svc = subscribe(
-      $client, $localaddr, 'tns1:RuleEngine//.',
-      SUBSCRIPTION_RENEW_INTERVAL, $monitor->{Id});
-
-    if ( !$submgr_svc ) {
-      Warning('Subscription failed for monitor #'.$monitor->{Id});
-      next;
-    }
-
-    $monitor->{submgr_svc} = $submgr_svc;
+    subscribe_monitor($monitor, $localaddr, $transport);
   } # end foreach monitor
 
   while (1) {
@@ -605,9 +743,7 @@ sub events {
     Info('Renewal');
     my %monitors = $zm->monitors();
     foreach my $monitor (values(%monitors)) {
-      if ( defined $monitor->{submgr_svc} ) {
-        renew($monitor->{submgr_svc}, SUBSCRIPTION_RENEW_INTERVAL + SUBSCRIPTION_RENEW_EARLY);
-      }
+      renew_monitor($zm, $monitor, $localaddr, $transport);
     }
   };
 
@@ -651,7 +787,7 @@ logSetSignal();
 if ( !GetOptions(
     'local-addr|l=s'    => \$localaddr,
     'script|s=s'        => \$script,
-    'verbose|v=s'       => \$verbose,
+    'verbose|v+'        => \$verbose,
   )) {
   HELP_MESSAGE(\*STDOUT);
   exit(1);
@@ -685,9 +821,9 @@ zmonvif-trigger.pl - ZoneMinder ONVIF trigger daemon
 
 =head1 OPTIONS
 
-    local-addr    - local address to bind to
-    script|s=s   - script to run
-    verbose|v=s  - increase verbosity
+ -l, --local-addr=<host[:port]> - Local address to listen on
+ -s, --script=<script>          - Run this script instead of generating ZoneMinder events
+ -v, --verbose                  - Increase verbosity
 
 =cut
 

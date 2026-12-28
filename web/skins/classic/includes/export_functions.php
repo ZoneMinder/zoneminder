@@ -18,6 +18,8 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
+require_once(__DIR__.'/../../../includes/download_functions.php');
+
 function exportHeader($title) {
 ?>
 <!DOCTYPE html>
@@ -238,20 +240,16 @@ function exportEventImages($event, $exportDetail, $exportFrames, $myfilelist) {
         <track id="monitorCaption" kind="captions" label="English" srclang="en" src='data:plain/text;charset=utf-8,"WEBVTT\n\n 00:00:00.000 --> 00:00:01.000 ZoneMinder"' default>
         Your browser does not support the video tag.
       </video>
-      <script nonce="<?php echo $cspNonce; ?>">
+      <script>
         document.addEventListener('DOMContentLoaded', function() {
           if (typeof videojs === 'undefined') {
             console.error('videojs is not loaded');
             return;
           }
-          var player = videojs('videoobj', {
+          videojs('videoobj', {
             controls: true,
             autoplay: true,
             preload: 'auto'
-          });
-          player.zoomrotate({
-            zoom: 1,
-            rotate: 0
           });
         });
       </script>
@@ -617,6 +615,8 @@ function exportEventImagesMaster($eids, $exportDetail, $exportFrames, $exportStr
 <h2><?php echo translate('Images') ?> Master</h2>
 <?php
   $events = ZM\Event::find(array('Id'=>$eids));
+  $eventMonitorId = array();
+  $eventPath = array();
 
 	foreach ($events as $event) {
 		//get monitor id and event id
@@ -639,7 +639,7 @@ function exportEventImagesMaster($eids, $exportDetail, $exportFrames, $exportStr
 		<li class="active"><a href="#all"> All </a></li>
 		<?php
 		foreach ($monitors as $monitor) {
-			echo "<li><a href=\"#tab$monitor\">" . $monitorNames[$monitor] . '</a></li>';
+			echo "<li><a href=\"#tab$monitor\">" . validHtmlStr($monitorNames[$monitor]) . '</a></li>';
 		}
 		?>
 	</ul>
@@ -658,7 +658,7 @@ function exportEventImagesMaster($eids, $exportDetail, $exportFrames, $exportStr
 <?php
   foreach ($monitors as $monitor_id) {
 		echo '<div class="tab_content" id="tab'.$monitor_id.'">';
-		echo '<h2>Monitor: '.$monitorNames[$monitor_id].'</h2>';
+		echo '<h2>Monitor: '.validHtmlStr($monitorNames[$monitor_id]).'</h2>';
 		foreach ($events as $event) {
 			if ($event->MonitorId() == $monitor_id) {
 		    echo eventlist_html($event, $exportDetail, $exportFrames, $exportStructure);
@@ -767,6 +767,22 @@ function loadintoIframe(iframeid, url) {
   return ob_get_clean();
 }
 
+// Writes one generated page into the event directory. A page that cannot be written must
+// fail the export, not leave it handing back an archive without the pages that were asked for.
+function exportWritePage($path, $html_fn) {
+  if (!($fp = @fopen($path, 'w'))) {
+    ZM\Error("Can't open export file '$path', is the event directory writable? ".(is_writable(dirname($path)) ? 'yes' : 'no'));
+    return false;
+  }
+  $html = $html_fn();
+  $written = fwrite($fp, $html);
+  if (!fclose($fp) or $written !== strlen($html)) {
+    ZM\Error("Can't write export file '$path'");
+    return false;
+  }
+  return true;
+}
+
 function exportFileList(
   $event,
   $exportDetail,
@@ -801,26 +817,20 @@ function exportFileList(
 
   if ($exportDetail) {
     $file = 'zmEventDetail.html';
-    if ($fp = fopen($eventPath.'/'.$file, 'w')) {
-      fwrite($fp, exportEventDetail($event, $exportFrames, $exportImages));
-      fclose($fp);
-      $exportFileList[$file] = $file;
-    } else {
-      ZM\Error("Can't open event detail export file '$eventPath/$file'");
-    }
+    if (!exportWritePage($eventPath.'/'.$file, function() use ($event, $exportFrames, $exportImages) {
+      return exportEventDetail($event, $exportFrames, $exportImages);
+    })) return false;
+    $exportFileList[$file] = $file;
   } else {
     ZM\Debug('Not including detail');
   }
 
   if ($exportFrames) {
     $file = 'zmEventFrames.html';
-    if ($fp = fopen($eventPath.'/'.$file, 'w')) {
-      fwrite($fp, exportEventFrames($event, $exportDetail, $exportImages));
-      fclose($fp);
-      $exportFileList[$file] = $file;
-    } else {
-      ZM\Error("Can't open event frames export file '$eventPath/$file' is writable? ".is_writable($eventPath));
-    }
+    if (!exportWritePage($eventPath.'/'.$file, function() use ($event, $exportDetail, $exportImages) {
+      return exportEventFrames($event, $exportDetail, $exportImages);
+    })) return false;
+    $exportFileList[$file] = $file;
   } else {
     ZM\Debug('Not including frames');
   }
@@ -831,7 +841,7 @@ function exportFileList(
     foreach ($files as $file) {
       if (preg_match('/-(?:capture|analyse).jpg$/', $file)) {
         $myfilelist[$file] = $exportFileList[$file] = $file;
-      } else if ($exportVideo and preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|avi|asf|3gp)$/', $file)) {
+      } else if ($exportVideo and preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|webm|avi|asf|3gp)$/', $file)) {
         $exportFileList[$file] = $file;
       } else {
         $filesLeft[$file] = $file;
@@ -841,13 +851,10 @@ function exportFileList(
 
     // create an image slider
     $file = 'zmEventImages.html';
-    if ($fp = fopen($eventPath.'/'.$file, 'w')) {
-      fwrite($fp, exportEventImages($event, $exportDetail, $exportFrames, $myfilelist));
-      fclose($fp);
-      $exportFileList[$file] = $file;
-    } else {
-      ZM\Error("Can't open event images export file '$file'");
-    }
+    if (!exportWritePage($eventPath.'/'.$file, function() use ($event, $exportDetail, $exportFrames, $myfilelist) {
+      return exportEventImages($event, $exportDetail, $exportFrames, $myfilelist);
+    })) return false;
+    $exportFileList[$file] = $file;
   } else {
     ZM\Debug('Not including frame images');
   } # end if exportImages
@@ -855,7 +862,7 @@ function exportFileList(
   if ($exportVideo) {
     $filesLeft = array();
     foreach ($files as $file) {
-      if (preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|avi|asf|3gp)$/', $file)) {
+      if (preg_match('/\.(?:mpg|mpeg|mov|swf|mp4|mkv|webm|avi|asf|3gp)$/', $file)) {
         $exportFileList[$file] = $file;
       } else {
         $filesLeft[$file] = $file;
@@ -866,6 +873,8 @@ function exportFileList(
 
   if ($exportMisc) {
     foreach ($files as $file) {
+      // Pages left behind by an earlier export link to files that are not in this one
+      if (preg_match('/^zmEvent(?:Detail|Frames|Images)\.html$/', $file)) continue;
       $exportFileList[$file] = $file;
     }
     $files = array();
@@ -900,8 +909,15 @@ function exportEvents(
 
   // Sanitize user-supplied values used in file paths and shell commands
   $export_root = preg_replace('/[^\w\-.]/', '', $export_root);
-  if (empty($export_root)) $export_root = 'zmExport';
+  // The regex strips path separators but keeps dots, so a bare '.' or '..'
+  // survived and let $export_root climb to the parent of ZM_DIR_EXPORTS, which
+  // was then chmod'd, written into, and tarred. Refuse a traversal component.
+  // refs GHSA-9hf5-jpww-rvpp
+  if (empty($export_root) or $export_root === '.' or $export_root === '..') $export_root = 'zmExport';
   $connkey = preg_replace('/[^\w\-.]/', '', $connkey);
+  if ($connkey === '.' or $connkey === '..') $connkey = '';
+  // Name the archive after its owner so archive.php serves it only to that user.
+  $export_root = exportOwnerPrefix().$export_root;
 
   if (!($exportFormat == 'tar' or $exportFormat == 'zip')) {
     ZM\Error("None or invalid exportFormat specified $exportFormat.");
@@ -933,6 +949,7 @@ function exportEvents(
   $export_listFile = 'zmFileList.txt';
   $exportFileList = array();
   $html_eventMaster = '';
+  $copy_failed = false;
 
   if (!is_array($eids)) {
     $eids = array($eids);
@@ -965,26 +982,47 @@ function exportEvents(
       }
     }
     $event_exportFileList = exportFileList($event, $exportDetail, $exportFrames, $exportImages, $exportVideo, $exportMisc);
+    if ($event_exportFileList === false) {
+      $copy_failed = true;
+      continue;
+    }
     #$exportFileList = array_merge($exportFileList, $event_exportFileList);
     foreach ($event_exportFileList as $file) {
      #if ( preg_match('/\.html$/', $file) )
         #continue;
+      $source = $event->Path().'/'.$file;
       if ($exportStructure == 'flat') {
-        if (false !== strpos($file, strval($event->Id()))) {
-          $cmd = 'cp -as -- '.escapeshellarg($event->Path().'/'.$file).' '.escapeshellarg($export_dir.'/'.$file). ' 2>&1';
-          $exportFileList[] = $file;
-        } else {
-          $cmd = 'cp -as -- '.escapeshellarg($event->Path().'/'.$file).' '.escapeshellarg($export_dir.'/'.$event->Id().'_'.$file). ' 2>&1';
-          $exportFileList[] = $event->Id().'_'.$file;
-        }
+        $destination = $export_dir.'/'.$event->Id().'_'.$file;
+        $exportFileList[] = $event->Id().'_'.$file;
       } else {
-        $cmd = 'cp -as -- '.escapeshellarg($event->Path().'/'.$file).' '.escapeshellarg($export_dir.'/'.$event->Id().'/'.$file). ' 2>&1';
+        $destination = $export_dir.'/'.$event->Id().'/'.$file;
         $exportFileList[] = $event->Id().'/'.$file;
       }
+      clearstatcache();
+      if ($source[0] === '/' && ($type = @filetype($source)) !== false && $type !== 'dir'
+          && !file_exists($destination) && !is_link($destination)
+          && @symlink($source, $destination)) continue;
+      $cmd = 'cp -as -- '.escapeshellarg($source).' '.escapeshellarg($destination). ' 2>&1';
+      // exec() appends to $output, so reset it or the Debug line below (and any
+      // failure report) accumulates every file's output across the whole export.
+      $output = array();
       exec($cmd, $output, $return);
       ZM\Debug($cmd.' return code: '.$return.' output: '.print_r($output,true));
+      // A failed copy must not pass silently: the archive would be handed back
+      // missing files. Surface it and fail the export, as the tar/zip step does.
+      if ($return != 0) {
+        ZM\Error('Failed to copy export file (status '.$return.') for command \''.$cmd.'\': '.implode('; ', $output));
+        $copy_failed = true;
+      }
     } # end foreach event_exportFile
   } # end foreach event
+
+  if ($copy_failed) {
+    ZM\Error('Export aborted: one or more event files could not be copied');
+    chdir(ZM_DIR_EXPORTS);
+    deletePath($export_dir);
+    return false;
+  }
 
   if (!(
     @symlink(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/jquery.min.js', $export_dir.'/jquery.min.js')
@@ -1012,10 +1050,12 @@ function exportEvents(
   $listFile = $export_dir.'/'.$export_listFile;
   if (!($fp = fopen($listFile, 'w'))) {
     ZM\Error("Can't open event export list file '$listFile'");
+    chdir(ZM_DIR_EXPORTS);
+    deletePath($export_dir);
     return false;
   }
   foreach ($exportFileList as $exportFile) {
-    $exportFile = $export_root.$connkey.'/'.$exportFile;
+    $exportFile = $export_root.($connkey?'_'.$connkey:'').'/'.$exportFile;
     fwrite($fp, $exportFile.PHP_EOL);
   }
   fwrite($fp, $listFile.PHP_EOL);
@@ -1054,19 +1094,19 @@ function exportEvents(
   @unlink($archive_path);
   $command .= ' '.escapeshellarg($export_root.($connkey?'_'.$connkey:'').'/');
   ZM\Debug($command);
+  $output = array(); // exec() appends, and $output still holds the last per-file copy output
   exec($command, $output, $status);
   if ($status) {
     ZM\Error("Command '$command' returned with status $status");
     if (isset($output[0])) {
       ZM\Error('First line of output is \''.$output[0].'\'');
     }
+    deletePath($export_dir);
+    @unlink($archive_path);
     return false;
   }
 
-  // clean up temporary files
-  if (!empty($html_eventMaster)) {
-    unlink($monitorPath.'/'.$html_eventMaster);
-  }
+  deletePath($export_dir);
 
   return '?view=archive&type='.$exportFormat.'&connkey='.$connkey.'&file='.$archive;
 } // end function exportEvents

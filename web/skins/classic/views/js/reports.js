@@ -3,6 +3,7 @@ var viewBtn = $j('#viewBtn');
 var editBtn = $j('#editBtn');
 var deleteBtn = $j('#deleteBtn');
 var table = $j('#reportsTable');
+var ajax = null;
 
 /*
 This is the format of the json object sent by bootstrap-table
@@ -32,13 +33,18 @@ var params =
 // Called by bootstrap-table to retrieve zm event data
 function ajaxRequest(params) {
   if (deferTableRequestWhileHidden(table)) return;
+  // A late reply to an older request must not replace the newest rows.
+  if (ajax) ajax.abort();
   if (params.data && params.data.filter) {
     params.data.advsearch = params.data.filter;
     delete params.data.filter;
   }
-  $j.getJSON(thisUrl + '?view=request&request=reports&task=query', params.data)
+  ajax = $j.getJSON(thisUrl + '?view=request&request=reports&task=query', params.data)
       .done(function(data) {
+        ajax = null;
         if (data.result == 'Error') {
+          // Returning without params.success() would leave the table loading.
+          table.bootstrapTable('hideLoading');
           alert(data.message);
           return;
         }
@@ -46,9 +52,18 @@ function ajaxRequest(params) {
         // rearrange the result into what bootstrap-table expects
         params.success({total: data.total, totalNotFiltered: data.totalNotFiltered, rows: rows});
       })
-      .fail(function(jqXHR) {
-        logAjaxFail(jqXHR);
-        $j('#reportsTable').bootstrapTable('refresh');
+      .fail(function(jqXHR, textStatus, errorThrown) {
+        // A superseded request is aborted; a newer request owns the loading overlay.
+        if (jqXHR.statusText == 'abort') return;
+        // A dead session returns 401 here; go to login rather than leave a dead table.
+        if (typeof authFailureAction === 'function' && authFailureAction(jqXHR.status) == 'login') {
+          goToLogin();
+          return;
+        }
+        ajax = null;
+        // Refreshing here would re-run the failing request without end.
+        table.bootstrapTable('hideLoading');
+        logAjaxFail(jqXHR, textStatus, errorThrown);
       });
 }
 
@@ -95,6 +110,14 @@ function deleteReports(ids) {
 
   $j.getJSON(thisUrl + '?request=reports&task=delete&ids[]='+chunk.join('&ids[]='))
       .done( function(data) {
+        if (data.result == 'Error') {
+          alert(data.message);
+          $j('#reportsTable').bootstrapTable('refresh');
+          return;
+        }
+        if (Array.isArray(data.message) && data.message.length) {
+          alert(data.message.join("\n"));
+        }
         if (!ids.length) {
           $j('#reportsTable').bootstrapTable('refresh');
         } else {
@@ -112,19 +135,22 @@ function deleteReports(ids) {
       });
 }
 
+// Enable or disable buttons based on current selection and user rights
+function updateToolbarButtons() {
+  const selections = table.bootstrapTable('getSelections');
+
+  viewBtn.prop('disabled', !(selections.length && canView.Events));
+  deleteBtn.prop('disabled', !(selections.length && canEdit.Events));
+}
+
 function initPage() {
   // Init the bootstrap-table
   table.bootstrapTable({icons: icons});
 
-  // enable or disable buttons based on current selection and user rights
+  // The table drops its selection on every reload without any uncheck event, so
+  // the buttons are re-evaluated after each load as well as on selection changes.
   table.on('check.bs.table uncheck.bs.table ' +
-  'check-all.bs.table uncheck-all.bs.table',
-  function() {
-    selections = table.bootstrapTable('getSelections');
-
-    viewBtn.prop('disabled', !(selections.length && canView.Events));
-    deleteBtn.prop('disabled', !(selections.length && canEdit.Events));
-  });
+  'check-all.bs.table uncheck-all.bs.table post-body.bs.table', updateToolbarButtons);
 
   // Don't enable the back button if there is no previous zm page to go back to
   backBtn.prop('disabled', !document.referrer.length);
@@ -156,7 +182,10 @@ function initPage() {
     getDelConfirmModal('ConfirmDeleteReport');
   });
 
-  table.bootstrapTable('resetSearch');
+  // Drop a search text restored from the cookie. resetSearch also sets the page
+  // to 1 and stores that, so it is skipped when there is nothing to clear and the
+  // page the cookie remembers is kept when coming back from the report view.
+  if (table.bootstrapTable('getOptions').searchText) table.bootstrapTable('resetSearch');
   // The table is initially given a hidden style, so now that we are done rendering, show it
   table.show();
 }

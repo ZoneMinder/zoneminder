@@ -326,6 +326,16 @@ $log->debug("No serial") if $debug;
       my %identified_by = map { $_, $_ } @identified_by;
 
       @keys = map { $identified_by{$_} ? () : $$fields{$_} } @keys;
+      if ( $data and %$data ) {
+        # Given a hash of fields, write only those columns so changes made to
+        # the row since it was loaded are not overwritten.
+        my %wanted = map { ( $$fields{$_} => 1 ) } grep { defined $$fields{$_} } keys %$data;
+        if ( %wanted ) {
+          $wanted{$$fields{updated_on}} = 1 if exists $$fields{updated_on};
+          my @wanted_keys = grep { $wanted{$_} } @keys;
+          @keys = @wanted_keys if @wanted_keys;
+        } # end if
+      } # end if
       my $command = "UPDATE `$table` SET " . join(',', map { '`'.$_ . '` = ?' } @keys ) . ' WHERE ' . join(' AND ', map { '`'.$$fields{$_} .'`= ?' } @identified_by );
       if ( ! ( $_ = $local_dbh->prepare($command) and $_->execute( @sql{@keys}, @sql{@$fields{@identified_by}} ) ) ) {
         my $error = $local_dbh->errstr;
@@ -471,6 +481,7 @@ my $add_placeholder = ( ! ( $field =~ /\?/ ) ) ?  1 : 0;
       return ( $value ? '' : 'NOT ' ) . 'EXISTS ' . $field.$type;
   } elsif ( $operator eq 'in' or $operator eq 'not in' ) {
     if ( ref $value eq 'ARRAY' ) {
+      return ( $operator eq 'in' ? '1=0' : '1=1' ) if !@{$value};
       return ( $field.$type.' ' . $operator . ' ('. join(',', map { '?' } @{$value} ) . ')', @{$value} );
     } else {
       return ( $field.$type.' ' . $operator . ' (?)', $value );
@@ -480,7 +491,7 @@ my $add_placeholder = ( ! ( $field =~ /\?/ ) ) ?  1 : 0;
   } elsif ( $operator eq 'does not contain' ) {
     return ( '? NOT IN '.$field.$type, $value );
   } elsif ( $operator eq 'like' or $operator eq 'ilike' ) {
-    return $field.'::text ' . $operator . ' ?', $value;
+    return $field.$type.' like ?', $value;
   } elsif ( $operator eq 'null_or_<=' ) {
     return '('.$field.$type.' IS NULL OR '.$field.$type.' <= ?)', $value;
   } elsif ( $operator eq 'is null or <=' ) {
@@ -625,7 +636,9 @@ $log->debug("$object_type param $field($type) func($function) " . ( ref $$search
 $log->debug("Have array for $k $$search{$k}") if DEBUG_ALL;
             
             if ( ! ( $db_field =~ /\?/ ) ) {
-              if ( @{$$search{$k}} != 1 ) {
+              if ( !@{$$search{$k}} ) {
+                push @where, '1=0';
+              } elsif ( @{$$search{$k}} != 1 ) {
                 push @where, '`'.$db_field .'` IN ('.join(',', map {'?'} @{$$search{$k}} ) . ')';
               } else {
                 push @where, '`'.$db_field.'`=?';
@@ -831,8 +844,8 @@ sub find_sql {
       ( 'SELECT', ( $sql{distinct} ? ('DISTINCT') : () ) ),
       ( $sql{columns}, 'FROM', $sql{table} ),
       ( @{$sql{where}} ? ('WHERE', join(' AND ', @{$sql{where}})) : () ),
-      ( $sql{order} ? ( 'ORDER BY', $sql{order} ) : () ),
       ( $sql{'group by'} ? ( 'GROUP BY', $sql{'group by'} ) : () ),
+      ( $sql{order} ? ( 'ORDER BY', $sql{order} ) : () ),
       ( $sql{limit} ? ( 'LIMIT', $sql{limit}) : () ),
       ( $sql{offset} ? ( 'OFFSET', $sql{offset} ) : () ),
   );  
@@ -968,7 +981,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::Object
+ZoneMinder::Object - base class for ZoneMinder objects
 
 =head1 SYNOPSIS
 

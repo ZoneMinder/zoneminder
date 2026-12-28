@@ -625,13 +625,13 @@ $SLANG = array(
 // Complex replacements with formatting and/or placements, must be passed through sprintf
 $CLANG = array(
 	'CurrentLogin'=> 'Mevcut giriş \'%1$s\'',
-	'EventCount'=> '$s\'yi %2 %1 $s',
-	'LastEvents'=> 'Son %1 $s %2 $s',
+	'EventCount'=> '%1$s %2$s',
+	'LastEvents'=> 'Son %1$s %2$s',
 	'LatestRelease'=> 'Son sürüm v%1$s, artık v%2$s\'niz var.',
-	'MonitorCount'=> '%1 $s %2 $s',
-	'MonitorFunction'=> '%1 $s İşlevini İzle',
+	'MonitorCount'=> '%1$s %2$s',
+	'MonitorFunction'=> '%1$s İşlevini İzle',
 	'RunningRecentVer'=> 'ZoneMinder\'ın en son sürümü olan v%s\'yi çalıştırıyorsunuz.',
-	'VersionMismatch'=> 'Sürüm uyuşmuyor, sistem sürümü %1 $s, veritabanı %2 $s.'
+	'VersionMismatch'=> 'Sürüm uyuşmuyor, sistem sürümü %1$s, veritabanı %2$s.'
 );
 
 // The next section allows you to describe a series of word ending and counts used to
@@ -821,8 +821,8 @@ Seçenekler > Ağ > MIN_RTSP_PORT yapılandırılabilir.
   'OPTIONS_RTSPSTREAMNAME'=> array(
      'Help'=> '
      RTSPServer etkinleştirilmişse, bu, erişilebilir olacağı uç nokta olacaktır.
-Örneğin, bu monitör kimliği 6 ise, MIN_RTSP_PORT=20000 ve RTSPServerName
-"my_camera" olarak ayarlanmışsa, akışa rtsp://ZM_HOST:20006/my_camera adresinden erişin
+Örneğin, bu monitör kimliği 6 ise, MIN_RTSP_PORT=20000 ve RTSPStreamName
+"my_camera" olarak ayarlanmışsa, akışa rtsp://ZM_HOST:20000/my_camera adresinden erişin
      ',
     ),
   'FUNCTION_ANALYSIS_ENABLED'=> array(

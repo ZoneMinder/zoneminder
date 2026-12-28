@@ -82,6 +82,9 @@ class VideoStream extends VideoRTC {
 
     ondisconnect() {
         console.debug('stream.ondisconnect');
+        // Stop leaves the playback session current, so a pending no-video check would restart the player.
+        clearTimeout(this.waitingWebrtcPlayback);
+        this.waitingWebrtcPlayback = null;
         super.ondisconnect();
     }
 

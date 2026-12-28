@@ -30,6 +30,43 @@ built on it) announce a media stream. Sources that hand zmc decoded images
 (V4L2, MJPEG over HTTP, VNC) have no encoded stream to forward, so their
 socket sends no HELLO or MEDIA and carries lifecycle events only.
 
+Secondary stream
+----------------
+
+A monitor with a **Source Second Path**, usually the camera's low-resolution
+sub stream, gets a second socket that carries that stream::
+
+    ZM_PATH_SOCKS/stream_{monitor_id}_secondary.sock
+
+It speaks the same protocol as the main socket, with video on stream 0 and
+audio on stream 1, so a consumer chooses a stream by choosing which socket
+it connects to. A consumer showing many monitors at once, or one on a slow
+link, takes the secondary socket; no transcoding is involved. The socket
+exists only while the monitor has a Second Path, so fall back to the main
+socket when it is missing.
+
+``zmc`` relays the stream as the camera sends it and never records it. It
+opens the camera stream when the first consumer connects and closes it 30
+seconds after the last one leaves, so an unwatched monitor holds no extra
+camera session. The exception is a monitor with **Analysis Source** set to
+Secondary: ``zmc`` then decodes the stream for motion detection and keeps it
+open while the monitor is analysing, whether or not a consumer is connected.
+The secondary socket differs from the main socket in three ways a consumer
+must allow for:
+
+- The first consumer waits for the camera to connect, and then for its next
+  keyframe before it can show a picture. Its HELLOs arrive when the stream
+  is open, not on connect.
+- Timestamps belong to the secondary camera session. They are unrelated to
+  the main socket's, and each time the stream is opened again it arrives in
+  a new generation.
+- The only events are the ``snapshot`` on connect and
+  ``connection_failed`` / ``connection_restored`` for the secondary stream
+  itself. Analysis state and the main stream's capture faults stay on the
+  main socket.
+
+Access control and the queue limits below apply to both sockets.
+
 Access control
 --------------
 
@@ -38,7 +75,9 @@ group taken from ``ZM_STREAM_SOCKET_GROUP`` (conf.d, defaults to the web
 group). Grant a service access by group membership. Optionally,
 ``ZM_STREAM_SOCKET_ALLOWED_UIDS`` (comma-separated numeric uids) restricts
 connections using kernel-verified peer credentials (``SO_PEERCRED`` on
-Linux, ``getpeereid`` on the BSDs and macOS).
+Linux, ``getpeereid`` on the BSDs and macOS). An entry that is not a numeric
+uid (a user name, for example) is ignored with a warning; if no entry in the
+list is usable, only ZoneMinder's own user may connect.
 
 Per-consumer queue limits are tunable in conf.d:
 ``ZM_STREAM_SOCKET_MAX_CLIENTS`` (default 8),
@@ -88,7 +127,16 @@ Message types:
   ``codecpar->extradata``: SPS/PPS/VPS for H.26x, AudioSpecificConfig for
   AAC, sequence header OBU for AV1), ``0x03``/``0x04`` width/height (u32),
   ``0x05``/``0x06`` fps numerator/denominator (u32), ``0x07``/``0x08``
-  sample rate/channels (u32), ``0x09``/``0x0A`` profile/level (u32).
+  sample rate/channels (u32), ``0x09``/``0x0A`` profile/level (u32),
+  ``0x0B`` codec name (utf8, FFmpeg's ``avcodec_get_name()``, e.g.
+  ``h264``, ``hevc``, ``aac``, ``pcm_mulaw``).
+
+  Identify the codec by **name** when it is present. ``AVCodecID`` values
+  are renumbered between FFmpeg major versions (HEVC is 173 in libavcodec
+  61 and 172 in libavcodec 63), so a consumer linked against a different
+  FFmpeg than zmc, or not using FFmpeg at all, cannot rely on the number.
+  The numeric id is still sent for consumers that predate the name; fall
+  back to it only when the name is absent.
 
 ``0x02 MEDIA``
   One complete video access unit or one audio packet (raw, not

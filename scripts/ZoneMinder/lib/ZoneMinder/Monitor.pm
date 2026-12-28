@@ -79,6 +79,7 @@ $serial = $primary_key = 'Id';
   ONVIF_Password
   ONVIF_Options
   ONVIF_Event_Listener
+  ONVIF_Event_Tags
   ONVIF_Alarm_Text
   use_Amcrest_API
   Device
@@ -204,6 +205,7 @@ $fields{model} = undef;
     ONVIF_Password => q`''`,
     ONVIF_Options => q`''`,
     ONVIF_Event_Listener => 0,
+    ONVIF_Event_Tags => 0,
     ONVIF_Alarm_Text => q`'MotionAlarm'`,
     use_Amcrest_API => 0,
     Device  =>  '',
@@ -302,6 +304,12 @@ use constant ANALYSING_NONE     => 1;
 
 sub save {
   my $self = shift;
+
+  # zmc reads an empty or NULL ONVIF_Alarm_Text as "match every ONVIF event".
+  # set() would put the default back, so an existing row is saved as it is.
+  delete local $defaults{ONVIF_Alarm_Text} if $$self{Id};
+  # Likewise an empty EventPrefix, which the web UI accepts.
+  delete local $defaults{EventPrefix} if $$self{Id} and defined $$self{EventPrefix};
 
   my $manufacturer = $self->Manufacturer();
   my $model = $self->Model();
@@ -453,11 +461,12 @@ sub suspendMotionDetection {
     usleep(100000);
     $count -= 1;
   }
-  if (!$count) {
+  my $analysing = ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1);
+  if (!$count and (!defined $analysing or $analysing != ANALYSING_NONE)) {
     ZoneMinder::Logger::Error('Unable to suspend motion detection after 5 seconds.');
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   } else {
-    ZoneMinder::Logger::Debug(1, 'shared_data:analysing='.ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1));
+    ZoneMinder::Logger::Debug(1, 'shared_data:analysing='.$analysing);
   }
 }
 
@@ -467,17 +476,57 @@ sub resumeMotionDetection {
   return if $$self{Capturing} eq 'None' or $$self{Analysing} eq 'None';
   ZoneMinder::Logger::Debug(1, "capturing: $$self{Capturing} analysing: $$self{Analysing}");
   my $count = 50;
-  while ($count and !ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1)) {
+  while ($count and ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1) == ANALYSING_NONE) {
     ZoneMinder::Logger::Debug(1, 'Resuming motion detection');
     ZoneMinder::Memory::zmMonitorResume($self);
     usleep(100000);
     $count -= 1;
   }
   if (!$count) {
+    my $analysing = ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1);
+    return 1 if defined $analysing and $analysing != ANALYSING_NONE;
     ZoneMinder::Logger::Error('Unable to resume motion detection after 5 seconds.');
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   }
   return 1;
+}
+
+# The width and height zmc captures at. Without a typed size zmc takes it from the camera,
+# and this is the last one it saw, or 0 before the first. LastWidth and LastHeight are
+# not in %fields, so that saving a monitor doesn't put an old size back.
+sub CaptureSize {
+  my $self = shift;
+  my @size = @$self{'Width', 'Height'};
+  return ($size[0] and $size[1]) ? @size : @$self{'LastWidth', 'LastHeight'};
+}
+
+# True for a monitor whose camera has to be seen before its size is known. zmc has no
+# shared memory until then.
+sub WaitingForResolution {
+  my $self = shift;
+  my ( $width, $height ) = $self->CaptureSize();
+  return ($$self{Type} eq 'Ffmpeg' and !($width and $height)) ? 1 : 0;
+}
+
+# How long zmwatch lets a capture daemon go without a first image after it set
+# its startup time. zmc sleeps StartupDelay seconds after that before it primes
+# the camera, so the delay is added to the usual limit.
+sub WatchStartupLimit {
+  my ($self, $max_delay) = @_;
+  return $max_delay + ($$self{StartupDelay} || 0);
+}
+
+# How long zmwatch lets capture or analysis go without a new image. A camera
+# limited to less than one frame per second is given three frame intervals,
+# but never less than the usual limit.
+sub WatchImageLimit {
+  my ($self, $max_delay) = @_;
+  my $fps = $$self{MaxFPS};
+  if ($fps and $fps > 0 and $fps < 1) {
+    my $limit = 3/$fps;
+    return $limit > $max_delay ? $limit : $max_delay;
+  }
+  return $max_delay;
 }
 
 sub Control {
@@ -499,6 +548,7 @@ sub Control {
           return undef;
         }
         $Control = $Control->clone(); # Because this object is not per monitor specific
+        $$Control{Protocol} = $Protocol;
         bless $Control, 'ZoneMinder::Control::'.$Protocol;
         $$Control{MonitorId} = $$self{Id};
         $$Control{Monitor} = $self->clone();
@@ -542,7 +592,7 @@ sub zmcControl {
     if ($ZoneMinder::Config{ZM_OPT_USE_AUTH}) {
       if ($ZoneMinder::Config{ZM_AUTH_RELAY} eq 'hashed') {
         #$url .= '?auth='.generateAuthHash(ZM_AUTH_HASH_IPS);
-      } elsif ($ZoneMinder::Config{ZM_AUTH_RELAY} == 'plain') {
+      } elsif ($ZoneMinder::Config{ZM_AUTH_RELAY} eq 'plain') {
         #$url .= '?user='.$_SESSION['username'];
         #$url .= '?pass='.$_SESSION['password'];
       } else {
@@ -551,7 +601,8 @@ sub zmcControl {
       }
     }
     Debug('sending command to '.$url);
-    my $ua = LWP::UserAgent->new();
+    require LWP::UserAgent;
+    my $ua = LWP::UserAgent->new(timeout => 30);
     $ua->ssl_opts(verify_hostname => 0, SSL_verify_mode => 0x00);
     my $response = $ua->get($url);
     if (!$response->is_success()) {

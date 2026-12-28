@@ -3,12 +3,10 @@ namespace ZM;
 $validConjunctionTypes = null;
 
 function getFilterQueryConjunctionTypes() {
-  if ( !isset($validConjunctionTypes ) ) {
-    $validConjunctionTypes = array(
-      'and' => translate('ConjAnd'),
-      'or'  => translate('ConjOr')
-    );
-  }
+  $validConjunctionTypes ??= array(
+    'and' => translate('ConjAnd'),
+    'or'  => translate('ConjOr')
+  );
   return $validConjunctionTypes;
 }
 
@@ -27,6 +25,10 @@ class FilterTerm {
     WHEN E.Length > 0 THEN DATE_ADD(E.StartDateTime, INTERVAL FLOOR(E.Length) SECOND)
     ELSE E.StartDateTime END)';
 
+  // The value a term gets when what the request gave for it cannot be read as a value.
+  // A term with it matches no event, whatever its operator is.
+  const NO_MATCH_VAL = 'ZM_NO_MATCH';
+
   public $filter;
   public $index;
   public $attr;
@@ -38,6 +40,7 @@ class FilterTerm {
   public $cbr;
   public $cookie;
   public $placeholder;
+  private $unparsable_date = false;
   public $collate;
   public $multiple;
   public $chosen;
@@ -50,17 +53,17 @@ class FilterTerm {
 
     $this->index = $index;
     if ($term) {
-      $this->attr = isset($term['attr']) ? $term['attr'] : '';
+      $this->attr = $term['attr'] ?? '';
       $this->attr = preg_replace('/[^A-Za-z0-9\.]/', '', $this->attr, -1, $count);
       if ($count) Error("Invalid characters removed from filter attr {$term['attr']}, possible hacking attempt.");
-      $this->op = isset($term['op']) ? $term['op'] : '=';
+      $this->op = $term['op'] ?? '=';
       $valid_ops = array('=', '!=', '>=', '<=', '>', '<', 'LIKE', 'NOT LIKE', '=~', '!~',
         '=[]', '![]', 'IN', 'NOT IN', 'EXISTS', 'IS', 'IS NOT');
       if (!in_array($this->op, $valid_ops)) {
         Warning('Invalid operator in filter term: ' . $this->op);
         $this->op = '=';
       }
-      $this->val = isset($term['val']) ? $term['val'] : '';
+      $this->val = $term['val'] ?? '';
       if (is_array($this->val)) $this->val = implode(',', $this->val);
       if ( isset($term['cnj']) ) {
         if ( array_key_exists($term['cnj'], $validConjunctionTypes) ) {
@@ -103,11 +106,11 @@ class FilterTerm {
           Warning('Invalid cbr ' . $term['cbr'] . ' in ' . print_r($term, true));
         }
       }
-      $this->cookie = isset($term['cookie']) ? $term['cookie'] : '';
-      $this->placeholder = isset($term['placeholder']) ? $term['placeholder'] : null;
+      $this->cookie = $term['cookie'] ?? '';
+      $this->placeholder = $term['placeholder'] ?? null;
       $this->collate = isset($term['collate']) ? preg_replace('/[^a-zA-Z0-9_]/', '', $term['collate']) : '';
-      $this->multiple = isset($term['multiple']) ? $term['multiple'] : '';
-      $this->chosen = isset($term['chosen']) ? $term['chosen'] : '';
+      $this->multiple = $term['multiple'] ?? '';
+      $this->chosen = $term['chosen'] ?? '';
 
     } else {
       Warning("No term in FilterTerm constructor".print_r(debug_backtrace(), true));
@@ -129,17 +132,41 @@ class FilterTerm {
     }
   }
 
+  private function is_parsable_date($value) {
+    if (strtotime($value) === false) return false;
+    $parsed = date_parse($value);
+    return $parsed !== false && !$parsed['error_count'] && !$parsed['warning_count'];
+  }
+
   # Returns an array of values.  AS term->value can be a list, we will break it apart, remove quotes etc
   public function sql_values() {
     $values = array();
+    $this->unparsable_date = false;
     if ( !isset($this->val) ) {
       Warning('No value in term '.$this->attr);
       return $values;
     }
 
-    $vals = is_array($this->val) ? $this->val : preg_split('/["\'\s]*?,["\'\s]*?/', preg_replace('/^["\']+?(.+)["\']+?$/', '$1', $this->val));
+    if (is_array($this->val)) {
+      $vals = $this->val;
+    } else {
+      $stripped = preg_replace('/^["\']+?(.+)["\']+?$/', '$1', $this->val);
+      if ($this->op == '=~' or $this->op == '!~') {
+        // A regular expression can contain commas (x{1,3}), so it is one value
+        $vals = array($stripped);
+      } else {
+        // Trim quotes and spaces off each value and drop empty ones, so "a, b" and a trailing comma do not add values
+        $vals = array_values(array_filter(array_map(function(string $v): string { return trim($v, "\"' \t\r\n"); }, explode(',', $stripped)), 'strlen'));
+        if (!count($vals)) $vals = array('');
+      }
+    }
     foreach ( $vals as $value ) {
       $value_upper = strtoupper($value);
+      if ( in_array($this->attr, array('CurrentDateTime', 'DateTime', 'StartDateTime', 'EndDateTime', 'CurrentDate', 'Date', 'StartDate', 'EndDate', 'CurrentTime', 'Time', 'StartTime', 'EndTime'))
+        and !in_array($value_upper, array('NULL', 'CURDATE()', 'NOW()')) and !$this->is_parsable_date($value) ) {
+        Warning("Unable to parse '$value' as a date or time in term ".$this->attr);
+        $this->unparsable_date = true;
+      }
       switch ( $this->attr ) {
       case 'Group': 
         $group = new Group($value);
@@ -152,6 +179,8 @@ class FilterTerm {
         $value = '';
         break;
       case 'DiskPercent':
+      case 'DiskBlocks':
+      case 'SystemLoad':
         $value = '';
         break;
       case 'Tags':
@@ -230,7 +259,7 @@ class FilterTerm {
         break;
       }
       if (is_array($value)) {
-        $values += $value;
+        $values = array_merge($values, $value);
       } else {
         $values[] = $value;
       }
@@ -241,11 +270,13 @@ class FilterTerm {
   public function sql_operator() {
     switch ($this->attr) {
     case 'Group':
-      return ' IN ';
+      return ($this->op == '!=' or $this->op == '![]' or $this->op == 'NOT IN') ? ' NOT IN ' : ' IN ';
     case 'AlarmedZoneId':
       return ' EXISTS ';
     case 'ExistsInFileSystem':
     case 'DiskPercent':
+    case 'DiskBlocks':
+    case 'SystemLoad':
       return '';
     }
 
@@ -300,6 +331,8 @@ class FilterTerm {
       return '/* AlarmedZoneId */ ';
     case 'ExistsInFileSystem':
     case 'DiskPercent':
+    case 'DiskBlocks':
+    case 'SystemLoad':
       return 'TRUE /*'.$this->attr.'*/';
     case 'MonitorName':
       return 'M.Name';
@@ -310,7 +343,7 @@ class FilterTerm {
     case 'MonitorServerId':
       return 'M.ServerId';
     case 'StorageServerId':
-      return 'S.ServerId';
+      return '(SELECT Storage.ServerId FROM Storage WHERE Storage.Id=E.StorageId)';
     case 'FilterServerId':
       return '/* ZM_SERVER_ID:*/'.(defined('ZM_SERVER_ID') ? ZM_SERVER_ID : 0);
       # Unspecified start or end, so assume start, this is to support legacy filters
@@ -321,7 +354,7 @@ class FilterTerm {
     case 'CurrentTime':
       return 'extract(hour_second FROM NOW())';
     case 'CurrentWeekday':
-      return 'weekday(NOW()';
+      return 'weekday(NOW())';
     case 'DateTime':
       // DateTime is an "event overlaps this instant/window" idiom, not a plain
       // StartDateTime comparison. A lower bound (>=/>) is satisfied by an event
@@ -364,7 +397,11 @@ class FilterTerm {
       return 'weekday(E.EndDateTime)';
     case 'Notes':
     case 'Emailed':
+    case 'Executed':
     case 'Id':
+    case 'Messaged':
+    case 'Uploaded':
+    case 'Videoed':
     case 'Name':
     case 'DiskSpace':
     case 'MonitorId':
@@ -389,7 +426,7 @@ class FilterTerm {
 
   /* Some terms don't have related SQL */
   public function sql() {
-    if (!$this->attr) {
+    if (!$this->attr and !$this->no_match()) {
       return '';
     }
 
@@ -401,6 +438,14 @@ class FilterTerm {
       $sql .= ' '.str_repeat('(', $this->obr);
     }
     $sql .= ' ';
+
+    // An unparsable date would become 1970-01-01 and match every event, so match none instead.
+    if (!$this->no_match()) $this->sql_values();
+    if ($this->no_match() or $this->unparsable_date) {
+      $sql .= '1=0';
+      if ( isset($this->cbr) ) $sql .= ' '.str_repeat(')', $this->cbr);
+      return $sql.PHP_EOL;
+    }
 
     // Date attrs: emit sargable range expression instead of
     // to_days(col) op to_days(val).
@@ -460,7 +505,12 @@ class FilterTerm {
 
     $operator = $this->sql_operator();
     $values = $this->sql_values();
-    if ((count($values) > 1) and !(($operator == ' IN ') or ($operator == ' NOT IN ') or ($operator == ' =[] ') or ($operator == ' ![] '))) {
+    if (($this->attr === 'Tags') and count($values) and !array_intersect($values, ["'0'", "'-1'"])
+      and in_array($operator, [' = ', ' != ', ' IN ', ' NOT IN ', ' =[] ', ' ![] '])) {
+      // Comparing the joined tag row by row gets "is not" wrong for events with several tags or none.
+      $negate = in_array($operator, [' != ', ' NOT IN ', ' ![] ']);
+      $sql .= ($negate ? 'NOT ' : '').'EXISTS (SELECT NULL FROM Events_Tags AS ET WHERE ET.EventId = E.Id AND ET.TagId IN ('.join(',', $values).'))';
+    } elseif ((count($values) > 1) and !(($operator == ' IN ') or ($operator == ' NOT IN ') or ($operator == ' =[] ') or ($operator == ' ![] '))) {
       $subterms = [];
       foreach ($values as $value) {
         $subterm = $this->sql_attr();
@@ -469,7 +519,9 @@ class FilterTerm {
         $subterm .= $value;
         $subterms[] = $subterm;
       }
-      $sql .= '('.implode(' OR ', $subterms).')';
+      // A negative operator must hold for every value, not just one of them
+      $negative = ($this->op == '!=' or $this->op == 'NOT LIKE' or $this->op == 'IS NOT');
+      $sql .= '('.implode($negative ? ' AND ' : ' OR ', $subterms).')';
     } elseif (($this->attr === 'Tags') && ($values[0] === "'0'")) {
       // "No Tag": = means no tags (NOT EXISTS), != means has tags (EXISTS)
       if ($this->op === '!=' || $this->op === 'IS NOT') {
@@ -505,8 +557,9 @@ class FilterTerm {
   // Returns [$day_start_sql, $next_day_start_sql] for a date value.
   // $value is either a quoted 'YYYY-MM-DD HH:MM:SS', CURDATE(), or NOW().
   private static function dateBounds($value) {
-    if ($value === 'CURDATE()' || $value === 'NOW()') {
-      return array($value, "$value + INTERVAL 1 DAY");
+    // NOW() is the current day, so its bounds are midnight like CURDATE()'s
+    if (in_array(strtoupper($value), array('CURDATE()', 'NOW()'), true)) {
+      return array('CURDATE()', 'CURDATE() + INTERVAL 1 DAY');
     }
     $stripped = preg_replace("/^'(.+)'$/", '$1', $value);
     if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $stripped, $m)) {
@@ -528,10 +581,16 @@ class FilterTerm {
       if ($op === 'IS NOT' || $op === '!=')    return "$column IS NOT NULL";
     }
 
+    // A list given with = or != means IN or NOT IN, as in the API filter builder.
+    if (count($values) > 1) {
+      if ($op === '=')       $op = 'IN';
+      else if ($op === '!=') $op = 'NOT IN';
+    }
+
     if ($op === 'IN' || $op === '=[]') {
       $ors = array();
       foreach ($values as $v) {
-        list($lo, $hi) = self::dateBounds($v);
+        [$lo, $hi] = self::dateBounds($v);
         $ors[] = "($column >= $lo AND $column < $hi)";
       }
       return '('.implode(' OR ', $ors).')';
@@ -539,13 +598,13 @@ class FilterTerm {
     if ($op === 'NOT IN' || $op === '![]') {
       $ands = array();
       foreach ($values as $v) {
-        list($lo, $hi) = self::dateBounds($v);
+        [$lo, $hi] = self::dateBounds($v);
         $ands[] = "($column < $lo OR $column >= $hi)";
       }
       return '('.implode(' AND ', $ands).')';
     }
 
-    list($lo, $hi) = self::dateBounds($values[0]);
+    [$lo, $hi] = self::dateBounds($values[0]);
     switch ($op) {
       case '=':       return "$column >= $lo AND $column < $hi";
       case '!=':      return "($column < $lo OR $column >= $hi)";
@@ -587,14 +646,19 @@ class FilterTerm {
     # attr should have been already validated, so shouldn't need htmlspecialchars
     $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][attr]" value="'.htmlspecialchars($this->attr).'"/>'.PHP_EOL;
     $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][op]" value="'.htmlspecialchars($this->op).'"/>'.PHP_EOL;
-    $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][val]" value="'.htmlspecialchars($this->val?$this->val:'').'"/>'.PHP_EOL;
+    $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][val]" value="'.htmlspecialchars((string)$this->val).'"/>'.PHP_EOL;
     if ( $this->cbr )
       $html .= '<input type="hidden" name="filter[Query][terms]['.$this->index.'][cbr]" value="'.$this->cbr.'"/>'.PHP_EOL;
 
     return $html;
   } # end public function hiddens_fields
 
+  public function no_match() {
+    return $this->val === self::NO_MATCH_VAL;
+  }
+
   public function test($event=null) {
+    if ($this->no_match()) return false;
     if ( !isset($event) ) {
       # Is a Pre Condition
       if ( $this->attr == 'DiskPercent' ) {
@@ -602,21 +666,13 @@ class FilterTerm {
         # The logic on this when there are multiple storage areas breaks.  We will just use the first.
         foreach ( $storage_areas as $storage ) {
           Debug($storage->disk_usage_percent(). ' '.$this->op.'? '.$this->val);
-          switch ($this->op) {
-          case '=':
-            return ($storage->disk_usage_percent() == $this->val);
-          case '>':
-            return ($storage->disk_usage_percent() > $this->val);
-          case '<':
-            return ($storage->disk_usage_percent() < $this->val);
-          case '<=':
-            return ($storage->disk_usage_percent() <= $this->val);
-          case '>=':
-            return ($storage->disk_usage_percent() >= $this->val);
-          default:
-            Warning('Invalid op '.$this->op .' for DiskPercent.');
-          }
+          return $this->compare($storage->disk_usage_percent(), $this->op, $this->val);
         } # end foreach Storage Area
+      } else if ( $this->attr == 'DiskBlocks' ) {
+        # As with DiskPercent, we will just use the first storage area.
+        foreach ( $this->filter->get_StorageAreas() as $storage ) {
+          return $this->compare($storage->disk_used_blocks(), $this->op, $this->val);
+        }
       } else if ( $this->attr == 'SystemLoad' ) {
         $ret = $this->compare(getLoad(), $this->op, $this->val);
         Debug("SystemLoad compare: getLoad() {$this->op} {$this->val} = " . ($ret ? 'true' : 'false'));
@@ -641,7 +697,7 @@ class FilterTerm {
         Debug("DiskPercent compare: " . ($ret ? 'true' : 'false'));
         if ($ret) return true;
       } else if ( $this->attr == 'DiskBlocks' ) {
-        $ret = $this->compare($event->Storage()->disk_usage_blocks(), $this->op, $this->val);
+        $ret = $this->compare($event->Storage()->disk_used_blocks(), $this->op, $this->val);
         Debug("DiskBlocks compare: " . ($ret ? 'true' : 'false'));
         if ($ret) return true;
       } else if ( $this->attr == 'Tags' ) {
@@ -660,6 +716,8 @@ class FilterTerm {
     if ( $this->attr == 'DiskPercent' )
         return true;
     if ( $this->attr == 'DiskBlocks' )
+        return true;
+    if ( $this->attr == 'SystemLoad' )
         return true;
     return false;
   }
@@ -683,9 +741,14 @@ class FilterTerm {
       'EventId',
       'ExistsInFileSystem',
       'Emailed',
+      'Executed',
+      'Messaged',
+      'Uploaded',
+      'Videoed',
       'DiskSpace',
       'DiskPercent',
       'DiskBlocks',
+      'SystemLoad',
       'MonitorName',
       'Monitor',
       'ServerId',
@@ -734,15 +797,21 @@ class FilterTerm {
   }
 
   public function valid() {
+    // Dropping it would leave the filter with one condition fewer, so it matches more.
+    if ($this->no_match()) return true;
     switch ($this->attr) {
     case 'AlarmFrames' :
       if (!(is_integer($this->val) or ctype_digit($this->val))) 
         return false;
       return true;
+    case 'CurrentWeekday' :
+      // Monday is 0, which is a value, not a missing one
+      if ($this->val === null or $this->val === '')
+        return false;
+      break;
     case 'CurrentDate' :
     case 'CurrentTime' :
     case 'CurrentDateTime' :
-    case 'CurrentWeekday' :
     case 'EndDate' :
     case 'StartDate' :
     case 'EndDateTime' :
@@ -752,6 +821,11 @@ class FilterTerm {
       break;
     case 'Id' :
     case 'Archived' :
+    case 'Emailed' :
+    case 'Executed' :
+    case 'Messaged' :
+    case 'Uploaded' :
+    case 'Videoed' :
     case 'Tags' :
     case 'Monitor' :
     case 'MonitorId' :

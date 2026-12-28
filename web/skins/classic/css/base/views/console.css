@@ -163,11 +163,40 @@ body.sticky #monitorList thead {
   align-items: flex-start;
   justify-content: space-between;
 }
-.rightButtons {
-  margin-left: auto;
+/* One wrapping row for every button, so a narrow window wraps them centred, with
+   a gap between lines, rather than each group wrapping on its own. */
+#monitorsContainer #toolbar {
+  justify-content: center;
+  gap: 0.5em 4px;
 }
+#monitorsContainer #toolbar .middleButtons,
+#monitorsContainer #toolbar .rightButtons {
+  display: contents;
+}
+/* A dot in the row's status colours and a count per status; the label and share
+   are in each entry's title. */
 .statusBreakdown {
-  margin-right: auto;
+  display: flex;
+  align-items: center;
+  align-self: center;
+  column-gap: 0.8em;
+  margin-right: 0.8em;
+  white-space: nowrap;
+}
+/* bootstrap-table floats the buttons left and its search and column controls right.
+   The breakdown no longer fills the row, so keep the controls on the line below. */
+#monitorsContainer .fixed-table-toolbar .search,
+#monitorsContainer .fixed-table-toolbar .columns {
+  clear: left;
+}
+.statusBreakdown .status {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+.statusBreakdown .status .material-icons {
+  font-size: 0.9em;
+  margin-right: 0.2em;
 }
 
 @media screen and (max-width:1280px) {

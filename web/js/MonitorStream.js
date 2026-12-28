@@ -1,6 +1,6 @@
 "use strict";
-var janus = null;
 const streaming = [];
+const NO_SOCKET_GRACE_MS = 3000;
 
 /* Does this ajax/stream.php failure mean the zms behind our connkey is gone?
  *
@@ -15,6 +15,48 @@ const streaming = [];
 function streamErrorIsFatal(reason) {
   if (!reason) return true;
   return reason == 'no_socket';
+}
+
+/* The Scale select can hold fit_to_width or a maximum size such as 640px.
+ * Turn either into a size in pixels, like the watch view does.
+ */
+function monitorStreamIsNamedScale(scale) {
+  return (scale == 'fit_to_width') || /^\d+px$/.test(scale);
+}
+
+function monitorStreamNamedScaleSize(scale, baseWidth, baseHeight, fit) {
+  let width;
+  if (scale == 'fit_to_width') {
+    width = fit.width;
+  } else if (baseWidth / baseHeight > 1) {
+    width = Math.min(parseInt(scale), fit.width);
+  } else {
+    width = Math.min(parseInt(scale), fit.height) * baseWidth / baseHeight;
+  }
+  return {
+    width: Math.round(width),
+    height: Math.round(width * baseHeight / baseWidth)
+  };
+}
+
+// The browser sends the ZoneMinder login only to the host it was set for, so a
+// go2rtc behind the login check refuses a page opened under another host name,
+// and live view falls back without saying why. Say so, once per page.
+let go2rtcHostWarned = false;
+function warnGo2rtcHostMismatch() {
+  if (go2rtcHostWarned || !ZM_GO2RTC_PATH) return;
+  let host;
+  try {
+    host = go2rtcApiUrl(ZM_GO2RTC_PATH).hostname;
+  } catch {
+    return;
+  }
+  const pageHost = window.location.hostname;
+  if (host === pageHost) return;
+  go2rtcHostWarned = true;
+  zmWarning(`go2rtc live view failed: ZM_GO2RTC_PATH is on ${host} but this page is on ${pageHost}. ` +
+      'If go2rtc is behind the ZoneMinder login, the browser does not send that login to another host, ' +
+      `so live view falls back to another player. Open ZoneMinder on ${host}, or set ZM_GO2RTC_PATH to the host users open.`);
 }
 
 function MonitorStream(monitorData) {
@@ -47,6 +89,7 @@ function MonitorStream(monitorData) {
   this.hls = null;
   this.mse = null;
   this.wsMSE = null;
+  this.janus = null;
   this.streamStartTime = 0; // Initial point of flow start time. Used for flow lag time analysis.
   this.waitingStart;
   this.handlerEventListener = {};
@@ -138,6 +181,7 @@ function MonitorStream(monitorData) {
   this.buttons = {}; // index by name
   this.setButton = function(name, element) {
     this.buttons[name] = element;
+    if (name === 'analyseBtn') this.updateAnalyseBtn();
   };
   this.gridstack = null;
   this.setGridStack = function(gs) {
@@ -233,13 +277,7 @@ function MonitorStream(monitorData) {
     if (-1 != p.indexOf('go2rtc')) {
 
     } else if (-1 != p.indexOf('rtsp2web')) {
-      if (-1 != p.indexOf('_hls')) {
-        this.RTSP2WebType = 'HLS';
-      } else if (-1 != p.indexOf('_mse')) {
-        this.RTSP2WebType = 'MSE';
-      } else if (-1 != p.indexOf('_webrtc')) {
-        this.RTSP2WebType = 'WebRTC';
-      }
+      this.setRTSP2WebType(p);
     } else if (-1 != p.indexOf('janus')) {
 
     }
@@ -255,6 +293,16 @@ function MonitorStream(monitorData) {
     return this.player = p;
   };
 
+  this.setRTSP2WebType = function(player) {
+    if (-1 != player.indexOf('_hls')) {
+      this.RTSP2WebType = 'HLS';
+    } else if (-1 != player.indexOf('_mse')) {
+      this.RTSP2WebType = 'MSE';
+    } else if (-1 != player.indexOf('_webrtc')) {
+      this.RTSP2WebType = 'WebRTC';
+    }
+  };
+
   this.manageAvailablePlayersOptions = function(action, opt) {
     if (action == 'disable') {
       opt.setAttribute('disabled', '');
@@ -265,7 +313,7 @@ function MonitorStream(monitorData) {
     }
   };
 
-  this.manageAvailablePlayers = function() {
+  this.manageAvailablePlayers = function(candidate = '') {
     const selectPlayers = document.querySelector('[id="player"][name="codec"]');
     const opts = selectPlayers.options;
 
@@ -290,13 +338,12 @@ function MonitorStream(monitorData) {
         }
       }
     }
-    let selectedPlayerOption = selectPlayers.options[selectPlayers.selectedIndex];
+    let selectedPlayerOption = opts[selectPlayers.selectedIndex];
     if (selectedPlayerOption) {
       if (selectedPlayerOption.value == '') {
         // Perhaps "Auto" is left from the previous monitor, we will change it according to the cookies.
-        const zmWatchPlayer = getCookie('zmWatchPlayer');
-        if (zmWatchPlayer) {
-          selectPlayers.value = zmWatchPlayer;
+        if (candidate !== "" && candidate !== undefined && candidate !== null) {
+          selectPlayers.value = candidate;
           selectedPlayerOption = selectPlayers.options[selectPlayers.selectedIndex];
         }
       }
@@ -305,7 +352,7 @@ function MonitorStream(monitorData) {
         selectPlayers.value = ''; // Auto
       }
     }
-    this.player = selectPlayers.value;
+    this.setPlayer(selectPlayers.value);
   };
 
   this.element = null;
@@ -316,6 +363,10 @@ function MonitorStream(monitorData) {
       console.error("No element for #liveStream"+this.id);
     }
     return this.element;
+  };
+  // Lets a page that watches the stream element for resizes (watch) follow a replaced one
+  this.observeElement = function() {
+    if (typeof observeStreamElements === 'function') observeStreamElements();
   };
   this.getFrame = function() {
     if (this.frame) return this.frame;
@@ -355,11 +406,24 @@ function MonitorStream(monitorData) {
       height = 'auto';
     }
 
+    // A new monitor has no size until its camera has been seen. Leave the picture to
+    // CSS until then; setSize() scales it once the size is known.
+    if (!this.hasSize()) return;
+
     // Scale the frame
     const monitor_frame = $j('#monitor'+this.id);
     if (!monitor_frame) {
       console.log('Error finding frame');
       return;
+    }
+
+    if (monitorStreamIsNamedScale(newscale)) {
+      const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
+      if (fit) {
+        const size = monitorStreamNamedScaleSize(newscale, this.width, this.height, fit);
+        width = size.width+'px';
+        height = size.height+'px';
+      }
     }
 
     if (((newscale == '0') || (newscale == 0) || (newscale=='auto')) && (width=='auto' || !width)) {
@@ -446,6 +510,16 @@ function MonitorStream(monitorData) {
       return;
     }
     const stream_frame = $j('#monitor'+this.id);
+    if (!this.hasSize() && !(newscale > 0)) newscale = 100;
+    if (monitorStreamIsNamedScale(newscale)) {
+      const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
+      if (fit) {
+        const size = monitorStreamNamedScaleSize(newscale, this.width, this.height, fit);
+        newscale = Math.round(size.width / this.width * 100);
+      } else {
+        newscale = 100;
+      }
+    }
     if (!newscale) {
       newscale = parseInt(100*parseInt(stream_frame.width())/this.width);
     }
@@ -472,7 +546,8 @@ function MonitorStream(monitorData) {
           if (-1 != stream.src.search('connkey') && -1 != stream.src.search('mode=single')) {
             this.streamCommand(CMD_QUIT);
           }
-          console.log("Changing src from " + stream.src + " to " + newSrc + 'refresh timeout:' + statusRefreshTimeout);
+          // The URL carries the auth credential, so it is not logged
+          console.log('Changing scale to ' + newscale + ', refresh timeout: ' + statusRefreshTimeout);
           stream.src = '';
           stream.src = newSrc;
           this.streamCmdTimer = setInterval(this.streamCmdQuery.bind(this), statusRefreshTimeout);
@@ -528,19 +603,20 @@ function MonitorStream(monitorData) {
     return suffix;
   };
 
-  // For RTSP2Web which still uses numeric channel IDs
+  // RTSP2Web only registers channel 0 (primary) and 1 (secondary).
+  // Restream channels are not available in RTSP2Web and fall back to 0.
   this.getNumericChannel = function(channel) {
     const channelMap = {
       'default': 0,
       'Primary': 0,
       'Secondary': 1,
       'CameraDirectSecondary': 1,
-      'Restream': 2,
-      'ZoneMinderPrimary': 2,
+      'Restream': 0,
+      'ZoneMinderPrimary': 0,
       'CameraDirectPrimary': 0,
       '0': 0,
       '1': 1,
-      '2': 2
+      '2': 0
     };
     return channelMap[channel] !== undefined ? channelMap[channel] : 0;
   };
@@ -552,71 +628,154 @@ function MonitorStream(monitorData) {
       console.debug(`Stream for monitor ID=${this.id} not found. Assigning listeners is not possible.`);
       return;
     }
-    this.handlerEventListener['playStream'] = manageEventListener.addEventListener(stream, 'play',
+
+    let streamStartedPlaying = false;
+    let checkFrameTimer = null;
+    let waitingTimer = null;
+    let initialDecodedFrames = null;
+    let initialPlaybackTime = null;
+
+    const clearPlaybackTimers = () => {
+      clearTimeout(startTimer);
+      clearInterval(checkFrameTimer);
+      clearTimeout(waitingTimer);
+      checkFrameTimer = null;
+    };
+
+    const hasDecodedFrames = () => {
+      if (stream.tagName !== 'VIDEO') return true;
+      const playbackQuality = stream.getVideoPlaybackQuality ? stream.getVideoPlaybackQuality() : null;
+      const decodedFrames = playbackQuality ? playbackQuality.totalVideoFrames : (stream.webkitDecodedFrameCount || 0);
+      if (initialDecodedFrames === null) {
+        initialDecodedFrames = decodedFrames;
+        initialPlaybackTime = stream.currentTime;
+        return false;
+      }
+      return (decodedFrames > initialDecodedFrames) || (stream.currentTime > initialPlaybackTime + 0.05);
+    };
+
+    // Fallback timeout: if no decoded frames advance within 8 seconds after
+    // starting, treat the stream as stalled, record an error, and restart.
+    const startTimer = setTimeout(() => {
+      if (!this.started || !streamSessionActive(this, playbackSessionId) || streamStartedPlaying) return;
+      if (hasDecodedFrames()) {
+        completeStreamStart();
+        return;
+      }
+      clearPlaybackTimers();
+      this.streamErrorRegistration();
+      this.restart(this.currentChannelStream);
+    }, 8000);
+
+    const completeStreamStart = () => {
+      if (!streamSessionActive(this, playbackSessionId) || streamStartedPlaying) return;
+      streamStartedPlaying = true;
+      clearPlaybackTimers();
+
+      this.writeTextInfoBlock("");
+      this.createVolumeSlider();
+
+      this.handlerEventListener['zm:tracksReceived'] = manageEventListener.addEventListener(this.getElement(), 'zm:tracksReceived',
+          (e) => {
+            if (!streamSessionActive(this, playbackSessionId)) return;
+            if (e.detail.monitorId !== this.id) return;
+
+            if (this.started) {
+              if (e.detail.status == 'success') {
+                if (!this.videoTrack ) {
+                  this.updateStreamInfo('', 'Video track missing');
+                  this.writeTextInfoBlock("Video track missing", {showImg: false});
+                }
+
+                // We'll determine whether we need a video track or just an audio track.
+                // When playing H.265, the video may not be decoded, but the audio track will play.
+                const selectorWhatDisplay = document.getElementById('whatDisplay');
+                const defaultWhatDisplay = this.whatDisplay;
+                let videoTrackRequired = true;
+
+                if (!selectorWhatDisplay || (-1 !== selectorWhatDisplay.value.toLowerCase().indexOf('default'))) { // Default monitor settings
+                  if (defaultWhatDisplay && (-1 === defaultWhatDisplay.toLowerCase().indexOf('video'))) videoTrackRequired = false;
+                } else {
+                  if (-1 === selectorWhatDisplay.value.toLowerCase().indexOf('video')) videoTrackRequired = false;
+                }
+
+                if (!this.videoTrack && videoTrackRequired && (!this.selectedPlayer || this.selectedPlayer === "go2rtc")) {
+                  // Switch to a different player only when mode=Auto
+                  this.streamErrorRegistration();
+                  this.restart(this.currentChannelStream);
+                }
+                if (this.audioTrack) connectAudioMotion(this.id);
+              } else {
+                console.warn(`Error receiving audio/video tracks for monitor ID=${this.id}. [${e.detail.reason}]`, this.activePlayer, e);
+                this.streamErrorRegistration();
+                this.restart(this.currentChannelStream);
+              }
+            } else {
+              console.warn(`RACE for monitor ID=${this.id}, we received audio video tracks, but the stream has already stopped.`, this.activePlayer, e);
+            }
+          },
+          {replaceId: this.handlerEventListener['zm:tracksReceived']}
+      );
+      getTracksFromStream(this);
+    };
+
+    this.handlerEventListener['playStream'] = manageEventListener.addEventListener(stream, 'playing',
         (e) => {
           if (!streamSessionActive(this, playbackSessionId)) return;
-          this.writeTextInfoBlock("");
-          this.createVolumeSlider();
-
-          this.handlerEventListener['zm:tracksReceived'] = manageEventListener.addEventListener(this.getElement(), 'zm:tracksReceived',
-              (e) => {
-                if (!streamSessionActive(this, playbackSessionId)) return;
-                if (e.detail.monitorId !== this.id) return;
-
-                if (this.started) {
-                  if (e.detail.status == 'success') {
-                    if (!this.videoTrack ) {
-                      this.updateStreamInfo('', 'Video track missing');
-                      this.writeTextInfoBlock("Video track missing", {showImg: false});
-                    }
-
-                    // We'll determine whether we need a video track or just an audio track.
-                    // When playing H.265, the video may not be decoded, but the audio track will play.
-                    const selectorWhatDisplay = document.getElementById('whatDisplay');
-                    const defaultWhatDisplay = this.whatDisplay;
-                    let videoTrackRequired = true;
-
-                    if (!selectorWhatDisplay || (-1 !== selectorWhatDisplay.value.toLowerCase().indexOf('default'))) { // Default monitor settings
-                      if (defaultWhatDisplay && (-1 === defaultWhatDisplay.toLowerCase().indexOf('video'))) videoTrackRequired = false;
-                    } else {
-                      if (-1 === selectorWhatDisplay.value.toLowerCase().indexOf('video')) videoTrackRequired = false;
-                    }
-
-                    if (!this.videoTrack && videoTrackRequired && (!this.selectedPlayer || this.selectedPlayer === "go2rtc")) {
-                      // Switch to a different player only when mode=Auto
-                      this.streamErrorRegistration();
-                      this.restart(this.currentChannelStream);
-                    }
-                    if (this.audioTrack) connectAudioMotion(this.id);
-                  } else {
-                    console.warn(`Error receiving audio/video tracks for monitor ID=${this.id}. [${e.detail.reason}]`, this.activePlayer, e);
-                    this.streamErrorRegistration();
-                    this.restart(this.currentChannelStream);
-                  }
-                } else {
-                  console.warn(`RACE for monitor ID=${this.id}, we received audio video tracks, but the stream has already stopped.`, this.activePlayer, e);
-                }
-              },
-              {replaceId: this.handlerEventListener['zm:tracksReceived']}
-          );
-          getTracksFromStream(this);
+          clearTimeout(waitingTimer);
+          if (streamStartedPlaying) {
+            this.writeTextInfoBlock("");
+            this.createVolumeSlider();
+            return;
+          }
+          if (hasDecodedFrames()) {
+            completeStreamStart();
+          } else if (!checkFrameTimer) {
+            checkFrameTimer = setInterval(() => {
+              if (!streamSessionActive(this, playbackSessionId) || streamStartedPlaying) {
+                clearPlaybackTimers();
+                return;
+              }
+              if (hasDecodedFrames()) {
+                completeStreamStart();
+              }
+            }, 150);
+          }
         },
         {replaceId: this.handlerEventListener['playStream']}
     );
+
+    // Delay showing the Loading overlay by 1.5s on 'waiting' so brief MSE
+    // currentTime buffer adjustments do not cause the overlay to flicker.
+    this.handlerEventListener['waitingStream'] = manageEventListener.addEventListener(stream, 'waiting', (e) => {
+      if (!streamSessionActive(this, playbackSessionId) || !streamStartedPlaying) return;
+      clearTimeout(waitingTimer);
+      waitingTimer = setTimeout(() => {
+        if (!streamSessionActive(this, playbackSessionId)) return;
+        if (stream.readyState < stream.HAVE_FUTURE_DATA && !stream.paused) {
+          this.writeTextInfoBlock("Loading...");
+        }
+      }, 1500);
+    });
+
     this.handlerEventListener['pauseStream'] = manageEventListener.addEventListener(stream, 'pause',
         (e) => {
           if (!streamSessionActive(this, playbackSessionId)) return;
+          clearPlaybackTimers();
           this.writeTextInfoBlock("Paused", {showImg: false});
-          manageEventListener.removeEventListener(this.handlerEventListener['volumechange']);
+          // Forget the id too, or createVolumeSlider() on the next play thinks it is still registered.
+          if (manageEventListener.removeEventListener(this.handlerEventListener['volumechange']) == this.handlerEventListener['volumechange']) this.handlerEventListener['volumechange'] = null;
           if (typeof pauseAudioMotion === 'function') {
             pauseAudioMotion(this.id);
           }
         }
     );
+
     this.handlerEventListener['errorStream'] = manageEventListener.addEventListener(stream, 'error',
         (e) => {
           clearTimeout(this.mseWaitingErrorReset);
           if (!streamSessionActive(this, playbackSessionId)) return;
+          clearPlaybackTimers();
           const mediaErrorMsg = e?.target?.error?.message || e?.srcElement?.error?.message || 'Unknown media error';
           console.warn(`Stream playback error for monitor ID=${this.id}.`, `ERROR: ${mediaErrorMsg}`, e);
           this.writeTextInfoBlock("Error");
@@ -779,7 +938,7 @@ function MonitorStream(monitorData) {
     }
   };
 
-  this.stop = function(options = {}) {
+  this.stop = function(options = {showImg: true}) {
     // Preserve the previous starting state before clearing it.
     // This allows us to distinguish between stopping an already running
     // stream and cancelling a stream that was still starting.
@@ -792,6 +951,9 @@ function MonitorStream(monitorData) {
     if (manageEventListener.removeEventListener(this.handlerEventListener['volumechange']) == this.handlerEventListener['volumechange']) this.handlerEventListener['volumechange'] = null;
     manageEventListener.removeEventListener(this.handlerEventListener['pauseStream']);
     manageEventListener.removeEventListener(this.handlerEventListener['errorStream']);
+    manageEventListener.removeEventListener(this.handlerEventListener['waitingStream']);
+
+    if (-1 !== this.activePlayer.indexOf('zms')) options.showImg = false;
 
     /* Stop should stop the stream (killing zms) but NOT set src=''; This leaves the last jpeg up on screen instead of a broken image */
     const stream = this.getElement();
@@ -812,15 +974,13 @@ function MonitorStream(monitorData) {
     //this.started = false;
 
     if (this.audioMotion && this.audioMotion.stop) this.audioMotion.stop();
-    if (-1 !== this.activePlayer.indexOf('zms')) {
-      this.writeTextInfoBlock("Stopped", {showImg: false});
-    } else {
-      this.writeTextInfoBlock("Stopped");
-    }
+    this.writeTextInfoBlock("Stopped", {showImg: options.showImg});
+
     console.debug(`! ${dateTimeToISOLocal(new Date())} Stream for ID=${this.id} STOPPING`);
     this.statusCmdTimer = clearInterval(this.statusCmdTimer);
     this.streamCmdTimer = clearInterval(this.streamCmdTimer);
-    this.mediaStream = this.audioTrack = this.videoTrack = null;
+    // A pending reconnect would otherwise start a new zms on the stopped stream.
+    this.authRefreshTimer = clearTimeout(this.authRefreshTimer);
 
     if (-1 !== this.activePlayer.indexOf('zms')) {
       // Icon: My current thought is to just tell zms to stop. Don't go to single.
@@ -855,11 +1015,13 @@ function MonitorStream(monitorData) {
         });
       }
     } else if (-1 !== this.activePlayer.indexOf('janus')) {
-      if (janus && streaming[this.id]) {
-        //streaming[this.id].detach(); // This will result in an error! This requires a more detailed study of Janus, or perhaps it has been fixed in a version higher than 1.1.2.
+      if (this.janus) {
+        if (streaming[this.id]) {
+          //streaming[this.id].detach(); // This will result in an error! This requires a more detailed study of Janus, or perhaps it has been fixed in a version higher than 1.1.2.
+        }
+        this.janus.destroy && this.janus.destroy();
+        this.janus = null;
       }
-      janus.destroy();
-      janus = null;
     } else {
       console.log("Unknown activePlayer", this.activePlayer);
     }
@@ -878,6 +1040,9 @@ function MonitorStream(monitorData) {
       stream.srcObject = null;
     }
     this.mediaStream = this.audioTrack = this.videoTrack = null;
+    this.audioPossible = false;
+    // The montage toolbar control follows what is still playing
+    if (typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     // ZMS MJPEG uses <img>, which doesn't implement pause() or load()
     stream.pause?.();
@@ -907,7 +1072,12 @@ function MonitorStream(monitorData) {
           Very, very rarely, on the MONTAGE PAGE THERE MAY BE AN ERROR OF THE TYPE: TypeError: Failed to execute 'remove' on 'SourceBuffer': The start provided (0) is outside the range (0, 0).
           Possibly due to high CPU load, the browser does not have time to process or the "src" attribute was removed from the object.
           */
-          if (this.mse.sourceBuffers.length > 0) this.mseSourceBuffer.remove(0, Infinity);
+          if (this.mse.sourceBuffers.length > 0) {
+            this.mseSourceBuffer.remove(0, Infinity);
+          } else {
+            // Nothing to remove means no updateend will fire, so waiting for it hangs stopMse()
+            resolve();
+          }
         } catch (e) {
           console.warn(`${dateTimeToISOLocal(new Date())} An error occurred while cleaning Source Buffer for ID=${this.id}`, e);
           reject(e);
@@ -1045,6 +1215,7 @@ function MonitorStream(monitorData) {
     console.log('play');
     if ((this.activePlayer) && (-1 !== this.activePlayer.indexOf('go2rtc'))) {
       this.element.play(); // go2rtc player will handle mute
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     } else if ((this.activePlayer) && (-1 !== this.activePlayer.indexOf('rtsp2web'))) {
       /* HLS does not have "src", WebRTC and MSE have "src" */
@@ -1056,6 +1227,7 @@ function MonitorStream(monitorData) {
           console.warn(er);
         }
       });
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     } else if ((-1 !== this.activePlayer.indexOf('zms')) && this.connKey) {
       this.streamCommand(CMD_PLAY);
@@ -1065,6 +1237,7 @@ function MonitorStream(monitorData) {
       } else {
         console.log('The "Play" method cannot be called on the element', this.element);
       }
+      clearInterval(this.statusCmdTimer);
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     }
     if (this.audioMotion && this.audioMotion.init) this.audioMotion.init();
@@ -1119,6 +1292,29 @@ function MonitorStream(monitorData) {
   this.onplay = null;
   this.setup_onplay = function(func) {
     this.onplay = func;
+  };
+  this.onresize = null; // Called with the new width and height
+
+  this.hasSize = function() {
+    return parseInt(this.width) > 0 && parseInt(this.height) > 0;
+  };
+
+  /* The size of the monitor's picture, after rotation. It comes with each status, as
+   * the camera may be seen for the first time, or change size, while the page is open.
+   */
+  this.setSize = function(width, height) {
+    width = parseInt(width);
+    height = parseInt(height);
+    if (!(width > 0 && height > 0)) return;
+    if (width == this.width && height == this.height) return;
+    console.log(`Monitor ID=${this.id} is now ${width}x${height}, was ${this.width}x${this.height}`);
+    this.width = width;
+    this.height = height;
+    if (this.onresize) {
+      this.onresize(width, height);
+    } else {
+      this.setStreamScale();
+    }
   };
 
   this.getVolumeControls = function() {
@@ -1175,8 +1371,6 @@ function MonitorStream(monitorData) {
     const audioStream = this.getAVStream();
     if (!volumeSlider || !audioStream) return;
 
-    //$j('#volumeControls'+this.id).show();
-    $j('#volumeControls'+this.id).removeClass('disabled');
     if (!this.handlerEventListener['volumechange']) {
       this.handlerEventListener['volumechange'] = manageEventListener.addEventListener(audioStream, 'volumechange',
           (event) => {
@@ -1338,16 +1532,29 @@ function MonitorStream(monitorData) {
     }
   };
 
-  this.getStreamCmdResponse = function(respObj, respText) {
+  this.getStreamCmdResponse = function(respObj, connKey) {
     const stream = this.getElement();
     if (!stream) return;
+
+    /* A reply for a connkey we no longer hold describes a zms we have already
+     * replaced. Requests share one queue and a no_socket reply takes over a
+     * second, so a poll for a dead zms is often still queued when the first
+     * reply reloads the stream. Acting on its reply reloaded it a second time,
+     * abandoning the zms the first reload had just started.
+     */
+    if (connKey !== undefined && connKey !== this.connKey) {
+      console.log('Ignoring reply for replaced connkey '+connKey+' on monitor ID='+this.id);
+      return;
+    }
 
     //watchdogOk('stream');
     //this.streamCmdTimer = clearTimeout(this.streamCmdTimer);
 
     if (respObj.result == 'Ok') {
+      this.noSocketSince = 0;
       if (respObj.status) {
         const streamStatus = this.status = respObj.status;
+        this.setSize(streamStatus.width, streamStatus.height);
 
         if (this.type != 'WebSite') {
           const viewingFPSValue = $j('#viewingFPSValue'+this.id);
@@ -1367,7 +1574,7 @@ function MonitorStream(monitorData) {
             captureFPSValue.text(this.status.capturefps);
           }
 
-          const levelValue = $j('#levelValue');
+          const levelValue = $j('#levelValue'+this.id);
           if (levelValue.length) {
             levelValue.text(this.status.level);
             let newClass = 'ok';
@@ -1427,7 +1634,7 @@ function MonitorStream(monitorData) {
             if (this.onplay) this.onplay();
           } // end if paused or delayed
 
-          if ((this.status.scale !== undefined) && (this.status.scale !== undefined) && (this.status.scale != this.scale)) {
+          if ((this.status.scale !== undefined) && !monitorStreamIsNamedScale(this.scale) && (this.status.scale != this.scale)) {
             if (this.status.scale != 0) {
               console.log("Stream not scaled, re-applying want:", this.scale, "current:", this.status.scale);
               this.streamCommand({command: CMD_SCALE, scale: this.scale});
@@ -1437,6 +1644,8 @@ function MonitorStream(monitorData) {
           $j('#zoomValue'+this.id).text(this.status.zoom);
           if (this.status.zoom == '1.0') {
             $j('#zoom'+this.id).addClass('hidden');
+          } else {
+            $j('#zoom'+this.id).removeClass('hidden');
           }
           if ('zoomOutBtn' in this.buttons) {
             if (this.status.zoom == '1.0') {
@@ -1486,32 +1695,12 @@ function MonitorStream(monitorData) {
 
         // Update analyse_frames and button to reflect what zms is actually sending
         if (streamStatus.analysisimage !== undefined) {
-          const got_analysis = !!streamStatus.analysisimage;
-          if (this.analyse_frames != got_analysis) {
-            console.log('Analysis image state changed: requested=' + this.analyse_frames + ' actual=' + got_analysis);
-            this.analyse_frames = got_analysis;
-            if ('analyseBtn' in this.buttons) {
-              if (got_analysis) {
-                this.buttons.analyseBtn.addClass('btn-primary');
-                this.buttons.analyseBtn.removeClass('btn-secondary');
-                if (typeof translate !== 'undefined') {
-                  this.buttons.analyseBtn.prop('title', translate['Showing Analysis']);
-                }
-              } else {
-                this.buttons.analyseBtn.removeClass('btn-primary');
-                this.buttons.analyseBtn.addClass('btn-secondary');
-                if (typeof translate !== 'undefined') {
-                  this.buttons.analyseBtn.prop('title', translate['Not Showing Analysis']);
-                }
-              }
-            }
-          }
+          this.analyse_frames = !!streamStatus.analysisimage;
         }
+        this.updateAnalyseBtn();
 
         // Don't reload the stream because it causes annoying flickering. Wait until the stream breaks.
-        if (zmAuth.update(this.status)) {
-          console.log("Changed auth to " + zmAuth.hash);
-        }
+        zmAuth.update(this.status);
       } // end if has state
 
       if (this.started && !this.streamCmdTimer) {
@@ -1530,9 +1719,19 @@ function MonitorStream(monitorData) {
         return;
       }
 
+      // zms may still be starting, so only act on a no_socket that persists.
+      if (respObj.reason == 'no_socket') {
+        if (!this.noSocketSince) this.noSocketSince = Date.now();
+        if (Date.now() - this.noSocketSince < NO_SOCKET_GRACE_MS) {
+          console.log('No zms socket yet, will retry on the next poll');
+          return;
+        }
+      }
+      this.noSocketSince = 0;
+
       // Try to reload the image stream.
       let src = stream.src;
-      console.log('Reloading stream: ' + src);
+      console.log('Reloading stream for monitor ' + this.id);
       /* Make the old zms exit before we stop being able to address it.  Once
        * the connkey is replaced nothing can reach the old process, so if it
        * missed SIGPIPE it would linger and keep streaming forever.
@@ -1552,6 +1751,12 @@ function MonitorStream(monitorData) {
       const analysisFPSValue = $j('#analysisFPSValue'+this.id);
       const viewingFPSValue = $j('#viewingFPSValue'+this.id);
       const monitor = respObj.monitor;
+
+      if (monitor.Orientation == 'ROTATE_90' || monitor.Orientation == 'ROTATE_270') {
+        this.setSize(monitor.Height, monitor.Width);
+      } else {
+        this.setSize(monitor.Width, monitor.Height);
+      }
 
       if (monitor.FrameRate) {
         const fpses = monitor.FrameRate.split(',');
@@ -1624,16 +1829,14 @@ function MonitorStream(monitorData) {
       this.setAlarmState(monitor.Status);
 
       // Don't reload the stream because it causes annoying flickering. Wait until the stream breaks.
-      if (zmAuth.update(respObj)) {
-        console.log("Changed auth to " + zmAuth.hash);
-      }
+      zmAuth.update(respObj);
     } else {
       checkStreamForErrors('getStatusCmdResponse', respObj);
     }
   }; // this.getStatusCmdResponse
 
   this.statusCmdQuery = function() {
-    $j.getJSON(zmAuth.appendTo(this.url + '?view=request&request=status&entity=monitor&element[]=Status&element[]=CaptureFPS&element[]=AnalysisFPS&element[]=Analysing&element[]=Recording&id='+this.id))
+    $j.getJSON(zmAuth.appendTo(this.url + '?view=request&request=status&entity=monitor&element[]=Status&element[]=CaptureFPS&element[]=AnalysisFPS&element[]=Analysing&element[]=Recording&element[]=Width&element[]=Height&element[]=Orientation&id='+this.id))
         .done(this.getStatusCmdResponse.bind(this))
         .fail(logAjaxFail);
 
@@ -1791,7 +1994,7 @@ function MonitorStream(monitorData) {
       data: alarmCmdParms,
       dataType: 'json'
     })
-        .done(this.getStreamCmdResponse.bind(this))
+        .done((respObj) => this.getStreamCmdResponse(respObj, alarmCmdParms.connkey))
         .fail(this.onFailure.bind(this));
   };
 
@@ -1808,35 +2011,57 @@ function MonitorStream(monitorData) {
       }
       if (!(streamCmdParms.command == CMD_STOP && ((-1 !== this.activePlayer.indexOf('go2rtc')) || (-1 !== this.activePlayer.indexOf('rtsp2web'))))) {
         //Otherwise, there will be errors in the console "Socket ... does not exist" when quickly switching stop->start and we also do not need to replace SRC in getStreamCmdResponse
+        // Snapshot: ajaxQueue defers $.ajax (and therefore data serialization)
+        // until earlier queued requests finish. Callers that pass this.streamCmdParms
+        // directly would otherwise have their command clobbered by the
+        // streamCmdQuery timer setting command=CMD_QUERY before the request fires.
+        const params = Object.assign({}, streamCmdParms);
         this.ajaxQueue = jQuery.ajaxQueue({
           url: zmAuth.appendTo(this.url),
           xhrFields: {withCredentials: true},
-          // Snapshot: ajaxQueue defers $.ajax (and therefore data serialization)
-          // until earlier queued requests finish. Callers that pass this.streamCmdParms
-          // directly would otherwise have their command clobbered by the
-          // streamCmdQuery timer setting command=CMD_QUERY before the request fires.
-          data: Object.assign({}, streamCmdParms),
+          data: params,
           dataType: 'json'
         })
-            .done(this.getStreamCmdResponse.bind(this))
+            // The reply can land after a reload has replaced the connkey; see
+            // getStreamCmdResponse().
+            .done((respObj) => this.getStreamCmdResponse(respObj, params.connkey))
             .fail(this.onFailure.bind(this));
       };
     };
   }
   this.analyse_frames = false;
+  this.updateAnalyseBtn = function() {
+    const btn = this.buttons.analyseBtn;
+    if (!btn) return;
+    const isZms = (this.activePlayer && this.activePlayer.indexOf('zms') !== -1);
+    const canAnalyse = isZms && (this.status.analysing !== ANALYSING_NONE);
+    btn.prop('disabled', !canAnalyse);
+    btn.toggleClass('unavail', !canAnalyse);
+    const isActive = canAnalyse && this.analyse_frames;
+    btn.toggleClass('active', isActive);
+    btn.toggleClass('inactive', canAnalyse && !this.analyse_frames);
+    if (typeof translate !== 'undefined') {
+      btn.prop('title', translate[isActive ? 'Showing Analysis' : 'Show Analysis']);
+    }
+  };
+
   this.show_analyse_frames = function(toggle) {
+    this.analyse_frames = toggle;
     const streamImage = this.getElement();
-    if (streamImage.nodeName == 'IMG') {
-      this.analyse_frames = toggle;
+    if (streamImage && streamImage.nodeName == 'IMG') {
       this.streamCmdParms.command = this.analyse_frames ? CMD_ANALYZE_ON : CMD_ANALYZE_OFF;
       this.streamCmdReq(this.streamCmdParms);
-    } else {
+    } else if (this.activePlayer) {
+      this.analyse_frames = false;
       console.log("Not streaming from zms, can't show analysis frames");
     }
+    this.updateAnalyseBtn();
   };
 
   this.setMaxFPS = function(maxfps) {
     if (1) {
+      // Only zms understands the command; the other players would just get no_socket back.
+      if (-1 === this.activePlayer.indexOf('zms')) return;
       this.streamCommand({command: CMD_MAXFPS, maxfps: maxfps});
     } else {
       var streamImage = this.getElement();
@@ -1918,6 +2143,7 @@ function MonitorStream(monitorData) {
       const url = go2rtcApiUrl(ZM_GO2RTC_PATH);
 
       const stream = this.element = replaceDOMElement(this.getElement(), 'video-stream');
+      this.observeElement();
       stream.srcObject = null;
       stream.background = true; // We do not use the document hiding/showing analysis from "video-rtc.js", because we have our own analysis
       //stream.muted = this.muted;
@@ -1932,6 +2158,12 @@ function MonitorStream(monitorData) {
       webrtcUrl.protocol = (url.protocol=='https:') ? 'wss:' : 'ws';
       webrtcUrl.pathname += "/ws";
       webrtcUrl.search = 'src=' + streamName;
+      // Browsers reject a WebSocket URL that carries credentials -- the WebSocket
+      // constructor throws "URL contains embedded credentials" and never connects --
+      // so drop any userinfo that ZM_GO2RTC_PATH carried through go2rtcApiUrl(). The
+      // credentials are for zmc; the browser is authorised by the web server instead.
+      webrtcUrl.username = '';
+      webrtcUrl.password = '';
       if (!this.isActive) {
         this.kill();
         return;
@@ -1963,6 +2195,7 @@ function MonitorStream(monitorData) {
 
       if (typeof observerMontage !== 'undefined') observerMontage.observe(stream);
       this.activePlayer = 'go2rtc';
+      this.updateAnalyseBtn();
     } else {
       alert("ZM_GO2RTC_PATH is empty. Go to Options->System and set ZM_GO2RTC_PATH accordingly.");
     }
@@ -1972,14 +2205,14 @@ function MonitorStream(monitorData) {
     if (ZM_RTSP2WEB_PATH) {
       this.playbackSessionId = generateUUID();
       const stream = this.element = replaceDOMElement(this.getElement(), 'video');
+      this.observeElement();
       stream.srcObject = null;
       stream.setAttribute("autoplay", "");
       stream.setAttribute("muted", this.muted);
       stream.setAttribute("playsinline", "");
-      const url = new URL(ZM_RTSP2WEB_PATH);
-      const useSSL = (url.protocol == 'https');
+      const url = rtsp2webUrl(ZM_RTSP2WEB_PATH, '/');
+      const useSSL = (url.protocol == 'https:');
 
-      const rtsp2webModUrl = url;
       const video_el = this.getAVStream();
       if (video_el) {
         video_el.muted = this.muted;
@@ -1988,8 +2221,6 @@ function MonitorStream(monitorData) {
         return;
       }
       this.handlerEventListenerStream(video_el);
-      rtsp2webModUrl.username = '';
-      rtsp2webModUrl.password = '';
       //.urlParts.length > 1 ? urlParts[1] : urlParts[0]; // drop the username and password for viewing
       this.currentChannelStream = streamChannel;
       const numericChannel = this.getNumericChannel(streamChannel);
@@ -1997,9 +2228,11 @@ function MonitorStream(monitorData) {
         this.kill();
         return;
       }
+      this.setRTSP2WebType(this.player);
+
       if (-1 !== this.player.indexOf('hls')) {
-        const hlsUrl = rtsp2webModUrl;
-        hlsUrl.pathname = "/stream/" + this.id + "/channel/" + numericChannel + "/hls/live/index.m3u8";
+        const hlsUrl = rtsp2webUrl(ZM_RTSP2WEB_PATH,
+            "/stream/" + this.id + "/channel/" + numericChannel + "/hls/live/index.m3u8");
         /*
         if (useSSL) {
           hlsUrl = "https://" + rtsp2webModUrl + "/stream/" + this.id + "/channel/0/hls/live/index.m3u8";
@@ -2007,6 +2240,12 @@ function MonitorStream(monitorData) {
           hlsUrl = "http://" + rtsp2webModUrl + "/stream/" + this.id + "/channel/0/hls/live/index.m3u8";
         }
         */
+        if (typeof Hls === 'undefined') {
+          console.warn("The HLS library is not loaded");
+          this.streamErrorRegistration(true);
+          this.restart(this.currentChannelStream);
+          return;
+        }
         if (Hls.isSupported()) {
           // Save the playback session ID so asynchronous HLS callbacks
           // can ignore events from obsolete playback sessions.
@@ -2068,24 +2307,25 @@ function MonitorStream(monitorData) {
           stream.src = hlsUrl.href;
         }
 
-        video_el.onplay = (event) => {
+        video_el.onplaying = (event) => {
           this.updateStreamInfo('', '');
           this.resetCountStreamErrors(this.activePlayer);
         };
         this.activePlayer = 'rtsp2web_hls';
       } else if (-1 !== this.player.indexOf('mse')) {
-        const mseUrl = rtsp2webModUrl;
+        const mseUrl = rtsp2webUrl(ZM_RTSP2WEB_PATH,
+            "/stream/" + this.id + "/channel/" + numericChannel + "/mse");
         mseUrl.protocol = useSSL ? 'wss' : 'ws';
-        mseUrl.pathname = "/stream/" + this.id + "/channel/" + numericChannel + "/mse";
         mseUrl.search = "uuid=" + this.id + "&channel=" + numericChannel + "";
         startMsePlay(this, stream, mseUrl.href);
         this.activePlayer = 'rtsp2web_mse';
       } else if (!this.player || (-1 !== this.player.indexOf('webrtc'))) {
-        const webrtcUrl = rtsp2webModUrl;
-        webrtcUrl.pathname = "/stream/" + this.id + "/channel/" + numericChannel + "/webrtc";
+        const webrtcUrl = rtsp2webUrl(ZM_RTSP2WEB_PATH,
+            "/stream/" + this.id + "/channel/" + numericChannel + "/webrtc");
         startRTSP2WebPlay(stream, webrtcUrl.href, this);
         this.activePlayer = 'rtsp2web_webrtc';
       }
+      this.updateAnalyseBtn();
       clearInterval(this.statusCmdTimer); // Fix for issues in Chromium when quickly hiding/showing a page. Doesn't clear statusCmdTimer when minimizing a page https://stackoverflow.com/questions/9501813/clearinterval-not-working
       this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
       this.started = true;
@@ -2100,6 +2340,7 @@ function MonitorStream(monitorData) {
     this.playbackSessionId = generateUUID();
     let server;
     const stream = this.element = replaceDOMElement(this.getElement(), 'video');
+    this.observeElement();
     stream.srcObject = null;
     stream.setAttribute("autoplay", "");
     stream.setAttribute("muted", this.muted);
@@ -2126,16 +2367,29 @@ function MonitorStream(monitorData) {
       return;
     }
 
-    if (janus == null) {
-      Janus.init({debug: "all", callback: function() {
-        janus = new Janus({server: server}); //new Janus
-      }});
+    if (this.janus == null) {
+      const self = this;
+      Janus.init({
+        debug: "all",
+        callback: function() {
+          if (self.starting) {
+            self.janus = new Janus({server: server});
+            self.continueRunningJanus();
+          }
+        }
+      });
+    } else {
+      this.continueRunningJanus();
     }
+  };
+
+  this.continueRunningJanus = function() {
     attachVideo(this);
     this.statusCmdTimer = setInterval(this.statusCmdQuery.bind(this), statusRefreshTimeout);
     this.started = true;
     this.handlerEventListener['killStream'] = this.streamListenerBind();
     this.activePlayer = 'janus';
+    this.updateAnalyseBtn();
     this.updateStreamInfo('Janus', 'loading');
   };
 
@@ -2144,6 +2398,7 @@ function MonitorStream(monitorData) {
     this.playbackSessionId = generateUUID();
     const playbackSessionId = this.playbackSessionId;
     const stream = this.element = replaceDOMElement(this.getElement(), 'img');
+    this.observeElement();
     stream.srcObject = null;
     if (!stream) return;
 
@@ -2266,6 +2521,7 @@ function MonitorStream(monitorData) {
     this.started = true;
     this.handlerEventListener['killStream'] = this.streamListenerBind();
     this.activePlayer = 'zms';
+    this.updateAnalyseBtn();
     this.stoppedPlayer = '';
     this.updateStreamInfo('ZMS MJPEG');
     hideAudioMotion(this.id);
@@ -2281,7 +2537,7 @@ function MonitorStream(monitorData) {
     if ((currentPlayer && countErrors === 0) || (this.selectedPlayer && this.selectedPlayer === currentPlayer)) { // selectedPlayer pins only when it matches the active selection
       if (this.Go2RTCEnabled && (-1 !== currentPlayer.indexOf('go2rtc'))) {
         this.select_go2rtc(streamChannel);
-      } else if (this.janusEnabled && (-1 !== currentPlayer.indexOf('janus')) && streamChannel.toLowerCase().indexOf("primary") > -1 && this.selectedPlayer !== 'go2rtc') { // To avoid confusion, since Janus can only work with the first channel & selectedPlayer !== "Go2RTC Auto"
+      } else if (this.janusEnabled && (-1 !== currentPlayer.indexOf('janus')) && (streamChannel.toLowerCase().indexOf("primary") > -1 || currentView == 'montage' || currentView == 'zone') && this.selectedPlayer !== 'go2rtc') { // To avoid confusion, since Janus can only work with the first channel & selectedPlayer !== "Go2RTC Auto"
         this.select_janus(streamChannel);
       } else if (this.RTSP2WebEnabled && (-1 !== currentPlayer.indexOf('rtsp2web')) && this.selectedPlayer !== 'go2rtc') {
         this.select_rtsp2web(streamChannel);
@@ -2338,6 +2594,7 @@ function MonitorStream(monitorData) {
         if (this.player === 'zms' || currentPlayer.indexOf('zms') !== -1) {
           console.error("All players failed. Stop restart loop", currentPlayer);
           this.fatalError = true;
+          this.starting = false; // Otherwise start() is ignored and Play can never retry.
           return;
         }
 
@@ -2355,6 +2612,18 @@ function MonitorStream(monitorData) {
 
   this.streamErrorRegistration = function(fatal = false) {
     const currentPlayer = this.player;
+    if (currentPlayer.indexOf('go2rtc') === 0) warnGo2rtcHostMismatch();
+    // Go2RTC Auto is plain 'go2rtc' until a mode reports itself, and no name
+    // below is contained in it. Count the error against every go2rtc mode, or
+    // a failure before the mode is known never reaches the limit.
+    if (currentPlayer === 'go2rtc') {
+      for (const key in this.playerPriority) {
+        if (this.playerPriority[key]['name'].indexOf('go2rtc') === 0) {
+          this.playerPriority[key]['countErrors'] = parseInt(this.playerPriority[key]['countErrors'], 10) + (fatal ? this.limitCountErrors : 1);
+        }
+      }
+      return;
+    }
     for (const key in this.playerPriority) {
       if (-1 !== currentPlayer.indexOf(this.playerPriority[key]['name'])) {
         this.playerPriority[key]['countErrors'] = parseInt(this.playerPriority[key]['countErrors'], 10) + (fatal ? this.limitCountErrors : 1);
@@ -2366,6 +2635,14 @@ function MonitorStream(monitorData) {
   this.getCountStreamErrors = function(player) {
     if (!player) return 0;
     let countErrors = 0;
+    if (player === 'go2rtc') {
+      for (const key in this.playerPriority) {
+        if (this.playerPriority[key]['name'].indexOf('go2rtc') === 0) {
+          countErrors = Math.max(countErrors, parseInt(this.playerPriority[key]['countErrors'], 10));
+        }
+      }
+      return countErrors;
+    }
     for (const key in this.playerPriority) {
       if (-1 !== player.indexOf(this.playerPriority[key]['name'])) {
         countErrors = parseInt(this.playerPriority[key]['countErrors'], 10);
@@ -2377,6 +2654,13 @@ function MonitorStream(monitorData) {
 
   this.resetCountStreamErrors = function(player) {
     if (!player) return;
+    // activePlayer is plain 'go2rtc' for every go2rtc mode, and no name below is contained in it.
+    if (player === 'go2rtc') {
+      for (const key in this.playerPriority) {
+        if (this.playerPriority[key]['name'].indexOf('go2rtc') === 0) this.playerPriority[key]['countErrors'] = 0;
+      }
+      return;
+    }
     for (const key in this.playerPriority) {
       if (-1 !== player.indexOf(this.playerPriority[key]['name'])) {
         this.playerPriority[key]['countErrors'] = 0;
@@ -2390,6 +2674,7 @@ function MonitorStream(monitorData) {
 async function attachVideo(monitorStream) {
   const id = parseInt(monitorStream.id);
   const pin = monitorStream.janusPin;
+  const janus = monitorStream.janus;
   if (!janus || !('isConnected' in janus)) {
     console.log(`The Janus object for the camera with ID=${id} does not exist.`);
     return;
@@ -2554,7 +2839,7 @@ function startRTSP2WebPlay(videoEl, url, stream) {
     const msg = `Your browser does not support 'RTCPeerConnection'. Monitor '${stream.name}' ID=${stream.id} not started.`;
     console.log(msg);
     stream.getElement().before(document.createTextNode(msg));
-    stream.RTSP2WebType = null; // Avoid repeated restarts.
+    stream.RTSP2WebType = null; // Avoid repeated restarts. IgorA100: This is likely no longer required, as RTSP2WebType is used only for displaying the type.
     return;
   }
   const playbackSessionId = stream.playbackSessionId;
@@ -2733,7 +3018,7 @@ function mseListenerSourceopen(context, videoEl, url) {
         const msg = `WebSocket MSE for a video object ID=${context.id} codec '${mimeCodec}' not supported. Monitor '${context.name}' ID=${context.id} not starting.`;
         console.warn(msg);
         context.showText(msg);
-        context.RTSP2WebType = null; // Avoid repeated restarts
+        context.RTSP2WebType = null; // Avoid repeated restarts. IgorA100: This is likely no longer required, as RTSP2WebType is used only for displaying the type.
         context.streamErrorRegistration(true);
         if (context.selectedPlayer) {
           context.stop();

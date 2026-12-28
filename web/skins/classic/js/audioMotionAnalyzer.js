@@ -12,8 +12,8 @@ function checkAudioMotionEnabled() {
   return (typeof AUDIO_MOTION_ENABLED !== 'undefined' && AUDIO_MOTION_ENABLED === 'true');
 }
 
-if (checkAudioMotionEnabled()) {
-  import('../assets/audioMotion-analyzer/src/audioMotion-analyzer.js').then((module) => {
+if (checkAudioMotionEnabled() && typeof AUDIO_MOTION_MODULE_URL === 'string' && AUDIO_MOTION_MODULE_URL) {
+  import(new URL(AUDIO_MOTION_MODULE_URL, document.baseURI).href).then((module) => {
     // The ES module in the upstream src/ directory exports the class both by
     // name and as its default. The UMD bundle from dist/ has no ES exports at
     // all and assigns window.AudioMotionAnalyzer instead, so accept all three.
@@ -287,7 +287,6 @@ export class _AudioMotionAnalyzer extends HTMLElement {
   controlMediaStream = function() {
     const monitorStream = getMonitorStream(this.mid);
     if (!monitorStream.mediaStream) return;
-    const volumeControls = document.querySelector('[id ^= "volumeControls'+this.mid+'"]');
 
     if (monitorStream.videoTrack) {
       this.changeIconIsVideo('on');
@@ -297,11 +296,9 @@ export class _AudioMotionAnalyzer extends HTMLElement {
     if (monitorStream.audioTrack) {
       this.changeIconIsAudio('on');
       this.show();
-      if (volumeControls) volumeControls.classList.remove('disabled');
     } else {
       this.changeIconIsAudio('off');
       this.hide();
-      if (volumeControls) volumeControls.classList.add('disabled');
     }
   };
 
@@ -386,7 +383,9 @@ export class _AudioMotionAnalyzer extends HTMLElement {
       const currentMode = streamNode.getAttribute('current-mode'); // This go2RTC indicates either "error" or MSE, RTC, etc.
       const h = (this.querySelector('canvas')) ? this.querySelector('canvas').getBoundingClientRect().height : 0;
       if ((currentMode && -1 !== currentMode.toLowerCase().indexOf('error')) || (this.audioMotion && h > 0)) {
-        this.monitorGridRedrawTrigger();
+        setTimeout(function(self) {
+          self.monitorGridRedrawTrigger();
+        }, 100, this);
         ready = true;
       }
     }
@@ -407,13 +406,43 @@ export class _AudioMotionAnalyzer extends HTMLElement {
     }
   };
 
+  /**
+   * Resolves the underlying HTML media element (<video>, <img>, or <video-stream>)
+   * that provides audio/volume state (muted, volume, volumechange events) for this monitor.
+   *
+   * Algorithm:
+   * 1. Delegates to the shared getAVStream(mid) helper when available so that hybrid views
+   *    containing both a stopped #liveStream<mid> and an active #evtStream<mid> resolve
+   *    the active media node instead of reading muted/volume state from the idle live element.
+   * 2. Falls back to direct DOM lookups (#liveStream<mid> video -> #liveStream<mid> ->
+   *    #videoFeedStream<mid> video) when skin.js helpers are not loaded.
+   *
+   * @return {HTMLElement|null}
+   */
   getMediaStreamSource = function() {
-    // Go2RTC || RTSP2Web on Watch page || Event page
-    return (document.querySelector(`#liveStream${this.mid} video`) || document.getElementById('liveStream'+this.mid)) || document.querySelector(`#videoFeedStream${this.mid} video`);
+    return (typeof getAVStream === 'function')
+      ? getAVStream(this.mid)
+      : (document.querySelector(`#liveStream${this.mid} video`) || document.getElementById('liveStream' + this.mid) || document.querySelector(`#videoFeedStream${this.mid} video`));
   };
 
+  /**
+   * Resolves the outer stream wrapper element (#liveStream<mid> or #videoFeedStream<mid>)
+   * used to inspect player attributes (such as `current-mode`) for this monitor.
+   *
+   * Algorithm:
+   * 1. Queries getMonitorStream(mid) to obtain the active stream context (either a
+   *    MonitorStream instance or a #videoFeedStream<mid> DOM container) and unwraps
+   *    `.element` when a MonitorStream instance is returned.
+   * 2. Falls back to direct DOM lookups (#liveStream<mid> -> #videoFeedStream<mid>)
+   *    if getMonitorStream() is unavailable or returns null.
+   *
+   * @return {HTMLElement|null}
+   */
   getStreamSource = function() {
-    return (document.getElementById('liveStream'+this.mid)) || document.querySelector(`#videoFeedStream${this.mid}`);
+    const stream = (typeof getMonitorStream === 'function') ? getMonitorStream(this.mid) : null;
+    return (stream && (stream.element || stream)) ||
+      document.getElementById('liveStream' + this.mid) ||
+      document.querySelector(`#videoFeedStream${this.mid}`);
   };
 
   getActivePlayer = function() {
@@ -431,6 +460,4 @@ export class _AudioMotionAnalyzer extends HTMLElement {
   };
 } // END CLASS
 
-if (checkAudioMotionEnabled() && (currentView == 'watch' || currentView == 'montage' || currentView == 'event')) {
-  customElements.define('audio-motion', _AudioMotionAnalyzer);
-}
+if (checkAudioMotionEnabled()) customElements.define('audio-motion', _AudioMotionAnalyzer);

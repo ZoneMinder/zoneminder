@@ -42,6 +42,10 @@ our @ISA = qw(ZoneMinder::Control);
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
+
 use Time::HiRes qw( usleep );
 
 sub open
@@ -51,7 +55,7 @@ sub open
     $self->loadMonitor();
 
     use LWP::UserAgent;
-    $self->{ua} = LWP::UserAgent->new;
+    $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent/".ZoneMinder::Base::ZM_VERSION );
 
     $self->{state} = 'open';
@@ -73,9 +77,11 @@ sub sendCmd
 
     my $result = undef;
 
-    printMsg( $cmd, "Tx" );
+    $self->printMsg( $cmd, "Tx" );
 
     my $req = HTTP::Request->new( POST=>"http://".$self->{Monitor}->{ControlAddress}."/PANTILTCONTROL.CGI" );
+    $req->content_type( "application/x-www-form-urlencoded" );
+    $req->content( $cmd );
     my $res = $self->{ua}->request($req);
 
     if ( $res->is_success )
@@ -94,7 +100,7 @@ sub moveConUp
 {
     my $self = shift;
     Debug( "Move Up" );
-    my $cmd = "PanSingleMoveDegree=1\nTiltSingleMoveDegree=1\nPanTiltSingleMove=1";
+    my $cmd = "PanSingleMoveDegree=1&TiltSingleMoveDegree=1&PanTiltSingleMove=1";
     $self->sendCmd( $cmd );
 }
 
@@ -102,7 +108,7 @@ sub moveConDown
 {
     my $self = shift;
     Debug( "Move Down" );
-    my $cmd = "PanSingleMoveDegree=1\nTiltSingleMoveDegree=1\nPanTiltSingleMove=7";
+    my $cmd = "PanSingleMoveDegree=1&TiltSingleMoveDegree=1&PanTiltSingleMove=7";
     $self->sendCmd( $cmd );
 }
 
@@ -110,7 +116,7 @@ sub moveConLeft
 {
     my $self = shift;
     Debug( "Move Left" );
-    my $cmd = "PanSingleMoveDegree=1\nTiltSingleMoveDegree=1\nPanTiltSingleMove=3";
+    my $cmd = "PanSingleMoveDegree=1&TiltSingleMoveDegree=1&PanTiltSingleMove=3";
     $self->sendCmd( $cmd );
 }
 
@@ -118,79 +124,75 @@ sub moveConRight
 {
     my $self = shift;
     Debug( "Move Right" );
-    my $cmd = "PanSingleMoveDegree=1\nTiltSingleMoveDegree=1\nPanTiltSingleMove=5";
+    my $cmd = "PanSingleMoveDegree=1&TiltSingleMoveDegree=1&PanTiltSingleMove=5";
     $self->sendCmd( $cmd );
 }
 
 sub moveConUpRight
 {
-    moveConUp();
-    moveConRight();
+    my $self = shift;
+    $self->moveConUp();
+    $self->moveConRight();
 }
 
 sub moveConUpLeft
 {
-    moveConUp();
-    moveConLeft();
+    my $self = shift;
+    $self->moveConUp();
+    $self->moveConLeft();
 }
 
 sub moveConDownRight
 {
-    moveConDown();
-    moveConRight();
+    my $self = shift;
+    $self->moveConDown();
+    $self->moveConRight();
 }
 
 sub moveConDownLeft
 {
-    moveConDown();
-    moveConLeft();
+    my $self = shift;
+    $self->moveConDown();
+    $self->moveConLeft();
+}
+
+# The web ui sends moveStop when a move button is released. Each move above is
+# one step the camera finishes by itself, so there is nothing to stop.
+sub moveStop
+{
+    my $self = shift;
+    Debug( "Move Stop: not needed" );
 }
 
 sub presetHome
 {
     my $self = shift;
     Debug( "Home Preset" );
-    my $cmd = "PanSingleMoveDegree=1\nTiltSingleMoveDegree=1\nPanTiltSingleMove=4";
+    my $cmd = "PanSingleMoveDegree=1&TiltSingleMoveDegree=1&PanTiltSingleMove=4";
+    $self->sendCmd( $cmd );
+}
+
+sub presetGoto
+{
+    my $self = shift;
+    my $params = shift;
+    my $preset = $self->getParam( $params, 'preset', 1 );
+    Debug( "Goto Preset $preset" );
+    my $cmd = "PanTiltPresetPositionMove=$preset";
     $self->sendCmd( $cmd );
 }
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Database - Perl extension for blah blah blah
-
-=head1 SYNOPSIS
-
-  use ZoneMinder::Database;
-  blah blah blah
+ZoneMinder::Control::Ncs370 - PTZ control for the Neu-Fusion NCS370
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
+Control module for the Neu-Fusion NCS370 IP camera.
 
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+Used by zmcontrol.pl for monitors whose control type has this protocol.
 
 =head1 AUTHOR
 

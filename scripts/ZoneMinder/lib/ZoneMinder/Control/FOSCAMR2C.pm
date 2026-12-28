@@ -38,11 +38,6 @@
 # protocol
 #
 
-package MyAgent;
-
-use base 'LWP::UserAgent';
-
-
 package ZoneMinder::Control::FOSCAMR2C;
  
 use 5.006;
@@ -70,6 +65,8 @@ use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 use ZoneMinder::Database qw(zmDbConnect); 
 use Time::HiRes qw( usleep );
+use URI::Escape qw(uri_escape_utf8);
+
  
 sub new
 {
@@ -104,8 +101,8 @@ sub open
  
 	$self->loadMonitor();
  
-	$self->{ua} = MyAgent->new;
-	$self->{ua}->agent( "ZoneMinder Control Agent/" );
+	# The parent builds the user agent with its HTTP_TIMEOUT
+	$self->_ua();
  
 	$self->{state} = 'open';
 }
@@ -125,6 +122,13 @@ sub printMsg
 	Debug( $msg."[".$msg_len."]" );
 }
  
+sub encodeCredentialValue
+{
+	my $value = shift;
+	$value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+	return $value;
+}
+
 sub sendCmd
 {
 	my $self = shift;
@@ -135,7 +139,9 @@ sub sendCmd
 	# PP Old cameras also support onstep=1 but it is too granular. Instead using moveCon and stop after interval
 	# PP - cleaned up URL to take it properly from Control device
 	# Control device needs to be of format usr=xxx&pwd=yyy
-	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$self->{Monitor}->{ControlDevice});
+	my $device = $self->{Monitor}->{ControlDevice} // '';
+	$device =~ s{(^|&)(usr|pwd)=((?:(?!&[A-Za-z0-9_.-]+=).)*)}{$1.$2.'='.encodeCredentialValue($3)}ge;
+	my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd"."&".$device);
 	print ("Sending $req\n");
 	my $res = $self->{ua}->request($req);
  
@@ -299,10 +305,10 @@ sub presetSet
     $ref = ($sth->fetchrow_hashref());
     my $label2 = $ref->{'Label2'};
     Debug( "Delete Preset $preset with name $label2 from camera" );
-    my $cmd = "CGIProxy.fcgi?cmd=ptzDeletePresetPoint&name=$label2";
+    my $cmd = "CGIProxy.fcgi?cmd=ptzDeletePresetPoint&name=".uri_escape_utf8($label2);
     $self->sendCmd( $cmd );
     Debug( "Set Preset $preset with cmd $label in camera" );
-    $cmd = "CGIProxy.fcgi?cmd=ptzAddPresetPoint&name=$label";
+    $cmd = "CGIProxy.fcgi?cmd=ptzAddPresetPoint&name=".uri_escape_utf8($label);
     $self->sendCmd( $cmd );
     Debug( "Delete row Preset $preset with Label2 $label2 from db" );
     $sth = $dbh->prepare('DELETE FROM `ControlPresetNames` WHERE `Preset` = ?');
@@ -332,7 +338,7 @@ sub presetGoto
     my $label = $ref->{'Label'};
     $sth->finish();
     Debug( "Goto Preset $preset with cmd $label" );
-    my $cmd = "CGIProxy.fcgi?cmd=ptzGotoPresetPoint&name=$label";
+    my $cmd = "CGIProxy.fcgi?cmd=ptzGotoPresetPoint&name=".uri_escape_utf8($label);
     $self->sendCmd( $cmd );
 }
  
@@ -357,9 +363,9 @@ sub sleep
 1;
 __END__
 
-=head1 R2C
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for FOSCAM R2C
+ZoneMinder::Control::FOSCAMR2C - PTZ control for the Foscam R2C
 
 =head1 SYNOPSIS
 

@@ -18,6 +18,14 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
+// A multiple select posts a list of values. An element that is itself an array
+// (Status[][]=x) is no value: it raises an array to string conversion warning
+// in array_diff() and in the query binding, and is kept in the zmFilter_* cookie.
+function filterSelectionScalars($value) {
+  if (!is_array($value)) return $value;
+  return array_values(array_filter($value, 'is_scalar'));
+}
+
 // Helper function to get filter value from request or cookie
 // We get from request so that we can use bookmarks
 // Otherwise everything is done in js in cookies.
@@ -27,7 +35,7 @@ function getFilterSelection($name) {
   $cookieName = 'zmFilter_'.$name;
 
   if (isset($_REQUEST[$name])) {
-    $selectedValue = $_REQUEST[$name];
+    $selectedValue = filterSelectionScalars($_REQUEST[$name]);
     $cookieValue = json_encode($selectedValue);
     if (!isset($_COOKIE[$cookieName]) or ($_COOKIE[$cookieName] != $cookieValue)) {
       zm_setcookie($cookieName, $cookieValue);
@@ -37,10 +45,43 @@ function getFilterSelection($name) {
     if ($cookieValue && $cookieValue !== '') {
       // Try to decode JSON for array values
       $decoded = json_decode($cookieValue, true);
-      $selectedValue = ($decoded !== null) ? $decoded : $cookieValue;
+      $selectedValue = ($decoded !== null) ? filterSelectionScalars($decoded) : $cookieValue;
     }
   }
   return $selectedValue;
+}
+
+// The Name and Source filters take what was typed, so they must come back as a
+// string. A cookie that happens to be valid JSON ("[12]", "123", "true") is
+// decoded by getFilterSelection() into an array, int or bool, and preg_match()
+// on an array is a TypeError that breaks every view built on the filter bar.
+function getFilterText($name) {
+  $value = getFilterSelection($name);
+  if (is_string($value)) return $value;
+  $cookieName = 'zmFilter_'.$name;
+  if (!isset($_REQUEST[$name]) and isset($_COOKIE[$cookieName]) and is_string($_COOKIE[$cookieName]))
+    return $_COOKIE[$cookieName];
+  return '';
+}
+
+// The Name filter takes plain text or a regular expression, optionally in
+// /pattern/flags form. strpos() cannot tell a leading '/' from none, so a
+// delimited pattern was wrapped a second time, and text that is not a valid
+// regular expression (an unclosed bracket, say) never fell back to a literal
+// match because PHP 8 no longer sets $php_errormsg.
+function monitorNameRegexp($filter) {
+  $regexp = preg_match('/^\/.+\/[a-z]*$/i', $filter) ? $filter : '/'.str_replace('/', '\/', $filter).'/i';
+  if (@preg_match($regexp, '') === false)
+    $regexp = '/'.preg_quote($filter, '/').'/i';
+  return $regexp;
+}
+
+// The Source filter matches what the Source column shows, or the Path, in every
+// monitor view. The raw Host holds credentials and hides the port, and the Path may
+// hold them as parameters (user=, pwd=), so their values are not matched.
+function monitorMatchesSource($monitor, $regexp) {
+  $Monitor = new ZM\Monitor($monitor);
+  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, ZM\removeUrlCredentials($Monitor->Path()));
 }
 
 // Deleted monitors are hidden from every monitor listing, which leaves no way
@@ -90,7 +131,7 @@ function getFilteredMonitorIds() {
       continue;
     $column = '`'.$filter.'`';
     if (is_array($filterValue)) {
-      $conditions[] = $column.' IN ('.implode(',', array_map(function() {return '?';}, $filterValue)).')';
+      $conditions[] = $column.' IN ('.implode(',', array_map(function(): string {return '?';}, $filterValue)).')';
       $values = array_merge($values, $filterValue);
     } else {
       $conditions[] = $column.'=?';
@@ -102,8 +143,8 @@ function getFilteredMonitorIds() {
   $statusFilter = getFilterSelection('Status');
   $conditions[] = monitorStatusFilterSql($statusFilter, $values, "COALESCE(`Status`, 'NotRunning')");
 
-  $monitorNameFilter = getFilterSelection('MonitorName');
-  $sourceFilter = getFilterSelection('Source');
+  $monitorNameFilter = getFilterText('MonitorName');
+  $sourceFilter = getFilterText('Source');
 
   if (count($conditions) == 1 and !$statusFilter and !$monitorNameFilter and !$sourceFilter)
     return null; // no attribute filter active -> all monitors
@@ -117,29 +158,20 @@ function getFilteredMonitorIds() {
       continue; // never widen visibility beyond what the user may view
 
     if ($monitorNameFilter) {
-      $regexp = $monitorNameFilter;
-      if (!strpos($regexp, '/')) $regexp = '/'.$regexp.'/i';
-      if (@preg_match($regexp, '') === false) $regexp = '/'.preg_quote($monitorNameFilter, '/').'/i';
-      if (!@preg_match($regexp, $row['Name'])) continue;
+      if (!preg_match(monitorNameRegexp($monitorNameFilter), $row['Name'])) continue;
     }
     if ($sourceFilter) {
-      $Monitor = new ZM\Monitor($row);
-      $regexp = $sourceFilter;
-      if (!preg_match("/^\/.+\/[a-z]*$/i", $regexp)) $regexp = '/'.$regexp.'/i';
-      if (@preg_match($regexp, '') !== false) {
-        if (!preg_match($regexp, $Monitor->Source()) and !preg_match($regexp, $Monitor->Path()))
-          continue;
-      }
+      if (!monitorMatchesSource($row, monitorNameRegexp($sourceFilter))) continue;
     }
     $ids[] = $row['Id'];
   }
   return $ids;
 }
 
-function addFilterSelect($name, $options, $selectedValue=null) {
+function addFilterSelect($name, $options, $selectedValue=null, $label=null) {
   if ($selectedValue == null) $selectedValue = getFilterSelection($name);
   
-  $html = '<span class="term '.$name.'Filter"><label>'.translate($name).'</label>';
+  $html = '<span class="term '.$name.'Filter"><label>'.translate($label ?: $name).'</label>';
   $html .= '<span class="term-value-wrapper">';
   $html .= htmlSelect($name.'[]', $options,
     $selectedValue,
@@ -147,7 +179,7 @@ function addFilterSelect($name, $options, $selectedValue=null) {
         'data-on-change-this'=>'monitorFilterOnChange',
         'class'=>'chosen',
         'multiple'=>'multiple',
-        'data-placeholder'=>'All',
+        'data-placeholder'=>translate('All'),
       )
     );
   $html .= addButtonResetForFilterSelect($name.'[]');
@@ -204,7 +236,7 @@ function buildMonitorsFilters() {
 
     if (count($GroupsById)) {
       $group_id = getFilterSelection('GroupId');
-      $html .= addFilterSelect('GroupId', ZM\Group::get_dropdown_options(), $group_id);
+      $html .= addFilterSelect('GroupId', ZM\Group::get_dropdown_options(), $group_id, 'Group');
       $groupSql = ZM\Group::get_group_sql($group_id);
     }
   }
@@ -226,7 +258,7 @@ function buildMonitorsFilters() {
     if ( $filterValue ) {
       $column = '`'.$filter.'`';
       if ( is_array($filterValue) ) {
-        $conditions[] = $column.' IN ('.implode(',', array_map(function(){return '?';}, $filterValue)).')';
+        $conditions[] = $column.' IN ('.implode(',', array_map(function(): string{return '?';}, $filterValue)).')';
         $values = array_merge($values, $filterValue);
       } else {
         $conditions[] = $column.'=?';
@@ -243,11 +275,12 @@ function buildMonitorsFilters() {
 
   if (count($user->unviewableMonitorIds()) ) {
     $ids = $user->viewableMonitorIds();
-    $conditions[] = 'M.Id IN ('.implode(',',array_map(function(){return '?';}, $ids)).')';
+    // IN () is a syntax error, so a user who can view no monitor matches nothing
+    $conditions[] = 'M.Id IN ('.(count($ids) ? implode(',',array_map(function(): string{return '?';}, $ids)) : '0').')';
     $values = array_merge($values, $ids);
   }
 
-  $monitorNameValue = getFilterSelection('MonitorName');
+  $monitorNameValue = getFilterText('MonitorName');
   $html .= '<span class="term MonitorNameFilter"><label>'.translate('Name').'</label>';
   $html .= '<span class="term-value-wrapper">';
   $html .= '<input type="text" name="MonitorName" value="'.($monitorNameValue ? validHtmlStr($monitorNameValue) : '').'" placeholder="'.translate('text or regular expression').'" data-on-input="monitorFilterOnChange"/></span>';
@@ -266,7 +299,7 @@ function buildMonitorsFilters() {
         'data-on-change-this'=>'monitorFilterOnChange',
         'class'=>'chosen',
         'multiple'=>'multiple',
-        'data-placeholder'=>'All',
+        'data-placeholder'=>translate('All'),
       )
     );
     $html .= addButtonResetForFilterSelect('ServerId[]');
@@ -283,7 +316,7 @@ function buildMonitorsFilters() {
         'data-on-change-this'=>'monitorFilterOnChange',
         'class'=>'chosen',
         'multiple'=>'multiple',
-        'data-placeholder'=>'All',
+        'data-placeholder'=>translate('All'),
       ) );
     $html .= addButtonResetForFilterSelect('StorageId[]');
     $html .= '</span>';
@@ -305,13 +338,13 @@ function buildMonitorsFilters() {
       'data-on-change-this'=>'monitorFilterOnChange',
       'class'=>'chosen',
       'multiple'=>'multiple',
-      'data-placeholder'=>'All'
+      'data-placeholder'=>translate('All')
     ) );
   $html .= addButtonResetForFilterSelect('Status[]');
   $html .= '</span>';
   $html .= '</span>';
 
-  $sourceValue = getFilterSelection('Source');
+  $sourceValue = getFilterText('Source');
   $html .= '<span class="term SourceFilter"><label>'.translate('Source').'</label>';
   $html .= '<span class="term-value-wrapper">';
   $html .= '<input type="text" name="Source" value="'.($sourceValue ? validHtmlStr($sourceValue) : '').'" placeholder="'.translate('text or regular expression').'"/>';
@@ -339,6 +372,9 @@ function buildMonitorsFilters() {
   $displayMonitors = array();
   $monitors_dropdown = array();
 
+  $monitorNameFilter = getFilterText('MonitorName');
+  $sourceFilter = getFilterText('Source');
+
   # Check to see if the selected monitor_id is in the results.
   if ( count($selected_monitor_ids) ) {
     $found_selected_monitor = false;
@@ -347,6 +383,18 @@ function buildMonitorsFilters() {
       if ( !visibleMonitor($monitors[$i]['Id']) ) {
         continue;
       }
+
+      if ( $monitorNameFilter ) {
+        $Monitor = new ZM\Monitor($monitors[$i]);
+        if ( !preg_match(monitorNameRegexp($monitorNameFilter), $Monitor->Name()) ) {
+          continue;
+        }
+      }
+
+      if ( $sourceFilter ) {
+        if (!monitorMatchesSource($monitors[$i], monitorNameRegexp($sourceFilter))) continue;
+      }
+
       if ( in_array($monitors[$i]['Id'], $selected_monitor_ids) ) {
         $found_selected_monitor = true;
       }
@@ -362,46 +410,15 @@ function buildMonitorsFilters() {
       continue;
     }
 
-    $monitorNameFilter = getFilterSelection('MonitorName');
     if ( $monitorNameFilter ) {
       $Monitor = new ZM\Monitor($monitors[$i]);
-      ini_set('track_errors', 'on');
-      $php_errormsg = '';
-      $regexp = $monitorNameFilter;
-      if (!strpos($regexp, '/')) $regexp = '/'.$regexp.'/i';
-
-      @preg_match($regexp, '');
-      if ( $php_errormsg ) {
-        $regexp = '/'.preg_quote($regexp,'/').'/i';
-      }
-
-      if ( !@preg_match($regexp, $Monitor->Name()) ) {
+      if ( !preg_match(monitorNameRegexp($monitorNameFilter), $Monitor->Name()) ) {
         continue;
       }
     }
 
-    $sourceFilter = getFilterSelection('Source');
     if ( $sourceFilter ) {
-      $Monitor = new ZM\Monitor($monitors[$i]);
-      ini_set('track_errors', 'on');
-      $php_errormsg = '';
-      $regexp = $sourceFilter;
-
-      if (!preg_match("/^\/.+\/[a-z]*$/i",$regexp))
-        $regexp = '/'.$regexp.'/i';
-
-      @preg_match($regexp, '');
-      if ( $php_errormsg ) {
-        ZM\Warning($sourceFilter.' is not a valid search string');
-      } else {
-        ZM\Debug("Using $regexp for source");
-        if ( !preg_match($regexp, $Monitor->Source()) ) {
-          ZM\Debug("Source didn't match $regexp ".$Monitor->Source());
-          if ( !preg_match($regexp, $Monitor->Path()) ) {
-            continue;
-          }
-        }
-      }
+      if (!monitorMatchesSource($monitors[$i], monitorNameRegexp($sourceFilter))) continue;
     }
 
     $monitors_dropdown[$monitors[$i]['Id']] = $monitors[$i]['Id'].' '.$monitors[$i]['Name'];
@@ -421,14 +438,14 @@ function buildMonitorsFilters() {
       'data-on-change-this'=>'monitorFilterOnChange',
       'class'=>'chosen',
       'multiple'=>'multiple',
-      'data-placeholder'=>'All',
+      'data-placeholder'=>translate('All'),
     ) );
   $monitor_select_html .= addButtonResetForFilterSelect('MonitorId[]');
   $monitor_select_html .= '</span>';
   $monitor_select_html .= '</span>';
   $html .= $monitor_select_html;
   # Repurpose this variable to be the list of MonitorIds as a result of all the filtering
-  $display_monitor_ids = array_map(function($monitor_row){return $monitor_row['Id'];}, $displayMonitors);
+  $display_monitor_ids = array_map(function(array $monitor_row){return $monitor_row['Id'];}, $displayMonitors);
 
   $html .= '</div>';
 

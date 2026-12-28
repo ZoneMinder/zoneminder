@@ -1,6 +1,7 @@
 <?php
+require_once('includes/log_redact.php');
 if (!isset($_REQUEST['entity'])) {
-  Error("No entity pass to status request.");
+  \ZM\Error("No entity pass to status request.");
   http_response_code(404);
   return;
 } else {
@@ -36,8 +37,9 @@ $statusData = array(
     'table' => 'Monitors',
     'limit' => 1,
     'elements' => array(
-      'MonitorCount' => array( 'sql' => 'count(*)' ),
-      'ActiveMonitorCount' => array( 'sql' => 'count(if(`Capturing` != \'None\',1,NULL))' ),
+      // Deleted monitors keep their row, so they must not be counted
+      'MonitorCount' => array( 'sql' => 'count(if(`Deleted` = 0,1,NULL))' ),
+      'ActiveMonitorCount' => array( 'sql' => 'count(if(`Deleted` = 0 and `Capturing` != \'None\',1,NULL))' ),
       'State' => array( 'func' => function() { return daemonCheck() ? translate('Running') : translate('Stopped'); } ),
       'Load' => array( 'func' => function() { return getLoad(); } ),
       'Disk' => array( 'func' => function() { return getDiskPercent(); } ),
@@ -65,8 +67,9 @@ $statusData = array(
       'Host' => true,
       'Port' => true,
       'Path' => true,
-      'Width' => array( 'sql' => 'Monitors.Width' ),
-      'Height' => array( 'sql' => 'Monitors.Height' ),
+      // The size zmc captures at: the last one it saw when none is set
+      'Width' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Width, Monitors.LastWidth)' ),
+      'Height' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Height, Monitors.LastHeight)' ),
       'Palette' => true,
       'Orientation' => true,
       'Brightness' => true,
@@ -98,7 +101,6 @@ $statusData = array(
       'TrackDelay' => true,
       'ReturnLocation' => true,
       'ReturnDelay' => true,
-      'DefaultView' => true,
       'DefaultRate' => true,
       'DefaultScale' => true,
       'WebColour' => true,
@@ -106,8 +108,13 @@ $statusData = array(
       'MinEventId' => array( 'sql' => '(SELECT min(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       'MaxEventId' => array( 'sql' => '(SELECT max(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       'TotalEvents' => array( 'sql' => '(SELECT count(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
-      'Status' => (isset($_REQUEST['id'])?array( 'zmu' => '-m '.escapeshellarg($_REQUEST['id']).' -s' ):null),
-      'FrameRate' => (isset($_REQUEST['id'])?array( 'zmu' => '-m '.escapeshellarg($_REQUEST['id']).' -f' ):null),
+      // Read from shared memory, as zmu -s does, rather than starting zmu on every poll
+      'Status' => (isset($_REQUEST['id'])?array( 'func' => function(): string {
+        $monitor = ZM\Monitor::find_one(['Id'=>validInt($_REQUEST['id'])]);
+        $state = $monitor ? $monitor->GetState() : false;
+        return ($state === false) ? '' : (string)$state;
+      } ):null),
+      'FrameRate' => (isset($_REQUEST['id'])?array( 'zmu' => '-m '.escapeshellarg(validInt($_REQUEST['id'])).' -f' ):null),
       'CaptureFPS' => [ 'sql'=>'(SELECT `CaptureFPS` FROM Monitor_Status WHERE MonitorId=Monitors.Id)' ],
       'AnalysisFPS' => [ 'sql'=>'(SELECT `AnalysisFPS` FROM Monitor_Status WHERE MonitorId=Monitors.Id)' ],
       'CaptureBandwidth' => [ 'sql'=>'(SELECT `CaptureBandwidth` FROM Monitor_Status WHERE MonitorId=Monitors.Id)' ],
@@ -116,7 +123,10 @@ $statusData = array(
   'events' => array(
     'permission' => 'Events',
     'table' => 'Events',
+    'defaultLimit' => 100,
     'selector' => 'Events.MonitorId',
+    # A list of events: only those on monitors the user can view, see collectData().
+    'monitorFilter' => 'Events.MonitorId',
     'elements' => array(
       'Id' => true,
       'MonitorId' => true,
@@ -132,7 +142,7 @@ $statusData = array(
       'EndDateTime' => true,
       'EndDateTimeFormatted' => array('postFunction'=>function($row){
         global $dateTimeFormatter;
-        return $dateTimeFormatter->format(strtotime($row['EndDateTime']));
+        return empty($row['EndDateTime']) ? '' : $dateTimeFormatter->format(strtotime($row['EndDateTime']));
       }),
       'Width' => true,
       'Height' => true,
@@ -146,6 +156,7 @@ $statusData = array(
   ),
   'event' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'table' => 'Events',
     'limit' => 1,
     'selector' => 'Events.Id',
@@ -166,7 +177,7 @@ $statusData = array(
       'EndDateTime' => true,
       'EndDateTimeFormatted' => array('postFunction'=>function($row){
         global $dateTimeFormatter;
-        return $dateTimeFormatter->format(strtotime($row['EndDateTime']));
+        return empty($row['EndDateTime']) ? '' : $dateTimeFormatter->format(strtotime($row['EndDateTime']));
       }),
       'Width' => true,
       'Height' => true,
@@ -188,11 +199,19 @@ $statusData = array(
       'MaxFrameId' => array( 'sql' => '(SELECT max(Frames.FrameId) FROM Frames WHERE Events.Id = Frames.EventId)' ),
       'MinFrameDelta' => array( 'sql' => '(SELECT min(Frames.Delta) FROM Frames WHERE Events.Id = Frames.EventId)' ),
       'MaxFrameDelta' => array( 'sql' => '(SELECT max(Frames.Delta) FROM Frames WHERE Events.Id = Frames.EventId)' ),
+      // The event view moves between events without a page load, so its Download
+      // link needs the server-built URL (right host, auth relay) for each event.
+      'DownloadUrl' => array( 'postFunction' => function($row) {
+        $Event = new ZM\Event($row['Id']);
+        return $Event->DefaultVideo() ? $Event->getStreamSrc(array('mode'=>'mp4'), '&') : '';
+      }),
     ),
   ),
   'frames' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'table' => 'Frames',
+    'defaultLimit' => 100,
     'selector' => 'EventId',
     'elements' => array(
       'EventId' => true,
@@ -207,6 +226,7 @@ $statusData = array(
   ),
   'frame' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'table' => 'Frames',
     'limit' => 1,
     'selector' => array( array( 'table' => 'Events', 'join' => 'Events.Id = Frames.EventId', 'selector'=>'Events.Id' ), 'Frames.FrameId' ),
@@ -216,7 +236,7 @@ $statusData = array(
       'EventId' => true,
       'Type' => true,
       'TimeStamp' => true,
-      'TimeStampShort' => array( 'sql' => 'date_format( StartDateTime, \''.MYSQL_FMT_DATETIME_SHORT.'\' )' ),
+      'TimeStampShort' => array( 'sql' => 'date_format( Frames.TimeStamp, \''.MYSQL_FMT_DATETIME_SHORT.'\' )' ),
       'Delta' => true,
       'Score' => true,
       //'Image' => array( 'postFunc' => 'getFrameImage' ),
@@ -224,27 +244,68 @@ $statusData = array(
   ),
   'frameimage' => array(
     'permission' => 'Events',
+    'eventParam' => 'eid',
     'func' => 'getFrameImage'
   ),
   'nearframe' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'func' => 'getNearFrame'
   ),
   'nearevents' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'func' => 'getNearEvents'
   )
 );
+
+// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part or credentials given as URL parameters, and no ControlDevice.
+function statusHideMonitorCredentials(array $row) {
+  if (!isset($row['Id']) || editableMonitor($row['Id'])) return $row;
+  // The request may name an element in any case, and the row has the name as requested.
+  foreach ($row as $field=>$value) {
+    if ($value === null or $value === '') continue;
+    $name = strtolower($field);
+    if ($name == 'controldevice') $row[$field] = '';
+    else if (in_array($name, array('host', 'path', 'controladdress')))
+      $row[$field] = ZM\removeUrlCredentials($value);
+  }
+  return $row;
+}
 
 function collectData() {
   global $statusData;
 
   $entity = strtolower(validJsStr($_REQUEST['entity']));
+  if (!isset($statusData[$entity])) {
+    ajaxError('Unrecognised entity '.$entity);
+    return;
+  }
   $entitySpec = &$statusData[$entity];
   #print_r( $entitySpec );
   if (isset($entitySpec['permission'])) {
     if (!canView($entitySpec['permission'])) {
       ajaxError('Unrecognised action or insufficient permissions for '.$entity.' permission: '.$entitySpec['permission']);
+      return;
+    }
+  }
+
+  # These entities name an event, so the monitor it belongs to must be viewable.
+  if (!empty($entitySpec['eventParam'])) {
+    if (!isset($_REQUEST[$entitySpec['eventParam']])) {
+      ajaxError('Event id required for '.$entity);
+      return;
+    }
+    $eventParam = $_REQUEST[$entitySpec['eventParam']];
+    if (is_array($eventParam)) $eventParam = reset($eventParam);
+    # Check the same cleaned id that the query binds (validInt).
+    $requestedEvent = new ZM\Event(validInt($eventParam));
+    if (!$requestedEvent->Id()) {
+      ajaxError('Event not found');
+      return;
+    }
+    if (!$requestedEvent->canView()) {
+      ajaxError('Insufficient permissions for event '.$requestedEvent->Id());
       return;
     }
   }
@@ -288,6 +349,21 @@ function collectData() {
     }
   }
 
+  # An entity that lists rows of many monitors keeps to the monitors the user can
+  # view: a monitor named by id must be viewable, and the query is limited to the
+  # viewable ones. The global permission checked above does not look at monitors.
+  $viewableMonitorIds = null;
+  if (!empty($entitySpec['monitorFilter'])) {
+    global $user;
+    if ($user and count($user->unviewableMonitorIds())) {
+      if ($id and !visibleMonitor(validInt($id[0]))) {
+        ajaxError('Insufficient permissions for monitor '.validInt($id[0]));
+        return;
+      }
+      $viewableMonitorIds = array_map('intval', $user->viewableMonitorIds());
+    }
+  }
+
   if ( !isset($_REQUEST['element']) )
     $_REQUEST['element'] = array_keys($elements);
   else if ( !is_array($_REQUEST['element']) )
@@ -302,8 +378,8 @@ function collectData() {
   }
 
   foreach ( $_REQUEST['element'] as $element ) {
-    if ( !($elementData = $lc_elements[strtolower($element)]) ) {
-      ajaxError('Bad '.validJsStr($_REQUEST['entity']).' element '.$element);
+    if ( !is_string($element) or !($elementData = $lc_elements[strtolower($element)] ?? null) ) {
+      ajaxError('Bad '.validJsStr($_REQUEST['entity']).' element '.(is_string($element) ? $element : ''));
       continue;
     }
     if (isset($elementData['func'])) {
@@ -313,7 +389,7 @@ function collectData() {
     } else if ( isset($elementData['postFunction']) ) {
       $postFunctions[$element] = $elementData['postFunction'];
     } else if ( isset($elementData['zmu']) ) {
-      $command = escapeshellcmd(getZmuCommand(' '.$elementData['zmu']));
+      $command = getZmuCommand(' '.$elementData['zmu']);
       $data[$element] = exec($command);
     } else {
       if ( isset($elementData['sql']) )
@@ -337,9 +413,9 @@ function collectData() {
     $sql = 'SELECT '.join(', ', $fieldSql).' FROM '.$entitySpec['table'];
     if ( $joinSql )
       $sql .= ' '.join(' ', array_unique($joinSql));
+    $where = array();
     if ( $id && !empty($entitySpec['selector']) ) {
       $index = 0;
-      $where = array();
       foreach ( $entitySpec['selector'] as $selIndex => $selector ) {
         $selectorParamName = ':selector' . $selIndex;
         if ( is_array($selector) ) {
@@ -351,13 +427,27 @@ function collectData() {
         }
         $index++;
       }
-      $sql .= ' WHERE '.join(' AND ', $where);
     }
+    if ( $viewableMonitorIds !== null ) {
+      if ( count($viewableMonitorIds) ) {
+        $params = array();
+        foreach ( $viewableMonitorIds as $index => $monitorId ) {
+          $params[] = ':viewable'.$index;
+          $values[':viewable'.$index] = $monitorId;
+        }
+        $where[] = $entitySpec['monitorFilter'].' IN ('.join(',', $params).')';
+      } else {
+        $where[] = '0 = 1'; # no viewable monitor, so no rows
+      }
+    }
+    if ( $where )
+      $sql .= ' WHERE '.join(' AND ', $where);
     if ( $groupSql )
       $sql .= ' GROUP BY '.join(',', array_unique($groupSql));
-    if ( !empty($_REQUEST['sort']) ) {
+    if ( !empty($_REQUEST['sort']) && is_string($_REQUEST['sort']) ) {
       $sort_fields = explode(',', $_REQUEST['sort']);
       $order_clauses = array();
+      $sorted_fields = array();
       foreach ( $sort_fields as $sort_field ) {
         if (!preg_match('/^`?(\w+)`?\s*(ASC|DESC)?( NULLS FIRST)?$/i', $sort_field, $matches)) {
           ZM\Error('Sort field didn\'t match regexp '.$sort_field);
@@ -386,8 +476,17 @@ function collectData() {
           $clause .= ' '.strtoupper(trim($matches[3]));
         }
         $order_clauses[] = $clause;
+        $sorted_fields[] = $field;
       } # end foreach sort field
       if ($order_clauses) {
+        // Rows sharing a sort value have no other order, so pages can repeat or skip them.
+        // End the order with the primary key, which is Id except for the composite Frames.
+        $primary_keys = ($entitySpec['table'] == 'Frames') ? array('EventId', 'FrameId') : array('Id');
+        foreach ($primary_keys as $primary_key) {
+          if (!in_array($primary_key, $sorted_fields, true)) {
+            $order_clauses[] = '`'.$primary_key.'`';
+          }
+        }
         $sql .= ' ORDER BY '.join(', ', $order_clauses);
       }
     } # end if has sort
@@ -395,12 +494,15 @@ function collectData() {
       $limit = $entitySpec['limit'];
     elseif ( !empty($_REQUEST['count']) )
       $limit = validInt($_REQUEST['count']);
+    elseif ( !$id && !empty($entitySpec['defaultLimit']) )
+      $limit = $entitySpec['defaultLimit'];
     $limit_offset = '';
     if ( !empty($_REQUEST['offset']) )
       $limit_offset = validInt($_REQUEST['offset']) . ', ';
     if ( !empty($limit) )
       $sql .= ' limit '.$limit_offset.$limit;
-    if ( isset($limit) && ($limit == 1) ) {
+    $single = (isset($entitySpec['limit']) && $entitySpec['limit'] == 1);
+    if ( $single ) {
       if ( $sqlData = dbFetchOne($sql, NULL, $values) ) {
         if (isset($entitySpec['object'])) {
           ZM\Debug("Have object".$entitySpec['object']);
@@ -412,6 +514,7 @@ function collectData() {
             return;
           }
         }
+        if ($entity == 'monitor') $sqlData = statusHideMonitorCredentials($sqlData);
         foreach ( $postFuncs as $element=>$func )
           $sqlData[$element] = call_user_func($func, $sqlData);
         foreach ( $postFunctions as $element=>$function )
@@ -430,6 +533,7 @@ function collectData() {
           if (!$object->canView()) continue;
         }
 
+        if ($entity == 'monitor') $sqlData = statusHideMonitorCredentials($sqlData);
         foreach ( $postFuncs as $element=>$func )
           $sqlData[$element] = call_user_func($func, $sqlData);
         foreach ( $postFunctions as $element=>$function )
@@ -526,6 +630,29 @@ function getNearFrame() {
   return collectData();
 }
 
+# The WHERE part that picks the events on one side of the current one in the
+# (sort value, Id) ordering. MySQL sorts NULL before every other value, so a
+# NULL sort value (EndDateTime, DiskSpace or Frames of an event still recording)
+# counts as the smallest one here; a plain > or = against NULL matches nothing.
+function nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId) {
+  if ($sortColumn == 'E.Id') {
+    return ['E.Id '.$idCmp.' ?', [$eventId]];
+  }
+  $values = [];
+  if ($sortValue === null) {
+    $beyond = ($cmp == '>') ? $sortColumn.' IS NOT NULL' : '0';
+  } else if ($cmp == '>') {
+    $beyond = $sortColumn.' > ?';
+    $values[] = $sortValue;
+  } else {
+    $beyond = '('.$sortColumn.' < ? OR '.$sortColumn.' IS NULL)';
+    $values[] = $sortValue;
+  }
+  $values[] = $sortValue;
+  $values[] = $eventId;
+  return ['('.$beyond.' OR ('.$sortColumn.' <=> ? AND E.Id '.$idCmp.' ?))', $values];
+}
+
 function getNearEvents() {
   global $user, $sortColumn, $sortOrder;
 
@@ -538,9 +665,12 @@ function getNearEvents() {
   $filter = ZM\Filter::parse($_REQUEST['filter']);
   parseSort();
   if ( count($user->unviewableMonitorIds()) ) {
-    $filter = $filter->addTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user->viewableMonitorIds()));
+    $filter = $filter->addRequiredTerm(array('cnj'=>'and', 'attr'=>'MonitorId', 'op'=>'IN', 'val'=>$user->viewableMonitorIds()));
   }
   $filter_sql = $filter->sql();
+
+  # parseSort() gives 'asc' or 'desc', the comparisons below are against 'ASC'.
+  $sortOrder = strtoupper($sortOrder);
 
   # When listing, it may make sense to list them in descending order.
   # But when viewing Prev should be timewise earlier and Next should be after.
@@ -557,11 +687,17 @@ function getNearEvents() {
   # e.g. several monitors starting events in the same second, so Prev/Next must compare the full
   # (sort value, Id) tuple. Comparing the sort value alone with >= / <= lets the event after a tie
   # pick the one before it as its Next, and playback loops between them forever.
+  #
+  # That tuple is the whole ordering: do not also constrain E.StartDateTime. When the sort is not
+  # StartDateTime (e.g. MonitorName, grouping cameras, or Id) a time constraint drops events that
+  # are correctly next in the chosen order but started earlier or later than the current one -- the
+  # next monitor's first event, or a concurrently recorded event with a higher Id, was skipped
+  # (refs #4186).
   $after = ($sortOrder == 'ASC') ? '>' : '<';
   $before = ($sortOrder == 'ASC') ? '<' : '>';
   $reverseOrder = ($sortOrder == 'ASC') ? 'DESC' : 'ASC';
 
-  $nearEvent = function($cmp, $idCmp, $startCmp, $order, $idOrder) use ($eventId, $event, $filter, $sortColumn, $sortValue) {
+  $nearEvent = function($cmp, $idCmp, $order, $idOrder) use ($eventId, $filter, $sortColumn, $sortValue) {
     $sql = '
     SELECT E.Id AS Id, E.StartDateTime AS StartDateTime
     FROM Events AS E
@@ -569,18 +705,11 @@ function getNearEvents() {
     LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
     LEFT JOIN Tags AS T ON T.Id = ET.TagId
     WHERE ';
-    if ($sortColumn == 'E.Id') {
-      $sql .= 'E.Id '.$idCmp.' ?';
-      $values = [$eventId];
-    } else {
-      $sql .= '('.$sortColumn.' '.$cmp.' ? OR ('.$sortColumn.' = ? AND E.Id '.$idCmp.' ?))';
-      $values = [$sortValue, $sortValue, $eventId];
-    }
+    [$where, $values] = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
+    $sql .= $where;
     if ($filter->sql()) {
       $sql .= ' AND ('.$filter->sql().')';
     }
-    $sql .= ' AND E.StartDateTime '.$startCmp.' ?';
-    $values[] = $event['StartDateTime'];
     $sql .= ' ORDER BY '.$sortColumn.' '.$order;
     if ($sortColumn != 'E.Id') {
       $sql .= ', E.Id '.$idOrder;
@@ -594,8 +723,8 @@ function getNearEvents() {
     return dbFetchNext($result);
   };
 
-  $prevEvent = $nearEvent($before, '<', '<=', $reverseOrder, 'DESC');
-  $nextEvent = $nearEvent($after, '>', '>=', $sortOrder, 'ASC');
+  $prevEvent = $nearEvent($before, '<', $reverseOrder, 'DESC');
+  $nextEvent = $nearEvent($after, '>', $sortOrder, 'ASC');
 
   if ( $prevEvent ) {
     $NearEvents['PrevEventId'] = $prevEvent['Id'];

@@ -41,6 +41,10 @@ require ZoneMinder::Control::FoscamHD;
 # of the HD Foscams, and leaves the PTZ below alone.
 our @ISA = qw(ZoneMinder::Control::FoscamHD);
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
+
 # ===================================================================================================================================
 #
 # FI9821 FOSCAM PT H264 Control Protocol
@@ -59,6 +63,7 @@ our @ISA = qw(ZoneMinder::Control::FoscamHD);
 use ZoneMinder::Logger qw(:all);
 use ZoneMinder::Config qw(:all);
 use Time::HiRes qw( usleep );
+use URI::Escape qw( uri_escape_utf8 );
 
 # Set $osd to "off" if you want disabled OSD i need to place this variable in another script because
 # this script is reload at every command ,if i want the button on/off (Focus MAN) for OSD works...
@@ -94,7 +99,7 @@ sub open
     my $self = shift;
     $self->loadMonitor();
     use LWP::UserAgent;
-    $self->{ua} = LWP::UserAgent->new;
+    $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent/".ZoneMinder::Base::ZM_VERSION );
     $self->{state} = 'open';
 }
@@ -106,13 +111,21 @@ sub printMsg
     Debug( $msg."[".$msg_len."]" );
 }
 
+# Encode a credential for the query string, leaving %XX sequences alone because
+# existing settings may already be encoded.
+sub encodeCredentialValue {
+  my $value = shift;
+  $value =~ s{([^%]+|%(?![0-9A-Fa-f]{2}))}{uri_escape_utf8($1, q{^A-Za-z0-9\-._~:})}ge;
+  return $value;
+}
+
 sub sendCmd
 {
     my $self = shift;
     my $cmd = shift;
     my $result = undef;
 
-	my ($user, $password) = split /:/, $self->{Monitor}->{ControlDevice};
+	my ($user, $password) = split /:/, $self->{Monitor}->{ControlDevice}, 2;
 	if ( ! $password ) {
 		$password = $user;
 		$user = 'admin';
@@ -120,7 +133,7 @@ sub sendCmd
 	$user = 'admin' if ! $user;
 	$password = 'pwd' if ! $password;
 
-	$cmd .= "&usr=$user&pwd=$password";
+	$cmd .= "&usr=".encodeCredentialValue($user)."&pwd=".encodeCredentialValue($password);
 
     printMsg( $cmd, "Tx" );
     my $url;
@@ -172,6 +185,33 @@ sub moveStop
         $self->sendCmd( $cmd );
    $cmd = "setOSDSetting%26isEnableDevName%3D1";
    $self->sendCmd( $cmd );
+}
+
+# The web ui sends zoomStop, focusStop and irisStop when a continuous zoom, focus
+# or iris button is released, and whiteStop from the centre White button. The
+# camera has one stop command for the whole ptz head.
+sub zoomStop
+{
+   my $self = shift;
+   $self->moveStop();
+}
+
+sub focusStop
+{
+   my $self = shift;
+   $self->moveStop();
+}
+
+sub irisStop
+{
+   my $self = shift;
+   $self->moveStop();
+}
+
+sub whiteStop
+{
+   my $self = shift;
+   $self->moveStop();
 }
 
 sub autoStop
@@ -246,6 +286,7 @@ sub moveConLeft
     my $self = shift;
     my $params = shift;
     my $panspeed = $self->getParam( $params, 'panspeed' );
+    $panspeed = abs($panspeed - 4);
     # Normalisation en cas de valeur erronée dans la base de données
     if ( $panspeed > 4 ) {
             $panspeed = 4;
@@ -711,41 +752,15 @@ sub presetGoto
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Control::FI9821W - Perl extension for FOSCAM FI9821W
-
-=head1 SYNOPSIS
-
-  use ZoneMinder::Database;
-  blah blah blah
+ZoneMinder::Control::FI9821W_Y2k - PTZ control for the Foscam FI9821W
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
+Control module for the Foscam FI9821W IP camera.
 
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+Used by zmcontrol.pl for monitors whose control type has this protocol.
 
 =head1 AUTHOR
 

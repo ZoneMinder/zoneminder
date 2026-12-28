@@ -18,7 +18,7 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 // 
 
-define("AUDIO_MOTION_ENABLED", file_exists("skins/$skin/assets/audioMotion-analyzer/src/audioMotion-analyzer.js"));
+define("AUDIO_MOTION_ENABLED", getSkinFile('assets/audioMotion-analyzer/src/audioMotion-analyzer.js') !== false);
 
 function xhtmlHeaders($file, $title) {
   xhtmlHeadersStart($file, $title);
@@ -130,6 +130,8 @@ echo output_cache_busted_stylesheet_links(array(
     echo output_link_if_exists(array('/css/base/views/control.css'));
     if ( $css != 'base' )
       echo output_link_if_exists(array('/css/'.$css.'/views/control.css'));
+  } else if ( $basename == 'event' ) {
+    echo output_link_if_exists(array('/assets/glightbox/dist/css/glightbox.min.css'));
   }
 ?>
   <style>
@@ -137,7 +139,7 @@ echo output_cache_busted_stylesheet_links(array(
   $baseCssPhpFile = getSkinFile('css/base/skin.css.php');
   if ($baseCssPhpFile) require_once($baseCssPhpFile);
   $skinCssPhpFile = getSkinFile('css/'.$css.'/skin.css.php');
-  if ($skinCssPhpFile) require_once($baseCssPhpFile);
+  if ($skinCssPhpFile) require_once($skinCssPhpFile);
 
   $baseViewCssPhpFile = getSkinFile('/css/base/views/'.$basename.'.css.php');
   if ($baseViewCssPhpFile) require_once($baseViewCssPhpFile);
@@ -191,6 +193,10 @@ function getBodyTopHTML() {
   if ( $error_message ) {
    echo '<div id="error">'.$error_message.'</div>';
   }
+  global $info_message;
+  if ( $info_message ) {
+   echo '<div id="info" class="infoText">'.$info_message.'</div>';
+  }
   global $navbar_type;
   if ($navbar_type == 'left') {
     getSidebarTopHTML();
@@ -237,10 +243,18 @@ function getMenuKeyHrefMap() {
 // MenuKeys use their built-in href, custom keys become ?view=<MenuKey>.
 function menuItemEffectiveLink($item) {
   $link = $item->Link();
-  if ($link !== null && $link !== '') return $link;
+  if ($link !== null && $link !== '') {
+    // Browsers ignore whitespace and control characters inside a scheme, so
+    // look at the link without them. Only http(s) may carry a scheme, as a
+    // javascript: or data: link would run script in the session of whoever
+    // clicks it.
+    $bare = preg_replace('/[\x00-\x20]+/', '', $link);
+    if (!preg_match('/^[a-z][a-z0-9+.\-]*:/i', $bare) or preg_match('/^https?:/i', $bare)) return $link;
+    $link = null;
+  }
   $map = getMenuKeyHrefMap();
   $key = $item->MenuKey();
-  return isset($map[$key]) ? $map[$key] : '?view='.$key;
+  return $map[$key] ?? '?view='.$key;
 }
 
 function renderMenuIcon($icon, $iconType = 'material') {
@@ -273,13 +287,42 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
     $iconType = $menuIconOverride['iconType'];
   }
 
-   /* Highlighting the active menu section */
-  if ($viewItemName == 'watch') {
-    $activeClass = ($view == $viewItemName && (isset($_REQUEST['cycle']) && $_REQUEST['cycle'] == "true")) ? ' active' : '';
-  } else {
-    $activeClass = $view == $viewItemName ? ' active' : '';
+  /* Highlighting the active menu section */
+  $isActive = ($view == $viewItemName);
+  if (str_starts_with($viewItemName, 'customMenu-') || ($view == 'watch' && $viewItemName == 'watch')) {
+    $isLinkActive = function($url) use ($view): bool {
+      $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+      if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
+      if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
+      parse_str($parts['query'], $params);
+      if (!isset($params['view']) || $params['view'] !== $view) return false;
+      unset($params['view']);
+      foreach ($params as $key => $val) {
+        if (!isset($_REQUEST[$key]) || $_REQUEST[$key] !== $val) return false;
+      }
+      return true;
+    };
+    if (str_starts_with($viewItemName, 'customMenu-')) {
+      $isActive = $isLinkActive($href);
+    } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
+      $funcMap = getMenuItemFunctions();
+      foreach (getMenuItems() as $menuItem) {
+        if ($menuItem->Enabled() && !isset($funcMap[$menuItem->MenuKey()]) && $isLinkActive(menuItemEffectiveLink($menuItem))) {
+          $isActive = false;
+          break;
+        }
+      }
+    }
   }
+  $activeClass = $isActive ? ' active' : '';
+
   if (!$skipTranslate) $itemName = translate($itemName);
+  // Escape the attribute values here rather than trust every caller to. An
+  // entity a caller already wrote (&amp;) is kept as it is, so a pre-escaped
+  // href is not escaped twice.
+  $id = htmlspecialchars((string)$id, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
+  $href = htmlspecialchars((string)$href, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
+  $classNameForTag_A = htmlspecialchars((string)$classNameForTag_A, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
   $result = '
             <li id="' . $id . '" class="menu-item '.$activeClass.'">
               <a href="' . $href . '" class="' . $classNameForTag_A . '">
@@ -498,7 +541,9 @@ function getSidebarTopHTML() {
       <!-- Start of scrolling menu -->
       <div class="sidebar-content">
 ' . buildSidebarMenu() . '
-      </div>
+      </div>';
+  if (!defined('ZM_OPT_USE_AUTH') || !ZM_OPT_USE_AUTH || !empty($user)) {
+    $block .= '
       <div class="sidebar-footer hidden-for-collapsed">
         <div class="footer-box">
           <div>
@@ -517,7 +562,9 @@ function getSidebarTopHTML() {
             </ul>
           </div>
         </div>
-      </div>
+      </div>';
+  }
+  $block .= '
     </div>
   </aside>
   <div id="overlay" class="overlay"></div>
@@ -599,31 +646,21 @@ function output_link_if_exists($files, $cache_bust=true, $param=false) {
 }
 
 function output_script($files, $cache_bust=true, $must_exist=true) {
-  global $skin;
   $html = array();
   if (!is_array($files)) $files = [$files];
   foreach ( $files as $file ) {
-    $found = false;
-    if ( file_exists('skins/'.$skin.'/'.$file) ) {
-      $found = true;
-      if ( $cache_bust ) {
-        $html[] = '<script src="'.cache_bust('skins/'.$skin.'/'.$file).'"></script>';
-      } else {
-        $html[] = '<script src="skins/'.$skin.'/'.$file.'"></script>';
+    $found = getSkinFile($file);
+    if (!$found && file_exists($file)) {
+      $found = $file;
       }
-    } else if ( file_exists($file) ) {
-      $found = true;
-      if ( $cache_bust ) {
-        $html[] = '<script src="'.cache_bust($file).'"></script>';
-      } else {
-        $html[] = '<script src="'.$file.'"></script>';
-      }
-    }
-    if (!$found and $must_exist) {
+    if ($found) {
+      $src = $cache_bust ? cache_bust($found) : $found;
+      $html[] = '<script src="' . $src . '"></script>';
+    } else if ($must_exist) {
       ZM\Error("Script $file not found");
     }
   }
-  $html[] = ''; // So we ge a trailing \n
+  $html[] = ''; // So we get a trailing \n
   return implode(PHP_EOL, $html);
 }
 
@@ -852,7 +889,8 @@ function getCpuUsageHTML() {
     $thisServer->ReadStats();
 
     $result .= '<li id="getCpuUsageHTML" class="CpuUsage nav-item mx-2">'.PHP_EOL;
-    $result .= '&nbsp;'.translate('Cpu').': '.number_format($thisServer->CpuUsagePercent, 1, '.', '').'%'.PHP_EOL;
+    # -1 is what Server leaves in place when zmstats has not written any stats yet.
+    $result .= '&nbsp;'.translate('Cpu').': '.($thisServer->CpuUsagePercent < 0 ? 'n/a' : number_format($thisServer->CpuUsagePercent, 1, '.', '').'%').PHP_EOL;
     $result .= '</li>'.PHP_EOL;
   }
   return $result;
@@ -868,7 +906,7 @@ function getSysLoadHTML() {
 
     $result .= '<li id="getSysLoadHTML" class="Load nav-item mx-2">';
     $result .= '<i class="material-icons md-18">trending_up</i>';
-    $result .= '&nbsp;'.translate('Load').': '.number_format($thisServer->CpuLoad, 2, '.', '');
+    $result .= '&nbsp;'.translate('Load').': '.($thisServer->CpuLoad < 0 ? 'n/a' : number_format($thisServer->CpuLoad, 2, '.', ''));
     $result .= '</li>'.PHP_EOL;
   } 
   return $result;
@@ -896,7 +934,7 @@ function getStorageHTML() {
   $result = '';
   if ( !canView('System') ) return $result;
 
-  $func = function($S, $class='') {
+  $func = function($S, $class=''): string {
     if ( $S->disk_usage_percent() > 98 ) {
       $class .= 'text-danger';
     } else if ( $S->disk_usage_percent() > 95 ) {
@@ -904,7 +942,8 @@ function getStorageHTML() {
     }
     $title = human_filesize($S->disk_used_space()) . ' of ' . human_filesize($S->disk_total_space()). 
       ( ( $S->disk_used_space() != $S->event_disk_space() ) ? ' ' .human_filesize($S->event_disk_space()) . ' used by events' : '' );
-    return '<a class="'.$class.'" title="'.$title.'" href="?view=options&amp;tab=storage">'.validHtmlStr($S->Name()) . ': ' . $S->disk_usage_percent().'%' . '</a>';
+    $free = $S->disk_total_space() ? ' (' . human_filesize(max(0, $S->disk_total_space() - $S->disk_used_space())) . ' free)' : '';
+    return '<a class="'.$class.'" title="'.$title.'" href="?view=options&amp;tab=storage">'.validHtmlStr($S->Name()) . ': ' . $S->disk_usage_percent().'%' . $free . '</a>';
   };
 
   $storage_areas = ZM\Storage::find(array('Enabled'=>true));
@@ -932,7 +971,7 @@ function getStorageHTML() {
     $result .= '</li>'.PHP_EOL;
   } else {
     $result .= '<li id="getStorageHTML" class="nav-item dropdown mx-2">'.PHP_EOL;
-    $result .= '<a class="dropdown-toggle mr-2 '.$class.'" href="#" id="dropdown_storage" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><i class="material-icons md-18 mr-1">folder_shared</i>Storage</a>'.PHP_EOL;
+    $result .= '<a class="dropdown-toggle mr-2 '.$class.'" href="#" id="dropdown_storage" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><i class="material-icons md-18 mr-1">folder_shared</i>' . translate("Storage") . '</a>'.PHP_EOL;
     $result .= '<div class="dropdown-menu" aria-labelledby="dropdown_storage">'.PHP_EOL;
     
     foreach ( $storage_areas as $area ) {  
@@ -951,7 +990,7 @@ function getRamHTML() {
   if (file_exists('/proc') && file_exists('/proc/meminfo')) {
     $contents = file_get_contents('/proc/meminfo');
     preg_match_all('/(\w+):\s+(\d+)\s/', $contents, $matches);
-    $meminfo = array_combine($matches[1], array_map(function($v){return 1024*$v;}, $matches[2]));
+    $meminfo = array_combine($matches[1], array_map(function($v): int|float{return 1024*$v;}, $matches[2]));
     if (!isset($meminfo['MemTotal'])) {
       ZM\Debug(print_r($meminfo, true));
       return '';
@@ -995,9 +1034,9 @@ function getShmHTML() {
 
   $class = '';
   if ( $shm_percent > 98 ) {
-    $class = 'text-danger';
+    $class = ' text-danger';
   } else if ( $shm_percent > 90 ) {
-    $class = 'text-warning';
+    $class = ' text-warning';
   }
   $result .= ' <li id="getShmHTML" class="nav-item dropdown mx-2' .$class. '" title="' .human_filesize($shm_used). ' of ' .human_filesize($shm_total_space). '">' .ZM_PATH_MAP. ': '.$shm_percent.'%</li>'.PHP_EOL;
   
@@ -1059,7 +1098,7 @@ function getZMVersionHTML() {
     $class = 'text-danger';
     $tt_text = translate('RunLocalUpdate');
     $content = 'v'.ZM_VERSION.PHP_EOL;
-  } else if ( verNum( ZM_DYN_LAST_VERSION ) <= verNum( ZM_VERSION ) || !ZM_CHECK_FOR_UPDATES || ZM_DYN_NEXT_REMINDER > time() ) { // No update needed
+  } else if ( verNum( ZM_DYN_LAST_VERSION ) <= verNum( ZM_VERSION ) || verNum( ZM_DYN_LAST_VERSION ) <= verNum( ZM_DYN_CURR_VERSION ) || !ZM_CHECK_FOR_UPDATES || ZM_DYN_NEXT_REMINDER > time() ) { // No update needed
     $class = ''; // Don't change the text color under normal conditions
     $tt_text = translate('UpdateNotNecessary');
     $content = 'v'.ZM_VERSION.PHP_EOL;
@@ -1111,7 +1150,7 @@ function getNavBrandHTML() {
 function getConsoleHTML($forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Console';
+  $label = $customLabel ?? 'Console';
   $skipTranslate = $customLabel !== null;
 
   if (count($user->viewableMonitorIds()) or !ZM\Monitor::find_one()) {
@@ -1138,7 +1177,7 @@ function getConsoleHTML($forLeftBar = false, $customLabel = null) {
 function getOptionsHTML($forLeftBar = false, $customLabel = null) {
   global $zmMenu;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : translate('Options');
+  $label = $customLabel ?? translate('Options');
 
   // Sorting order of the "Options" submenu items. If a submenu item is in the DB but is not here, it will be automatically added to the end of the list.
   $categoryDisplayOrder = [
@@ -1180,11 +1219,15 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
     'menu'
   ]);
   $zmMenu::buildSubMenuOptions($categoryDisplayOrder);
+  if (!defined('ZM_OPT_CONTROL') or !ZM_OPT_CONTROL) {
+    unset($zmMenu::$submenuOptionsItems['control']);
+  }
 
   // AI object-detection management tabs. These are not Config categories, so
   // register them explicitly with readable labels instead of the auto-generated
   // "Ai_datasets" style names.
   if ( canView('System') ) {
+    $zmMenu::$submenuOptionsItems['cron'] = translate('ScheduledTasks');
     $zmMenu::$submenuOptionsItems['ai_datasets'] = translate('AI Datasets');
     $zmMenu::$submenuOptionsItems['ai_models'] = translate('AI Models');
     $zmMenu::$submenuOptionsItems['ai_classes'] = translate('AI Classes');
@@ -1241,7 +1284,7 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Log menu item
 function getLogHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Log';
+  $label = $customLabel ?? 'Log';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('System') ) {
@@ -1288,7 +1331,7 @@ function getLogIconHTML() {
 // Returns the html representing the X10 Devices menu item
 function getDevicesHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Devices';
+  $label = $customLabel ?? 'Devices';
   $skipTranslate = $customLabel !== null;
 
   if ( ZM_OPT_X10 && canView('Devices') ) {
@@ -1314,7 +1357,7 @@ function getDevicesHTML($forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Intel GPU status menu item
 function getIntelGpuHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Intel GPU';
+  $label = $customLabel ?? 'Intel GPU';
   $skipTranslate = $customLabel !== null;
 
   // Only show if intel_gpu_top is available and user can view System
@@ -1346,7 +1389,7 @@ function getIntelGpuHTML($forLeftBar = false, $customLabel = null) {
 function getGroupsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Groups') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Groups';
+  $label = $customLabel ?? 'Groups';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'groups' ? ' selected' : '';
@@ -1372,7 +1415,7 @@ function getGroupsHTML($view, $forLeftBar = false, $customLabel = null) {
 function getFilterHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Events') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Filters';
+  $label = $customLabel ?? 'Filters';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'filter' ? ' selected' : '';
@@ -1398,7 +1441,7 @@ function getFilterHTML($view, $forLeftBar = false, $customLabel = null) {
 function getCycleHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Stream') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Cycle';
+  $label = $customLabel ?? 'Cycle';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'cycle' ? ' selected' : '';
@@ -1424,7 +1467,7 @@ function getCycleHTML($view, $forLeftBar = false, $customLabel = null) {
 function getMontageHTML($view, $forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Montage';
+  $label = $customLabel ?? 'Montage';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Stream') and count($user->viewableMonitorIds())) {
@@ -1451,39 +1494,42 @@ function getMontageHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the MontageReview menu item
 function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'MontageReview';
+  $label = $customLabel ?? 'MontageReview';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
-    if ( isset($_REQUEST['filter']['Query']['terms']['attr']) ) {
+    if ( isset($_REQUEST['filter']['Query']['terms']) and is_array($_REQUEST['filter']['Query']['terms']) ) {
       $terms = $_REQUEST['filter']['Query']['terms'];
       $count = 0;
       foreach ($terms as $term) {
+        if (!is_array($term) or !isset($term['attr'], $term['op'], $term['val'])) continue;
         if ( $term['attr'] == 'StartDateTime' ) {
           $count += 1;
           if ($term['op'] == '>=') $minTime = $term['val'];
           if ($term['op'] == '<=') $maxTime = $term['val'];
         }
       }
-      if ( $count == 2 ) {
-        $montageReviewQuery = '&minTime='.$minTime.'&maxTime='.$maxTime;
+      if ( $count == 2 and isset($minTime, $maxTime) and is_string($minTime) and is_string($maxTime) ) {
+        // Request values: encode them for the query string here, the whole href is HTML-escaped below.
+        $montageReviewQuery = '&minTime='.urlencode($minTime).'&maxTime='.urlencode($maxTime);
       }
     }
     $live = isset($montageReviewQuery) ? '&fit=1'.$montageReviewQuery.'&live=0' : '';
+    $href = validHtmlStr('?view=montagereview'.$live);
     $class = $view == 'montagereview' ? ' selected' : '';
     if ($forLeftBar) {
       $result .= buildMenuItem(
         $viewItemName = 'montagereview',
         $id = 'getMontageReviewHTML',
         $itemName = $label,
-        $href = '?view=montagereview' .$live,
+        $href,
         $icon = 'movie',
         $classNameForTag_A = '',
         $subMenu = '',
         $skipTranslate
       );
     } else {
-      $result .= '<li id="getMontageReviewHTML" class="nav-item"><a class="nav-link'.$class.'" href="?view=montagereview' .$live. '">'.getNavbarIcon().htmlspecialchars($skipTranslate ? $label : translate($label)).'</a></li>'.PHP_EOL;
+      $result .= '<li id="getMontageReviewHTML" class="nav-item"><a class="nav-link'.$class.'" href="'.$href.'">'.getNavbarIcon().htmlspecialchars($skipTranslate ? $label : translate($label)).'</a></li>'.PHP_EOL;
     }
   }
 
@@ -1493,7 +1539,7 @@ function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Montage menu item
 function getSnapshotsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Snapshots';
+  $label = $customLabel ?? 'Snapshots';
   $skipTranslate = $customLabel !== null;
 
   if (defined('ZM_FEATURES_SNAPSHOTS') and ZM_FEATURES_SNAPSHOTS and canView('Snapshots')) {
@@ -1521,7 +1567,7 @@ function getSnapshotsHTML($view, $forLeftBar = false, $customLabel = null) {
 function getEventsHTML($view, $forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Events';
+  $label = $customLabel ?? 'Events';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Events')) {
@@ -1547,7 +1593,7 @@ function getEventsHTML($view, $forLeftBar = false, $customLabel = null) {
 
 function getReportsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Reports';
+  $label = $customLabel ?? 'Reports';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Events')) {
@@ -1574,7 +1620,7 @@ function getReportsHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Audit Events Report menu item
 function getRprtEvntAuditHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'ReportEventAudit';
+  $label = $customLabel ?? 'ReportEventAudit';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
@@ -1601,7 +1647,7 @@ function getRprtEvntAuditHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Audit Events Report menu item
 function getMapHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Map';
+  $label = $customLabel ?? 'Map';
   $skipTranslate = $customLabel !== null;
 
   if (defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION) {
@@ -1732,14 +1778,14 @@ function runtimeStatus($running=null) {
       $state = '';
   }
 
-  return $running ? ($state ? $state : translate('Running')) : translate('Stopped');
+  return $running ? ($state ? htmlspecialchars($state) : translate('Running')) : translate('Stopped');
 }
 
 function getStatsTableHTML($eid, $fid, $row='') {
   if ( !canView('Events') ) return;
   $result = '';
   
-  $sql = 'SELECT S.*,E.*,Z.Name AS ZoneName,Z.Units,Z.Area,Z.Coords,M.Name AS MonitorName,M.Width,M.Height FROM Stats AS S LEFT JOIN Events AS E ON S.EventId = E.Id LEFT JOIN Zones AS Z ON S.ZoneId = Z.Id LEFT JOIN Monitors AS M ON E.MonitorId = M.Id WHERE S.EventId = ? AND S.FrameId = ? ORDER BY S.ZoneId';
+  $sql = 'SELECT S.*,E.*,Z.Name AS ZoneName,Z.Units,Z.Area,Z.Coords,M.Name AS MonitorName FROM Stats AS S LEFT JOIN Events AS E ON S.EventId = E.Id LEFT JOIN Zones AS Z ON S.ZoneId = Z.Id LEFT JOIN Monitors AS M ON E.MonitorId = M.Id WHERE S.EventId = ? AND S.FrameId = ? ORDER BY S.ZoneId';
   $stats = dbFetchAll( $sql, NULL, array( $eid, $fid ) );
   
   $result .= '<table id="contentStatsTable' .$row. '"'.PHP_EOL;
@@ -1771,20 +1817,27 @@ function getStatsTableHTML($eid, $fid, $row='') {
         // Area is in percentage coordinate space (0-10000 for full frame).
         // Convert to pixel area for percentage calculations since Stats values are pixel counts.
         $pixelArea = $stat['Area'] / 10000.0 * $stat['Width'] * $stat['Height'];
-        if ($pixelArea <= 0) $pixelArea = 1; // avoid division by zero
+
+        $pct = function($n) use ($pixelArea): string {
+          return $pixelArea > 0 ? sprintf('%d (%d%%)', $n, 100*$n/$pixelArea) : sprintf('%d', $n);
+        };
 
         $result .= '<tr>'.PHP_EOL;
-          $result .= '<td class="colZone">' .validHtmlStr($stat['ZoneName']). '</td>'.PHP_EOL;
+          $result .= '<td class="colZone">' .validHtmlStr($stat['ZoneName'] ?? translate('Zone').' '.$stat['ZoneId']). '</td>'.PHP_EOL;
           $result .= '<td class="colPixelDiff">' .validHtmlStr($stat['PixelDiff']). '</td>'.PHP_EOL;
-          $result .= '<td class="colAlarmPx">' .sprintf( "%d (%d%%)", $stat['AlarmPixels'], (100*$stat['AlarmPixels']/$pixelArea) ). '</td>'.PHP_EOL;
-          $result .= '<td class="colFilterPx">' .sprintf( "%d (%d%%)", $stat['FilterPixels'], (100*$stat['FilterPixels']/$pixelArea) ).'</td>'.PHP_EOL;
-          $result .= '<td class="colBlobPx">' .sprintf( "%d (%d%%)", $stat['BlobPixels'], (100*$stat['BlobPixels']/$pixelArea) ). '</td>'.PHP_EOL;
+          $result .= '<td class="colAlarmPx">' .$pct($stat['AlarmPixels']). '</td>'.PHP_EOL;
+          $result .= '<td class="colFilterPx">' .$pct($stat['FilterPixels']).'</td>'.PHP_EOL;
+          $result .= '<td class="colBlobPx">' .$pct($stat['BlobPixels']). '</td>'.PHP_EOL;
           $result .= '<td class="colBlobs">' .validHtmlStr($stat['Blobs']). '</td>'.PHP_EOL;
 
           if ( $stat['Blobs'] > 1 ) {
-            $result .= '<td class="colBlobSizes">' .sprintf( "%d-%d (%d%%-%d%%)", $stat['MinBlobSize'], $stat['MaxBlobSize'], (100*$stat['MinBlobSize']/$pixelArea), (100*$stat['MaxBlobSize']/$pixelArea) ). '</td>'.PHP_EOL;
+            if ( $pixelArea > 0 ) {
+              $result .= '<td class="colBlobSizes">' .sprintf( "%d-%d (%d%%-%d%%)", $stat['MinBlobSize'], $stat['MaxBlobSize'], (100*$stat['MinBlobSize']/$pixelArea), (100*$stat['MaxBlobSize']/$pixelArea) ). '</td>'.PHP_EOL;
+            } else {
+              $result .= '<td class="colBlobSizes">' .sprintf( "%d-%d", $stat['MinBlobSize'], $stat['MaxBlobSize'] ). '</td>'.PHP_EOL;
+            }
           } else {
-            $result .= '<td class="colBlobSizes">' .sprintf( "%d (%d%%)", $stat['MinBlobSize'], 100*$stat['MinBlobSize']/$pixelArea ). '</td>'.PHP_EOL;
+            $result .= '<td class="colBlobSizes">' .$pct($stat['MinBlobSize']). '</td>'.PHP_EOL;
           }
           
           $result .= '<td class="colAlarmLimits">' .validHtmlStr($stat['MinX'].",".$stat['MinY']."-".$stat['MaxX'].",".$stat['MaxY']). '</td>'.PHP_EOL;
@@ -1824,6 +1877,21 @@ function fixAmps(&$html) {
   $html = preg_replace('/&(?!#[0-9]+;|#x[0-9a-f]+;|[a-z][a-z0-9]*;)/i', '&amp;', $html);
 }
 
+// The Bootstrap Table locale file for the page language (what i18n() puts in data-locale),
+// or '' when the core English strings apply (English, or no vendor file for the language).
+// A bare language falls back the way the table does: "es" is the es-ES file, "zh" zh-CN.
+function bootstrapTableLocaleFile($tag) {
+  $lang = strtolower(strtok($tag, '-'));
+  if ($lang === 'en') return '';
+  $bare = array('es' => 'es-ES', 'zh' => 'zh-CN');
+  foreach (array($tag, $bare[$lang] ?? '') as $try) {
+    if (!preg_match('/^[A-Za-z]+(-[A-Za-z]+)*$/', $try)) continue;
+    $file = 'assets/bootstrap-table/locale/bootstrap-table-'.$try.'.min.js';
+    if (getSkinFile($file)) return $file;
+  }
+  return '';
+}
+
 function xhtmlFooter() {
   global $css;
   global $cspNonce;
@@ -1846,16 +1914,19 @@ function xhtmlFooter() {
     echo output_script_if_exists(array('assets/mb.extruder/inc/mbExtruder.js'));
     echo output_script_if_exists(array('assets/swiped-events/dist/swiped-events.min.js'));
   }
+  if ( $basename == 'event' ) {
+    echo output_script_if_exists(array('assets/glightbox/dist/js/glightbox.min.js'));
+  }
   if ( $basename == 'montage' ) {
   } else if ( $basename == 'watch' || $basename == 'event') {
     echo output_script_if_exists(array('assets/jquery.panzoom/dist/jquery.panzoom.js'));
     echo output_script_if_exists(array('js/panzoom.js'));
   }
 
-  echo output_script_if_exists(array(
+  echo output_script_if_exists(array_values(array_filter(array(
   'js/tableExport.min.js',
   'assets/bootstrap-table/bootstrap-table.min.js',
-  'assets/bootstrap-table/extensions/locale/bootstrap-table-locale-all.min.js',
+  bootstrapTableLocaleFile(i18n()),
   'assets/bootstrap-table/extensions/export/bootstrap-table-export.min.js',
   'assets/bootstrap-table/extensions/page-jump-to/bootstrap-table-page-jump-to.min.js',
   'assets/bootstrap-table/extensions/cookie/bootstrap-table-cookie.js',
@@ -1869,15 +1940,17 @@ function xhtmlFooter() {
   'js/table-helpers.js',
   'js/LevelGraph.js',
   'js/Server.js',
-), true );
+))), true );
 ?>
-  <script src="skins/<?php echo $skin ?>/js/moment.min.js"></script>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php
 ?>
   <script nonce="<?php echo $cspNonce; ?>">
     var $j = jQuery.noConflict();
     var DateTime = luxon.DateTime;
+    // A locale file leaves its own language as the default. Restore en-US so
+    // tables whose data-locale has no match (ba, ...) don't fall back to it.
+    if (jQuery.fn.bootstrapTable) jQuery.extend(jQuery.fn.bootstrapTable.defaults, jQuery.fn.bootstrapTable.locales['en-US']);
 <?php
   $skinJsPhpFile = getSkinFile('js/skin.js.php');
   if ( $skinJsPhpFile ) require_once( $skinJsPhpFile );
@@ -1901,8 +1974,8 @@ function xhtmlFooter() {
   $skinJsFile = getSkinFile('js/skin.js');
 ?>
   <script nonce="<?php echo $cspNonce; ?>" src="<?php echo cache_bust($skinJsFile) ?>"></script>
-<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) ) { ?>
-  <script nonce="<?php echo $cspNonce; ?>" type="module" src="skins/<?php echo $skin ?>/js/audioMotionAnalyzer.js"></script>
+<?php if ( in_array( $basename, array( 'watch', 'montage', 'event', 'monitor' ) ) && ($audioMotionJsFile = getSkinFile('js/audioMotionAnalyzer.js')) ) { ?>
+  <script nonce="<?php echo $cspNonce; ?>" type="module" src="<?php echo cache_bust($audioMotionJsFile) ?>"></script>
 <?php } ?>
   </body>
 </html>

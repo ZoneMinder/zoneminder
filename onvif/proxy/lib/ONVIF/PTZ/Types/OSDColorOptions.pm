@@ -72,11 +72,6 @@ ONVIF::PTZ::Types::OSDColorOptions
 Perl data type class for the XML Schema defined complexType
 OSDColorOptions from the namespace http://www.onvif.org/ver10/schema.
 
-Describe the option of the color and its transparency.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

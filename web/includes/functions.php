@@ -20,26 +20,7 @@
 //
 require_once('Filter.php');
 require_once('FilterTerm.php');
-
-// Polyfills for PHP 8.0+ string functions, so views and callers don't have to
-// guard each use. ZoneMinder still supports PHP 7.x in some distros.
-if (!function_exists('str_starts_with')) {
-  function str_starts_with(string $haystack, string $needle): bool {
-    return $needle === '' || strncmp($haystack, $needle, strlen($needle)) === 0;
-  }
-}
-if (!function_exists('str_ends_with')) {
-  function str_ends_with(string $haystack, string $needle): bool {
-    if ($needle === '' || $needle === $haystack) return true;
-    $nlen = strlen($needle);
-    return $nlen <= strlen($haystack) && substr_compare($haystack, $needle, -$nlen) === 0;
-  }
-}
-if (!function_exists('str_contains')) {
-  function str_contains(string $haystack, string $needle): bool {
-    return $needle === '' || strpos($haystack, $needle) !== false;
-  }
-}
+require_once('Network.php');
 
 function noCacheHeaders() {
   header('Expires: Mon, 26 Jul 1997 05:00:00 GMT');    // Date in the past
@@ -64,7 +45,8 @@ function CSPHeaders($view, $nonce) {
       // fall through
     default:
       // Enforce script-src on pages where inline scripts and event handlers have been fixed.
-      header("Content-Security-Policy: object-src 'self'; worker-src 'self' blob:; script-src 'self' 'nonce-$nonce' $additionalScriptSrc".
+      // base-uri: an injected <base> would otherwise re-point the nonced relative script srcs at another host.
+      header("Content-Security-Policy: object-src 'self'; base-uri 'self'; worker-src 'self' blob:; script-src 'self' 'nonce-$nonce' $additionalScriptSrc".
         (ZM_CSP_REPORT_URI ? '; report-uri '.ZM_CSP_REPORT_URI : '' )
       );
       break;
@@ -75,46 +57,26 @@ function CORSHeaders() {
   # An empty Origin cannot match a server and needs no headers, so treat it the
   # same as no Origin at all rather than warning about a value we cannot print.
   if (isset($_SERVER['HTTP_ORIGIN']) and $_SERVER['HTTP_ORIGIN'] !== '') {
-# The following is left for future reference/use.
-    $valid = false;
-    global $Servers;
-    if (sizeof($Servers) < 1) {
-# Only need CORSHeaders in the event that there are multiple servers in use.
-      # ICON: Might not be true. multi-port?
-      if (ZM_MIN_STREAMING_PORT) {
-        ZM\Debug('Setting default Access-Control-Allow-Origin from ' . $_SERVER['HTTP_ORIGIN']);
-        header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']);
-        header('Access-Control-Allow-Credentials: true');
-        header('Access-Control-Allow-Headers: x-requested-with,x-request');
-      }
+    $origin = corsAllowedOrigin();
+    if ($origin !== '') {
+      ZM\Debug('CORS Setting Access-Control-Allow-Origin from '.$origin);
+      header('Access-Control-Allow-Origin: ' . $origin);
+      header('Access-Control-Allow-Credentials: true');
+      header('Access-Control-Allow-Headers: x-requested-with,x-request');
       return;
     }
-    foreach ($Servers as $Server) {
-      if (
-        preg_match('/^(https?:\/\/)?'.preg_quote($Server->Hostname(),'/').'/i', $_SERVER['HTTP_ORIGIN'])
-        or
-        preg_match('/^(https?:\/\/)?'.preg_quote($Server->Name(),'/').'/i', $_SERVER['HTTP_ORIGIN'])
-      ) {
-        $valid = true;
-        ZM\Debug('CORS Setting Access-Control-Allow-Origin from '.$_SERVER['HTTP_ORIGIN']);
-        header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']);
-        header('Access-Control-Allow-Credentials: true');
-        header('Access-Control-Allow-Headers: x-requested-with,x-request');
-
-        break;
-      }
-    }
-    if (!$valid) {
-      # Browsers send Origin on same-origin POST/fetch as well.  Such a request
-      # needs no CORS headers, so not finding it in the servers list is normal
-      # and not worth warning about -- it only means the Servers table does not
-      # happen to list the hostname this install is being reached on.
-      if (isset($_SERVER['HTTP_HOST'])
-        and preg_replace('/^https?:\/\//i', '', $_SERVER['HTTP_ORIGIN']) === $_SERVER['HTTP_HOST']) {
-        ZM\Debug('CORS: same-origin request from '.$_SERVER['HTTP_ORIGIN'].', no headers needed');
-      } else {
-        ZM\Warning($_SERVER['HTTP_ORIGIN'] . ' is not found in servers list.');
-      }
+    global $Servers;
+    # Browsers send Origin on same-origin POST/fetch as well.  Such a request
+    # needs no CORS headers, so not finding it in the servers list is normal
+    # and not worth warning about -- it only means the Servers table does not
+    # happen to list the hostname this install is being reached on.
+    if (isset($_SERVER['HTTP_HOST'])
+      and preg_replace('/^https?:\/\//i', '', $_SERVER['HTTP_ORIGIN']) === $_SERVER['HTTP_HOST']) {
+      ZM\Debug('CORS: same-origin request from '.$_SERVER['HTTP_ORIGIN'].', no headers needed');
+    } else if (sizeof($Servers)) {
+      ZM\Warning($_SERVER['HTTP_ORIGIN'] . ' is not found in servers list.');
+    } else {
+      ZM\Debug('CORS: '.$_SERVER['HTTP_ORIGIN'].' is not this host, no headers sent');
     }
   } else {
     ZM\Debug('CORS: NO origin');
@@ -137,6 +99,24 @@ function outputVideoStream($id, $src, $width, $height, $format, $title='') {
   echo getVideoStreamHTML($id, $src, $width, $height, $format, $title);
 }
 
+// The media type of a video container or file extension. The short name is not the type:
+// "video/mkv", "video/wmv" and "video/3gp" are not media types.
+function videoMimeType($format) {
+  $types = array(
+    '3gp'  => 'video/3gpp',
+    'asf'  => 'video/x-ms-asf',
+    'avi'  => 'video/x-msvideo',
+    'mkv'  => 'video/x-matroska',
+    'mov'  => 'video/quicktime',
+    'mpeg' => 'video/mpeg',
+    'mpg'  => 'video/mpeg',
+    'swf'  => 'application/x-shockwave-flash',
+    'wmv'  => 'video/x-ms-wmv',
+  );
+  $format = strtolower((string)$format);
+  return $types[$format] ?? 'video/'.$format;
+}
+
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   $html = '';
   $width = validInt($width);
@@ -146,31 +126,7 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
   if ( file_exists($src) ) {
     $mimeType = getMimeType($src);
   } else {
-    switch( $format ) {
-      case 'asf' :
-        $mimeType = 'video/x-ms-asf';
-        break;
-      case 'avi' :
-      case 'wmv' :
-        $mimeType = 'video/x-msvideo';
-        break;
-      case 'mov' :
-        $mimeType = 'video/quicktime';
-        break;
-      case 'mpg' :
-      case 'mpeg' :
-        $mimeType = 'video/mpeg';
-        break;
-      case 'swf' :
-        $mimeType = 'application/x-shockwave-flash';
-        break;
-      case '3gp' :
-        $mimeType = 'video/3gpp';
-        break;
-      default :
-        $mimeType = 'video/'.$format;
-        break;
-    }
+    $mimeType = videoMimeType($format);
   }
   if ( !$mimeType || ($mimeType == 'application/octet-stream') )
     $mimeType = 'video/'.$format;
@@ -179,10 +135,10 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
     case 'video/mp4' :
       global $rates, $cspNonce;
       $playbackRates = implode(',',
-        array_map(function($r){return $r/100;},
+        array_map(function(int|string $r){return $r/100;},
           array_filter(
             array_keys($rates),
-            function($r){return $r >= 0 ? true : false;}
+            function(int|string $r): bool{return $r >= 0 ? true : false;}
           )));
       
       return '<video id="videoobj" class="video-js"
@@ -196,17 +152,13 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
               console.error("videojs is not loaded");
               return;
             }
-            var player = videojs("videoobj", {
+            videojs("videoobj", {
               controls: true,
               autoplay: true,
               preload: "auto",
               fluid: true,
               responsive: true,
               playbackRates: [' . $playbackRates . ']
-            });
-            player.zoomrotate({
-              zoom: 1,
-              rotate: 0
             });
           });
         </script>';
@@ -284,15 +236,16 @@ function getWebSiteUrl($id, $src, $width, $height, $title='') {
   ]);
   # The End User can turn off the following warning under Options -> Web
   if ( ZM_WEB_XFRAME_WARN ) {
-    $header = get_headers($src, 1);
+    # @: on failure PHP's warning carries the URL, credentials included.
+    $header = @get_headers($src, 1);
     # If the target website has set X-Frame-Options, check it for "sameorigin" and warn the end user
-    if ( array_key_exists('X-Frame-Options', $header) ) {
+    if ( is_array($header) and array_key_exists('X-Frame-Options', $header) ) {
       $header = $header['X-Frame-Options'];
       if ( stripos($header, 'sameorigin') === 0 )
-        ZM\Warning('Web site '.$src.' has X-Frame-Options set to sameorigin. An X-Frame-Options browser plugin is required to display this site.');
+        ZM\Warning('Web site '.ZM\urlForLog($src).' has X-Frame-Options set to sameorigin. An X-Frame-Options browser plugin is required to display this site.');
     }
   }
-  return '<object id="'.$id.'" data="'.$src.'" alt="'.$title.'" width="'.$width.'" height="'.$height.'"></object>';
+  return '<object id="'.validHtmlStr($id).'" data="'.validHtmlStr($src).'" alt="'.validHtmlStr($title).'" width="'.validHtmlStr($width).'" height="'.validHtmlStr($height).'"></object>';
 }
 
 function outputControlStill($src, $width, $height, $monitor, $scale, $target) {
@@ -324,18 +277,7 @@ function outputControlStill($src, $width, $height, $monitor, $scale, $target) {
 
 // Incoming args are shell-escaped. This function must escape any further arguments it cannot guarantee.
 function getZmuCommand($args) {
-  $zmuCommand = ZMU_PATH;
-
-  if ( ZM_OPT_USE_AUTH ) {
-    global $user;
-    // Always include username, so that we can do lookups faster
-    $zmuCommand .= ' -U '.escapeshellarg($user->Username());
-    if ( ZM_AUTH_RELAY == 'hashed' ) {
-      $zmuCommand .= ' -A '.generateAuthHash(false, true);
-    } else if ( ZM_AUTH_RELAY == 'plain' ) {
-      $zmuCommand .= ' -P '.escapeshellarg($_SESSION['password']);
-    }
-  }
+  $zmuCommand = escapeshellarg(ZMU_PATH).zmuCredentials();
 
   $zmuCommand .= $args;
 
@@ -365,26 +307,26 @@ function deletePath( $path ) {
 function deleteEvent($event) {
   if (empty($event)) {
     ZM\Error('Empty event passed to deleteEvent.');
-    return;
+    return false;
   }
 
   if (!($event instanceof ZM\Event)) {
     # $event could be an eid, so load the event
     $event = new ZM\Event($event);
   }
-  if (!$event->Id()) return;
+  if (!$event->Id()) return false;
 
   if ($event->Archived()) {
     ZM\Info('Cannot delete Archived event.');
-    return;
+    return false;
   } # end if Archived
 
   # Needs Events edit and access to the event's monitor, not just the global permission.
   if ($event->canEdit()) {
-    $event->delete();
-  } else {
-    ZM\Warning('No permission to delete event '.$event->Id());
+    return (bool)$event->delete();
   }
+  ZM\Warning('No permission to delete event '.$event->Id());
+  return false;
 }
 
 /**
@@ -421,9 +363,7 @@ function htmlSelect($name, $contents, $values, $behaviours=false) {
   $behaviourText = '';
   if ( !empty($behaviours) ) {
     if ( is_array($behaviours) ) {
-      foreach ( $behaviours as $event=>$action ) {
-        $behaviourText .= ' '.$event.'="'.$action.'"';
-      }
+      $behaviourText = htmlAttributes($behaviours);
     } else {
       $behaviourText = ' onchange="'.$behaviours.'"';
     }
@@ -437,7 +377,7 @@ function htmlOptions($options, $values) {
   $has_selected = false;
   foreach ( $options as $value=>$option ) {
     $disabled = 0;
-    $text = $class = '';
+    $text = $class = $extraAttrs = '';
     if ( is_array($option) ) {
 
       if ( isset($option['Name']) )
@@ -451,6 +391,7 @@ function htmlOptions($options, $values) {
       if ( isset($option['class']) ) {
         $class = $option['class'];
       }
+      $extraAttrs = htmlAttributes($option, ['Name', 'text', 'disabled', 'class']);
     } else if ( is_object($option) ) {
       $text = $option->Name();
     } else {
@@ -467,6 +408,7 @@ function htmlOptions($options, $values) {
       ($selected?' selected="selected"':'').
       ($disabled?' disabled="disabled"':'').
       ($class?' class="'.htmlspecialchars($class, ENT_COMPAT | ENT_HTML401, ini_get('default_charset'), false).'"':'').
+      $extraAttrs.
       '>'.htmlspecialchars($text, ENT_COMPAT | ENT_HTML401, ini_get('default_charset'), false).'</option>'.PHP_EOL;
   } # end foreach options
   if ( $values and ((!is_array($values)) or count($values) ) and ! $has_selected ) {
@@ -475,6 +417,26 @@ function htmlOptions($options, $values) {
   }
   return $options_html;
 } # end function htmlOptions
+
+// Build an HTML attribute string from an associative array, supporting boolean attributes and key exclusions
+function htmlAttributes($attributes, $exclude=[]) {
+  $html = '';
+  if ( !is_array($attributes) ) {
+    return $html;
+  }
+  foreach ( $attributes as $key=>$val ) {
+    if ( in_array($key, $exclude, true) || $val === null || $val === false ) {
+      continue;
+    }
+    $safeKey = htmlspecialchars($key, ENT_COMPAT | ENT_HTML401, ini_get('default_charset'), false);
+    if ( $val === true ) {
+      $html .= ' '.$safeKey;
+    } else {
+      $html .= ' '.$safeKey.'="'.htmlspecialchars((string)$val, ENT_COMPAT | ENT_HTML401, ini_get('default_charset'), false).'"';
+    }
+  }
+  return $html;
+} # end function htmlAttributes
 
 function truncText($text, $length, $deslash=1) {
   return preg_replace('/^(.{'.$length.',}?)\b.*$/', '\\1&hellip;', ($deslash?stripslashes($text):$text));
@@ -493,7 +455,7 @@ function buildSelect($name, $contents, $behaviours=false) {
     }
     for ( $i = 0; $i < count($matches[1]); $i++ ) {
       $idx = $matches[1][$i];
-      $value = isset($value[$idx])?$value[$idx]:false;
+      $value = $value[$idx] ?? false;
     }
   } else {
     if ( isset($GLOBALS[$name]) )
@@ -597,7 +559,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
           ob_end_clean();
           break;
       case 'raw' :
-          if ( (!isset($values[$key])) or ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) or scalar_values_differ($values[$key], $value) ) {
             $changes[$key] = $key . ' = '.dbEscape($value);
           }
           break;
@@ -617,7 +579,7 @@ function getFormChanges($values, $newValues, $types=false, $columns=false) {
         }
         break;
       default :
-          if ( !isset($values[$key]) || ($values[$key] != $value) ) {
+          if ( !array_key_exists($key, $values) || scalar_values_differ($values[$key], $value) ) {
             if ( ! isset($value) || $value == '' ) {
               $changes[$key] = "`$key` = NULL";
             } else {
@@ -749,17 +711,17 @@ function packageControl($command) {
   $string = ZM_PATH_BIN.'/zmpkg.pl '.escapeshellarg($command);
   $string .= ' 2>/dev/null >&- <&- >/dev/null';
   exec($string);
+  $GLOBALS['daemon_running'] = null;
 }
 
 function daemonControl($command, $daemon=false, $args=false) {
-  $string = escapeshellcmd(ZM_PATH_BIN).'/zmdc.pl '.$command;
+  $string = escapeshellarg(ZM_PATH_BIN.'/zmdc.pl').' '.escapeshellarg($command);
   if ( $daemon ) {
-    $string .= ' ' . $daemon;
+    $string .= ' ' . escapeshellarg($daemon);
     if ( $args ) {
-      $string .= ' ' . $args;
+      $string .= ' ' . $args; // callers pass already escaped arguments
     }
   }
-  $string = escapeshellcmd($string);
   #$string .= ' 2>/dev/null >&- <&- >/dev/null';
   ZM\Debug('daemonControl '.$string);
   exec($string);
@@ -790,34 +752,35 @@ function daemonStatus($daemon, $args=false) {
 
   $string = $daemon;
   if ( $args ) {
-		if ( is_array($args) ) {
-			$string .= join(' ', $args);
-		} else {
-			$string .= ' ' . $args;
-		}
-	}
-  return ( strpos($daemon_status, "'$string' running") !== false );
+    $string .= ' '.(is_array($args) ? join(' ', $args) : $args);
+  }
+  return ( str_contains($daemon_status, "'$string' running") );
 }
 
 function zmcStatus($monitor) {
+  // Matched against zmdc.pl's status text, which prints the arguments unquoted.
   if ( $monitor['Type'] == 'Local' ) {
-    $zmcArgs = '-d '.escapeshellarg($monitor['Device']);
+    $zmcArgs = '-d '.$monitor['Device'];
   } else {
-    $zmcArgs = '-m '.escapeshellarg($monitor['Id']);
+    $zmcArgs = '-m '.$monitor['Id'];
   }
   return daemonStatus('zmc', $zmcArgs);
 }
 
 function daemonCheck($daemon=false, $args=false) {
-  $string = ZM_PATH_BIN.'/zmdc.pl check';
+  global $daemon_running;
+  // Each check starts zmdc.pl, so whether ZoneMinder is running is only asked once a request
+  if (!$daemon and isset($daemon_running)) return $daemon_running;
+
+  $string = escapeshellarg(ZM_PATH_BIN.'/zmdc.pl').' check';
   if ( $daemon ) {
-    $string .= ' ' . $daemon;
+    $string .= ' ' . escapeshellarg($daemon);
     if ( $args )
-      $string .= ' '. $args;
+      $string .= ' '. $args; // callers pass already escaped arguments
   }
-  $string = escapeshellcmd($string);
-  $result = exec($string);
-  return preg_match('/running/', $result);
+  $result = preg_match('/running/', exec($string));
+  if (!$daemon) $daemon_running = $result;
+  return $result;
 }
 
 function zmcCheck($monitor) {
@@ -894,10 +857,13 @@ function deScale($dimension, $dummy) {
 
 function monitorLimitSql() {
   global $user;
-  if ( count($user->unviewableMonitorIds()) )
-    $midSql = ' AND MonitorId IN ('.join(',', $user->viewableMonitorIds()).')';
-  else
+  if ( count($user->unviewableMonitorIds()) ) {
+    // IN () is a syntax error, so a user who can view no monitor matches nothing
+    $viewableMonitorIds = $user->viewableMonitorIds();
+    $midSql = ' AND MonitorId IN ('.(count($viewableMonitorIds) ? join(',', $viewableMonitorIds) : '0').')';
+  } else {
     $midSql = '';
+  }
   return $midSql;
 }
 
@@ -1052,7 +1018,7 @@ function addFilterTerm($filter, $position, $term=false) {
 
   if ( $term && $position == 0 )
     unset($term['cnj']);
-  array_splice($filter['Query']['terms'], $position, 0, array($term ? $term : array()));
+  array_splice($filter['Query']['terms'], $position, 0, array($term ?: array()));
 
   return $filter;
 }
@@ -1134,8 +1100,15 @@ function getPagination($pages, $page, $maxShortcuts, $query, $querySep='&amp;') 
   return $pageText;
 }
 
-function sortHeader($field, $querySep='&amp;') {
+// parseSort() rewrites these legacy names in $_REQUEST, so compare against the new ones.
+function currentSortField($field) {
+  $legacy = array('StartTime'=>'StartDateTime', 'DateTime'=>'StartDateTime', 'EndTime'=>'EndDateTime');
+  return $legacy[$field] ?? $field;
+}
+
+function sortHeader($field, $querySep='&amp;', $extra='') {
   global $view;
+  $field = currentSortField($field);
   return implode($querySep, array(
     '?view='.$view,
     'page=1'.((isset($_REQUEST['filter']) and isset($_REQUEST['filter']['query'])) ? validHtmlStr($_REQUEST['filter']['query']) : ''),
@@ -1143,10 +1116,12 @@ function sortHeader($field, $querySep='&amp;') {
     'sort_asc='.( ( isset($_REQUEST['sort_field']) and ( $_REQUEST['sort_field'] == $field ) ) ? !validInt($_REQUEST['sort_asc']) : 0),
     'limit='.(isset($_REQUEST['limit']) ? validInt($_REQUEST['limit']) : ''),
     (isset($_REQUEST['eid']) ? 'eid='.validCardinal($_REQUEST['eid']) : '' ),
+    $extra,
   ));
 }
 
 function sortTag($field) {
+  $field = currentSortField($field);
   if ( isset($_REQUEST['sort_field']) ) {
     if ( $_REQUEST['sort_field'] == $field )
       if ( $_REQUEST['sort_asc'] )
@@ -1250,7 +1225,7 @@ function getcpus() {
 // fieldset tag, neither of which will work with strict XHTML Basic.
 function sidField() {
   if ( SID ) {
-    list($sessname, $sessid) = explode('=', SID);
+    [$sessname, $sessid] = explode('=', SID);
 ?>
     <input type="hidden" name="<?php echo $sessname ?>" value="<?php echo $sessid ?>"/>
 <?php
@@ -1266,10 +1241,7 @@ function verNum($version) {
     $vFields[] = 0;
   }
   foreach ( $vFields as $vField ) {
-    $vField = sprintf('%02d', $vField);
-    while ( strlen($vField) < 2 ) {
-      $vField = '0'.$vField;
-    }
+    $vField = sprintf('%04d', $vField);
     $vNum .= $vField;
   }
   return $vNum;
@@ -1296,89 +1268,38 @@ function firstSet() {
 function linesIntersect($line1, $line2) {
   global $debug;
 
-  $min_x1 = min($line1[0]['x'], $line1[1]['x']);
-  $max_x1 = max($line1[0]['x'], $line1[1]['x']);
-  $min_x2 = min($line2[0]['x'], $line2[1]['x']);
-  $max_x2 = max($line2[0]['x'], $line2[1]['x']);
-  $min_y1 = min($line1[0]['y'], $line1[1]['y']);
-  $max_y1 = max($line1[0]['y'], $line1[1]['y']);
-  $min_y2 = min($line2[0]['y'], $line2[1]['y']);
-  $max_y2 = max($line2[0]['y'], $line2[1]['y']);
+  // Same orientation test as the zone editor's segmentsIntersect(), so the
+  // browser and the server agree about a shape. Slope and intercept maths
+  // broke on vertical edges and at endpoints.
+  $orientation = function($p, $q, $r) {
+    return ($q['x'] - $p['x']) * ($r['y'] - $p['y']) - ($q['y'] - $p['y']) * ($r['x'] - $p['x']);
+  };
+  $within = function($p, $q, $r): bool {
+    return min($p['x'], $q['x']) <= $r['x'] && $r['x'] <= max($p['x'], $q['x']) &&
+      min($p['y'], $q['y']) <= $r['y'] && $r['y'] <= max($p['y'], $q['y']);
+  };
 
-  // Checking if bounding boxes intersect
-  if ( $max_x1 < $min_x2 || $max_x2 < $min_x1 ||$max_y1 < $min_y2 || $max_y2 < $min_y1 ) {
-    if ( $debug ) echo 'Not intersecting, out of bounds<br>';
-    return false;
+  $a = $line1[0];
+  $b = $line1[1];
+  $c = $line2[0];
+  $d = $line2[1];
+
+  $d1 = $orientation($c, $d, $a);
+  $d2 = $orientation($c, $d, $b);
+  $d3 = $orientation($a, $b, $c);
+  $d4 = $orientation($a, $b, $d);
+
+  if ( (($d1 > 0 && $d2 < 0) || ($d1 < 0 && $d2 > 0)) &&
+       (($d3 > 0 && $d4 < 0) || ($d3 < 0 && $d4 > 0)) ) {
+    if ( $debug ) echo "Intersecting<br>";
+    return true;
   }
-
-  $dx1 = $line1[1]['x'] - $line1[0]['x'];
-  $dy1 = $line1[1]['y'] - $line1[0]['y'];
-  $dx2 = $line2[1]['x'] - $line2[0]['x'];
-  $dy2 = $line2[1]['y'] - $line2[0]['y'];
-
-  if ( $dx1 ) {
-    $m1 = $dy1/$dx1;
-    $b1 = $line1[0]['y'] - ($m1 * $line1[0]['x']);
-  } else {
-    $b1 = $line1[0]['y'];
+  if ( ($d1 == 0 && $within($c, $d, $a)) || ($d2 == 0 && $within($c, $d, $b)) ||
+       ($d3 == 0 && $within($a, $b, $c)) || ($d4 == 0 && $within($a, $b, $d)) ) {
+    if ( $debug ) echo "Intersecting, touching<br>";
+    return true;
   }
-  if ( $dx2 ) {
-    $m2 = $dy2/$dx2;
-    $b2 = $line2[0]['y'] - ($m2 * $line2[0]['x']);
-  } else {
-    $b2 = $line2[0]['y'];
-  }
-
-  if ( $dx1 && $dx2 ) { // Both not vertical
-    if ( $m1 != $m2 ) { // Not parallel or colinear
-      $x = ( $b2 - $b1 ) / ( $m1 - $m2 );
-
-      if ( $x >= $min_x1 && $x <= $max_x1 && $x >= $min_x2 && $x <= $max_x2 ) {
-        if ( $debug ) echo "Intersecting, at x $x<br>";
-        return true;
-      } else {
-        if ( $debug ) echo "Not intersecting, out of range at x $x<br>";
-        return false;
-      }
-    } elseif ( $b1 == $b2 ) {
-      // Colinear, must overlap due to box check, intersect?
-      if ( $debug ) echo 'Intersecting, colinear<br>';
-      return true;
-    } else {
-      // Parallel
-      if ( $debug ) echo 'Not intersecting, parallel<br>';
-      return false;
-    }
-  } elseif ( !$dx1 ) { // Line 1 is vertical
-    $y = ( $m2 * $line1[0]['x'] ) * $b2;
-    if ( $y >= $min_y1 && $y <= $max_y1 ) {
-      if ( $debug ) echo "Intersecting, at y $y<br>";
-      return true;
-    } else {
-      if ( $debug ) echo "Not intersecting, out of range at y $y<br>";
-      return false;
-    }
-  } elseif ( !$dx2 ) { // Line 2 is vertical
-    $y = ( $m1 * $line2[0]['x'] ) * $b1;
-    if ( $y >= $min_y2 && $y <= $max_y2 ) {
-      if ( $debug ) echo "Intersecting, at y $y<br>";
-      return true;
-    } else {
-      if ( $debug ) echo "Not intersecting, out of range at y $y<br>";
-      return false;
-    }
-  } else { // Both lines are vertical
-    if ( $line1[0]['x'] == $line2[0]['x'] ) {
-      // Colinear, must overlap due to box check, intersect?
-      if ( $debug ) echo 'Intersecting, vertical, colinear<br>';
-      return true;
-    } else {
-      // Parallel
-      if ( $debug ) echo 'Not intersecting, vertical, parallel<br>';
-      return false;
-    }
-  }
-  if ( $debug ) echo 'Whoops, unexpected scenario<br>';
+  if ( $debug ) echo 'Not intersecting<br>';
   return false;
 }
 
@@ -1482,12 +1403,10 @@ function coordsToPoints($coords) {
       if ( preg_match('/([\d.]+),([\d.]+)/', $matches[1][$i], $cmatches) ) {
         $points[] = array('x'=>(float)$cmatches[1], 'y'=>(float)$cmatches[2]);
       } else {
-        echo('Bogus coordinates ('.$matches[$i].')');
         return false;
       }
     }
   } else {
-    echo('Bogus coordinate string '.$coords);
     return false;
   }
   return $points;
@@ -1512,9 +1431,11 @@ function limitPoints(&$points, $min_x, $min_y, $max_x, $max_y) {
   } // end foreach point
 } // end function limitPoints( $points, $min_x, $min_y, $max_x, $max_y )
 
-function convertPixelPointsToPercent(&$points, $width, $height) {
+// $force is for coordinates known to be pixels (no decimal point, as zmc reads them),
+// which cannot be told from percentages by their values when all are 100 or less.
+function convertPixelPointsToPercent(&$points, $width, $height, $force=false) {
   if (!$width || !$height) return false;
-  $isPixel = false;
+  $isPixel = $force;
   foreach ($points as $point) {
     if ($point['x'] > 100 || $point['y'] > 100) {
       $isPixel = true;
@@ -1531,6 +1452,17 @@ function convertPixelPointsToPercent(&$points, $width, $height) {
   return $isPixel;
 }
 
+// Thresholds are shown as percentages of the zone area. Those of a legacy pixel
+// zone are pixel counts whatever their size; otherwise a value over 100 is one.
+function convertZoneThresholdsToPercent(&$zone, $zonePixelArea, $legacyPixels=false) {
+  if ($zonePixelArea <= 0) return;
+  foreach (array('MinAlarmPixels', 'MaxAlarmPixels', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels', 'MaxBlobPixels') as $field) {
+    if (isset($zone[$field]) && $zone[$field] !== '' && ($legacyPixels || $zone[$field] > 100)) {
+      $zone[$field] = min(100, round($zone[$field] / $zonePixelArea * 100, 2));
+    }
+  }
+}
+
 function scalePoints(&$points, $scale) {
   foreach ( $points as &$point ) {
     $point['x'] = reScale($point['x'], $scale);
@@ -1538,11 +1470,34 @@ function scalePoints(&$points, $scale) {
   }
 }
 
+// The locale of a web/lang file. Some are named for the country rather than the
+// language (dk_dk, se_se, ba_ba), which ICU and bootstrap-table read as another one.
+function langLocale($lang) {
+  $locales = array(
+    'ba_ba' => 'bs_BA',
+    'big5_big5' => 'zh_TW',
+    'dk_dk' => 'da_DK',
+    'es_la' => 'es_419',
+    'no_nb' => 'nb_NO',
+    'se_se' => 'sv_SE',
+  );
+  return $locales[$lang] ?? $lang;
+}
+
 function getLanguages() {
   $langs = array();
+  $getNameLanguage = class_exists('Locale');
   foreach ( glob('lang/*_*.php') as $file ) {
     preg_match('/([^\/]+_.+)\.php/', $file, $matches);
-    $langs[$matches[1]] = $matches[1];
+    $lang = $matches[1];
+    $locale = langLocale($lang);
+    $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($locale, $locale) ?: $lang) : translate($lang);
+  }
+  // big5_big5 shares the locale of zh_tw: tell the two apart by the code.
+  foreach ( array_keys(array_filter(array_count_values($langs), function($n): bool { return $n > 1; })) as $name ) {
+    foreach ( array_keys($langs, $name, true) as $lang ) {
+      if ( langLocale($lang) !== $lang ) $langs[$lang] .= ' ('.$lang.')';
+    }
   }
   return $langs;
 }
@@ -1620,6 +1575,11 @@ function getDeviceStatusX10($key) {
 }
 
 function setDeviceStatusX10($key, $status) {
+  # The socket message is "status;key", so a ';' in either would add fields to it.
+  if (!is_scalar($key) or !is_scalar($status) or preg_match('/[;\x00-\x1f]/', $key.$status)) {
+    ZM\Warning('Refused X10 command, key and command may not contain ; or control characters');
+    return 'unknown';
+  }
   $socket = socket_create(AF_UNIX, SOCK_STREAM, 0);
   if ( $socket < 0 ) {
     ZM\Fatal('socket_create() failed: '.socket_strerror($socket));
@@ -1640,7 +1600,7 @@ function setDeviceStatusX10($key, $status) {
     //$command .= " 2>/dev/null >&- <&- >/dev/null";
     $x10Response = exec($command);
   }
-  if ( preg_match('/^'.$key.'\s+(.*)/', $x10Response, $matches) )
+  if ( preg_match('/^'.preg_quote($key, '/').'\s+(.*)/', $x10Response, $matches) )
     $status = $matches[1];
   else
     $status = 'unknown';
@@ -1656,10 +1616,15 @@ function logState() {
       ZM\Logger::WARNING => array( ZM_LOG_ALERT_WAR_COUNT, ZM_LOG_ALARM_WAR_COUNT ),
       );
 
-  # This is an expensive request, as it has to hit every row of the Logs Table
+  # Counting stops at the larger threshold for each level, as more rows cannot change the state.
   # Level >= PANIC excludes AUDIT and below, which are not error conditions
-  $sql = 'SELECT Level, COUNT(Level) AS LevelCount FROM Logs WHERE Level < '.ZM\Logger::INFO.' AND Level >= '.ZM\Logger::PANIC.' AND TimeKey > unix_timestamp(now() - interval '.ZM_LOG_CHECK_PERIOD.' second) GROUP BY Level ORDER BY Level ASC';
-  $counts = dbFetchAll($sql);
+  $selects = array();
+  foreach ( array(ZM\Logger::PANIC => ZM\Logger::FATAL, ZM\Logger::FATAL => ZM\Logger::FATAL, ZM\Logger::ERROR => ZM\Logger::ERROR, ZM\Logger::WARNING => ZM\Logger::WARNING) as $level => $group ) {
+    $limit = (int)max($levelCounts[$group]);
+    if ( $limit < 1 ) continue;
+    $selects[] = '(SELECT '.(int)$level.' AS Level, COUNT(*) AS LevelCount FROM (SELECT 1 FROM Logs WHERE Level = '.(int)$level.' AND TimeKey > unix_timestamp(now() - interval '.ZM_LOG_CHECK_PERIOD.' second) LIMIT '.$limit.') AS capped)';
+  }
+  $counts = $selects ? dbFetchAll(implode(' UNION ALL ', $selects)) : array();
   if ( $counts ) {
     foreach ( $counts as $count ) {
       if ( $count['Level'] <= ZM\Logger::PANIC )
@@ -1692,30 +1657,36 @@ function isVector(&$array) {
 
 function checkJsonError($value) {
   if ( function_exists('json_last_error') ) {
+    if ( json_last_error() === JSON_ERROR_NONE ) return;
     $value = var_export($value, true);
     switch ( json_last_error() ) {
       case JSON_ERROR_DEPTH :
-        ZM\Error("Unable to decode JSON string '$value', maximum stack depth exceeded");
+        $message = "Unable to decode JSON string '$value', maximum stack depth exceeded";
+        ZM\Error($message);
         $backTrace = debug_backtrace();
         ZM\Debug($message.' from '.print_r($backTrace, true));
         break;
       case JSON_ERROR_CTRL_CHAR :
-        ZM\Error("Unable to decode JSON string '$value', unexpected control character found");
+        $message = "Unable to decode JSON string '$value', unexpected control character found";
+        ZM\Error($message);
         $backTrace = debug_backtrace();
         ZM\Debug($message.' from '.print_r($backTrace, true));
         break;
       case JSON_ERROR_STATE_MISMATCH :
-        ZM\Error("Unable to decode JSON string '$value', invalid or malformed JSON");
+        $message = "Unable to decode JSON string '$value', invalid or malformed JSON";
+        ZM\Error($message);
         $backTrace = debug_backtrace();
         ZM\Debug($message.' from '.print_r($backTrace, true));
         break;
       case JSON_ERROR_SYNTAX :
-        ZM\Error("Unable to decode JSON string '$value', syntax error");
+        $message = "Unable to decode JSON string '$value', syntax error";
+        ZM\Error($message);
         $backTrace = debug_backtrace();
         ZM\Debug($message.' from '.print_r($backTrace, true));
         break;
       default :
-        ZM\Error("Unable to decode JSON string '$value', unexpected error ".json_last_error());
+        $message = "Unable to decode JSON string '$value', unexpected error ".json_last_error();
+        ZM\Error($message);
         $backTrace = debug_backtrace();
         ZM\Debug($message.' from '.print_r($backTrace, true));
         break;
@@ -1843,7 +1814,15 @@ function generateConnKey() {
   return rand(1, 999999);
 }
 
+// The unix socket and lock names zms uses for a stream (StreamBase::openComms()
+// in src/zm_stream.cpp). The owner is the id of the user zms authenticated (0
+// without authentication), so a connkey reaches only that user's streams.
+function zmsSocketPath($connkey, $owner, $suffix) {
+  return ZM_PATH_SOCKS.'/zms-'.sprintf('%06d', $connkey).'-'.intval($owner).$suffix;
+}
+
 function detaintPathAllowAbsolute($path) {
+  if (!is_scalar($path)) return '';
   // Strip out :// because php:// is a way to inject code apparently.
   // This must loop: a single pass lets the removal re-form the sequence it
   // just removed, so '::////' collapses back into '://'.
@@ -1873,6 +1852,7 @@ function localRedirectUrl($url, $fallback) {
 }
 
 function detaintPath($path) {
+  if (!is_scalar($path)) return '';
 
   // Strip out :// because php:// is a way to inject code apparently.
   // This must loop: a single pass lets the removal re-form the sequence it
@@ -1889,20 +1869,75 @@ function detaintPath($path) {
 }
 
 function cache_bust($file) {
-  # Use the last modified timestamp to create a link that gets a different filename
-  # To defeat caching.  Should probably use md5 hash
+  // Use the last modified timestamp to create a link that gets a different filename. To defeat caching.
   $parts = pathinfo($file);
   global $css;
   $dirname = str_replace('/', '_', $parts['dirname']);
-  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($file).'.'.$parts['extension'];
-  if (
-    @symlink(ZM_PATH_WEB.'/'.$file, ZM_DIR_CACHE.'/'.$cacheFile)
-    or
-    file_exists(ZM_DIR_CACHE.'/'.$cacheFile)
-  ) {
+  $srcPath = ZM_PATH_WEB.'/'.$file;
+  $cacheFile = $dirname.'_'.$parts['filename'].'-'.$css.'-'.filemtime($srcPath).'.'.$parts['extension'];
+  $dstPath = ZM_DIR_CACHE.'/'.$cacheFile;
+
+  if (file_exists($dstPath)) {
+    return 'cache/'.$cacheFile;
+  }
+
+  $ext = strtolower($parts['extension'] ?? '');
+  if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
+    $content = @file_get_contents($srcPath);
+    if ($content !== false && str_contains($content, 'sourceMappingURL=')) {
+      $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
+      $webRoot = realpath(ZM_PATH_WEB);
+      $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix): string {
+        $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
+        if ($mapRef === '' || str_starts_with($mapRef, 'data:')) {
+          return $matches[0];
+        }
+        $mapClean = strtok($mapRef, '?#');
+        $mapBase = basename($mapClean);
+        $mapSrcPath = realpath(dirname($srcPath).'/'.$mapClean);
+        if (
+          dirname($mapClean) === '.' &&
+          $mapBase !== '' &&
+          $mapSrcPath !== false &&
+          $webPrefix !== false &&
+          str_starts_with($mapSrcPath, $webPrefix) &&
+          is_file($mapSrcPath)
+        ) {
+          $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
+          if (is_link($mapDstPath) && !file_exists($mapDstPath)) {
+            @unlink($mapDstPath);
+          }
+          if (!file_exists($mapDstPath) && !is_link($mapDstPath)) {
+            @symlink($mapSrcPath, $mapDstPath);
+          }
+          if (is_link($mapDstPath) && @readlink($mapDstPath) === $mapSrcPath) {
+            return $matches[0];
+          }
+        }
+        return '';
+      }, $content);
+
+      if ($stripped !== null && $stripped !== $content) {
+        $tmpFile = @tempnam(ZM_DIR_CACHE, 'cb_');
+        if ($tmpFile !== false) {
+          $written = @file_put_contents($tmpFile, $stripped);
+          if ($written === strlen($stripped) && @chmod($tmpFile, 0644) && @rename($tmpFile, $dstPath)) {
+            return 'cache/'.$cacheFile;
+          }
+          @unlink($tmpFile);
+        }
+      }
+    }
+  }
+
+  if (is_link($dstPath) && !file_exists($dstPath)) {
+    @unlink($dstPath);
+  }
+  if (@symlink($srcPath, $dstPath) or file_exists($dstPath)) {
     return 'cache/'.$cacheFile;
   } else {
-    ZM\Warning('Failed linking '.ZM_PATH_WEB.'/'.$file.' to '.ZM_DIR_CACHE.'/'.$cacheFile);
+    ZM\Warning('Failed linking '.$srcPath.' to '.$dstPath);
   }
   return $file;
 }
@@ -1963,7 +1998,58 @@ function validCardinal($input) {
 }
 
 function validNum( $input ) {
+  if (!is_scalar($input)) return '';
   return preg_replace('/[^\d.-]/', '', $input);
+}
+
+// Monitor form fields a browser leaves out of the post when they are unticked
+// or have nothing selected, with the value that absence means.
+function monitorFormUncheckedDefaults() {
+  $types = array(
+      'Triggers' => array(),
+      'Controllable' => 0,
+      'TrackMotion' => 0,
+      'ModectDuringPTZ' =>  0,
+      'RTSP2WebEnabled' => 0,
+      'Go2RTCEnabled' => 0,
+      'Go2RTCDisableBackChannel' => 0,
+      'JanusEnabled' => 0,
+      'JanusAudioEnabled' => 0,
+      'Restream' => 0,
+      'Exif' => 0,
+      'V4LMultiBuffer'  => '',
+      'WallClockTimestamps' => 0,
+      'RecordAudio' => 0,
+      'AudioDetection' => 0,
+      'Method' => 'raw',
+      'GroupIds'  =>  array(),
+      'LinkedMonitors'  => array(),
+      'MQTT_Enabled'  =>  0,
+      'RTSPServer' => 0,
+      'SectionLengthWarn' => 0,
+      'SOAP_wsa_compl' => 0,
+      'ONVIF_Event_Tags' => 0,
+      'CPUAffinity' => 0
+      );
+
+  # The Control tab is only drawn with ZM_OPT_CONTROL and View permission on
+  # Control. Without it these checkboxes are absent, not unchecked.
+  if (!ZM_OPT_CONTROL or !canView('Control')) {
+    unset($types['Controllable'], $types['TrackMotion'], $types['ModectDuringPTZ']);
+  }
+  return $types;
+}
+
+// For a monitor form posted back to the view to redraw it: a checkbox or
+// multiple select left empty is missing from the post, so give those the off
+// value rather than letting the stored one show through.
+function monitorFillUncheckedFields($posted) {
+  foreach (monitorFormUncheckedDefaults() as $field => $value) {
+    # Method and V4LMultiBuffer have values of their own, not an off state.
+    if (!is_array($value) and $value !== 0) continue;
+    if (!isset($posted[$field])) $posted[$field] = $value;
+  }
+  return $posted;
 }
 
 // For device path strings - must be a valid Unix device path
@@ -1980,7 +2066,7 @@ function validDevicePath($input) {
 
 // For general strings
 function validStr($input) {
-  if (is_null($input)) return '';
+  if (is_null($input) or is_array($input)) return '';
   return strip_tags($input);
 }
 
@@ -1995,13 +2081,13 @@ function isValidBandwidth($input) {
 
 // For strings in javascript or tags etc, expected to be in quotes so further quotes escaped rather than converted
 function validJsStr($input) {
-  if (is_null($input)) return '';
+  if (is_null($input) or is_array($input)) return '';
   return strip_tags(addslashes($input));
 }
 
 // For general text in pages outside of tags or quotes so quotes converted to entities
 function validHtmlStr($input) {
-  if (is_null($input)) return '';
+  if (is_null($input) or is_array($input)) return '';
   return htmlspecialchars($input, ENT_QUOTES);
 }
 
@@ -2089,12 +2175,12 @@ function unparse_url($parsed_url, $substitutions = array() ) {
     }
   }
   $scheme   = isset($parsed_url['scheme']) ? $parsed_url['scheme'] . '://' : '';
-  $host     = isset($parsed_url['host']) ? $parsed_url['host'] : '';
+  $host     = $parsed_url['host'] ?? '';
   $port     = isset($parsed_url['port']) ? ':' . $parsed_url['port'] : '';
-  $user     = isset($parsed_url['user']) ? $parsed_url['user'] : '';
+  $user     = $parsed_url['user'] ?? '';
   $pass     = isset($parsed_url['pass']) ? ':' . $parsed_url['pass']  : '';
   $pass     = ($user || $pass) ? $pass.'@' : '';
-  $path     = isset($parsed_url['path']) ? $parsed_url['path'] : '';
+  $path     = $parsed_url['path'] ?? '';
   $query    = isset($parsed_url['query']) ? '?' . $parsed_url['query'] : '';
   $fragment = isset($parsed_url['fragment']) ? '#' . $parsed_url['fragment'] : '';
   return $scheme.$user.$pass.$host.$port.$path.$query.$fragment;
@@ -2188,11 +2274,29 @@ function getAffectedIds( $name ) {
 			$ids = array($_REQUEST[$name]);
 		}
 	}
-	return $ids;
+	// These ids feed new ZM\Event($id) / new ZM\Monitor($id) etc. in the callers.
+	// An element that is itself an array would be taken as a forged DB row rather
+	// than an id, bypassing per-id permission and path checks, so reduce every
+	// element to a plain integer id and drop anything that is not one
+	// (refs GHSA-6h8f-gx4m-qqw4).
+	foreach ($ids as &$id) {
+		$id = is_scalar($id) ? validCardinal($id) : '';
+	}
+	unset($id);
+	return array_values(array_filter($ids, function($id): bool { return $id !== ''; }));
 }
 
 function format_duration($time, $separator=':') {
   return sprintf('%02d%s%02d%s%02d', floor($time/3600), $separator, ($time/60)%60, $separator, $time%60);
+}
+
+function scalar_values_differ($old, $new) {
+  if (is_array($old) or is_array($new)) {
+    return $old != $new;
+  }
+  if (is_bool($old)) $old = (int)$old;
+  if (is_bool($new)) $new = (int)$new;
+  return (string)($old ?? '') !== (string)($new ?? '');
 }
 
 function array_recursive_diff($aArray1, $aArray2) {
@@ -2215,7 +2319,7 @@ function array_recursive_diff($aArray1, $aArray2) {
           $aReturn[$mKey] = $mValue;
         }
       } else {
-        if ( $mValue != $aArray2[$mKey] ) {
+        if ( scalar_values_differ($mValue, $aArray2[$mKey]) ) {
           $aReturn[$mKey] = $mValue;
         }
       }
@@ -2251,7 +2355,7 @@ function html_input($name, $type='text', $value='', $options=array()) {
   $options = array_merge($options, ['name'=>$name, 'value'=>$value, 'type'=>$type]);
 
   foreach (array_keys($options) as $k) {
-    $attributes[] = $k.'="'.$options[$k].'"';
+    $attributes[] = $k.'="'.validHtmlStr($options[$k]).'"';
   }
   $html .= join(' ', $attributes);
   $html .= '/>';
@@ -2270,7 +2374,7 @@ function html_radio($name, $values, $selected=null, $options=array(), $attrs=arr
       $html .= $options['container'][0];
     }
     $attributes = array_map(
-          function($attr, $value){return $attr.'="'.$value.'"';},
+          function($attr, $value): string{return $attr.'="'.$value.'"';},
           array_keys($attrs),
           array_values($attrs)
         );
@@ -2283,7 +2387,7 @@ function html_radio($name, $values, $selected=null, $options=array(), $attrs=arr
         %3$s</label></div>
         ', $name, $value, $label, ($value==$selected?' checked="checked"':''),
         $attributes_string,
-        (isset($options['id']) ? $options['id'] : ''),
+        ($options['id'] ?? ''),
         ( ( (!isset($options['inline'])) or $options['inline'] ) ? '-inline' : '')
       );
     if ( isset($options['container']) ) {
@@ -2305,23 +2409,21 @@ function zm_random_bytes($length = 32) {
   if ( !isset($length) || intval($length) <= 8 ) {
     $length = 32;
   }
-  if ( function_exists('random_bytes') ) {
-    return random_bytes($length);
-  }
-  if ( function_exists('mcrypt_create_iv') ) {
-    return mcrypt_create_iv($length, MCRYPT_DEV_URANDOM);
-  }
-  if ( function_exists('openssl_random_pseudo_bytes') ) {
-    return openssl_random_pseudo_bytes($length);
-  }
-  ZM\Error('No random_bytes function found.');
+  return random_bytes($length);
 }
 
 function i18n() {
-  $string = explode('_', ZM_LANG_DEFAULT, 2);
-  $string[1] = strtoupper($string[1]);
+  global $user;
+  $lang = ZM_LANG_DEFAULT;
+  # Follow the language the page was translated into, see loadLanguage()
+  if ($user and $user->Language()) {
+    $userLang = preg_replace('/[^[:alnum:]_]+/', '', $user->Language());
+    if (file_exists('lang/'.$userLang.'.php')) $lang = $userLang;
+  }
+  $string = explode('_', langLocale($lang), 2);
+  $string[1] = isset($string[1]) ? strtoupper($string[1]) : '';
 
-  return implode('-', $string);
+  return implode('-', array_filter($string));
 }
 
 function get_networks() {
@@ -2334,7 +2436,7 @@ function get_networks() {
 	    ZM\Error("Unable to list network interfaces, status is '$status'. Output was:<br/><br/>$html_output");
 	  } else {
 	    foreach ( $output as $line ) {
-	      if ( preg_match('/^\d+: ([[:alnum:]]+):/', $line, $matches ) ) {
+	      if ( preg_match('/^\d+: ([^\s:@]+)[:@]/', $line, $matches ) ) {
           if ( $matches[1] != 'lo' ) {
             $interfaces[$matches[1]] = $matches[1];
           } else {
@@ -2344,17 +2446,20 @@ function get_networks() {
 	    }
 	  }
 	  $routes = array();
+	  $output = array();
 	  exec(ZM_PATH_IP.' route', $output, $status);
 	  if ($status) {
 	    $html_output = implode('<br/>', $output);
 	    ZM\Error("Unable to list network interfaces, status is '$status'. Output was:<br/><br/>$html_output");
 	  } else {
 	    foreach ($output as $line) {
-	      if ( preg_match('/^default via [.[:digit:]]+ dev ([[:alnum:]]+)/', $line, $matches) ) {
+	      if ( preg_match('/^default via [.[:digit:]]+ dev (\S+)/', $line, $matches) ) {
           $interfaces['default'] = $matches[1];
-	      } else if ( preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev ([[:alnum:]]+)/', $line, $matches) ) {
-          $interfaces[$matches[2]] .= ' ' . $matches[1];
-          ZM\Debug("Matched $line: $matches[2] .= $matches[1]");
+	      } else if ( preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev (\S+)/', $line, $matches) ) {
+          if (isset($interfaces[$matches[2]])) {
+            $interfaces[$matches[2]] .= ' ' . $matches[1];
+            ZM\Debug("Matched $line: $matches[2] .= $matches[1]");
+          }
         } else {
           ZM\Debug("Didn't match $line");
         }
@@ -2392,7 +2497,7 @@ function get_subnets($interface) {
       ZM\Error("Unable to list network interfaces, status is '$status'. Output was:<br/><br/>$html_output");
     } else {
       foreach ($output as $line) {
-        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev ([[:alnum:]]+)/', $line, $matches)) {
+        if (preg_match('/^([.[:digit:]]+\/[[:digit:]]+) dev (\S+)/', $line, $matches)) {
           if ($matches[1] == '169.254.0.0/16') {
             # Ignore mdns
           } else if ($matches[2] == $interface) {
@@ -2409,16 +2514,38 @@ function get_subnets($interface) {
   return $subnets;
 } # end function get_subnets($interface)
 
-function extract_auth_values_from_url($url) {
+function extract_auth_values_from_url($url, &$authEnd = null) {
   $protocolPrefixPos = strpos($url, '://');
   if ($protocolPrefixPos === false)
     return array();
 
-  $authSeparatorPos = strpos($url, '@', $protocolPrefixPos+3);
-  if ($authSeparatorPos === false)
-    return array();
+  $start = $protocolPrefixPos+3;
+  $segmentEnd = $start + strcspn($url, '/?#', $start);
+  $segment = substr($url, $start, $segmentEnd-$start);
 
-  $fieldsSeparatorPos = strpos($url, ':', $protocolPrefixPos+3);
+  $at = strrpos($segment, '@');
+  if ($at !== false) {
+    // Credentials end at the last @ of the authority (a raw @ in the password works).
+    $authSeparatorPos = $start + $at;
+  } else {
+    // No @ in the authority. Raw / ? # in a password (user:pa#ss@host) put the @
+    // after the first delimiter, so accept it only if the authority looks like
+    // user:pass and not host:port, [ipv6] or a bare host. That keeps an @ in the
+    // path or query (rtsp://h:554/live?token=a@b) from being read as credentials.
+    if ($segment === '' || $segment[0] === '[')
+      return array();
+    $colon = strpos($segment, ':');
+    if ($colon === false)
+      return array();
+    $afterColon = substr($segment, $colon+1);
+    if ($afterColon === '' || ctype_digit($afterColon))
+      return array();
+    $authSeparatorPos = strpos($url, '@', $segmentEnd);
+    if ($authSeparatorPos === false)
+      return array();
+  }
+
+  $fieldsSeparatorPos = strpos($url, ':', $start);
   if ($fieldsSeparatorPos === false || $authSeparatorPos < $fieldsSeparatorPos)
     return array();
 
@@ -2426,10 +2553,11 @@ function extract_auth_values_from_url($url) {
   $password = substr( $url, $fieldsSeparatorPos+1, $authSeparatorPos-$fieldsSeparatorPos-1 );
 
   // URL decode the credentials since they may contain encoded special characters
-  // from ONVIF probe or manual URL entry
-  $username = urldecode($username);
-  $password = urldecode($password);
+  // from ONVIF probe or manual URL entry. rawurldecode keeps a literal + as +.
+  $username = rawurldecode($username);
+  $password = rawurldecode($password);
 
+  $authEnd = $authSeparatorPos;
   return array( $username, $password );
 }
 
@@ -2487,7 +2615,7 @@ function output_file($path, $chunkSize=1024) {
   }
 
   if ($size == 0) {
-    Error('Zero byte file! Aborting download');
+    \ZM\Error('Zero byte file! Aborting download');
   }
   @ini_set('magic_quotes_runtime', 0);
   $fp = fopen($path, 'rb');
@@ -2526,6 +2654,12 @@ function check_datetime($x) {
   return (date('Y-m-d H:i:s', strtotime($x)) == $x);
 }
 
+// A view switched off by an option cannot be the home view, or every login would
+// land on its error page.
+function homeViewDisabled($view) {
+  return ($view == 'map') and !(defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION);
+}
+
 function getHomeView() {
   global $user;
   global $skin;
@@ -2534,7 +2668,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist at '.$path);
       }
@@ -2547,7 +2681,7 @@ function getHomeView() {
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
       $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
       if (file_exists($path)) {
-        return $view;
+        if (!homeViewDisabled($matches[1])) return $view;
       } else {
         ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist at '.$path);
       }
@@ -2593,6 +2727,8 @@ if (!function_exists('mb_lcfirst')) { // Available in PHP >= 8.4
 
 function findVideoEventFile ($Event, $ext="*") {
   $dir = $Event->Path();
+  # Path() is '' when the event's path can't be built; every lookup below would be in /.
+  if ($dir === '') return '';
   $eventDefaultVideo = to_string($Event->DefaultVideo());
   $path = '';
   if ($eventDefaultVideo !== '' &&
@@ -2614,5 +2750,91 @@ function findVideoEventFile ($Event, $ext="*") {
     }
   }
   return $path;
+}
+
+# Builds the dnsmasq configuration text from the posted config[] array.
+# Returns false when a directive or value could run a program, include another file or start a new line.
+function dnsmasqConfText($config) {
+  if (!is_array($config)) return false;
+  $denied = [
+    'dhcp-script', 'conf-script', 'dumpfile', 'dhcp-luascript', 'conf-file', 'conf-dir', 'servers-file', 'addn-hosts',
+    'hostsdir', 'dhcp-hostsfile', 'dhcp-optsfile', 'dhcp-hostsdir', 'dhcp-optsdir', 'dhcp-leasefile',
+    'user', 'group', 'pid-file', 'log-facility', 'tftp-root',
+  ];
+  $unsafe = function($text): int|false { return preg_match('/[\r\n\0]/', (string)$text); };
+  foreach ($config as $name=>$value) {
+    # D: without it $ also matches before a final newline, and "dhcp-script\n" is not in $denied.
+    if (!preg_match('/^[a-z0-9-]+$/D', (string)$name) or in_array($name, $denied)) return false;
+    if (is_array($value)) {
+      foreach ($value as $k=>$v) {
+        if ($unsafe($k) or (is_array($v) ? true : $unsafe($v))) return false;
+      }
+    } else if ($unsafe($value)) {
+      return false;
+    }
+  }
+  $conf = '';
+  foreach ($config as $name=>$value) {
+    if ($name == 'dhcp-host') {
+      foreach ($value as $mac=>$ip) {
+        $conf .= $name.'='.$mac.','.$ip.PHP_EOL;
+      }
+    } else if ($name == 'dhcp-option') {
+      foreach ($value as $option_name=>$option_value) {
+        $conf .= $name.'='.$option_name.','.$option_value.PHP_EOL;
+      }
+    } else if (
+        ($name == 'bind-interfaces')
+        or
+        ($name == 'dhcp-authoritative')
+        ) {
+      if ($value=='yes') {
+        $conf .= $name.PHP_EOL;
+      }
+    } else if ($name == 'dhcp-range') {
+      $conf .= $name.'='.$value['min'].','.$value['max'].','.$value['expires'].PHP_EOL;
+    } else {
+      if (is_array($value)) {
+        foreach ($value as $v) {
+        }
+      } else if ($value === '') {
+        # an option without a value, e.g. no-resolv
+        $conf .= $name.PHP_EOL;
+      } else {
+        $conf .= $name.'='.$value.PHP_EOL;
+      }
+    }
+  }
+  return $conf;
+}
+
+function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
+  $skinsPath ??= defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
+  $map = array();
+
+  if (!is_dir($skinsPath)) {
+    return $map;
+  }
+
+  foreach (scandir($skinsPath) as $skin) {
+    if ($skin === '.' || $skin === '..' || !is_dir($skinsPath . '/' . $skin)) {
+      continue;
+    }
+    if ($forcedCss !== null) {
+      $map[$skin] = array($forcedCss);
+      continue;
+    }
+    $cssPath = $skinsPath . '/' . $skin . '/css';
+    $styles = array();
+    if (is_dir($cssPath)) {
+      foreach (scandir($cssPath) as $style) {
+        if ($style !== '.' && $style !== '..' && is_dir($cssPath . '/' . $style)) {
+          $styles[] = $style;
+        }
+      }
+    }
+    $map[$skin] = $styles;
+  }
+  return $map;
 }
 ?>

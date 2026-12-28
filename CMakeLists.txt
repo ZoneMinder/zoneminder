@@ -131,6 +131,7 @@ mark_as_advanced(
   ZM_PATH_UNAME
   ZM_PATH_IP
   ZM_PATH_IFCONFIG
+  ZM_PATH_NEOLINK
   ZM_CONFIG_DIR
   ZM_CONFIG_SUBDIR
   ZM_DETECT_SYSTEMD
@@ -249,6 +250,8 @@ set(ZM_PATH_IP "" CACHE PATH
   "Full path to compatible ip binary. Leave empty for automatic detection.")
 set(ZM_PATH_IFCONFIG "" CACHE PATH
   "Full path to compatible ifconfig binary. Leave empty for automatic detection.")
+set(ZM_PATH_NEOLINK "" CACHE PATH
+  "Full path to the optional neolink binary. Leave empty for automatic detection.")
 set(ZM_CONFIG_DIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}/zm" CACHE PATH
   "Location of ZoneMinder configuration, default system config directory")
 set(ZM_CONFIG_SUBDIR "${ZM_CONFIG_DIR}/conf.d" CACHE PATH
@@ -273,6 +276,8 @@ set(ZM_NO_PCRE "OFF" CACHE BOOL
   "Set to ON to skip libpcre2 checks and force building ZM without libpcre2. default: OFF")
 set(ZM_NO_RTSPSERVER "OFF" CACHE BOOL
   "Set to ON to skip building ZM with rtsp server support. default: OFF")
+set(ZM_NO_LIBV4L2 "OFF" CACHE BOOL
+  "Set to ON to build local camera support without libv4l2 even when it is installed. default: OFF")
 set(ZM_NO_MQTT "OFF" CACHE BOOL
   "Set to ON to skip MQTT (Mosquitto) checks and force building ZM without MQTT support. default: OFF")
 set(ZM_PERL_SEARCH_PATH "" CACHE PATH
@@ -571,12 +576,18 @@ if(NOT ZM_NO_MQTT)
   endif (MOSQUITTOPP_FOUND)
 endif()
 
-# mysqlclient (using find_library and find_path)
-  find_library(MYSQLCLIENT_LIBRARIES mysqlclient PATH_SUFFIXES mysql)
+# MySQL client library (using find_library and find_path). Either name works:
+# libmysqlclient (MySQL, or MariaDB Connector/C through its compatibility
+# package, headers under include/mysql) or libmariadb (MariaDB Connector/C on
+# its own, as Gentoo's dev-db/mariadb-connector-c and Fedora's
+# mariadb-connector-c-devel install it: libmariadb.so and include/mariadb/mysql.h,
+# no libmysqlclient names). mysqlclient is tried first in every directory, so a
+# system with both keeps the library it built against before.
+  find_library(MYSQLCLIENT_LIBRARIES NAMES mysqlclient mariadb PATH_SUFFIXES mysql mariadb)
 if(MYSQLCLIENT_LIBRARIES)
   set(HAVE_LIBMYSQLCLIENT 1)
   list(APPEND ZM_BIN_LIBS "${MYSQLCLIENT_LIBRARIES}")
-  find_path(MYSQLCLIENT_INCLUDE_DIR mysql.h PATH_SUFFIXES mysql)
+  find_path(MYSQLCLIENT_INCLUDE_DIR mysql.h PATH_SUFFIXES mysql mariadb)
   if(MYSQLCLIENT_INCLUDE_DIR)
     list(APPEND ZM_INCLUDE_DIRS "${MYSQLCLIENT_INCLUDE_DIR}")
     set(CMAKE_REQUIRED_INCLUDES "${MYSQLCLIENT_INCLUDE_DIR}")
@@ -656,6 +667,13 @@ endif()
 
 
 find_package(GSOAP 2.8.91)
+# The gsoap plugins are built against OpenSSL whatever the crypto backend
+if (GSOAP_FOUND)
+  find_package(OpenSSL)
+  if (NOT OPENSSL_FOUND OR NOT GSOAP_SSL_CXX_LIBRARIES)
+    set(GSOAP_FOUND FALSE)
+  endif()
+endif()
 if (GSOAP_FOUND)
   set(optlibsfound "${optlibsfound} gsoap")
 else()
@@ -676,12 +694,22 @@ if((NOT HAVE_LIBJWT) AND (NOT HAVE_LIBOPENSSL))
   message(FATAL_ERROR "Using the jwt-cpp backend requires OpenSSL as crypto backend.")
 endif()
 
-find_package(V4L2)
+find_package(V4L2 OPTIONAL_COMPONENTS libv4l2)
 if(TARGET V4L2::videodev2)
   set(ZM_HAS_V4L2 1)
 else()
   set(ZM_HAS_V4L2 0)
   message(AUTHOR_WARNING "Video 4 Linux headers weren't found - Analog and USB camera support will not be available")
+endif()
+# libv4l2 converts the formats of cameras whose own formats ZoneMinder can't decode, such as
+# gspca webcams. Without it local cameras talk to the driver directly.
+if(ZM_HAS_V4L2 AND TARGET V4L2::libv4l2 AND NOT ZM_NO_LIBV4L2)
+  set(HAVE_LIBV4L2 1)
+else()
+  set(HAVE_LIBV4L2 0)
+  if(ZM_HAS_V4L2)
+    message(STATUS "Building local camera support without libv4l2")
+  endif()
 endif()
 
 # Check for PCRE and enable ZM_PCRE accordingly
@@ -930,6 +958,19 @@ if(ZM_PATH_ARP STREQUAL "")
     else()
       message(WARNING "Unable to find a compatible arp binary. Monitor probe will not function.")
     endif()
+  endif()
+endif()
+
+# Find the path to neolink (optional, for neolink:// monitor paths). It is
+# often installed after ZoneMinder is built, and ZoneMinder checks for it again
+# each time it starts, so a build host without it gets the usual place.
+if(ZM_PATH_NEOLINK STREQUAL "")
+  find_program(NEOLINK_EXECUTABLE neolink)
+  if(NEOLINK_EXECUTABLE)
+    set(ZM_PATH_NEOLINK "${NEOLINK_EXECUTABLE}")
+    mark_as_advanced(NEOLINK_EXECUTABLE)
+  else()
+    set(ZM_PATH_NEOLINK "/usr/bin/neolink")
   endif()
 endif()
 

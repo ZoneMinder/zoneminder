@@ -31,7 +31,6 @@
 
 extern "C" {
 #include <libavutil/time.h>
-#include <libavdevice/avdevice.h>
 }
 
 TimePoint start_read_time;
@@ -78,7 +77,9 @@ FfmpegCamera::FfmpegCamera(
   mConvertContext(nullptr),
   error_count(0),
   stream_width(0),
-  stream_height(0) {
+  stream_height(0),
+  size_parser(nullptr),
+  size_context(nullptr) {
   mMaskedPath = remove_authentication(mPath);
   mMaskedSecondPath = remove_authentication(mSecondPath);
 
@@ -134,6 +135,42 @@ int FfmpegCamera::PrimeCapture() {
   return OpenFfmpeg();
 }
 
+void FfmpegCamera::OpenSizeParser() {
+  const AVCodecParameters *par = mVideoStream->codecpar;
+  size_parser = av_parser_init(par->codec_id);
+  if (!size_parser) {
+    Debug(1, "No parser for %s, can't watch for a size change", avcodec_get_name(par->codec_id));
+    return;
+  }
+  // Packets come from a demuxer, so each one is a whole frame.
+  size_parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+
+  // Holds the extradata, which says whether packets are length-prefixed. It is
+  // never opened as a decoder.
+  size_context = avcodec_alloc_context3(nullptr);
+  if (!size_context or avcodec_parameters_to_context(size_context, par) < 0) {
+    Error("Unable to set up a parser for %s", avcodec_get_name(par->codec_id));
+    av_parser_close(size_parser);
+    size_parser = nullptr;
+  }
+}
+
+// codecpar is no use for this, as it keeps the size the stream was opened with. The
+// two may not agree on what a size is, so compare with the first keyframe instead.
+bool FfmpegCamera::KeyframeSizeChanged(const AVPacket *pkt) {
+  if (!size_parser or !(pkt->flags & AV_PKT_FLAG_KEY) or !pkt->data or pkt->size <= 0) return false;
+
+  uint8_t *out = nullptr;
+  int out_size = 0;
+  av_parser_parse2(size_parser, size_context, &out, &out_size, pkt->data, pkt->size,
+                   pkt->pts, pkt->dts, pkt->pos);
+  if (size_parser->width <= 0 or size_parser->height <= 0) return false;
+
+  const Vector2 size(size_parser->width, size_parser->height);
+  if (keyframe_size == Vector2()) keyframe_size = size;
+  return size != keyframe_size;
+}
+
 int FfmpegCamera::PreCapture() {
   return 0;
 }
@@ -186,6 +223,25 @@ int FfmpegCamera::readFrameWithLoop(AVFormatContext *ctx, AVPacket *pkt) {
     ret = av_read_frame(ctx, pkt);
   }
   return ret;
+}
+
+decltype(av_find_input_format(nullptr)) FindForcedInputFormat(AVDictionary **opts) {
+  AVDictionaryEntry *entry = av_dict_get(*opts, "input_format", nullptr, 0);
+  if (!entry) return nullptr;
+
+  decltype(av_find_input_format(nullptr)) format = nullptr;
+  if (entry->value && *entry->value) {
+    format = av_find_input_format(entry->value);
+    if (format) {
+      Debug(1, "Forcing input format %s from options", entry->value);
+    } else {
+      Warning("Could not find input format '%s' from options, letting ffmpeg probe", entry->value);
+    }
+  } else {
+    Warning("input_format option has no value, letting ffmpeg probe");
+  }
+  av_dict_set(opts, "input_format", nullptr, 0);
+  return format;
 }
 
 RealtimePaceDecision ComputeRealtimePace(
@@ -247,6 +303,10 @@ int FfmpegCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
   int ret;
   AVFormatContext *formatContextPtr;
   int64_t lastPTS = -1;
+  // Unref the packet on every return, including the early ones for packets we
+  // drop. Before FFmpeg 7, av_read_frame() resets the packet it is given
+  // without unreferencing it, so a packet left holding data leaks its buffer.
+  av_packet_guard pkt_guard{packet};
 
   if ( mSecondFormatContext and mAudioStream and
        (
@@ -277,6 +337,13 @@ int FfmpegCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
       }
       return -1;
     }
+    if (packet->stream_index != mAudioStreamId) {
+      // The secondary input is only read for its audio; its video is the same
+      // picture as the primary's and must not be queued as a second video.
+      Debug(4, "Dropping packet for stream %d from secondary input, audio is stream %d",
+            packet->stream_index, mAudioStreamId);
+      return 0;
+    }
   } else {
     formatContextPtr = mFormatContext;
     Debug(4, "Using video input because %" PRId64 " >= %" PRId64,
@@ -302,6 +369,12 @@ int FfmpegCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
     }
 
     if ( packet->stream_index == mVideoStreamId) {
+      // Before the packet is handed over, so a passthrough recording never holds
+      // two sizes: its header can only describe one.
+      if (KeyframeSizeChanged(packet.get())) {
+        Warning("Camera resolution changed mid-stream, reconnecting");
+        return -1;
+      }
       lastPTS = mLastVideoPTS;
     } else if (packet->stream_index == mAudioStreamId) {
       lastPTS = mLastAudioPTS;
@@ -375,8 +448,6 @@ int FfmpegCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
     }
   }
 
-  av_packet_guard pkt_guard{packet};
-
   // Real-time pacing: throttle delivery to the stream's native rate. Use dts
   // (monotonic in read order) when available, otherwise pts. Sleep happens here,
   // after all the drop/error filters above, so only packets we actually deliver
@@ -434,7 +505,8 @@ int FfmpegCamera::OpenFfmpeg() {
   if (!mOptions.empty()) {
     ret = av_dict_parse_string(&opts, mOptions.c_str(), "=", kOptionSeparators, 0);
     if (ret < 0) {
-      Warning("Could not parse ffmpeg input options '%s'", mOptions.c_str());
+      Error("Could not parse ffmpeg input options '%s'. Options must be key=value pairs separated by commas or "
+            "new lines, such as tls_verify=0, not ffmpeg command line flags like -tls_verify 0.", options_for_log(mOptions).c_str());
     }
 
     // "loop=1" is handled by us (seek-to-start on EOF), not by ffmpeg, which
@@ -459,6 +531,10 @@ int FfmpegCamera::OpenFfmpeg() {
       av_dict_set(&opts, "re", nullptr, 0);
       Debug(1, "Real-time pacing %s from options", mRealtime ? "enabled" : "disabled");
     }
+
+    // "input_format=mjpeg" forces the demuxer like ffmpeg's -f flag. Not
+    // applied to v4l2, which always uses its own device format below.
+    input_format = FindForcedInputFormat(&opts);
   }
 
   // Fresh prime: drop any real-time anchor so pacing restarts cleanly, and
@@ -467,33 +543,27 @@ int FfmpegCamera::OpenFfmpeg() {
   mLoopVideoOffset = 0;
   mLoopAudioOffset = 0;
 
+  // What ffmpeg is given. For v4l2 it is the path without the scheme, which
+  // must not be written back to mPath or the next prime no longer sees v4l2.
+  std::string openPath = mPath;
+
   // Set transport method as specified by method field, rtpUni is default
   std::string protocol = mPath.substr(0, 4);
   protocol = StringToUpper(protocol);
   if ( protocol == "RTSP" ) {
-    const std::string method = Method();
-    if ( method == "rtpMulti" ) {
-      ret = av_dict_set(&opts, "rtsp_transport", "udp_multicast", 0);
-    } else if ( method == "rtpRtsp" ) {
-      ret = av_dict_set(&opts, "rtsp_transport", "tcp", 0);
-    } else if ( method == "rtpRtspHttp" ) {
-      ret = av_dict_set(&opts, "rtsp_transport", "http", 0);
-    } else if ( method == "rtpUni" ) {
-      ret = av_dict_set(&opts, "rtsp_transport", "udp", 0);
-    } else {
-      Warning("Unknown method (%s)", method.c_str());
-    }
-    if (ret < 0) {
-      Warning("Could not set rtsp_transport method '%s'", method.c_str());
-    }
+    SetRtspTransport(&opts, mPath, Method());
   } else if (protocol == "V4L2") {
-    avdevice_register_all();
+    if (!zm_load_avdevice()) {
+      av_dict_free(&opts);
+      return -1;
+    }
     input_format = av_find_input_format("video4linux2");
     if (!input_format) {
       Error("Cannot find v4l2 input format");
+      av_dict_free(&opts);
       return -1;
     }
-    mPath = mPath.substr(7);
+    openPath = mPath.substr(7);
   }  // end if RTSP
 
   Debug(1, "Calling avformat_open_input for %s", mMaskedPath.c_str());
@@ -510,10 +580,10 @@ int FfmpegCamera::OpenFfmpeg() {
 
   if (mUser.length() > 0) {
     try {
-      Url url(mPath);
+      Url url(openPath);
       if (url.user_info().empty()) {
         url.user_info(mUser + ":" + mPass);
-        mPath = url.str();
+        openPath = url.str();
         Debug(1, "Rebuilt URI with encoded parameters: '%s'", mMaskedPath.c_str());
       }
     } catch (const Url::parse_error &e) {
@@ -521,7 +591,7 @@ int FfmpegCamera::OpenFfmpeg() {
     }
   }
 
-  ret = avformat_open_input(&mFormatContext, mPath.c_str(), input_format, &opts);
+  ret = avformat_open_input(&mFormatContext, openPath.c_str(), input_format, &opts);
   if (ret != 0) {
     logPrintf(Logger::ERROR + monitor->Importance(),
               "Unable to open input %s due to: %s", mMaskedPath.c_str(),
@@ -540,8 +610,9 @@ int FfmpegCamera::OpenFfmpeg() {
 
   ret = avformat_find_stream_info(mFormatContext, nullptr);
   if (ret < 0) {
-    Error("Unable to find stream info from %s due to: %s",
-          mMaskedPath.c_str(), av_make_error_string(ret).c_str());
+    logPrintf(Logger::ERROR + monitor->Importance(),
+              "Unable to find stream info from %s due to: %s",
+              mMaskedPath.c_str(), av_make_error_string(ret).c_str());
     avformat_close_input(&mFormatContext);
     return -1;
   }
@@ -554,7 +625,7 @@ int FfmpegCamera::OpenFfmpeg() {
     zm_dump_stream_format(mFormatContext, i, 0, 0);
     if (is_video_stream(stream)) {
       if (!(stream->codecpar->width && stream->codecpar->height)) {
-        Warning("No width and height in video stream. Trying again");
+        logPrintf(Logger::WARNING + monitor->Importance(), "No width and height in video stream. Trying again");
         continue;
       }
       if (mVideoStreamId == -1) {
@@ -624,6 +695,10 @@ int FfmpegCamera::OpenFfmpeg() {
       mAudioStream = mSecondInput->get_audio_stream();
     } else {
       Warning("Failed to open secondary input");
+      mSecondFormatContext = nullptr;
+      mAudioStream = nullptr;
+      mAudioStreamId = -1;
+      mSecondInput.reset();
     }
   }  // end if have audio stream
 
@@ -631,13 +706,14 @@ int FfmpegCamera::OpenFfmpeg() {
   // decoder context is filled from the stream's codecpar -- but the stream is
   // what the camera is actually sending, and reading it here means this check
   // does not depend on a decoder having been opened.
-  if (
-    ((unsigned int)mVideoStream->codecpar->width != width)
-    ||
-    ((unsigned int)mVideoStream->codecpar->height != height)
-  ) {
-    Debug(1, "Monitor dimensions are %dx%d but camera is sending %dx%d",
-          width, height, mVideoStream->codecpar->width, mVideoStream->codecpar->height);
+  stream_width = mVideoStream->codecpar->width;
+  stream_height = mVideoStream->codecpar->height;
+  if (monitor->AutoResolution()) {
+    // The monitor deals with a different size, and says what it did.
+    OpenSizeParser();
+  } else if (((unsigned int)stream_width != width) || ((unsigned int)stream_height != height)) {
+    Info("Monitor dimensions are %dx%d but camera is sending %dx%d",
+         width, height, stream_width, stream_height);
   }
 
   // Seed fallback per-frame durations (in each stream's time_base) used to space
@@ -664,12 +740,25 @@ int FfmpegCamera::Close() {
   mLastAudioPTS = 0;
   mLastVideoDTS = AV_NOPTS_VALUE;
   mLastAudioDTS = AV_NOPTS_VALUE;
-
+  stream_width = 0;
+  stream_height = 0;
+  if (size_parser) av_parser_close(size_parser);
+  size_parser = nullptr;
+  avcodec_free_context(&size_context);
+  keyframe_size = {};
 
   if ( mFormatContext ) {
     avformat_close_input(&mFormatContext);
     mFormatContext = nullptr;
   }
+
+  if ( mSecondFormatContext ) {
+    mSecondFormatContext = nullptr;
+  }
+  // The stream pointers point into the contexts just closed.
+  mAudioStream = nullptr;
+  mAudioStreamId = -1;
+  mSecondInput.reset();
 
   return 0;
 }  // end FfmpegCamera::Close

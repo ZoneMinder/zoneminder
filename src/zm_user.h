@@ -36,8 +36,8 @@ class User {
 
  protected:
   int id;
-  char username[32+1];
-  char password[64+1];
+  char username[192+1] = {};
+  char password[64+1] = {};
   bool enabled;
   Permission stream;
   Permission events;
@@ -95,5 +95,11 @@ User *zmLoadAuthUser(const std::string &auth, const std::string &user, bool use_
 User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
 bool checkUser(const std::string &username);
 bool checkPass(const std::string &password);
+// True for the password db/zm_create.sql gives the admin account ("admin").
+// zmLoadUser() refuses it: the web login asks for a new one first.
+bool isDefaultPassword(const std::string &password);
+
+// False for an empty ZM_AUTH_HASH_SECRET or the public shipped default, which prove nothing.
+bool isUsableAuthHashSecret(const char *secret);
 
 #endif // ZM_USER_H

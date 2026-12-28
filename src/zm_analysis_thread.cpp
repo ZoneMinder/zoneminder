@@ -3,10 +3,12 @@
 #include "zm_monitor.h"
 #include "zm_signal.h"
 #include "zm_time.h"
+#include "zm_utils.h"
 
 AnalysisThread::AnalysisThread(Monitor *monitor) :
   monitor_(monitor), terminate_(false) {
   thread_ = std::thread(&AnalysisThread::Run, this);
+  if (monitor_->CPUAffinity()) PinToCaptureCpuSet(thread_);
 }
 
 AnalysisThread::~AnalysisThread() {
@@ -20,6 +22,7 @@ void AnalysisThread::Start() {
   terminate_ = false;
   Debug(3, "Starting analysis thread");
   thread_ = std::thread(&AnalysisThread::Run, this);
+  if (monitor_->CPUAffinity()) PinToCaptureCpuSet(thread_);
 }
 
 void AnalysisThread::Stop() {
@@ -30,6 +33,8 @@ void AnalysisThread::Join() {
 }
 
 void AnalysisThread::Run() {
+  // Report a stack overflow on this thread like one in main.
+  zmSetThreadAltStack();
   while (!(terminate_ or zm_terminate)) {
     // Some periodic updates are required for variable capturing framerate
     if (!monitor_->Analyse()) {

@@ -5,7 +5,7 @@
   // exposes the MySQL EXPLAIN for a filter's query, so restrict it to users
   // allowed to view that specific filter (owner or System viewer) rather than
   // any authenticated user. refs GHSA-28mv-hqxw-qw84
-  $fid = validInt($_REQUEST['fid']);
+  $fid = isset($_REQUEST['fid']) ? validInt($_REQUEST['fid']) : 0;
 
   // Authorize before applying any request input to the filter. refs GHSA-vvx7-ghpv-jq98
   if (!canView('Events')) {
@@ -48,22 +48,33 @@
 ?>
           <p><label>SQL</label>
 <?php
-  $sql = 'SELECT E.*,M.Name AS MonitorName,M.DefaultScale FROM Monitors AS M INNER JOIN Events AS E ON (M.Id = E.MonitorId)
-    WHERE
-';
-  $sql .= $filter->sql();
-  // A filter with Lock Rows and Skip Locked leaves out events another filter is
-  // already working on. Mirrors ZoneMinder::Filter::Sql, which is what zmfilter
-  // actually runs.
-  if ($filter->LockRows() and $filter->skip_locked())
-    $sql .= ' AND NOT EXISTS (SELECT 1 FROM Events_Lock AS EL WHERE EL.EventId=E.Id AND EL.ExpiresAt>NOW())';
-  $sql .= $filter->sort_field() ? ' ORDER BY '.$filter->sort_field(). ' ' .($filter->sort_asc() ? 'ASC' : 'DESC') : '';
-  $sql .= $filter->limit() ? ' LIMIT '.(int)$filter->limit() : '';
+  $sql = $filter->debugSql();
   $explain_sql = $sql;
 
+  // EXPLAIN's Rows column is only an estimate. Count the filter's own query so
+  // the modal can say how many events match right now. Remove the listing
+  // LIMIT first: a Limit caps how many events the filter acts on, it does not
+  // change how many match. ORDER BY is left alone; it does not change a count.
+  $count_sql = preg_replace('/\s+LIMIT\s+\d+\s*$/i', '', $sql);
+  $count_sql = 'SELECT COUNT(*) AS Total FROM ('.$count_sql.') AS FilterMatches';
 
-  echo preg_replace('/\n/', '<br/>', $sql);
+  echo preg_replace('/\n/', '<br/>', validHtmlStr($sql));
 ?></p>
+<p>
+<?php
+  // The count is answered to the requester, so it only counts events on
+  // monitors they can view; the SQL above stays what zmfilter runs.
+  $match_count = dbFetchOne($count_sql.' WHERE 1'.monitorLimitSql(), 'Total');
+  if ($match_count === false) {
+    echo 'Matching events: unavailable';
+  } else {
+    echo 'Matching events: '.(int)$match_count;
+    if ($filter->limit()) {
+      echo ' <span class="filterdebug-limit">(filter Limit '.(int)$filter->limit().' applies)</span>';
+    }
+  }
+?>
+</p>
 <p><label>MySQL Explanation</label>
 <?php
   echo '

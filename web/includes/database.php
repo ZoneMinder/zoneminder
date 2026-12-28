@@ -27,35 +27,79 @@ $GLOBALS['dbLogLevel'] = DB_LOG_OFF;
 $GLOBALS['dbConn'] = false;
 require_once('logger.php');
 
-function dbConnect() {
-  global $dbConn;
+// PDO::MYSQL_ATTR_* is deprecated since PHP 8.5 in favour of Pdo\Mysql::ATTR_*, which exists from 8.4.
+function dbMysqlAttr($name) {
+  return defined('Pdo\\Mysql::ATTR_'.$name) ? constant('Pdo\\Mysql::ATTR_'.$name) : constant('PDO::MYSQL_ATTR_'.$name);
+}
 
-  $dsn = ZM_DB_TYPE;
-  if ( ZM_DB_HOST ) {
-    if ( strpos(ZM_DB_HOST, ':') ) {
-      // Host variable may carry a port or socket.
-      list($host, $portOrSocket) = explode(':', ZM_DB_HOST, 2);
+// The PDO options for a TLS connection. The client key and certificate are only
+// for mutual TLS. PDO tries to load an empty path and then fails to connect, so
+// leave out what is not set.
+function dbTlsOptions($ca, $key, $cert) {
+  if ( !$ca ) return array();
+  $options = array(dbMysqlAttr('SSL_CA') => $ca);
+  if ( $key ) $options[dbMysqlAttr('SSL_KEY')] = $key;
+  if ( $cert ) $options[dbMysqlAttr('SSL_CERT')] = $cert;
+  return $options;
+}
+
+// Build the PDO dsn from the database type, host and name. The host may carry
+// a port or socket, as before. A bracketed IPv6 literal keeps its colons and
+// loses the brackets, because the client library takes the bare address; a
+// bare IPv6 literal (two or more colons) is the host with no port.
+function dbDsn($type, $hostValue, $name) {
+  $dsn = $type;
+  if ( $hostValue ) {
+    $host = $hostValue;
+    $portOrSocket = null;
+    if ( preg_match('/^\[([^\]]+)\](?::(.*))?$/', $host, $matches) ) {
+      $host = $matches[1];
+      $portOrSocket = $matches[2] ?? null;
+    } elseif ( preg_match('#^([^:]+):(/.*)$#', $host, $matches) ) {
+      // A socket path may itself contain colons
+      $host = $matches[1];
+      $portOrSocket = $matches[2];
+    } elseif ( substr_count($host, ':') > 1 ) {
+      // A bare IPv6 literal has no port: every colon is part of the address.
+    } elseif ( ($colon = strpos($host, ':')) !== false ) {
+      $portOrSocket = substr($host, $colon + 1);
+      $host = substr($host, 0, $colon);
+    }
+    if ( $portOrSocket !== null and $portOrSocket !== '' ) {
       if ( ctype_digit($portOrSocket) ) {
         $dsn .= ':host='.$host.';port='.$portOrSocket.';';
       } else {
         $dsn .= ':unix_socket='.$portOrSocket.';';
       }
     } else {
-      $dsn .= ':host='.ZM_DB_HOST.';';
+      $dsn .= ':host='.$host.';';
     }
   } else {
     $dsn .= ':host=localhost;';
   }
-  $dsn .= 'dbname='.ZM_DB_NAME.';charset=utf8mb4';
+  return $dsn.'dbname='.$name.';charset=utf8mb4';
+}
+
+function dbConnect() {
+  global $dbConn;
+
+  $dsn = dbDsn(ZM_DB_TYPE, ZM_DB_HOST, ZM_DB_NAME);
+
+  // From PHP 8.1, pdo_mysql returns integers and floats as PHP ints and floats
+  // with emulated prepares too, as it does with server-side ones. There, let
+  // PDO bind the parameters itself: one round trip per statement instead of
+  // three (prepare, execute, close). Older PHP would return every value as a
+  // string, so it keeps server-side prepares. Emulated prepares would accept
+  // several statements in one string, so that is turned off.
+  $emulatePrepares = PHP_VERSION_ID >= 80100;
 
   try {
-    $dbOptions = null;
+    $dbOptions = array();
+    if ( $emulatePrepares ) {
+      $dbOptions[dbMysqlAttr('MULTI_STATEMENTS')] = false;
+    }
     if ( defined('ZM_DB_SSL_CA_CERT') and ZM_DB_SSL_CA_CERT ) {
-      $dbOptions = array(
-        PDO::MYSQL_ATTR_SSL_CA   => ZM_DB_SSL_CA_CERT,
-        PDO::MYSQL_ATTR_SSL_KEY  => ZM_DB_SSL_CLIENT_KEY,
-        PDO::MYSQL_ATTR_SSL_CERT => ZM_DB_SSL_CLIENT_CERT,
-      );
+      $dbOptions += dbTlsOptions(ZM_DB_SSL_CA_CERT, ZM_DB_SSL_CLIENT_KEY, ZM_DB_SSL_CLIENT_CERT);
       // Identity-verify the server certificate when ZM_DB_SSL_VERIFY_SERVER_CERT
       // is set: truthy verifies, false-y (0/false/no/off) allows a self-signed
       // or non-matching cert. An empty/unset value leaves PDO's default in place
@@ -65,16 +109,14 @@ function dbConnect() {
       if ( defined('ZM_DB_SSL_VERIFY_SERVER_CERT') ) {
         $verify_value = strtolower(trim((string)ZM_DB_SSL_VERIFY_SERVER_CERT));
         if ( $verify_value !== '' ) {
-          $dbOptions[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] =
+          $dbOptions[dbMysqlAttr('SSL_VERIFY_SERVER_CERT')] =
             !in_array($verify_value, array('0', 'false', 'no', 'off'), true);
         }
       }
-      $dbConn = new PDO($dsn, ZM_DB_USER, ZM_DB_PASS, $dbOptions);
-    } else {
-      $dbConn = new PDO($dsn, ZM_DB_USER, ZM_DB_PASS);
     }
+    $dbConn = new PDO($dsn, ZM_DB_USER, ZM_DB_PASS, $dbOptions);
 
-    $dbConn->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+    $dbConn->setAttribute(PDO::ATTR_EMULATE_PREPARES, $emulatePrepares);
     $dbConn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
   } catch(PDOException $ex) {
     global $error_message;
@@ -116,7 +158,7 @@ function zmDbConn() {
 function zmDbConnOrNull() {
   global $dbConn;
   if ($dbConn === false) dbConnect();
-  return $dbConn ? $dbConn : null;
+  return $dbConn ?: null;
 }
 
 function dbDisconnect() {
@@ -167,10 +209,18 @@ function dbError($sql) {
 
 function dbEscape( $string ) {
   $dbConn = zmDbConn();
-  if ( version_compare(phpversion(), '5.4', '<=') and get_magic_quotes_gpc() ) 
-    return $dbConn->quote(stripslashes($string));
-  else
-    return $dbConn->quote($string);
+  return $dbConn->quote($string);
+}
+
+// The bound values of a failed statement, for its Error line: those go to the
+// Logs table, which every System=View user can read, and the values of a
+// Users or Monitors write are password hashes and camera passwords. They are
+// logged only when SQL debugging (ZM_DB_DEBUG) is on; positional values have
+// no names to redact by.
+function dbParamsForLog($params) {
+  if (!$params) return '';
+  if (defined('ZM_DB_DEBUG')) return implode(',', $params);
+  return count($params).' values, logged with ZM_DB_DEBUG';
 }
 
 function dbQuery($sql, $params=NULL, $debug = false) {
@@ -181,13 +231,23 @@ function dbQuery($sql, $params=NULL, $debug = false) {
   try {
     if (isset($params)) {
       if (!$result = $dbConn->prepare($sql)) {
-        ZM\Error("SQL: Error preparing $sql: " . $pdo->errorInfo);
-        // Set after logging: a DB log target would call dbQuery and clobber this.
-        $GLOBALS['dbLastError'] = implode(' ', $dbConn->errorInfo());
+        // Read before logging: a DB log target writes through the same
+        // connection, which replaces its errorInfo, and calls dbQuery, which
+        // clears dbLastError.
+        $error = implode(' ', $dbConn->errorInfo());
+        ZM\Error("SQL: Error preparing $sql: $error");
+        $GLOBALS['dbLastError'] = $error;
         return NULL;
       }
 
-      if (!$result->execute($params)) {
+      // Integers are bound as integers, so that LIMIT ? still works when
+      // prepares are emulated (a string would be quoted).
+      foreach ($params as $key => $value) {
+        // A bool bound as a string is '' for false, which strict mode rejects for a number column.
+        $type = is_int($value) ? PDO::PARAM_INT : (is_bool($value) ? PDO::PARAM_BOOL : PDO::PARAM_STR);
+        $result->bindValue(is_int($key) ? $key + 1 : $key, $value, $type);
+      }
+      if (!$result->execute()) {
         ZM\Error("SQL: Error executing $sql: " . print_r($result->errorInfo(), true));
         $GLOBALS['dbLastError'] = implode(' ', $result->errorInfo());
         return NULL;
@@ -198,8 +258,10 @@ function dbQuery($sql, $params=NULL, $debug = false) {
       }
       $result = $dbConn->query($sql);
       if ( ! $result ) {
-        ZM\Error("SQL: Error preparing $sql: " . $pdo->errorInfo);
-        $GLOBALS['dbLastError'] = implode(' ', $dbConn->errorInfo());
+        // Read before logging, as for prepare() above.
+        $error = implode(' ', $dbConn->errorInfo());
+        ZM\Error("SQL: Error running $sql: $error");
+        $GLOBALS['dbLastError'] = $error;
         return NULL;
       }
     }
@@ -207,7 +269,7 @@ function dbQuery($sql, $params=NULL, $debug = false) {
       ZM\Debug('SQL: '.$sql.' '.($params?implode(',',$params):'').' rows: '.$result->rowCount());
     }
   } catch(PDOException $e) {
-    ZM\Error("SQL-ERR '".$e->getMessage()."', statement was '".$sql."' params:" . ($params?implode(',',$params):''));
+    ZM\Error("SQL-ERR '".$e->getMessage()."', statement was '".$sql."' params:" . dbParamsForLog($params));
     $GLOBALS['dbLastError'] = $e->getMessage();
     return NULL;
   }
@@ -218,13 +280,13 @@ function dbQuery($sql, $params=NULL, $debug = false) {
 // Human-readable text of the most recent dbQuery() failure, or '' if the last
 // query succeeded. Only meaningful immediately after dbQuery() returns NULL.
 function dbLastError() {
-  return isset($GLOBALS['dbLastError']) ? $GLOBALS['dbLastError'] : '';
+  return $GLOBALS['dbLastError'] ?? '';
 }
 
 function dbFetchOne($sql, $col=false, $params=NULL) {
   $result = dbQuery($sql, $params);
   if ( !$result ) {
-    ZM\Error("SQL-ERR dbFetchOne no result, statement was '".$sql."'".($params ? 'params: ' . join(',',$params) : ''));
+    ZM\Error("SQL-ERR dbFetchOne no result, statement was '".$sql."'".($params ? ' params: ' . dbParamsForLog($params) : ''));
     return false;
   }
   if ( !$result->rowCount() ) {
@@ -235,7 +297,7 @@ function dbFetchOne($sql, $col=false, $params=NULL) {
   if ( $result && ($dbRow = $result->fetch(PDO::FETCH_ASSOC)) ) {
     if ( $col ) {
       if ( ! array_key_exists($col, $dbRow) ) {
-        ZM\Warning("$col does not exist in the returned row " . print_r($dbRow, true));
+        ZM\Warning("$col does not exist in the returned row " . print_r(ZM\redactForLog($dbRow), true));
         return false;
       }
       return $dbRow[$col];
@@ -249,7 +311,7 @@ function dbFetchAll($sql, $col=false, $params=NULL) {
   $dbRows = array();
   $result = dbQuery($sql, $params);
   if ( ! $result ) {
-    ZM\Error("SQL-ERR dbFetchAll no result, statement was '".$sql."'".($params ? 'params: '.join(',', $params) : ''));
+    ZM\Error("SQL-ERR dbFetchAll no result, statement was '".$sql."'".($params ? ' params: '.dbParamsForLog($params) : ''));
     return $dbRows;
   }
 
@@ -262,6 +324,7 @@ function dbFetchAssoc($sql, $indexCol, $dataCol=false) {
   $result = dbQuery($sql);
 
   $dbRows = array();
+  if ( !$result ) return $dbRows;
   while( $dbRow = $result->fetch(PDO::FETCH_ASSOC) )
     $dbRows[$dbRow[$indexCol]] = $dataCol ? $dbRow[$dataCol] : $dbRow;
   return $dbRows;
@@ -283,7 +346,7 @@ function dbFetchNext($result, $col=false) {
 
 function dbNumRows($sql, $params=NULL) {
   $result = dbQuery($sql, $params);
-  return $result->rowCount();
+  return $result ? $result->rowCount() : 0;
 }
 
 function dbInsertId() {

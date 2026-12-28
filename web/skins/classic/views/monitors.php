@@ -23,17 +23,46 @@ if ( !canEdit('Monitors') ) {
   return;
 }
 
-$monitors = ZM\Monitor::find(array('Id' => $_REQUEST['mids']));
+$mids = (isset($_REQUEST['mids']) and is_array($_REQUEST['mids'])) ? array_filter(array_map('validCardinal', $_REQUEST['mids'])) : array();
+$monitors = $mids ? ZM\Monitor::find(array('Id' => $mids)) : array();
+$monitors = array_values(array_filter($monitors, function($m): bool { return !$m->Deleted() && canEdit('Monitors', $m->Id()); }));
+if ( !count($monitors) ) {
+  $view = 'error';
+  return;
+}
 $monitor = $monitors[0];
 $servers = ZM\Server::find();
 $ServersById = array();
 foreach ( $servers as $S ) {
   $ServersById[validCardinal($S->Id())] = $S;
 }
-$storage_areas = ZM\Storage::find();
+$storage_areas = ZM\Storage::find(array('Enabled'=>true), array('order'=>'lower(Name)'));
 $StorageById = array();
 foreach ( $storage_areas as $S ) {
   $StorageById[validCardinal($S->Id())] = $S;
+}
+// Keep a disabled area a selected monitor already uses selectable.
+foreach ( $monitors as $m ) {
+  $storage_id = validCardinal($m->StorageId());
+  if ( $storage_id and !isset($StorageById[$storage_id]) ) {
+    $StorageById[$storage_id] = $m->Storage();
+  }
+}
+
+// Where the selected monitors differ, default to "Unchanged".
+function bulkOptions($options, $field, $monitors) {
+  foreach ($monitors as $m) {
+    if ($m->$field() != $monitors[0]->$field()) {
+      return array('unchanged'=>translate('Unchanged'))+$options;
+    }
+  }
+  return $options;
+}
+function bulkSelected($field, $monitors) {
+  foreach ($monitors as $m) {
+    if ($m->$field() != $monitors[0]->$field()) return 'unchanged';
+  }
+  return $monitors[0]->$field();
 }
 
 $focusWindow = true;
@@ -49,48 +78,48 @@ echo getNavBarHTML();
       <div class="Monitors">
         <div class="Instructions">
           The following monitors will have these settings updated when you click Save:<br/><br/>
-          <?php echo implode(', ', array_map(function($m){return '<a href="?view=monitor&mid='.validCardinal($m->Id()).'">'.htmlspecialchars($m->Id().' ' .$m->Name()).'</a>';}, $monitors)); ?>
+          <?php echo implode(', ', array_map(function($m): string{return '<a href="?view=monitor&mid='.validCardinal($m->Id()).'">'.htmlspecialchars($m->Id().' ' .$m->Name()).'</a>';}, $monitors)); ?>
         </div>
         <div class="Settings">
 
-      <form name="contentForm" id="contentForm" method="post" action="?" onsubmit="$j('#contentButtons').hide();return true;">
+      <form name="contentForm" id="contentForm" method="post" action="?">
         <input type="hidden" name="view" value="monitors"/>
         <input type="hidden" name="action" value="save"/>
         <input type="hidden" name="object" value="Monitor"/>
 <?php
   echo implode(
     "\n",
-    array_map(function($m){
+    array_map(function($m): string{
       return '<input type="hidden" name="mids[]" value="'.validCardinal($m->Id()).'"/>';
     }, $monitors)
   );
   if ( count($ServersById) > 0 ) { ?>
         <p class="Server"><label><?php echo translate('Server')?></label>
-        <?php echo htmlSelect('newMonitor[ServerId]', array(''=>'None')+$ServersById, $monitor->ServerId()); ?>
+        <?php echo htmlSelect('newMonitor[ServerId]', bulkOptions(array(''=>'None')+$ServersById, 'ServerId', $monitors), bulkSelected('ServerId', $monitors)); ?>
         </p>
 <?php
   }
   if ( count($StorageById) > 0 ) {
 ?>
         <p class="Storage"><label><?php echo translate('Storage')?></label>
-        <?php echo htmlSelect('newMonitor[StorageId]', array(''=>'All')+$StorageById, $monitor->StorageId()); ?>
+        <?php echo htmlSelect('newMonitor[StorageId]', bulkOptions(array(''=>'All')+$StorageById, 'StorageId', $monitors), bulkSelected('StorageId', $monitors)); ?>
         </p>
 <?php
   }
 ?>
         <p class="Capturing"><label><?php echo translate('Capturing') ?></label>
 <?php
-  echo htmlSelect('newMonitor[Capturing]', ZM\Monitor::getCapturingOptions(), $monitor->Capturing());
+  echo htmlSelect('newMonitor[Capturing]', bulkOptions(ZM\Monitor::getCapturingOptions(), 'Capturing', $monitors), bulkSelected('Capturing', $monitors));
 ?>
         </p>
         <p class="Analysing"><label><?php echo translate('Analysing') ?></label>
 <?php
-  echo htmlSelect('newMonitor[Analysing]', ZM\Monitor::getAnalysingOptions(), $monitor->Analysing());
+  echo htmlSelect('newMonitor[Analysing]', bulkOptions(ZM\Monitor::getAnalysingOptions(), 'Analysing', $monitors), bulkSelected('Analysing', $monitors));
 ?>
         </p>
         <p class="Recording"><label><?php echo translate('Recording') ?></label>
 <?php
-  echo htmlSelect('newMonitor[Recording]', ZM\Monitor::getRecordingOptions(), $monitor->Recording());
+  echo htmlSelect('newMonitor[Recording]', bulkOptions(ZM\Monitor::getRecordingOptions(), 'Recording', $monitors), bulkSelected('Recording', $monitors));
 ?>
         </p>
 <!--
@@ -103,11 +132,11 @@ echo getNavBarHTML();
           <label for="newMonitor[Importance]"><?php echo translate('Importance'); echo makeHelpLink('OPTIONS_IMPORTANCE') ?></label>
 <?php
       echo htmlselect('newMonitor[Importance]',
-              array(
+              bulkOptions(array(
                 'Normal'=>translate('Normal'),
                 'Less'=>translate('Less important'),
                 'Not'=>translate('Not important')
-              ), $monitor->Importance(), array('id'=>'newMonitor[Importance]'));
+              ), 'Importance', $monitors), bulkSelected('Importance', $monitors), array('id'=>'newMonitor[Importance]'));
 ?>
         </p>
         <div id="contentButtons">
@@ -119,4 +148,9 @@ echo getNavBarHTML();
 </div><!--Monitors-->
     </div>
   </div>
+<script nonce="<?php echo $cspNonce ?>">
+document.getElementById('contentForm').addEventListener('submit', function() {
+  $j('#contentButtons').hide();
+});
+</script>
 <?php xhtmlFooter() ?>

@@ -20,6 +20,22 @@ function zm_session_set_remote_addr() {
   $_SESSION['remoteAddr'] = $addr;
 }
 
+// True when the browser reached us over https, directly or through a proxy
+// that says so. Cookies set then carry the Secure flag so they are never sent
+// over plain http.
+function zm_request_is_secure() {
+  if (!empty($_SERVER['HTTPS']) and (strtolower($_SERVER['HTTPS']) !== 'off')) return true;
+  // IIS/ARR and some load balancers report TLS with Front-End-Https rather than
+  // X-Forwarded-Proto. Server::Protocol() treats it as https, so the cookies
+  // this deployment sets must agree.
+  if (!empty($_SERVER['HTTP_FRONT_END_HTTPS']) and (strtolower($_SERVER['HTTP_FRONT_END_HTTPS']) === 'on')) return true;
+  if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+    $proto = explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO']);
+    return strtolower(trim($proto[0])) === 'https';
+  }
+  return false;
+}
+
 // Wrapper around setcookie that auto-sets samesite, and deals with older versions of php
 function zm_setcookie($cookie, $value, $options=array()) {
   if (!isset($options['path'])) {
@@ -31,12 +47,11 @@ function zm_setcookie($cookie, $value, $options=array()) {
   if (!isset($options['samesite'])) {
     $options['samesite'] = 'Strict';
   }
-
-  if (version_compare(phpversion(), '7.3.0', '>=')) {
-    setcookie($cookie, $value, $options);
-  } else {
-    setcookie($cookie, $value, $options['expires'], '/; samesite=strict');
+  if (!isset($options['secure']) and zm_request_is_secure()) {
+    $options['secure'] = true;
   }
+
+  setcookie($cookie, $value, $options);
   //ZM\Debug("Setting cookie for $cookie to $value");
 }
 
@@ -60,6 +75,23 @@ function zm_session_is_persistable() {
   return $zm_session_persist || !empty($_COOKIE[session_name()]);
 }
 
+// ZM_COOKIE_LIFETIME as the session code uses it. It is the session cookie
+// lifetime and sets when the session id is regenerated (half of it), so a value
+// under a minute, 0 included, would regenerate the id on nearly every request
+// and parallel ajax calls would race on the old one. Such a value is replaced
+// by the option's default, 3600, with one warning per request.
+function zmCookieLifetime($value = null) {
+  static $warned = false;
+  $value ??= defined('ZM_COOKIE_LIFETIME') ? ZM_COOKIE_LIFETIME : 3600;
+  $value = intval($value);
+  if ($value >= 60) return $value;
+  if (!$warned) {
+    $warned = true;
+    ZM\Warning("ZM_COOKIE_LIFETIME is $value, less than 60 seconds. Using 3600.");
+  }
+  return 3600;
+}
+
 // ZM session start function support timestamp management
 function zm_session_start() {
   if (ini_get('session.name') != 'ZMSESSID') {
@@ -71,22 +103,12 @@ function zm_session_start() {
     if (defined('ZM_OPT_USE_REMEMBER_ME') && ZM_OPT_USE_REMEMBER_ME != 'None' && ZM_OPT_USE_REMEMBER_ME != '' && ZM_OPT_USE_REMEMBER_ME != '0' && empty($_COOKIE['ZM_REMEMBER_ME'])) {
       $currentCookieParams['lifetime'] = 0;
     } else {
-      $currentCookieParams['lifetime'] = ZM_COOKIE_LIFETIME;
+      $currentCookieParams['lifetime'] = zmCookieLifetime();
     }
     $currentCookieParams['httponly'] = true;
-    if ( version_compare(phpversion(), '7.3.0', '<') ) {
-      session_set_cookie_params(
-        $currentCookieParams['lifetime'],
-        $currentCookieParams['path'].'; samesite=strict',
-        $currentCookieParams['domain'],
-        $currentCookieParams['secure'],
-        $currentCookieParams['httponly']
-      );
-    } else {
-      # samesite was introduced in 7.3.0
-      $currentCookieParams['samesite'] = 'Strict';
-      session_set_cookie_params($currentCookieParams);
-    }
+    if (zm_request_is_secure()) $currentCookieParams['secure'] = true;
+    $currentCookieParams['samesite'] = 'Strict';
+    session_set_cookie_params($currentCookieParams);
 
     ini_set('session.name', 'ZMSESSID');
     //ZM\Debug('Setting cookie parameters to '.print_r($currentCookieParams, true));
@@ -102,8 +124,9 @@ function zm_session_start() {
     session_destroy();
     session_start();
   } else if ( !empty($_SESSION['generated_at']) ) {
-    if ( $_SESSION['generated_at']<($now-(ZM_COOKIE_LIFETIME/2)) ) {
-      ZM\Debug('Regenerating session because generated_at ' . $_SESSION['generated_at'] . ' < ' . $now . '-'.ZM_COOKIE_LIFETIME.'/2 = '.($now-ZM_COOKIE_LIFETIME/2));
+    $cookieLifetime = zmCookieLifetime();
+    if ( $_SESSION['generated_at']<($now-($cookieLifetime/2)) ) {
+      ZM\Debug('Regenerating session because generated_at ' . $_SESSION['generated_at'] . ' < ' . $now . '-'.$cookieLifetime.'/2 = '.($now-$cookieLifetime/2));
       zm_session_regenerate_id();
     }
   }
@@ -152,13 +175,9 @@ function zm_session_regenerate_id_login() {
 
 function is_session_started() {
   if ( php_sapi_name() !== 'cli' ) {
-    if ( version_compare(phpversion(), '5.4.0', '>=') ) {
-      return session_status() === PHP_SESSION_ACTIVE ? TRUE : FALSE;
-    } else {
-      return session_id() === '' ? FALSE : TRUE;
-    }
+    return session_status() === PHP_SESSION_ACTIVE ? TRUE : FALSE;
   } else {
-    Warning("php_sapi_name === 'cli'");
+    \ZM\Warning("php_sapi_name === 'cli'");
   }
   return FALSE;
 } // function is_session_started()
@@ -184,7 +203,13 @@ function zm_session_clear() {
 // what the old `$this->db = $dbConn` constructor got wrong. zmDbConnOrNull()
 // returns null when the database is unreachable and the methods below degrade
 // to "no session" rather than ending the request.
-class ZMSessionHandler implements SessionHandlerInterface {
+// SessionUpdateTimestampHandlerInterface is what makes PHP call validateId():
+// without it session.use_strict_mode has no effect for a user handler, and an
+// id the client made up became its session id.
+class ZMSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface {
+  // Access time of the stored row read() found, and the id it belongs to.
+  private $readId = null;
+  private $readAccess = null;
   public function open($path, $name): bool {
     return zmDbConnOrNull() ? true : false;
   }
@@ -195,7 +220,7 @@ class ZMSessionHandler implements SessionHandlerInterface {
   #[\ReturnTypeWillChange]
   public function read($id){
     if (!($db = zmDbConnOrNull())) return '';
-    $sth = $db->prepare('SELECT data FROM Sessions WHERE id = :id');
+    $sth = $db->prepare('SELECT data, access FROM Sessions WHERE id = :id');
     if (!$sth->bindParam(':id', $id, PDO::PARAM_STR, 32)) {
       ZM\Error("Failed to bind param");
       if (!$sth->bindParam(':id', $id, PDO::PARAM_STR)) {
@@ -205,6 +230,8 @@ class ZMSessionHandler implements SessionHandlerInterface {
 
     if ( $sth->execute() ) {
       if (( $row = $sth->fetch(PDO::FETCH_ASSOC) ) ) {
+        $this->readId = $id;
+        $this->readAccess = intval($row['access']);
         return $row['data'];
       } 
     }
@@ -253,7 +280,23 @@ class ZMSessionHandler implements SessionHandlerInterface {
     $del = $db->prepare("DELETE FROM Sessions WHERE id IN ($placeholders)");
     return $del->execute($ids) ? true : false;
   }
-  public function validateId($key) : bool {return true;}
+  // Whether $id names a stored session. With session.use_strict_mode (set in
+  // zm_session_start()) PHP replaces an id that doesn't with a new one, so a
+  // client can't choose its session id and nobody can plant one (session
+  // fixation).
+  public function validateId($id) : bool {
+    if (!($db = zmDbConnOrNull())) return false;
+    $sth = $db->prepare('SELECT 1 FROM Sessions WHERE id = :id');
+    $sth->bindParam(':id', $id, PDO::PARAM_STR, 32);
+    return $sth->execute() and ($sth->fetch() !== false);
+  }
+  // Called instead of write() when the session data didn't change.
+  public function updateTimestamp($id, $data) : bool {
+    if (($this->readId === $id) && ($this->readAccess !== null) && ((time() - $this->readAccess) < 60)) {
+      return true;
+    }
+    return $this->write($id, $data);
+  }
 } # end class Session
 
 $session = new ZMSessionHandler;

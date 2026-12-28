@@ -46,6 +46,7 @@ class StreamSocket {
   struct Config {
     std::string group;                  // socket group, chmod 0660; empty = leave default
     std::vector<uid_t> allowed_uids;    // empty = allow all (filesystem perms still apply)
+    bool uids_configured = false;       // a uid list was set; if no entry in it parsed, only our own uid connects
     size_t max_clients = 8;
     size_t queue_max_bytes = 8 * 1024 * 1024;
     size_t queue_max_msgs = 256;
@@ -64,6 +65,8 @@ class StreamSocket {
 
   bool IsRunning() const { return thread_.joinable(); }
   const std::string &Path() const { return path_; }
+  // Consumers connected right now.
+  size_t ClientCount();
 
   // Apply the monitor's complete stream parameter set in one step. Either
   // pointer may be null (or carry AV_CODEC_ID_NONE) for "this source has no
@@ -118,7 +121,13 @@ class StreamSocket {
 
   // Parses the ZM_STREAM_SOCKET_ALLOWED_UIDS setting (comma-separated uids;
   // whitespace tolerated, malformed entries ignored with a warning).
-  static std::vector<uid_t> ParseAllowedUids(const std::string &value);
+  // *configured is set to whether the value holds any entry, malformed or not.
+  static std::vector<uid_t> ParseAllowedUids(const std::string &value, bool *configured = nullptr);
+
+  // Whether a peer with this uid may connect under config. Our own uid always
+  // may. A list that was set but has no usable entry (user names instead of
+  // numbers, say) allows nobody else, where an unset list allows everybody.
+  static bool UidAllowed(const Config &config, uid_t uid);
 
   // Builds a Config from the ZM_STREAM_SOCKET_* settings in staticConfig.
   static Config ConfigFromStatic();
@@ -152,13 +161,18 @@ class StreamSocket {
     uint64_t sent = 0;
     uint64_t dropped = 0;
     TimePoint last_progress;
+    TimePoint unread_since;              // epoch = not currently unread
+    TimePoint unread_seen;
     TimePoint last_stats;
     uid_t uid = 0;
     pid_t pid = 0;
   };
 
+  static constexpr int kMaxAcceptsPerPass = 4;
+
   void Run();
   void AcceptClient();
+  void LogRejected(const char *reason, uid_t uid, pid_t pid);
   bool CheckPeer(int fd, uid_t &uid, pid_t &pid) const;
   void ApplyPermissions();
 
@@ -173,6 +187,7 @@ class StreamSocket {
   // bodies, empty meaning "no such stream". Returns true if anything changed.
   bool ApplyStreamsLocked(std::vector<uint8_t> video, std::vector<uint8_t> audio);
   void SendStatsLocked(Client &client, TimePoint now);
+  bool IsUnreadTooLong(Client &client, TimePoint now) const;
 
   // Writes as much of the client's queue as the socket accepts. Takes mutex_
   // itself, and only for bookkeeping: the kernel copy in sendmsg happens with
@@ -188,6 +203,9 @@ class StreamSocket {
 
   std::thread thread_;
   std::atomic<bool> terminate_{false};
+
+  TimePoint last_reject_log_;     // listener thread only
+  size_t rejected_since_log_ = 0;
 
   zm::TcpUnixServer listener_;
   zm::Pipe wake_;

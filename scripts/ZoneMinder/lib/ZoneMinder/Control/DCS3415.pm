@@ -35,6 +35,10 @@ require ZoneMinder::Control;
 
 our @ISA = qw(ZoneMinder::Control);
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
+
 # ==========================================================================
 #
 # D-Link DCS-3415 Control Protocol
@@ -83,7 +87,7 @@ sub open
     $self->loadMonitor();
 
     use LWP::UserAgent;
-    $self->{ua} = LWP::UserAgent->new;
+    $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent/".ZoneMinder::Base::ZM_VERSION );
 
     $self->{state} = 'open';
@@ -103,7 +107,7 @@ sub sendCmd
     my $self = shift;
     my $cmd = shift;
     my $result = undef;
-    printMsg( $cmd, "Tx" );
+    $self->printMsg( $cmd, "Tx" );
 
     my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/cgi-bin/viewer/$cmd" );
     my $res = $self->{ua}->request($req);
@@ -159,30 +163,30 @@ sub Far
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
 =head1 NAME
-ZoneMinder::Database - Perl extension for blah blah blah
-=head1 SYNOPSIS
-  use ZoneMinder::Database;
-  blah blah blah
+
+ZoneMinder::Control::DCS3415 - PTZ control for the D-Link DCS-3415
+
 =head1 DESCRIPTION
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
-Blah blah blah.
-=head2 EXPORT
-None by default.
-=head1 SEE ALSO
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-If you have a mailing list set up for your module, mention it here.
-If you have a web site set up for your module, mention it here.
+
+Control module for the D-Link DCS-3415 IP camera.
+
+Used by zmcontrol.pl for monitors whose control type has this protocol.
+
+Set the Control Address of the monitor to USERNAME:PASSWORD@ADDRESS:PORT, for
+example
+
+  zoneuser:zonepass@192.168.0.20:40000
+
 =head1 AUTHOR
+
 Philip Coombes, E<lt>philip.coombes@zoneminder.comE<gt>
+
 =head1 COPYRIGHT AND LICENSE
+
 Copyright (C) 2001-2008  Philip Coombes
+
 Licensed under the GNU General Public License v2 or later; see the COPYING
 file distributed with ZoneMinder for the full text.
+
 =cut

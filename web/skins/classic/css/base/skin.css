@@ -135,6 +135,10 @@ label {
     margin: 0 4px;
 }
 
+label.radio-inline, [data-on-click]:not([data-on-click=""]) {
+    cursor: pointer;
+}
+
 button {
   line-height: 18.5px;
 }
@@ -373,6 +377,15 @@ body.sticky #content {
   font-weight: bold;
   background-color: white;
   color: #ff3f34;
+}
+
+/* Refers to the success/info box at the top of the web UI */
+#info {
+  width: 100%;
+  padding: 5px;
+  font-weight: bold;
+  background-color: white;
+  color: #0fb9b1;
 }
 
 .timedErrorBox {
@@ -742,6 +755,8 @@ input[type=submit]:disabled,
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
 }
 #navbar-one .nav-link > .material-icons {
   font-size: 18px;
@@ -838,12 +853,6 @@ li.search-choice {
 
 .reduced-text { 
    font-size:0.9em;
-}
-
-.glyphicon.glyphicon-dot:before {
-    content: "\25cf";
-    font-size: 1.5em;
-    padding-right:5px;
 }
 
 .gi-1p5x{font-size: 1.5em;}
@@ -1068,6 +1077,7 @@ a.flip {
 }
 .monitor.alert {
   color: #ffa500;
+  margin: 0; /* Bootstrap .alert adds margin-bottom: 1rem */
   padding: 0;
   border-radius: 0;
   border: none;
@@ -1602,6 +1612,10 @@ video-stream {
 audio-motion, audio-motion canvas {
   display: block;
   width: 100%;
+}
+
+audio-motion canvas { /* Prevent the background from disappearing when stream playback is paused and the browser window is resized in Chromium. Relevant for Event pages. */
+  background-color: #34495e;
 }
 
 .imageFeed[data-not-display-video="true"], .imageFeed[data-not-display-video="true"] video-stream, .imageFeed[data-not-display-video="true"] video, /* monitor */

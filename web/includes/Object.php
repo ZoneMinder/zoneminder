@@ -1,6 +1,8 @@
 <?php
 namespace ZM;
 require_once('database.php');
+// No dependencies; loaded here too for includes that stub database.php.
+require_once(__DIR__.'/log_redact.php');
 
 $object_cache = array();
 
@@ -36,7 +38,7 @@ class ZM_Object {
           $this->$k = $v;
         }
         if (!isset($row['Id'])) {
-          Debug("No Id in " . print_r($row, true));
+          Debug("No Id in " . print_r(redactForLog($row), true));
           return;
         }
         global $object_cache;
@@ -107,9 +109,9 @@ class ZM_Object {
           $fields[] = '`'.$field.'` IS NOT NULL';
         } else if ( is_array($value) ) {
           if ( count($value) ) {
-            $func = function(){return '?';};
+            $func = function(): string{return '?';};
             $fields[] = '`'.$field.'` IN ('.implode(',', array_map($func, $value)). ')';
-            $values += $value;
+            array_push($values, ...array_values($value));
           } else {
             $fields[] = 'FALSE /*`'.$field.'` IN () */'; # evaluates to false
           }
@@ -153,6 +155,7 @@ class ZM_Object {
     if ( 
         ( count($parameters) == 1 ) and
         isset($parameters['Id']) and
+        is_scalar($parameters['Id']) and
         isset($cache[$parameters['Id']]) ) {
       return $cache[$parameters['Id']];
     }
@@ -243,7 +246,7 @@ class ZM_Object {
           } else {
             $this->{$field} = $value;
           }
-        } else if (is_integer($value)) {
+        } else if (is_integer($value) or is_float($value)) {
           $this->{$field} = $value;
         } else if (is_bool($value)) {
           $this->{$field} = $value;
@@ -304,7 +307,7 @@ class ZM_Object {
           if ( count($diff) ) {
             $changes[$field] = $value;
           }
-        } else if ( $this->$field() != $value ) {
+        } else if ( scalar_values_differ($this->$field(), $value) ) {
           //Debug("$field != $value");
           $changes[$field] = $value;
         }
@@ -329,7 +332,7 @@ class ZM_Object {
               $value = preg_replace($this->defaults[$field]['filter_regexp'], '', trim($value));
             }
           }
-          if ($this->{$field} != $value) $changes[$field] = $value;
+          if (scalar_values_differ($this->{$field}, $value)) $changes[$field] = $value;
         }
       } else if (array_key_exists($field, $this->defaults)) {
         if (is_array($this->defaults[$field]) and isset($this->defaults[$field]['default'])) {
@@ -338,7 +341,7 @@ class ZM_Object {
           $default = $this->defaults[$field];
         }
 
-        if ($default != $value) $changes[$field] = $value;
+        if (scalar_values_differ($default, $value)) $changes[$field] = $value;
       }
     } # end foreach newvalue
 
@@ -357,7 +360,7 @@ class ZM_Object {
           $this->$field = $default;
         }
       } else {
-        Debug("Property $field exists ".print_r($this->$field, true));
+        Debug("Property $field exists ".print_r(redactForLog($this->$field, $field), true));
       }
     } # end foreach default
   }
@@ -384,7 +387,7 @@ class ZM_Object {
 
     $fields = array_filter(
       $this->defaults,
-      function($v) {
+      function($v): bool {
         return !( 
           is_array($v)
           and
@@ -397,7 +400,7 @@ class ZM_Object {
 
     if ( $this->Id() ) {
       $fields = array_keys($fields);
-      $sql = 'UPDATE `'.$table.'` SET '.implode(', ', array_map(function($field) {return '`'.$field.'`=?';}, $fields)).' WHERE Id=?';
+      $sql = 'UPDATE `'.$table.'` SET '.implode(', ', array_map(function($field): string {return '`'.$field.'`=?';}, $fields)).' WHERE Id=?';
       $values = array_map(function($field){ return $this->$field;}, $fields);
       $values[] = $this->{'Id'};
       if (dbQuery($sql, $values)) return true;
@@ -406,12 +409,12 @@ class ZM_Object {
       $fields = array_keys($fields);
 
       $sql = 'INSERT INTO `'.$table.
-        '` ('.implode(', ', array_map(function($field) {return '`'.$field.'`';}, $fields)).
+        '` ('.implode(', ', array_map(function($field): string {return '`'.$field.'`';}, $fields)).
           ') VALUES ('.
-          implode(', ', array_map(function($field){return (($this->$field() === 'NOW()') ? 'NOW()' : '?');}, $fields)).')';
+          implode(', ', array_map(function($field): string{return (($this->$field() === 'NOW()') ? 'NOW()' : '?');}, $fields)).')';
 
       # For some reason comparing 0 to 'NOW()' returns false; So we do this.
-      $filtered = array_filter($fields, function($field){ return ( (!$this->$field()) or ($this->$field() != 'NOW()'));});
+      $filtered = array_filter($fields, function($field): bool{ return ( (!$this->$field()) or ($this->$field() != 'NOW()'));});
       $mapped = array_map(function($field){return $this->$field();}, $filtered);
       $values = array_values($mapped);
       if (dbQuery($sql, $values)) {
@@ -447,7 +450,7 @@ class ZM_Object {
 
     $fields = array_filter(
       $this->defaults,
-      function($v) {
+      function($v): bool {
         return !(
           is_array($v)
           and
@@ -463,9 +466,9 @@ class ZM_Object {
       unset($fields['Id']);
 
     $sql = 'INSERT INTO `'.$table.
-      '` ('.implode(', ', array_map(function($field) {return '`'.$field.'`';}, $fields)).
+      '` ('.implode(', ', array_map(function($field): string {return '`'.$field.'`';}, $fields)).
         ') VALUES ('.
-        implode(', ', array_map(function($field){return '?';}, $fields)).')';
+        implode(', ', array_map(function($field): string{return '?';}, $fields)).')';
 
     $values = array_map(function($field){return $this->$field();}, $fields);
     if ( dbQuery($sql, $values) ) {
@@ -476,12 +479,14 @@ class ZM_Object {
     return false;
   } // end function insert
 
+  # Returns whether the row was deleted.
   public function delete() {
     $class = get_class($this);
     $table = $class::$table;
-    dbQuery("DELETE FROM `$table` WHERE Id=?", array($this->{'Id'}));
+    $deleted = (dbQuery("DELETE FROM `$table` WHERE Id=?", array($this->{'Id'})) !== null);
     if ( isset($object_cache[$class]) and isset($object_cache[$class][$this->{'Id'}]) )
       unset($object_cache[$class][$this->{'Id'}]);
+    return $deleted;
   }
 
   public function lock() {

@@ -12,7 +12,9 @@ Contents:
    ubuntu
    debian
    redhat
+   docker
    macos
    windows_wsl
    multiserver
+   go2rtc
    dedicateddrive

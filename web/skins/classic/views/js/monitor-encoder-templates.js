@@ -8,14 +8,14 @@
 (function(global) {
   'use strict';
 
-  // Pairs separated by any of \n, , or #, matching av_dict_parse_string
-  // in src/zm_videostore.cpp:115. Each pair is "key=value" split on the
-  // first =. Whitespace around key and value is trimmed. Pairs without
+  // Pairs separated by \n or , with # starting a comment to the end of the
+  // line, matching zm_parse_options in src/zm_ffmpeg.cpp. Each pair is
+  // "key=value" split on the first =. Whitespace around key and value is trimmed. Pairs without
   // = and pairs with empty key are dropped.
   function parseParams(text) {
     if (!text) return [];
     const out = [];
-    const pairs = String(text).split(/[#,\n]/);
+    const pairs = String(text).replace(/#[^\n]*/g, '').split(/[,\n]/);
     for (const p of pairs) {
       const idx = p.indexOf('=');
       if (idx < 0) continue;
@@ -81,6 +81,20 @@
       }
     }
     return out;
+  }
+
+  // Whether the encoder can produce the output codec chosen on the monitor
+  // form. zmc looks encoders up by the codec they emit, so a mismatch makes it
+  // skip the chosen encoder. 'auto' on either side matches anything.
+  function encoderMatchesCodec(codec, encoder) {
+    if (!codec || codec === 'auto' || !encoder || encoder === 'auto') return true;
+    switch (codec) {
+      case 'h264': return encoder.includes('264');
+      case 'hevc': return encoder.includes('hevc') || encoder.includes('265');
+      case 'vp9': return encoder.includes('vp9');
+      case 'av1': return encoder.includes('av1');
+      default: return true;
+    }
   }
 
   // ---- DOM wiring (browser only) -----------------------------------------
@@ -212,6 +226,7 @@
     mergeParams: mergeParams,
     serializeParams: serializeParams,
     lint: lint,
+    encoderMatchesCodec: encoderMatchesCodec,
     findTemplateByName: findTemplateByName,
     init: init,
   };

@@ -38,14 +38,14 @@ function probeV4L() {
 
   $cameras = array();
   $monitors = array();
-  foreach ( dbFetchAll("SELECT Id, Name, Device, Channel FROM Monitors WHERE Type = 'Local' ORDER BY Device, Channel" ) as $monitor )
+  foreach ( dbFetchAll("SELECT Id, Name, Device, Channel FROM Monitors WHERE Type = 'Local' AND Deleted = 0 ORDER BY Device, Channel" ) as $monitor )
     $monitors[$monitor['Device'].':'.$monitor['Channel']] = $monitor;
   $devices = array();
   $devices_to_probe = array();
   $preferredStandards = array('PAL', 'NTSC');
   $preferredFormats = array('BGR3', 'RGB3', 'YUYV', 'UYVY', 'JPEG', 'MJPG', '422P', 'YU12', 'GREY');
 
-  if ( !empty($_REQUEST['device']) ) {
+  if ( !empty($_REQUEST['device']) and is_string($_REQUEST['device']) ) {
     $devices_to_probe[] = $_REQUEST['device'];
   } else {
     $it = new FilesystemIterator('/dev/');
@@ -59,7 +59,7 @@ function probeV4L() {
   foreach ($devices_to_probe as $d) {
     $command = getZmuCommand(' --query --device');
     $command .= '='.escapeshellarg($d);
-    $result = exec(escapeshellcmd($command), $output, $status);
+    $result = exec($command, $output, $status);
     if ($status) {
       ZM\Warning("Errors while probe local cameras using $command, status is '$status' " . implode("\n", $output));
     }
@@ -219,7 +219,7 @@ function probeHikvision($ip) {
   $camera = array(
     'model' => 'Unknown Hikvision Camera',
     'monitor' =>  array(
-      'Type'  =>  'FFmpeg',
+      'Type'  =>  'Ffmpeg',
       'Path' => $url,
       'Colours' =>  4,
       'Width'   =>  1920,
@@ -233,7 +233,7 @@ function probeUbiquiti($ip) {
   $camera = [
     'model' => 'Unknown Ubiquiti Camera',
     'monitor' => [
-      'Type' => 'FFmpeg',
+      'Type' => 'Ffmpeg',
       'Path' => 'rtsp://ubnt:ubnt@'.$ip.':554/s0',
       'Colours' => 4,
       'Width'   => 1920,
@@ -245,6 +245,8 @@ function probeUbiquiti($ip) {
 
 function probeVivotek($ip) {
   $url = 'http://'.$ip.'/cgi-bin/viewer/getparam.cgi';
+  $port = 554;
+  $accessName = '';
   $camera = array(
     'model'   => 'Unknown Vivotek Camera',
     'monitor' => array(
@@ -264,13 +266,14 @@ function probeVivotek($ip) {
         if ( $matches[1] == 'system_info_modelname' ) {
           $camera['model'] = 'Vivotek '.$matches[2];
         } elseif ( $matches[1] == 'network_rtsp_port' ) {
-          $camera['monitor']['Port'] = $matches[2];
+          if ( ctype_digit($matches[2]) ) $port = $matches[2];
         } elseif ( $matches[1] == 'network_rtsp_s0_accessname' ) {
-          $camera['monitor']['Path'] = $matches[2];
+          $accessName = $matches[2];
         }
       }
     }
   }
+  $camera['monitor']['Path'] = 'rtsp://'.$ip.':'.$port.($accessName === '' ? '' : '/'.ltrim($accessName, '/'));
   return $camera;
 }
 
@@ -347,7 +350,7 @@ function probeNetwork() {
   $cameras = array();
 
   $monitors = array();
-  foreach ( dbFetchAll("SELECT `Id`, `Name`, `Host` FROM `Monitors` WHERE `Type` = 'Remote' ORDER BY `Host`") as $monitor ) {
+  foreach ( dbFetchAll("SELECT `Id`, `Name`, `Host` FROM `Monitors` WHERE `Type` = 'Remote' AND `Deleted` = 0 ORDER BY `Host`") as $monitor ) {
     if ( preg_match('/^(.+)@(.+)$/', $monitor['Host'], $matches) ) {
       //echo "1: ".$matches[2]." = ".gethostbyname($matches[2])."<br/>";
       $monitors[gethostbyname($matches[2])] = $monitor;
@@ -356,13 +359,13 @@ function probeNetwork() {
       $monitors[gethostbyname($monitor['Host'])] = $monitor;
     }
   }
-  foreach ( dbFetchAll("SELECT `Id`, `Name`, `Path` FROM `Monitors` WHERE `Type` = 'Ffmpeg' ORDER BY `Path`") as $monitor ) {
+  foreach ( dbFetchAll("SELECT `Id`, `Name`, `Path` FROM `Monitors` WHERE `Type` = 'Ffmpeg' AND `Deleted` = 0 ORDER BY `Path`") as $monitor ) {
     $url_parts = parse_url($monitor['Path']);
-    if ($url_parts !== false) {
+    if (!empty($url_parts['host'])) {
       ZM\Debug("Ffmpeg monitor {$url_parts['host']} = {$monitor['Id']} {$monitor['Name']}");
       $monitors[gethostbyname($url_parts['host'])] = $monitor;
     } else {
-      ZM\Debug("Unable to parse {$monitor['Path']}");
+      ZM\Debug('Unable to find a host in '.ZM\urlForLog($monitor['Path']));
     }
   }
 
@@ -456,11 +459,11 @@ echo getNavBarHTML();
 <?php
 $interfaces = array('', 'select');
   $interfaces += get_networks();
-  $default_interface = $interfaces['default'];
+  $default_interface = $interfaces['default'] ?? '';
   unset($interfaces['default']);
 
   echo htmlSelect('interface', $interfaces,
-    (isset($_REQUEST['interface']) ? $_REQUEST['interface'] : $default_interface),
+    ($_REQUEST['interface'] ?? $default_interface),
     array('id'=>'interface', 'data-on-change-this'=>'changeInterface') );
 
 ?>
@@ -475,7 +478,7 @@ $interfaces = array('', 'select');
           <label for="manual_url"><?php echo translate('OnvifManualLabel') ?></label>
           <input type="text" name="manual_url" id="manual_url"
                  placeholder="<?php echo translate('OnvifManualPlaceholder') ?>"
-                 value="<?php echo isset($_REQUEST['manual_url']) ? htmlspecialchars($_REQUEST['manual_url']) : '' ?>"
+                 value="<?php echo (isset($_REQUEST['manual_url']) and is_string($_REQUEST['manual_url'])) ? htmlspecialchars($_REQUEST['manual_url']) : '' ?>"
                  data-on-change-this="configureButtons"
                  data-on-input-this="configureButtons"
                  size="40"/>

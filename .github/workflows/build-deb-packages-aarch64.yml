@@ -1,8 +1,17 @@
 name: build-deb-packages-aarch64
 
 on:
+  # Packages used to build on every push to master. With the current PR volume
+  # that was dozens of full build+sign+publish runs a day for identical trees.
+  # Build a single nightly off master instead, plus a clean build whenever a
+  # release tag (1.x.y) is pushed, and keep a manual trigger. release-1.38
+  # (low-churn stable backports) still builds on push.
   push:
-    branches: [ release-1.38, master ]
+    branches: [ release-1.38 ]
+    tags: [ '1.*' ]
+  schedule:
+    - cron: '30 6 * * *'   # 06:30 UTC nightly, staggered off the amd64 deb build
+  workflow_dispatch: {}
 permissions:
   contents: write
 
@@ -25,14 +34,45 @@ env:
   SMPFLAGS: -j10
 
 jobs:
+  gate:
+    # A scheduled run still fires on a day with no new commits. Skip the nightly
+    # then so an identical tree is not rebuilt and republished. Tag, branch and
+    # manual runs always build.
+    name: Decide whether to build
+    if: github.repository == 'ZoneMinder/zoneminder'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Decide
+        id: decide
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git log --since='24 hours ago' --format=%H -1)" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No commits in the last 24h; skipping nightly build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-debian:
     name: Build & sign .deb (${{ matrix.distro }})
-    if: github.repository == 'ZoneMinder/zoneminder'
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
         distro: ["debian:sid", "debian:13", "debian:12", "ubuntu:26.04", "ubuntu:devel", "ubuntu:24.04", "ubuntu:22.04"]
-    runs-on: self-hosted
+    # Pin the arch: x64 self-hosted runners (fw2) also serve this repo.
+    runs-on: [self-hosted, Linux, ARM64]
+    # Self-hosted runners don't reliably enforce the 6h default; a hung
+    # step (gpg import once wedged a runner for 34h) must not hold one forever.
+    timeout-minutes: 60
 
     container:
       image: ${{ matrix.distro }}
@@ -64,7 +104,7 @@ jobs:
             git ca-certificates gnupg lsb-release \
             build-essential devscripts debhelper equivs fakeroot \
             cmake pkg-config ccache curl bash rsync openssh-client
-          apt install -y debhelper sphinx-doc dh-linktree dh-apache2 cmake \
+          apt install -y debhelper dh-linktree dh-apache2 cmake \
             libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev \
             libswresample-dev libswscale-dev libbz2-dev \
             libturbojpeg0-dev default-libmysqlclient-dev \
@@ -77,8 +117,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The runner-provided $HOME (/github/home) persists between jobs on
+      # self-hosted runners, so stale gpg lock files left by an earlier job can
+      # stall the import when their recorded PID is reused in the new container.
+      - name: Use a per-job GnuPG home
+        run: |
+          GNUPGHOME=$(mktemp -d)
+          echo "GNUPGHOME=${GNUPGHOME}" >> "$GITHUB_ENV"
+
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
+        timeout-minutes: 5
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
         with:
           gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
@@ -105,7 +154,9 @@ jobs:
           #git submodule update --init --recursive
           # Cleanup previous builds
           rm -rf ZoneMinder_zoneminder_release
-          curl -s -o do_debian_package.sh https://raw.githubusercontent.com/ZoneMinder/zoneminder/refs/heads/${GITHUB_REF_NAME}/utils/do_debian_package.sh
+          # Use the checked-out copy: it is there on branch and tag builds, and
+          # a failed download would be run as if it were the script.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase
@@ -168,6 +219,12 @@ jobs:
 
   release:
     name: Create GitHub Release (on tag)
+    # Every workflow that uploads to a release shares this group, so they take
+    # turns. Uploading at the same time can fail the job. Without queue: max,
+    # GitHub keeps only one waiting job and cancels the others.
+    concurrency:
+      group: github-release-${{ github.ref_name }}
+      queue: max
     needs: build-debian
     if: github.repository == 'ZoneMinder/zoneminder' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
@@ -190,6 +247,6 @@ jobs:
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: ${{ env.DEPLOY_TARGET }}
       - name: Create release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           files: dist/**/*

@@ -32,7 +32,7 @@
 //     If both scale and either width or height are specified, scale is ignored
 //
 
-if ( !canView('Events') and ($_REQUEST['fid'] != 'snapshot' or !canView('Snapshots'))) {
+if ( !canView('Events') and (($_REQUEST['fid'] ?? '') != 'snapshot' or !canView('Snapshots'))) {
   $view = 'error';
   return;
 }
@@ -84,7 +84,7 @@ if (!empty($_REQUEST['proxy'])) {
   }
 
   $url = $_REQUEST['proxy'];
-  if (!$url) {
+  if (!$url or !is_string($url)) {
     ZM\Warning('No url passed to image proxy');
     return;
   }
@@ -96,7 +96,7 @@ if (!empty($_REQUEST['proxy'])) {
     return;
   }
 
-  $host = isset($url_parts['host']) ? $url_parts['host'] : '';
+  $host = $url_parts['host'] ?? '';
   if ($host === '') {
     ZM\Warning('Image proxy requires a host in the url');
     return;
@@ -142,13 +142,13 @@ if (!empty($_REQUEST['proxy'])) {
   if (isset($url_parts['user'])) {
     $fetch_url .= $url_parts['user'].(isset($url_parts['pass']) ? ':'.$url_parts['pass'] : '').'@';
   }
-  $fetch_url .= (strpos($connect_ip, ':') !== false ? '['.$connect_ip.']' : $connect_ip);
+  $fetch_url .= (str_contains($connect_ip, ':') ? '['.$connect_ip.']' : $connect_ip);
   if (isset($url_parts['port'])) $fetch_url .= ':'.$url_parts['port'];
-  $fetch_url .= isset($url_parts['path']) ? $url_parts['path'] : '/';
+  $fetch_url .= $url_parts['path'] ?? '/';
   if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];
 
-  $username = isset($url_parts['user']) ? $url_parts['user'] : '';
-  $password = isset($url_parts['pass']) ? $url_parts['pass'] : '';
+  $username = $url_parts['user'] ?? '';
+  $password = $url_parts['pass'] ?? '';
 
   $method = 'GET';
   // preparing http options:
@@ -180,7 +180,7 @@ if (!empty($_REQUEST['proxy'])) {
   $fp = @fopen($fetch_url, 'r', false, $context);
   if ($fp) {
     $meta_data = stream_get_meta_data($fp);
-    ZM\Debug(print_r($meta_data, true));
+    ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
     foreach ($meta_data['wrapper_data'] as $header) {
       preg_match('/WWW-Authenticate: Digest (.*)/i', $header, $matches);
       $nc = 1;
@@ -224,17 +224,22 @@ if (!empty($_REQUEST['proxy'])) {
           $request .= ', cnonce="'.$cnonce.'"';
         }
         $request .= ', algorithm="MD5"';
-        ZM\Debug($request);
+        ZM\Debug("Retrying with digest authentication for user $username, realm $response_realm");
 
         $request_header = array($request);
         $opts['http']['header'] = array($host_header, $request);
         $context = stream_context_create($opts);
-        $fp = fopen($fetch_url, 'r', false, $context);
+        // Close the first connection: a camera can allow only one at a time
+        fclose($fp);
+        $fp = @fopen($fetch_url, 'r', false, $context);
+        if (!$fp) break;
         $meta_data = stream_get_meta_data($fp);
-        ZM\Debug(print_r($meta_data, true));
+        ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
       } # end if have auth
     } # end foreach header
+  }
 
+  if ($fp) {
     # Read in until we either stop reading or have a second Content-Length
     $r = '';
     while (substr_count($r, 'Content-Length') != 2) {
@@ -274,7 +279,7 @@ if (!empty($_REQUEST['proxy'])) {
 
     fclose($fp);
   } else {
-    ZM\Debug("Failed to open $url");
+    ZM\Debug('Failed to open '.ZM\urlForLog($url));
     $img = imagecreate(320, 200);
 
     $textbgcolor = imagecolorallocate($img, 0, 0, 0);
@@ -308,6 +313,13 @@ if ( empty($_REQUEST['path']) ) {
   if ( empty($_REQUEST['fid']) ) {
     header('HTTP/1.0 404 Not Found');
     ZM\Error('No Frame ID specified');
+    return;
+  }
+
+  if ( !is_scalar($_REQUEST['fid']) or (isset($_REQUEST['eid']) and !is_scalar($_REQUEST['eid'])) ) {
+    # An array would make the Event and Frame lookups match several rows
+    header('HTTP/1.0 400 Bad Request');
+    ZM\Error('Invalid event or frame id');
     return;
   }
 
@@ -349,7 +361,7 @@ if ( empty($_REQUEST['path']) ) {
         return;
       }
       $Frame = new ZM\Frame();
-      $Frame->Id('objdetect');
+      $Frame->FrameId('objdetect');
     } else if ( $_REQUEST['fid'] == 'objdetect_mp4' ) {
       $path = $Event->Path().'/objdetect.mp4';
       if ( !file_exists($path) ) {
@@ -358,7 +370,7 @@ if ( empty($_REQUEST['path']) ) {
         return;
       }
       $Frame = new ZM\Frame();
-      $Frame->Id('objdetect');
+      $Frame->FrameId('objdetect');
       $media_type = 'video/mp4';
     } else if ( $_REQUEST['fid'] == 'objdetect_gif' ) {
       $path = $Event->Path().'/objdetect.gif';
@@ -368,7 +380,7 @@ if ( empty($_REQUEST['path']) ) {
         return;
       }
       $Frame = new ZM\Frame();
-      $Frame->Id('objdetect');
+      $Frame->FrameId('objdetect');
       $media_type = 'image/gif';
     } else if ( $_REQUEST['fid'] == 'objdetect_jpg' ) {
       $path = $Event->Path().'/objdetect.jpg';
@@ -378,7 +390,7 @@ if ( empty($_REQUEST['path']) ) {
         return;
       }
       $Frame = new ZM\Frame();
-      $Frame->Id('objdetect');
+      $Frame->FrameId('objdetect');
     } else if ( $_REQUEST['fid'] == 'alarm' ) {
       $path = $Event->Path().'/alarm.jpg';
       if ( !file_exists($path) ) {
@@ -475,12 +487,20 @@ if ( empty($_REQUEST['path']) ) {
         $Frame->FrameId('snapshot');
       } # end if found snapshot.jpg
     } else {
-      $Frame = ZM\Frame::find_one(array('EventId'=>$_REQUEST['eid'], 'FrameId'=>$_REQUEST['fid']));
+      $fid = (int)$_REQUEST['fid'];
+      $Frame = ZM\Frame::find_one(array('EventId'=>$_REQUEST['eid'], 'FrameId'=>$fid));
       if (!$Frame) {
-        $Frame = $Event->find_virtual_frame($_REQUEST['fid']);
+        $Frame = $Event->find_virtual_frame($fid);
         if (!$Frame) {
           header('HTTP/1.0 404 Not Found');
-          ZM\Error('No Frame found for event('.$_REQUEST['eid'].') and frame id('.$_REQUEST['fid'].')');
+          ZM\Error('No Frame found for event('.$_REQUEST['eid'].') and frame id('.$fid.')');
+          return;
+        }
+        if ($Event->EndDateTime() and $Event->Frames() and $fid > $Event->Frames()) {
+          # A virtual frame past the end of a finished event does not exist, and
+          # extracting it would store an image file for a frame number that is not there.
+          header('HTTP/1.0 404 Not Found');
+          ZM\Error('Frame '.validInt($fid).' is beyond the last frame of event '.$_REQUEST['eid']);
           return;
         }
       }  # end if !Frame
@@ -557,7 +577,7 @@ if ( !empty($_REQUEST['width']) ) {
   if ( is_numeric($_REQUEST['width']) ) {
     $x = $_REQUEST['width'];
     if ( $x >= 10 and $x <= 8000 )
-      $width = $x;
+      $width = (int)$x;
   }
 }
 
@@ -566,7 +586,7 @@ if ( !empty($_REQUEST['height']) ) {
   if ( is_numeric($_REQUEST['height']) ) {
     $x = $_REQUEST['height'];
     if ( $x >= 10 and $x <= 8000 )
-      $height = $x;
+      $height = (int)$x;
   }
 }
 
@@ -579,18 +599,31 @@ if ( $errorText ) {
     ZM\Warning("File '$path' cannot be locked because it does not exist.");
     return;
   }
-  $fp_path = fopen($path, 'r');
+  $fp_path = @fopen($path, 'r');
+  if (!$fp_path) {
+    header('HTTP/1.0 404 Not Found');
+    ZM\Error("Unable to open '$path' for reading.");
+    return;
+  }
   $lock = flock($fp_path, LOCK_SH);
   if (!$lock) ZM\Warning("Unable to get a read lock on $path, continuing.");
 
   header('Content-type: '.$media_type);
-  header('Cache-Control: max-age=86400');
-  header('Expires: '.gmdate('D, d M Y H:i:s \G\M\T', time() + (60 * 60))); // Default set to 1 hour
-  header('Pragma: cache');
-  if ((($scale==0 || $scale==100) && ($width==0) && ($height==0)) or !function_exists('imagecreatefromjpeg')) {
+  $fid = $_REQUEST['fid'] ?? '';
+  if ($Event and ($fid == 'snapshot' or $fid == 'alarm') and !$Event->EndDateTime()) {
+    # Event is still recording, the file keeps being rewritten
+    header('Cache-Control: no-cache');
+    header('Expires: 0');
+    header('Pragma: no-cache');
+  } else {
+    header('Cache-Control: max-age=86400');
+    header('Expires: '.gmdate('D, d M Y H:i:s \G\M\T', time() + 86400));
+    header('Pragma: cache');
+  }
+  if ((($scale==0 || $scale==100) && ($width==0) && ($height==0)) or !function_exists('imagecreatefromjpeg') or $media_type != 'image/jpeg') {
     # This is so that Save Image As give a useful filename
     if ($Event) {
-      $filename = $Event->MonitorId().'_'.$Event->Id().'_'.$Frame->FrameId().'.jpg';
+      $filename = $Event->MonitorId().'_'.$Event->Id().'_'.$Frame->FrameId().'.'.pathinfo($path, PATHINFO_EXTENSION);
       header('Content-Disposition: inline; filename="' . $filename . '"');
     }
     if (!readfile($path)) {
@@ -600,20 +633,37 @@ if ( $errorText ) {
     ZM\Debug("Doing a scaled image: scale($scale) width($width) height($height)");
     $i = null;
     if ( ! ( $width && $height ) ) {
-      $i = imagecreatefromjpeg($path);
-      $oldWidth = imagesx($i);
-      $oldHeight = imagesy($i);
-      if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
-        $width = intval($oldWidth  * $scale / 100.0);
-        $height= intval($oldHeight * $scale / 100.0);
-      } elseif ( $width == 0 && $height != 0 ) {
-        $width = intval(($height * $oldWidth) / $oldHeight);
-      } elseif ( $width != 0 && $height == 0 ) {
-        $height = intval(($width * $oldHeight) / $oldWidth);
+      # Only the header is read: the full decode is left to the cache miss below
+      $dimensions = getimagesize($path);
+      # The header can give a zero side for a corrupt file that would not decode either
+      if ( !$dimensions || !$dimensions[0] || !$dimensions[1] ) {
+        # Not readable (e.g. zmc has not finished writing it): the error image below needs a size
+        if ( !$width ) $width = 320;
+        if ( !$height ) $height = 240;
+      } else {
+        $oldWidth = $dimensions[0];
+        $oldHeight = $dimensions[1];
+        if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
+          // An analysis image from the smaller secondary stream is scaled as a
+          // percentage of the event's size, like the frames around it, not of
+          // its own.
+          $baseWidth = $oldWidth;
+          $baseHeight = $oldHeight;
+          if ( $Event and $Event->Width() > $oldWidth and $Event->Height() > 0 ) {
+            $baseWidth = $Event->Width();
+            $baseHeight = $Event->Height();
+          }
+          $width = intval($baseWidth  * $scale / 100.0);
+          $height= intval($baseHeight * $scale / 100.0);
+        } elseif ( $width == 0 && $height != 0 ) {
+          $width = intval(($height * $oldWidth) / $oldHeight);
+        } elseif ( $width != 0 && $height == 0 ) {
+          $height = intval(($width * $oldHeight) / $oldWidth);
 ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $oldWidth");
-      }
-      if ( $width == $oldWidth && $height == $oldHeight ) {
-        ZM\Warning('No change to width despite scaling.');
+        }
+        if ( $width == $oldWidth && $height == $oldHeight ) {
+          ZM\Warning('No change to width despite scaling.');
+        }
       }
     }
   
@@ -624,8 +674,10 @@ ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $ol
       header('Content-Disposition: inline; filename="' . $filename . '"');
     }
 
-    if (!file_exists($scaled_path)) {
-      ZM\Debug("Cached scaled image does not exist at $scaled_path. Creating it");
+    // snapshot.jpg is rewritten while the event runs, so a cached scale of an older one is stale.
+    // File times are whole seconds: one from the same second may be of the older picture.
+    if (!file_exists($scaled_path) || filemtime($scaled_path) <= filemtime($path)) {
+      ZM\Debug("Cached scaled image missing or older than the source at $scaled_path. Creating it");
 
       if (!$i) {
         $i = imagecreatefromjpeg($path);
@@ -643,14 +695,9 @@ ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $ol
         ob_start();
         $iScale = imagescale($i, $width, $height);
         imagejpeg($iScale);
-        if (PHP_MAJOR_VERSION < 8) { // imagedestroy() is deprecated since 8.0.0
-          imagedestroy($i);
-          imagedestroy($iScale);
-        } else {
-          unset($i);
-          unset($iScale);
-        }
-        $scaled_jpeg_data = ob_get_contents();
+        unset($i);
+        unset($iScale);
+        $scaled_jpeg_data = ob_get_clean();
         file_put_contents($scaled_path, $scaled_jpeg_data, LOCK_EX);
 
         echo $scaled_jpeg_data;
@@ -658,7 +705,7 @@ ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $ol
     } else {
       $fp_scaled_path = fopen($scaled_path, 'r');
       $lock = flock($fp_scaled_path, LOCK_SH);
-      if (!$lock) Warning("Unable to get a read lock on $scaled_path, trying to send anyways.");
+      if (!$lock) \ZM\Warning("Unable to get a read lock on $scaled_path, trying to send anyways.");
 
       ZM\Debug("Sending $scaled_path");
       $bytes = readfile($scaled_path);
@@ -807,7 +854,7 @@ function create_frame_from_video($file_path, $path, $frame_time) {
 
   # Get video packet PTS values from 2 seconds before to 2 seconds after the requested timestamp.
   # This bounded 4-second window avoids scanning the entire video file.
-  list($before_pts, $after_pts) = find_video_packet_pts(
+  [$before_pts, $after_pts] = find_video_packet_pts(
     $ffprobe,
     $file_path,
     $frame_time,
@@ -848,7 +895,7 @@ function create_frame_from_video($file_path, $path, $frame_time) {
   $lookback = 4;
 
   while ($lookback > 0) {
-    list($before_pts, $after_pts) = find_video_packet_pts(
+    [$before_pts, $after_pts] = find_video_packet_pts(
       $ffprobe,
       $file_path,
       $frame_time,

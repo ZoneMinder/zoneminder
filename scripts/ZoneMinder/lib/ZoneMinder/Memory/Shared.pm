@@ -82,7 +82,9 @@ sub zmMemAttach
     if ( !defined($monitor->{ShmId}) )
     {
         my $shm_key = (hex($Config{ZM_SHM_KEY})&0xffff0000)|$monitor->{Id};
-        my $shm_id = shmget( $shm_key, $size, &IPC_CREAT | 0777  );
+        # The segment is shared with zmc/zma/zms, which may run as another
+        # member of the same group. SysV modes are not filtered by the umask.
+        my $shm_id = shmget( $shm_key, $size, &IPC_CREAT | 0660  );
         if ( !defined($shm_id) )
         {
             Error( sprintf( "Can't get shared memory id '%x', %d: $!\n"

@@ -19,6 +19,7 @@
  * @license       https://www.opensource.org/licenses/mit-license.php MIT License
  */
 App::uses('Controller', 'Controller');
+require_once __DIR__ .'/../../../includes/log_redact.php';
 App::uses('CrudControllerTrait', 'Crud.Lib');
 
 /**
@@ -30,6 +31,8 @@ App::uses('CrudControllerTrait', 'Crud.Lib');
  * @package           app.Controller
  * @link              https://book.cakephp.org/2.0/en/controllers.html#the-app-controller
  */
+// Cake and the controllers set components such as $this->FilterComponent as properties; PHP 8.2 deprecates that.
+#[\AllowDynamicProperties]
 class AppController extends Controller {
   use CrudControllerTrait;
 
@@ -56,6 +59,11 @@ class AppController extends Controller {
   // for role and deny API access in future 
   // Also checking to do this only if ZM_OPT_USE_AUTH is on
   public function beforeFilter() {
+    // Crud's ApiListener registers its exception renderer for API requests when
+    // the component starts; use ours, which keeps internals out of 5xx bodies.
+    if ( Configure::read('Exception.renderer') == 'Crud.CrudExceptionRenderer' ) {
+      Configure::write('Exception.renderer', 'ZmExceptionRenderer');
+    }
     if ( ! ZM_OPT_USE_API ) {
       throw new UnauthorizedException(__('API Disabled'));
       return; 
@@ -72,7 +80,7 @@ class AppController extends Controller {
         # This is here because historically we allowed user=&pass= in the api. web-ui auth uses username=&password=
         $username = $this->request->query('user') ? $this->request->query('user') : $this->request->data('user');
         $password = $this->request->query('pass') ? $this->request->query('pass') : $this->request->data('pass');
-        if ( $username and $password ) {
+        if ( is_string($username) and is_string($password) and $username and $password ) {
           $ret = validateUser($username, $password);
           $user = $ret[0];
           $retstatus = $ret[1];
@@ -96,14 +104,24 @@ class AppController extends Controller {
           // validation behind a reverse proxy.
           zm_session_start();
           if ($user) {
-            // A stateful login issues the session cookie, so store the session even
-            // though this request arrived without one.
-            zm_session_persist();
-            $_SESSION['username'] = $user->Username();
-            if ( ZM_AUTH_RELAY == 'plain' ) {
-              // Need to save this in session, can't use the value in User because it is hashed
-              $_SESSION['password'] = $_REQUEST['password'];
+            if ((!empty($username) and !empty($password))
+                or empty($_SESSION['username']) or $_SESSION['username'] !== $user->Username()) {
+              // The session takes on a user it did not hold: a password login, or a
+              // stateful request with a token or an auth hash. A new session id, the
+              // old session dropped, so an id planted in the client beforehand (any
+              // anonymous request stores one) doesn't become this user's session
+              // (session fixation). This also stores the session.
+              zm_session_regenerate_id_login();
+            } else {
+              // The session already is this user's: keep it, and store it even though
+              // this request arrived without a cookie.
+              zm_session_persist();
             }
+            $_SESSION['username'] = $user->Username();
+            // Remember the password hash so a password change ends this session,
+            // as it does for the web login (userFromSession()).
+            if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
+            // No password in the session: zmu gets a token (zmuCredentials()).
             generateAuthHash(ZM_AUTH_HASH_IPS);
           }
           session_write_close();
@@ -112,7 +130,6 @@ class AppController extends Controller {
           if ( ! is_session_started() )
             zm_session_start();
 
-          ZM\Debug(print_r($_SESSION, true));
           $user = userFromSession();
           session_write_close();
         }
@@ -140,12 +157,6 @@ class AppController extends Controller {
         } 
       } # end if token
 
-      if ( $user and ( $user->APIEnabled() != 1 ) ) {
-        ZM\Error('API disabled for: '.$user->Username());
-        throw new UnauthorizedException(__('API disabled for: '.$user->Username()));
-        $user = null;
-      }
-
       // We need to reject methods that are not authenticated
       // besides login and logout
       if ( strcasecmp($this->params->action, 'logout') ) {
@@ -161,35 +172,24 @@ class AppController extends Controller {
     } # end if ZM_OPT_AUTH
     // make sure populated user object has APIs enabled
 
-    if (isset($_SERVER['HTTP_ORIGIN'])) {
-      global $Servers;
-      if ( sizeof($Servers) < 1 ) {
-        # Only need CORSHeaders in the event that there are multiple servers in use.
-        # ICON: Might not be true. multi-port?
-        if ( ZM_MIN_STREAMING_PORT ) {
-          ZM\Debug('Setting default Access-Control-Allow-Origin from ' . $_SERVER['HTTP_ORIGIN']);
-          $this->response->header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']);
-          $this->response->header('Access-Control-Allow-Credentials: true');
-          $this->response->header('Access-Control-Allow-Headers: x-requested-with,x-request');
-        }
-        return;
-      }
-      foreach ($Servers as $Server) {
-        if (
-          preg_match('/^(https?:\/\/)?'.preg_quote($Server->Hostname(),'/').'/i', $_SERVER['HTTP_ORIGIN'])
-          or
-          preg_match('/^(https?:\/\/)?'.preg_quote($Server->Name(),'/').'/i', $_SERVER['HTTP_ORIGIN'])
-        ) {
-          ZM\Debug('Setting Access-Control-Allow-Origin from '.$_SERVER['HTTP_ORIGIN']);
-          $this->response->header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']);
-          $this->response->header('Access-Control-Allow-Credentials: true');
-          $this->response->header('Access-Control-Allow-Headers: x-requested-with,x-request');
-          break;
-        }
-      }
+    $origin = corsAllowedOrigin();
+    if ($origin !== '') {
+      ZM\Debug('Setting Access-Control-Allow-Origin from '.$origin);
+      $this->response->header('Access-Control-Allow-Origin: ' . $origin);
+      $this->response->header('Access-Control-Allow-Credentials: true');
+      $this->response->header('Access-Control-Allow-Headers: x-requested-with,x-request');
     }
 
   } # end function beforeFilter()
+
+  # The Url of an s3fs storage area holds the access key and secret: keep them for users who can edit System.
+  protected function hideStorageSecrets($row) {
+    global $user;
+    if (!is_array($row) or empty($row['Url'])) return $row;
+    if (!$user or $user->canEdit('System')) return $row;
+    $row['Url'] = ZM\removeUserinfo($row['Url']);
+    return $row;
+  }
 
   # Model::save() takes the record id from a primary key in the data it is given, so an
   # edit authorized for the id in the URL could otherwise write to whichever id the request
@@ -213,6 +213,34 @@ class AppController extends Controller {
     return array($field => count($ids) ? $ids : array(0));
   }
 
+  # Monitor columns that hold, or can hold, camera credentials.
+  protected function monitorCredentialColumns() {
+    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress', 'ControlDevice');
+  }
+
+  # Camera credentials are for users who can edit the monitor.
+  protected function hideCredentials($row, $zm_monitor) {
+    if ($zm_monitor->canEdit()) return $row;
+    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
+      if (isset($row[$field])) $row[$field] = '';
+    }
+    foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {
+      if (empty($row[$field])) continue;
+      # removeUrlCredentials() takes user:password@ (a password may hold a raw /, ? or #)
+      # and credentials given as parameters (?user=..&pwd=..); the second pass
+      # takes a user name without a password and no scheme.
+      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUrlCredentials($row[$field]));
+    }
+    return $row;
+  }
+
+  # hideCredentials() for a Monitor row read through an association.
+  protected function hideRowCredentials($row) {
+    if (!is_array($row) or !isset($row['Id'])) return $row;
+    require_once __DIR__ .'/../../../includes/Monitor.php';
+    return $this->hideCredentials($row, new ZM\Monitor($row));
+  }
+
   # A field from the request data, or null, read the way Model::set() will save it: from
   # Model[field] when the request has a non-empty Model entry, otherwise from the bare field.
   # Reading Model[field] whenever Model was an array let {"Monitor":[],"EventEndCommand":"x"}
@@ -223,6 +251,27 @@ class AppController extends Controller {
       $data = is_array($data[$alias]) ? $data[$alias] : array();
     }
     return isset($data[$field]) ? $data[$field] : null;
+  }
+
+  # Whether the request data has the field at all, a null value included, read the same
+  # way as requestField(). save() stores a null it is given, so a check that only looks at
+  # requestField() treats {"ParentId":null} as no change while save() clears the column.
+  protected function requestHasField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) {
+      $data = is_array($data[$alias]) ? $data[$alias] : array();
+    }
+    return is_array($data) and array_key_exists($field, $data);
+  }
+
+  # The password sent with the request, from pass or password in the query or the body.
+  # A password of "0" is a password: only a missing or empty one is not.
+  protected function requestPassword() {
+    foreach (array(array('query', 'pass'), array('data', 'pass'), array('query', 'password'), array('data', 'password')) as $source) {
+      $value = $this->request->{$source[0]}($source[1]);
+      if (is_string($value) && $value !== '') return $value;
+    }
+    return null;
   }
 
   # Throw unless the user may view monitor $monitorId.
@@ -249,19 +298,54 @@ class AppController extends Controller {
     }
   }
 
-  # The ids of the $assoc records a request associates with $alias, given either as
-  # $alias[$idsField] (comma separated or array) or as HABTM $assoc data; null if neither.
-  protected function requestAssociatedIds($alias, $idsField, $assoc) {
-    $data = $this->request->data;
-    if (isset($data[$alias][$idsField])) {
-      $ids = $data[$alias][$idsField];
-    } else if (isset($data[$assoc])) {
-      $ids = (isset($data[$assoc][$assoc]) and is_array($data[$assoc][$assoc])) ? $data[$assoc][$assoc] : $data[$assoc];
-    } else {
+  # The ids of the $assoc records a save of the request links to $alias through its HABTM
+  # association, read the way Model::save() reads them, or null when the save leaves the links
+  # alone. Model::set() skips a non-array $assoc entry; save() takes $assoc[$assoc] when present,
+  # else $assoc, and replaces all links with it. $alias[EventIds]-style fields are not saved
+  # (add() copies them to $assoc first). The entry is rewritten to the plain list returned, so a
+  # row given as a join record, which save() would store as given, can only link the id checked.
+  # An entry that is no id, such as a name, is skipped; with $refuseNonIds it is a 400 instead, so
+  # an edit does not answer Saved after replacing every link with an empty list.
+  protected function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) {
+    if (!isset($this->request->data[$assoc])) return null;
+    $rows = $this->request->data[$assoc];
+    if (!is_array($rows)) {
+      unset($this->request->data[$assoc]);
       return null;
     }
-    if (!is_array($ids)) $ids = explode(',', $ids);
-    return array_map(function($id) { return intval(is_array($id) ? (isset($id['Id']) ? $id['Id'] : 0) : $id); }, $ids);
+    if (isset($rows[$assoc])) $rows = $rows[$assoc];
+    $habtm = $this->{$alias}->hasAndBelongsToMany[$assoc];
+    $key = $habtm['associationForeignKey'];
+    $foreignKey = isset($habtm['foreignKey']) ? $habtm['foreignKey'] : null;
+    $ids = array();
+    foreach ((array)$rows as $row) {
+      if (is_array($row)) {
+        # A record read back from the API is the associated record itself (Id), not a join row.
+        if (isset($row[$key])) $row = $row[$key];
+        else if (isset($row['Id']) && !isset($row[$foreignKey])) $row = $row['Id'];
+        else $row = null;
+      }
+      if (is_numeric($row)) $ids[] = intval($row);
+      else if ($refuseNonIds and is_scalar($row) and $row !== '') {
+        throw new BadRequestException(__('%s must be a list of ids', $assoc));
+      }
+    }
+    $this->request->data[$assoc] = array($assoc => $ids);
+    return $ids;
+  }
+
+  # The event list to save for record $id of $table, from the $eventIds an edit asks for: saving
+  # replaces all of the record's links, so its links to events the user may not view, which the
+  # API does not show them, are kept. Throw unless the user may view every event in $eventIds.
+  # Links to events that no longer exist are dropped.
+  protected function eventLinksToSave($table, $key, $id, $eventIds) {
+    $this->requireEventsView($eventIds);
+    $oldIds = dbFetchAll('SELECT `EventId` FROM `'.$table.'` WHERE `'.$key.'`=?', 'EventId', array($id));
+    foreach (array_diff($oldIds, $eventIds) as $eventId) {
+      $event = new ZM\Event($eventId);
+      if ($event->Id() and !$event->canView()) $eventIds[] = intval($eventId);
+    }
+    return $eventIds;
   }
 
   # Throw unless the user may view every event in $eventIds, which includes its monitor.
@@ -278,6 +362,20 @@ class AppController extends Controller {
     }
   }
 
+  # Throw unless the user may edit every event in $eventIds, which includes its monitor.
+  protected function requireEventsEdit($eventIds) {
+    require_once __DIR__ .'/../../../includes/Event.php';
+    foreach (array_unique($eventIds) as $eventId) {
+      $event = new ZM\Event($eventId);
+      if (!$event->Id()) {
+        throw new NotFoundException(__('Invalid event'));
+      }
+      if (!$event->canEdit()) {
+        throw new UnauthorizedException(__('Insufficient Privileges'));
+      }
+    }
+  }
+
   # Drop the events on monitors the user may not view from a row's contained Event list.
   protected function filterContainedEvents($row, $key = 'Event') {
     $condition = $this->viewableMonitorCondition('MonitorId');
@@ -287,5 +385,17 @@ class AppController extends Controller {
       return isset($event['MonitorId']) and in_array($event['MonitorId'], $allowed);
     }));
     return $row;
+  }
+
+  # Paginator uses sort as an array key and lowercases direction, so a list for either, from the
+  # query string or a named parameter, is a TypeError.
+  protected function requireScalarSort() {
+    foreach (array($this->request->params['named'], $this->request->query) as $params) {
+      foreach (array('sort', 'direction') as $key) {
+        if (isset($params[$key]) and !is_string($params[$key])) {
+          throw new BadRequestException($key.' must be a single value');
+        }
+      }
+    }
   }
 }

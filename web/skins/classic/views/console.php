@@ -19,7 +19,10 @@
 //
 
 $canEditMonitors = canEdit('Monitors');
-$canCreateMonitors = canCreate('Monitors');
+// A user limited to certain monitors cannot add one (actions/monitor.php refuses
+// it), so do not offer the button only for the save to be turned away.
+global $user;
+$canCreateMonitors = canCreate('Monitors') && !($user && $user->unviewableMonitorIds());
 
 $eventCounts = array(
   'Total'=>  array(
@@ -105,44 +108,17 @@ $storage_areas = $resultMonitorFilters['storage_areas'];
 $StorageById = $resultMonitorFilters['StorageById'];
 $colAllAvailableMonitors = $resultMonitorFilters['selected_monitor_ids'];
 
-$displayMonitorIds = array_map(function($m){return $m['Id'];}, $displayMonitors);
+$displayMonitorIds = array_map(function(array $m){return $m['Id'];}, $displayMonitors);
 
-$show_storage_areas = (count($storage_areas) > 1) and (canEdit('System') ? 1 : 0);
+$show_storage_areas = (count($storage_areas) > 1) && canEdit('System');
 $zoneCount = 0;
 $total_capturing_bandwidth = 0;
 $total_fps = 0;
 $total_analysis_fps = 0;
 
-$status_counts = array();
 for ( $i = 0; $i < count($displayMonitors); $i++ ) {
   $monitor = &$displayMonitors[$i];
-  if ( $monitor['Deleted'] ) {
-    # Whatever Monitor_Status row a deleted monitor left behind is stale.
-    $monitor['Status'] = 'Deleted';
-  } else if ( !$monitor['Status'] ) {
-    if ( $monitor['Type'] == 'WebSite' )
-     $monitor['Status'] = 'Running';
-    else
-     $monitor['Status'] = 'NotRunning';
-  }
-  if ( !isset($status_counts[$monitor['Status']]) )
-    $status_counts[$monitor['Status']] = 0;
-  $status_counts[$monitor['Status']] += 1;
   $zoneCount += $monitor['ZoneCount'];
-
-  $counts = array();
-  foreach ( array_keys($eventCounts) as $j ) {
-    $filter = addFilterTerm(
-      $eventCounts[$j]['filter'],
-      count($eventCounts[$j]['filter']['Query']['terms']),
-      array('cnj'=>'and', 'attr'=>'Monitor', 'op'=>'=', 'val'=>$monitor['Id'])
-    );
-    parseFilter($filter);
-    #$counts[] = 'count(if(1'.$filter['sql'].",1,NULL)) AS EventCount$j, SUM(if(1".$filter['sql'].",DiskSpace,NULL)) As DiskSpace$j";
-    $monitor['eventCounts'][$j]['filter'] = $filter;
-    $eventCounts[$j]['totalevents'] += $monitor[$j.'Events'];
-    $eventCounts[$j]['totaldiskspace'] += $monitor[$j.'EventDiskSpace'];
-  }
   unset($monitor);
 } // end foreach display monitor
 
@@ -170,17 +146,8 @@ echo $navbar ?>
       <form name="monitorForm" id="monitorForm" method="post" action="?view=<?php echo $view; ?>">
         <input type="hidden" name="action" value=""/>
         <div id="toolbar" class="container-fluid pt-2 pb-2">
-          <div class="statusBreakdown">
-<?php
-  $html = '';
-  foreach ( array_keys($status_counts) as $status ) {
-      
-    $html .= '<span class="status"><label>'.translate('Status'.$status).'</label>'.round(100*($status_counts[$status]/count($displayMonitors)),1).'%</span>';
-  }
-  echo $html;
-?>
-      </div>
-
+          <!-- Filled by console.js from each table refresh, so it follows the monitors' state. -->
+          <div class="statusBreakdown"></div>
       <div class="middleButtons">
 <?php
   if ($canEditMonitors and (ZM_PATH_ARP or ZM_PATH_ARP_SCAN)) {
@@ -210,6 +177,10 @@ echo $navbar ?>
         <button type="button" name="deleteBtn" data-on-click-this="deleteMonitor" disabled="disabled" title="<?php echo translate('Delete')?>">
           <i class="material-icons">delete</i>
           <span class="text">&nbsp;<?php echo translate('Delete') ?></span>
+        </button>
+        <button type="button" name="restartBtn" data-on-click-this="restartMonitor" disabled="disabled" title="<?php echo translate('Restart')?>">
+          <i class="material-icons">autorenew</i>
+          <span class="text">&nbsp;<?php echo translate('Restart') ?></span>
         </button>
         <button type="button" name="selectBtn" data-on-click-this="selectMonitor" disabled="disabled" title="<?php echo translate('Select')?>">
           <i class="material-icons">view_list</i>
@@ -291,7 +262,7 @@ echo $navbar ?>
             'cnj'=>'and',
             'attr'=>'Monitor',
             'op'=>'IN',
-            'val'=>implode(',', $displayMonitorIds)
+            'val'=>count($displayMonitorIds) ? implode(',', $displayMonitorIds) : '0'
             )
           : array('cnj'=>'and', 'attr'=>'Monitor')
       );

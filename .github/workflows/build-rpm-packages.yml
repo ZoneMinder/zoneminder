@@ -1,8 +1,15 @@
 name: build-rpm-packages-signed
 
 on:
+  # Packages used to build on every push to master. With the current PR volume
+  # that was dozens of full build+sign+publish runs a day for identical trees.
+  # Build a single nightly off master instead, plus a clean build whenever a
+  # release tag (1.x.y) is pushed, and keep a manual trigger.
   push:
-    branches: [ master ]
+    tags: [ '1.*' ]
+  schedule:
+    - cron: '0 7 * * *'   # 07:00 UTC nightly, staggered after the deb builds
+  workflow_dispatch: {}
 
 permissions:
   contents: write
@@ -16,37 +23,59 @@ concurrency:
 
 
 env:
-  GPG_KEY_ID: ${{ secrets.ZMREPO_GPG_KEY_ID }}
-  GPG_PASSPHRASE: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
-  GPG_PRIVATE_KEY_B64: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY_B64 }}
   TZ: America/New_York
 
 jobs:
+  gate:
+    # A scheduled run still fires on a day with no new commits. Skip the nightly
+    # then so an identical tree is not rebuilt and republished. Tag and manual
+    # runs always build.
+    name: Decide whether to build
+    if: github.repository == 'ZoneMinder/zoneminder'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Decide
+        id: decide
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git log --since='24 hours ago' --format=%H -1)" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No commits in the last 24h; skipping nightly build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-rpm:
     name: Build & sign RPM (${{ matrix.distro }})
-    if: github.repository == 'ZoneMinder/zoneminder'
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Rocky stopped publishing the official rockylinux image after 9.
+          - distro: "rockylinux/rockylinux:10"
+            releasever: "10"
+            family: "el"
           - distro: "rockylinux:9"
             releasever: "9"
             family: "el"
           - distro: "rockylinux:8"
             releasever: "8"
             family: "el"
+          - distro: "fedora:45"
+            releasever: "45"
+            family: "fedora"
           - distro: "fedora:44"
             releasever: "44"
-            family: "fedora"
-          - distro: "fedora:43"
-            releasever: "43"
-            family: "fedora"
-          - distro: "fedora:42"
-            releasever: "42"
-            family: "fedora"
-          - distro: "fedora:41"
-            releasever: "41"
             family: "fedora"
     container:
       image: ${{ matrix.distro }}
@@ -79,9 +108,9 @@ jobs:
           # in container images (needed by net-tools, mosquitto, etc.)
           dnf -y install --allowerasing systemd
           dnf -y install \
-            arp-scan \
             git \
             rpm-build \
+            rpm-sign \
             rpmdevtools \
             rpmlint \
             gnupg2 \
@@ -104,7 +133,8 @@ jobs:
           fetch-depth: 0
 
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
+        id: import-gpg
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
         with:
           gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
@@ -112,14 +142,13 @@ jobs:
           git_commit_gpgsign: false
 
       - name: Configure RPM signing
+        # Only the key is set. The arguments rpm passes to gpg differ between
+        # rpm 4 (EL) and rpm 6 (Fedora), so leave %__gpg_sign_cmd to rpm.
+        env:
+          GPG_FINGERPRINT: ${{ steps.import-gpg.outputs.fingerprint }}
         run: |
           set -eux
-          cat > ~/.rpmmacros << EOF
-          %_signature gpg
-          %_gpg_name ${GPG_KEY_ID}
-          %__gpg /usr/bin/gpg2
-          %__gpg_sign_cmd %{__gpg} gpg --batch --verbose --no-armor --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}'
-          EOF
+          echo "%_gpg_name ${GPG_FINGERPRINT}" > ~/.rpmmacros
 
       - name: Install build dependencies
         run: |
@@ -162,6 +191,17 @@ jobs:
           RTSP_COMMIT=$(grep '%global rtspserver_commit' distros/redhat/zoneminder.spec | awk '{print $3}')
           CXXURL_VERSION=$(grep '%global CxxUrl_version' distros/redhat/zoneminder.spec | awk '{print $3}')
 
+          # The spec builds from tarballs of these commits rather than the
+          # submodules, so a submodule bump that skips the spec builds against
+          # old sources. Fail here, before a long build, if they disagree.
+          for pin in "dep/RtspServer ${RTSP_COMMIT}" "dep/CxxUrl ${CXXURL_VERSION}"; do
+            set -- $pin
+            if [ "$(git rev-parse "HEAD:$1")" != "$2" ]; then
+              echo "::error file=distros/redhat/zoneminder.spec::$1 is at $(git rev-parse "HEAD:$1") but the spec pins $2"
+              exit 1
+            fi
+          done
+
           # Download main ZoneMinder source tarball
           git archive --format=tar.gz --prefix=zoneminder-${VERSION}/ HEAD > ~/rpmbuild/SOURCES/zoneminder-${VERSION}.tar.gz
 
@@ -199,18 +239,7 @@ jobs:
           ls -la ~/rpmbuild/RPMS/
 
       - name: Sign RPMs
-        run: |
-          set -eux
-          # Sign all RPM packages
-          echo "${GPG_PASSPHRASE}" | gpg2 --batch --yes --passphrase-fd 0 \
-            --pinentry-mode loopback -ab ~/rpmbuild/SRPMS/*.src.rpm || true
-
-          for rpm in ~/rpmbuild/RPMS/*/*.rpm; do
-            echo "${GPG_PASSPHRASE}" | rpm --addsign "$rpm" || echo "Warning: Failed to sign $rpm"
-          done
-
-          # Verify signatures
-          rpm -K ~/rpmbuild/RPMS/*/*.rpm || true
+        run: utils/sign_rpms.sh ~/rpmbuild/SRPMS/*.src.rpm ~/rpmbuild/RPMS/*/*.rpm
 
       - name: Collect RPM artifacts
         run: |
@@ -256,8 +285,26 @@ jobs:
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: rpm/master/${{ matrix.family }}/${{ matrix.releasever }}/x86_64/
 
+      - name: Update ZMREPO metadata
+        # rsync only copies the packages; dnf can't see them until the repo
+        # metadata is rebuilt. The script survives this job being cancelled
+        # and clears what an interrupted earlier run left behind.
+        env:
+          ZMREPO_DEST: ${{ secrets.ZMREPO_SSH_USER }}@${{ secrets.ZMREPO_HOST }}
+          ZMREPO_DIR: rpm/master/${{ matrix.family }}/${{ matrix.releasever }}/x86_64/
+        run: |
+          set -eux
+          ssh -i ~/.ssh/zmrepo_deploy_key -o StrictHostKeyChecking=no \
+            "$ZMREPO_DEST" "bash -s -- $ZMREPO_DIR" < utils/zmrepo_createrepo.sh
+
   release:
     name: Create GitHub Release (on tag)
+    # Every workflow that uploads to a release shares this group, so they take
+    # turns. Uploading at the same time can fail the job. Without queue: max,
+    # GitHub keeps only one waiting job and cancels the others.
+    concurrency:
+      group: github-release-${{ github.ref_name }}
+      queue: max
     needs: build-rpm
     if: github.repository == 'ZoneMinder/zoneminder' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
@@ -268,6 +315,6 @@ jobs:
           path: dist
 
       - name: Create release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           files: dist/**/*

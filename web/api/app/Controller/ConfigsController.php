@@ -25,14 +25,14 @@ class ConfigsController extends AppController {
  */
   private function requireSystemView() {
     global $user;
-    if ($user and ($user->System() == 'None')) {
+    if ($user and (!$user->canView('System'))) {
       throw new UnauthorizedException(__('Insufficient privileges'));
     }
   }
 
 /**
  * Names whose value the API never answers, whatever the caller's permission
- * (see redactSecret()).
+ * (see isSecretConfig()).
  */
   const SECRET_NAMES = array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE',
     'ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET');
@@ -56,34 +56,43 @@ class ConfigsController extends AppController {
  * @param string $name the config name, for callers whose row omits it
  * @return array the same array, with any secret Value emptied
  */
-  private function redactSecret($config, $name = null) {
+  private function isSecretConfig($config, $name = null) {
     if ($name === null) $name = isset($config['Name']) ? $config['Name'] : '';
 
     global $zm_config;
     $private = !empty($config['Private'])
       || (isset($zm_config[$name]) && !empty($zm_config[$name]['Private']));
 
-    if ($private or in_array($name, self::SECRET_NAMES, true)) {
+    return $private or in_array($name, self::SECRET_NAMES, true);
+  }
+
+  private function redactSecret($config, $name = null) {
+    if ($this->isSecretConfig($config, $name)) {
       $config['Value'] = '';
+    } else if (isset($config['Value'])) {
+      // A URL option (ZM_GO2RTC_PATH) may carry credentials for zmc. System=View may
+      // read the options, but the credentials are for those who can change them, as
+      // on the Options page.
+      global $user;
+      if ($user and !$user->canEdit('System')) {
+        $config['Value'] = ZM\configValueWithoutCredentials($config['Value']);
+      }
     }
     return $config;
   }
 
-/**
- * Whether find() conditions, as FilterComponent::buildFilter() writes them,
- * test the Value column (Value, Config.Value, any case, any operator).
- *
- * @param array $conditions
- * @return bool
- */
-  private static function conditionsTestValue($conditions) {
-    foreach ($conditions as $key => $value) {
-      if (is_string($key)) {
-        $field = strtolower(strtok(trim($key), ' '));
-        $dot = strrpos($field, '.');
-        if ((($dot === false) ? $field : substr($field, $dot + 1)) === 'value') return true;
+  // Whether the caller's named filter tests the Value column (as Value, or
+  // Model.Value, with any operator). buildFilter() parses the field the same
+  // way. refs GHSA-8g63-hqg8-82cv
+  private function filterReferencesValue($namedParams) {
+    foreach (array_keys($namedParams) as $attribute) {
+      if (preg_match('/^(?P<field>[a-z0-9.]+)/i', trim($attribute), $m)) {
+        $field = $m['field'];
+        $bare = (false !== strpos($field, '.'))
+          ? substr($field, strrpos($field, '.') + 1)
+          : $field;
+        if (strcasecmp($bare, 'Value') === 0) return true;
       }
-      if (is_array($value) and self::conditionsTestValue($value)) return true;
     }
     return false;
   }
@@ -100,24 +109,35 @@ class ConfigsController extends AppController {
     $this->Config->recursive = -1; // Configs have no associations anyways
 
     $conditions = [];
+    $filters_value = false;
     if ( $this->request->params['named'] ) {
       $this->FilterComponent = $this->Components->load('Filter');
-      $conditions = $this->FilterComponent->buildFilter($this->request->params['named']);
-      # A secret's Value is answered empty, so it must not be matched either:
-      # Name:ZM_AUTH_HASH_SECRET/Value LIKE:a% answered a row for a right guess
-      # and none for a wrong one, which reads the secret a character at a time.
-      # A filter on Value only ever matches options that are not secret.
-      if (self::conditionsTestValue($conditions)) {
-        $conditions[] = array('Config.Private' => 0);
-        $conditions[] = array('Config.Name NOT' => self::SECRET_NAMES);
-      }
+      $conditions = $this->FilterComponent->buildFilter($this->request->params['named'], array_keys($this->Config->schema()));
+      $filters_value = $this->filterReferencesValue($this->request->params['named']);
     }
 
     $configs = $this->Config->find('all', ['conditions' => &$conditions]);
 
+    // redactSecret() blanks a secret Value in the response, but the caller's
+    // WHERE clause is applied first, so a filter on Value (e.g. Value LIKE 'a%')
+    // turns the returned row count into an oracle that leaks a secret such as
+    // ZM_AUTH_HASH_SECRET one character at a time. When the filter tests Value,
+    // drop the secret rows so their presence reveals nothing; a filter on any
+    // other column is unaffected. refs GHSA-8g63-hqg8-82cv
+    // The same goes for a row whose Value this user gets without its credentials.
+    if ($filters_value) {
+      $visible = array();
+      foreach ($configs as $c) {
+        if (!$this->isSecretConfig($c['Config']) and $this->redactSecret($c['Config']) === $c['Config']) $visible[] = $c;
+      }
+      $configs = $visible;
+    }
+
+    # References into $configs itself: a reference to the loop's copy $c is lost
+    # once the loop moves on, and the conf.d values below never reached the response.
     $config_by_name = [];
-    foreach ($configs as $c) {
-      $config_by_name[$c['Config']['Name']] = &$c['Config'];
+    foreach (array_keys($configs) as $i) {
+      $config_by_name[$configs[$i]['Config']['Name']] = &$configs[$i]['Config'];
     }
 
     global $zm_config;
@@ -196,7 +216,7 @@ class ConfigsController extends AppController {
  */
 	public function edit($id = null) {
 		global $user;
-		$canEdit = (!$user) || ($user->System() == 'Edit');
+		$canEdit = (!$user) || ($user->canEdit('System'));
 		if (!$canEdit) {
 			throw new UnauthorizedException(__('Insufficient privileges'));
 			return;
@@ -216,12 +236,29 @@ class ConfigsController extends AppController {
 			if (!empty($config['Config']['Readonly'])) {
 				throw new ForbiddenException(__('Cannot edit a readonly Config entry'));
 			}
-			if ($this->Config->save($this->request->data)) {
-				return $this->flash(__('The config has been saved.'), array('action' => 'index'));
+			// Config.Name is the primary key, so a Name in the body would move the save
+			// to another row than the one validated here. Only the Value is writable.
+			$this->pinRequestId($this->Config, $id);
+			$value = $this->requestField('Config', 'Value');
+			if (($config['Config']['Name'] == 'ZM_AUTH_HASH_SECRET') and ($value !== null)
+				and !authHashSecretValid($value)) {
+				throw new BadRequestException(__('ZM_AUTH_HASH_SECRET must be at least %d characters long', ZM_AUTH_HASH_SECRET_MIN_LENGTH));
 			}
+			if ($value === null) {
+				throw new BadRequestException(__('A Value is required'));
+			}
+			if ($this->Config->save(array('Config' => array('Name' => $id, 'Value' => $value)), true, array('Value'))) {
+				$message = 'Saved';
+			} else {
+				$message = $this->Config->validationErrors ? $this->Config->validationErrors : 'Error';
+				$this->response->statusCode(400);
+			}
+			$this->set(array(
+				'message' => $message,
+				'_serialize' => array('message')
+			));
 		} else {
-			$options = array('conditions' => array('Config.' . $this->Config->primaryKey => $id));
-			$this->request->data = $this->Config->find('first', $options);
+			$this->view($id);
 		}
 	}
 
@@ -234,7 +271,7 @@ class ConfigsController extends AppController {
  */
 	public function delete($id = null) {
 		global $user;
-		$canEdit = (!$user) || ($user->System() == 'Edit');
+		$canEdit = (!$user) || ($user->canEdit('System'));
 		if (!$canEdit) {
 			throw new UnauthorizedException(__('Insufficient privileges'));
 			return;
@@ -245,10 +282,21 @@ class ConfigsController extends AppController {
 			throw new NotFoundException(__('Invalid config'));
 		}
 		$this->request->allowMethod('post', 'delete');
+		$config = $this->Config->find('first', array('conditions' => array('Config.' . $this->Config->primaryKey => $id)));
+		if (!empty($config['Config']['System'])) {
+			throw new ForbiddenException(__('Cannot delete a system Config entry'));
+		}
+		if (!empty($config['Config']['Readonly'])) {
+			throw new ForbiddenException(__('Cannot delete a readonly Config entry'));
+		}
 		if ($this->Config->delete()) {
-			return $this->flash(__('The config has been deleted.'), array('action' => 'index'));
+			$this->set(array(
+				'message' => 'Deleted',
+				'_serialize' => array('message'),
+			));
+			return;
 		} else {
-			return $this->flash(__('The config could not be deleted. Please, try again.'), array('action' => 'index'));
+			throw new InternalErrorException(__('The config could not be deleted.'));
 		}
 	}
 

@@ -67,11 +67,6 @@ ONVIF::Media::Types::PaneLayout
 Perl data type class for the XML Schema defined complexType
 PaneLayout from the namespace http://www.onvif.org/ver10/schema.
 
-A pane layout describes one Video window of a display. It links a pane configuration to a region of the screen.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

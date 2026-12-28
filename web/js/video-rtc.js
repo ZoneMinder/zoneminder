@@ -311,6 +311,11 @@ export class VideoRTC extends HTMLElement {
     }
 
     ondisconnect() {
+        if (this.reconnectTID) {
+            clearTimeout(this.reconnectTID);
+            this.reconnectTID = 0;
+        }
+
         this.wsState = WebSocket.CLOSED;
         if (this.ws) {
             this.ws.close();

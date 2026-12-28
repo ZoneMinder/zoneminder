@@ -41,8 +41,12 @@ our $VERSION = $ZoneMinder::Base::VERSION;
 use ZoneMinder::Logger qw(:all);
 
 use Carp;
+use Time::HiRes;
 
 our $AUTOLOAD;
+
+# Longest unfinished message kept while waiting for its newline
+use constant MAX_PARTIAL => 4096;
 
 sub new
 {
@@ -84,6 +88,7 @@ sub accept
 {
     my $self = shift;
     my $new_channel = $self->{channel}->accept();
+    return( undef ) if !$new_channel;
     return( $self->_spawn( $new_channel ) );
 }
 
@@ -134,9 +139,29 @@ sub getMessages
     my $self = shift;
     my $buffer = $self->{channel}->read();
 
-    return( undef ) if ( !defined($buffer) );
+    if ( !defined($buffer) )
+    {
+        # End of input, hand over any unterminated last message first
+        return( undef ) if ( !defined($self->{partial}) || $self->{partial} eq '' );
+        $buffer = delete( $self->{partial} ) . "\n";
+    }
+    elsif ( defined($self->{partial}) )
+    {
+        $buffer = delete( $self->{partial} ) . $buffer;
+    }
 
     my @messages = split( /\r?\n/, $buffer );
+    if ( $buffer !~ /\n$/ && @messages )
+    {
+        # Message not finished yet, keep it for the next read
+        $self->{partial} = pop( @messages );
+        $self->{partial_time} = Time::HiRes::time();
+        if ( length($self->{partial}) > MAX_PARTIAL )
+        {
+            Warning( "Dropping ".length($self->{partial})." bytes without a newline from connection ".$self->{name} );
+            delete( $self->{partial} );
+        }
+    }
     return( \@messages );
 }
 
@@ -165,6 +190,13 @@ sub putMessages
 
 sub timedActions
 {
+    my $self = shift;
+    # Clients that never terminate their message still get it handled
+    if ( defined($self->{partial}) && Time::HiRes::time() - $self->{partial_time} >= 1 )
+    {
+        return( [ delete( $self->{partial} ) ] );
+    }
+    return( undef );
 }
 
 sub DESTROY
@@ -193,41 +225,14 @@ sub AUTOLOAD
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Database - Perl extension for blah blah blah
-
-=head1 SYNOPSIS
-
-  use ZoneMinder::Database;
-  blah blah blah
+ZoneMinder::Trigger::Connection - base class for trigger connections
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
-
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+Base class for the connections that zmtrigger.pl handles. A connection reads
+messages from its channel and writes messages to it.
 
 =head1 AUTHOR
 

@@ -19,7 +19,7 @@ class EventDataController extends AppController {
     parent::beforeFilter();
     global $user;
     # We already tested for auth in appController, so we just need to test for specific permission
-    $canView = (!$user) || ($user->Events() != 'None');
+    $canView = (!$user) || ($user->canView('Events'));
     if (!$canView) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
@@ -31,7 +31,7 @@ class EventDataController extends AppController {
   # user denied a monitor cannot alter that monitor's event data by Id.
   private function requireEventDataEdit($id) {
     global $user;
-    if ( $user and ($user->Events() != 'Edit') ) {
+    if ( $user and (!$user->canEdit('Events')) ) {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
     $allowedMonitors = ($user and $user->unviewableMonitorIds()) ? $user->viewableMonitorIds() : null;
@@ -50,15 +50,17 @@ class EventDataController extends AppController {
   # Event_Data being added or re-pointed names its event and monitor in the request
   # data. Require edit on that event and access to that monitor, or a user could
   # attach data to a denied monitor's event.
+  # The ids are read with requestField(), the way save() will read them: an empty
+  # EventData makes save() take the top-level fields, so they must be checked too.
   private function requireRequestEventDataEdit($required) {
-    $data = $this->request->data;
-    if (isset($data['EventData']) and is_array($data['EventData'])) $data = $data['EventData'];
-    if (!isset($data['EventId'])) {
+    $eventId = $this->requestField('EventData', 'EventId');
+    $monitorId = $this->requestField('EventData', 'MonitorId');
+    if ($eventId === null) {
       if ($required) throw new BadRequestException(__('EventId is required'));
     } else {
       $this->loadModel('Event');
       $this->Event->recursive = -1;
-      $event = $this->Event->find('first', array('conditions' => array('Event.Id' => $data['EventId'])));
+      $event = $this->Event->find('first', array('conditions' => array('Event.Id' => $eventId)));
       if (!$event) {
         throw new NotFoundException(__('Invalid event'));
       }
@@ -67,10 +69,10 @@ class EventDataController extends AppController {
         throw new UnauthorizedException(__('Insufficient Privileges'));
       }
     }
-    if (isset($data['MonitorId'])) {
+    if ($monitorId !== null) {
       global $user;
       $allowedMonitors = ($user and $user->unviewableMonitorIds()) ? $user->viewableMonitorIds() : null;
-      if ($allowedMonitors !== null and !in_array($data['MonitorId'], $allowedMonitors)) {
+      if ($allowedMonitors !== null and !in_array($monitorId, $allowedMonitors)) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
       }
     }
@@ -85,7 +87,7 @@ class EventDataController extends AppController {
 		$this->EventData->recursive = -1;
     if ( $this->request->params['named'] ) {
       $this->FilterComponent = $this->Components->load('Filter');
-      $conditions = $this->FilterComponent->buildFilter($this->request->params['named']);
+      $conditions = $this->FilterComponent->buildFilter($this->request->params['named'], array_keys($this->EventData->schema()));
     } else {
       $conditions = array();
     }
@@ -143,19 +145,27 @@ class EventDataController extends AppController {
  * @return void
  */
 	public function add() {
-		if ($this->request->is('post')) {
-			global $user;
-			if ($user and ($user->Events() != 'Edit')) {
-				throw new UnauthorizedException(__('Insufficient Privileges'));
-			}
-			$this->requireRequestEventDataEdit(true);
-			$this->pinRequestId($this->EventData, null);
-			$this->EventData->create();
-			if ($this->EventData->save($this->request->data)) {
-			}
+		if (!$this->request->is('post')) {
+			throw new BadRequestException(__('Invalid method. Should be post'));
 		}
-		$events = $this->EventData->Event->find('list');
-		$this->set(compact('events'));
+		global $user;
+		if ($user and (!$user->canEdit('Events'))) {
+			throw new UnauthorizedException(__('Insufficient Privileges'));
+		}
+		$this->requireRequestEventDataEdit(true);
+		$this->pinRequestId($this->EventData, null);
+		$this->EventData->create();
+		if ($this->EventData->save($this->request->data)) {
+			$message = 'Saved';
+		} else {
+			$message = $this->EventData->validationErrors ? $this->EventData->validationErrors : 'Error';
+			$this->response->statusCode(400);
+		}
+		$this->set(array(
+			'message' => $message,
+			'id' => $this->EventData->id,
+			'_serialize' => array('message', 'id')
+		));
 	}
 
 /**
@@ -170,17 +180,20 @@ class EventDataController extends AppController {
 			throw new NotFoundException(__('Invalid event_data'));
 		}
 		$this->requireEventDataEdit($id);
-		if ($this->request->is(array('post', 'put'))) {
-			$this->pinRequestId($this->EventData, $id);
-			$this->requireRequestEventDataEdit(false);
-			if ($this->EventData->save($this->request->data)) {
-			}
+		$this->request->allowMethod('post', 'put');
+		$this->pinRequestId($this->EventData, $id);
+		$this->requireRequestEventDataEdit(false);
+		if ($this->EventData->save($this->request->data)) {
+			$message = 'Saved';
 		} else {
-			$options = array('conditions' => array($this->EventData->alias.'.'.$this->EventData->primaryKey => $id));
-			$this->request->data = $this->EventData->find('first', $options);
+			$message = $this->EventData->validationErrors ? $this->EventData->validationErrors : 'Error';
+			$this->response->statusCode(400);
 		}
-		$events = $this->EventData->Event->find('list');
-		$this->set(compact('events'));
+		$this->set(array(
+			'message' => $message,
+			'event_data' => $this->EventData->findById($id),
+			'_serialize' => array('message', 'event_data')
+		));
 	}
 
 /**
@@ -198,8 +211,12 @@ class EventDataController extends AppController {
 		$this->request->allowMethod('post', 'delete');
 		$this->requireEventDataEdit($id);
 		if ($this->EventData->delete()) {
-			return $this->flash(__('The event_data has been deleted.'), array('action' => 'index'));
+			$this->set(array(
+				'message' => 'Deleted',
+				'_serialize' => array('message'),
+			));
+			return;
 		} else {
-			return $this->flash(__('The event_data could not be deleted. Please, try again.'), array('action' => 'index'));
+			throw new InternalErrorException(__('The event_data could not be deleted.'));
 		}
 	}}

@@ -45,7 +45,7 @@ if ($m3u8_content_check === false) {
   header('Cache-Control: no-cache');
   ZM\Debug('HLS manifest ' . $m3u8_path . ' is not available yet');
   exit;
-} else if (strpos($m3u8_content_check, '#EXTINF:') === false) {
+} else if (!str_contains($m3u8_content_check, '#EXTINF:')) {
   header('HTTP/1.1 204 No Content');
   header('Cache-Control: no-cache');
   ZM\Debug('HLS manifest ' . $m3u8_path .' has no fragments yet');
@@ -58,9 +58,9 @@ if (ZM_OPT_USE_AUTH) {
   if (ZM_AUTH_RELAY == 'hashed') {
     $auth_query = '&auth=' . generateAuthHash(ZM_AUTH_HASH_IPS);
   } else if (ZM_AUTH_RELAY == 'plain') {
-    $auth_query = '&user=' . $_SESSION['username'] . '&pass=' . $_SESSION['password'];
+    $auth_query = '&user=' . urlencode($_SESSION['username'] ?? '') . '&pass=' . urlencode($_SESSION['password'] ?? '');
   } else if (ZM_AUTH_RELAY == 'none') {
-    $auth_query = '&user=' . $_SESSION['username'];
+    $auth_query = '&user=' . urlencode($_SESSION['username'] ?? '');
   }
 }
 

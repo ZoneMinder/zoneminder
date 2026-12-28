@@ -251,7 +251,9 @@ class Image {
                  bool on_blocking_abort) const;
 
   bool DecodeJpeg(const JOCTET *inbuffer, int inbuffer_size, unsigned int p_colours, unsigned int p_subpixelorder);
-  bool EncodeJpeg(JOCTET *outbuffer, size_t *outbuffer_size, int quality_override=0) const;
+  // Encodes into outbuffer, which holds outbuffer_capacity bytes. Returns false
+  // with *outbuffer_size 0 when the JPEG does not fit.
+  bool EncodeJpeg(JOCTET *outbuffer, size_t outbuffer_capacity, size_t *outbuffer_size, int quality_override=0) const;
 
 #if HAVE_ZLIB_H
   bool Unzip(const Bytef *inbuffer, unsigned long inbuffer_size);
@@ -300,6 +302,7 @@ class Image {
   void Flip( bool leftright );
   void Scale( unsigned int factor );
   void Scale(unsigned int x, unsigned int y);
+  bool ScaleFrom(const Image &src, unsigned int x, unsigned int y);
 
   void Deinterlace_Discard();
   void Deinterlace_Linear();

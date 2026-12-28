@@ -46,6 +46,8 @@ our %EXPORT_TAGS = (
       @options
       %options_hash
       dbValue
+      booleanValue
+      extendAuthHashSecret
       ) ]
     );
 push( @{$EXPORT_TAGS{all}}, @{$EXPORT_TAGS{$_}} ) foreach keys %EXPORT_TAGS;
@@ -65,10 +67,6 @@ our $VERSION = $ZoneMinder::Base::VERSION;
 use Carp;
 
 our $configInitialised = 0;
-
-sub INIT {
-  initialiseConfig();
-}
 
 # Types
 our %types = (
@@ -276,18 +274,34 @@ our @options = (
   },
   {
     name        => 'ZM_OPT_USE_AUTH',
-    default     => '0',
+    default     => '1',
     description => 'Authenticate user logins to ZoneMinder',
     help        => q`
-      ZoneMinder can run in two modes. The simplest is an entirely
-      unauthenticated mode where anyone can access ZoneMinder and
-      perform all tasks. This is most suitable for installations
-      where the web server access is limited in other ways. The other
-      mode enables user accounts with varying sets of permissions.
-      Users must login or authenticate to access ZoneMinder and are
-      limited by their defined permissions.
+      ZoneMinder can run in two modes. The default mode enables user
+      accounts with varying sets of permissions. Users must login or
+      authenticate to access ZoneMinder and are limited by their
+      defined permissions. The other is an entirely unauthenticated
+      mode where anyone who can reach ZoneMinder, including any web
+      page opened in a browser on the same network, can perform all
+      tasks. Only turn this off where access to the web server is
+      limited in other ways.
       `,
     type        => $types{boolean},
+    category    => 'auth',
+  },
+  {
+    name        => 'ZM_PASSWORD_MIN_LENGTH',
+    default     => '8',
+    description => 'Minimum length of a new password',
+    help        => q`
+      A password set from now on, on the user page, through the API or
+      at login, must have at least this many characters. Existing
+      passwords keep working. Length does more for a password than
+      rules about character classes, which lead people to predictable
+      variations, so there is no setting for those. 0 turns the check
+      off; the password admin is refused whatever this says.
+      `,
+    type        => $types{integer},
     category    => 'auth',
   },
   {
@@ -329,18 +343,20 @@ our @options = (
   {
     name        => 'ZM_AUTH_RELAY',
     default     => 'hashed',
-    description => 'Method used to relay authentication information',
+    description => 'Method used to relay authentication information (plain is deprecated)',
     help        => q`
       When ZoneMinder is running in authenticated mode it can pass
       user details between the web pages and the back end processes.
       There are two methods for doing this. This first is to use a
       time limited hashed string which contains no direct username or
       password details, the second method is to pass the username and
-      passwords around in plaintext. This method is not recommend
-      except where you do not have the md5 libraries available on
-      your system or you have a completely isolated system with no
-      external access. You can also switch off authentication
-      relaying if your system is isolated in other ways.
+      passwords around in plaintext. You can also switch off
+      authentication relaying if your system is isolated in other ways.
+      The plain method is deprecated: it keeps the user's password in
+      the web session and puts it in every stream, video and
+      multi-server URL. Use hashed, with ZM_AUTH_HASH_SECRET set to a
+      unique value. Multi-server installs that use plain must move to
+      hashed.
       `,
     requires    => [ { name=>'ZM_OPT_USE_AUTH', value=>'1' } ],
     type        => {
@@ -360,7 +376,8 @@ our @options = (
       necessary to generate hashed strings containing encrypted
       sensitive information such as usernames and password. Although
       these string are reasonably secure the addition of a random
-      secret increases security substantially.
+      secret increases security substantially. It is also the key
+      for API tokens, so it must be at least 32 characters long.
       `,
     requires    => [
       { name=>'ZM_OPT_USE_AUTH', value=>'1' },
@@ -474,7 +491,10 @@ our @options = (
     help        => q`This value points to the location of the Go2RTC API
     install, including username and password, for example
     http://localhost:1984. Go2RTC serves its API under /api; that suffix
-    may be included or left off.
+    may be included or left off. zmc uses the username and password;
+    browsers get the URL without them. To check ZoneMinder's per-monitor
+    permissions on live streams, serve go2rtc through the web server as
+    described in the installation guide's go2rtc page.
     `,
     type        => $types{string},
     category    => 'system',
@@ -1072,6 +1092,21 @@ our @options = (
     category  => 'network',
   },
   {
+    name        =>  'ZM_NEOLINK_PORT',
+    default     =>  '8654',
+    description =>  'First port neolink serves Baichuan cameras on, on this server only',
+    help        =>  q`
+      Some Reolink cameras have no RTSP or ONVIF and speak only the
+      vendor's Baichuan protocol on TCP port 9000. A monitor with a
+      Source Path of neolink://host is read through neolink, which
+      ZoneMinder runs itself, one for each such monitor, when
+      neolink is installed at ZM_PATH_NEOLINK. Each serves its camera as RTSP on
+      127.0.0.1, at this port plus the monitor's Id. Change it only
+      if something else on the server uses ports in that range.`,
+    type  =>  $types{integer},
+    category  => 'network',
+  },
+  {
     name        => 'ZM_MIN_RTP_PORT',
     default     => '40200',
     description => 'Minimum port that ZoneMinder will listen for RTP traffic on',
@@ -1134,6 +1169,27 @@ our @options = (
       It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~
     ',
     requires    => [ { name=>'ZM_OPT_FFMPEG', value=>'1' } ],
+    type        => $types{abs_path},
+    category    => 'images',
+    system      => 1,
+  },
+  {
+    name        => 'ZM_PATH_NEOLINK',
+    default     => '@ZM_PATH_NEOLINK@',
+    description => 'Path to (optional) neolink, for Reolink cameras that only speak Baichuan',
+    help        => 'Some Reolink cameras have no RTSP or ONVIF and speak only the
+      vendor\'s Baichuan protocol on TCP port 9000. When neolink
+      (https://github.com/QuantumEntangledAndy/neolink) is installed
+      at this path, ZoneMinder runs one for every monitor whose Source
+      Path is neolink://host[:port][/main|/sub|/extern][?channel=N],
+      writes its configuration from the monitor and restarts it when
+      it stops serving the camera. The file is looked for each time
+      ZoneMinder starts; without it nothing is run. An empty value
+      turns this off.~~
+~~
+      Please note this cannot be edited through the Web UI or API.~~
+      It can only be changed through .conf files in @ZM_CONFIG_SUBDIR@~~
+    ',
     type        => $types{abs_path},
     category    => 'images',
     system      => 1,
@@ -1224,7 +1280,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1250,7 +1306,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1280,7 +1336,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1307,7 +1363,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1338,7 +1394,7 @@ our @options = (
     type        => {
       db_type     => 'integer',
       hint        => 'None=-6|Audit=-5|Panic=-4|Fatal=-3|Error=-2|Warning=-1|Info=0|Debug=1',
-      pattern     => qr|^(\d+)$|,
+      pattern     => qr|^(-?\d+)$|,
       format      => q( $1 )
     },
     category    => 'logging',
@@ -1706,7 +1762,7 @@ our @options = (
     type        => {
       db_type     => 'string',
       hint        => 'normal|collapsed|left',
-      pattern     => qr|^([nc])|i,
+      pattern     => qr|^([ncl])|i,
       format      => q( ($1 =~ /^n/) ? 'normal' : 'collapsed' )
     },
     category    => 'web',
@@ -1835,6 +1891,25 @@ our @options = (
     category    => 'web',
   },
   {
+    name        => 'ZM_OPT_EXPORT_TIMESTAMP_TRACK',
+    default     => '0',
+    description => 'Embed a per-second wall-clock timestamp subtitle track in exported MP4s',
+    help        => q`
+      When exporting (concatenating) events to an MP4 file, write a
+      WebVTT subtitle track containing one cue per second of footage,
+      where each cue text is the wall-clock date/time of that second,
+      with its UTC offset, taken from the source event's StartDateTime.
+      When events with differing video streams are exported as separate
+      files, each file gets its own track. The track is muxed into the
+      output as a mov_text subtitle stream. This lets tools
+      recover the original capture time per frame without OCRing the
+      burned-in OSD timestamp. Players that ignore subtitle tracks
+      will play the file unchanged.
+      `,
+    type        => $types{boolean},
+    category    => 'web',
+  },
+  {
     name        => 'ZM_WEB_POPUP_ON_ALARM',
     default     => '1',
     description => 'Should the monitor window jump to the top if an alarm occurs',
@@ -1943,25 +2018,6 @@ our @options = (
       `,
     type        => $types{boolean},
     category    => 'web',
-  },
-  {
-    name        => 'ZM_OPT_FAST_DELETE',
-    default     => '0',
-    description => 'Delete only event database records for speed',
-    help        => q`
-      Normally an event created as the result of an alarm consists of
-      entries in one or more database tables plus the various files
-      associated with it. When deleting events in the browser it can
-      take a long time to remove all of this if your are trying to do
-      a lot of events at once. It is recommended that you set this
-      option which means that the browser client only deletes the key
-      entries in the events table, which means the events will no
-      longer appear in the listing, and leaves the zmaudit daemon to
-      clear up the rest later. Note that this feature is less relevant
-      with modern hardware. Recommend this feature be left off.
-      `,
-    type        => $types{boolean},
-    category    => 'system',
   },
   {
     name        => 'ZM_STRICT_VIDEO_CONFIG',
@@ -2139,7 +2195,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'ftp|sftp',
-      pattern     =>qr|^([tz])|i,
+      pattern     =>qr|^([fs])|i,
       format      =>q( $1 =~ /^f/ ? 'ftp' : 'sftp' )
     },
     category    => 'upload',
@@ -2528,9 +2584,8 @@ our @options = (
     help        => q`
       The zmaudit daemon exists to check that the saved information
       in the database and on the filesystem match and are consistent
-      with each other. If an error occurs or if you are using 'fast
-      deletes' it may be that database records are deleted but files
-      remain. In this case, and similar, zmaudit will remove
+      with each other. If an error occurs it may be that database
+      records are deleted but files remain. In this case, and similar, zmaudit will remove
       redundant information to synchronise the two data stores. This
       option controls whether zmaudit is run in the background and
       performs these checks and fixes continuously. This is
@@ -2551,9 +2606,8 @@ our @options = (
     help        => q`
       The zmaudit daemon exists to check that the saved information
       in the database and on the filesystem match and are consistent
-      with each other. If an error occurs or if you are using 'fast
-      deletes' it may be that database records are deleted but files
-      remain. In this case, and similar, zmaudit will remove
+      with each other. If an error occurs it may be that database
+      records are deleted but files remain. In this case, and similar, zmaudit will remove
       redundant information to synchronise the two data stores. The
       default check interval of 900 seconds (15 minutes) is fine for
       most systems however if you have a very large number of events
@@ -2723,6 +2777,33 @@ our @options = (
       `,
     type        => $types{boolean},
     category    => 'auth',
+  },
+  {
+    name        => 'ZM_ALLOWED_COMMANDS',
+    default     => '',
+    description => 'Programs that filters and scheduled tasks are allowed to run',
+    help        => q`
+      Filters with "Execute command" and the scheduled tasks under
+      Options/Scheduled Tasks both run a command as the web user, which is
+      close to shell access on the server. This setting narrows that to a
+      list you choose.
+
+      Give a comma separated list of the programs you are willing to have
+      run, written exactly as they will be invoked, for example:
+      /usr/local/bin/backup.sh,/usr/bin/zmaudit.pl
+
+      Only the program is matched, so arguments may still be given and may
+      differ from run to run; a command whose first word is not on the list is
+      refused. While the list is in force a command may also not contain the
+      characters that would let it start a second program -- semicolon, pipe,
+      ampersand, backtick and dollar-paren -- because the program being on the
+      list would otherwise say nothing about what else ran alongside it.
+
+      Leave this empty, which is the default, to place no restriction and keep
+      the behaviour ZoneMinder has always had.
+      `,
+    type        => $types{string},
+    category    => 'system',
   },
   {
     name        => 'ZM_OPT_CONTROL',
@@ -3029,10 +3110,10 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'None|Hostname|NoCredentials',
-      pattern     =>qr|^([NH])|i,
-      format      =>q( ($1 =~ /^Non/)
+      pattern     =>qr/^(None|Hostname|NoCredentials)$/i,
+      format      =>q( ($1 =~ /^None$/i)
           ? 'None'
-          : ($1 =~ /^H/ ? 'Hostname' : 'NoCredentials' )
+          : ($1 =~ /^Hostname$/i ? 'Hostname' : 'NoCredentials' )
           )
     },
     category    => 'web',
@@ -3044,7 +3125,7 @@ our @options = (
     help        => q`
       Controls how the monitor filter settings panel is displayed on
       views that support it (Console, Watch, Montage, Montage Review).
-      When set to 'Embedded in Left Sidebar' (default), the filter
+      When set to 'sidebar' (default), the filter
       panel is moved into the left sidebar extruder. This option only
       takes effect when ZM_WEB_NAVBAR_TYPE is set to 'left'. When
       the navbar is not on the left, filters use the standard
@@ -3054,8 +3135,8 @@ our @options = (
       `,
     type        => {
       db_type     => 'string',
-      hint        => 'Embedded in Left Sidebar|inline',
-      pattern     => qr|^([EiI])|i,
+      hint        => 'sidebar|inline',
+      pattern     => qr|^([sEiI])|i,
       format      => q( ($1 =~ /^i/i) ? 'inline' : 'sidebar' )
     },
     requires    => [ { name=>'ZM_WEB_NAVBAR_TYPE', value=>'left' } ],
@@ -3380,7 +3461,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'events|timeline',
-      pattern     =>qr|^([lt])|i,
+      pattern     =>qr|^([et])|i,
       format      =>q( $1 =~ /^e/ ? 'events' : 'timeline' )
     },
     category    => 'highband',
@@ -3674,7 +3755,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'events|timeline',
-      pattern     =>qr|^([lt])|i,
+      pattern     =>qr|^([et])|i,
       format      =>q( $1 =~ /^e/ ? 'events' : 'timeline' )
     },
     category    => 'medband',
@@ -3967,7 +4048,7 @@ our @options = (
     type        => {
       db_type     =>'string',
       hint        =>'events|timeline',
-      pattern     =>qr|^([lt])|i,
+      pattern     =>qr|^([et])|i,
       format      =>q( $1 =~ /^e/ ? 'events' : 'timeline' )
     },
     category    => 'lowband',
@@ -4280,8 +4361,8 @@ our @options = (
 
 our %options_hash = map { ( $_->{name}, $_ ) } @options;
 
-# This function should never need to be called explicitly, except if
-# this module is 'require'd rather than 'use'd. See zmconfgen.pl.
+# Runs once, when the module is loaded (see the end of the module). Calling it
+# again does nothing.
 sub initialiseConfig {
   return if $configInitialised;
 
@@ -4311,9 +4392,38 @@ sub initialiseConfig {
 # row look changed.
 sub dbValue {
   my ($db_type, $value) = @_;
-  return $value ? '1' : '0' if $db_type eq 'boolean';
+  return booleanValue($value) if $db_type eq 'boolean';
   return defined($value) ? $value : '';
 }
+
+# A boolean may be written yes/no, true/false or on/off, the same words
+# ConfigFileValue() accepts in src/zm_config.cpp. Older Config rows and
+# zmeditconfigdata.sh can hold them, so read a false word as false instead of
+# letting Perl treat any non-empty string as true.
+sub booleanValue {
+  my $value = shift;
+  my $word = defined($value) ? lc($value) : '';
+  $word =~ s/^\s+|\s+$//g;
+  return '0' if $word eq 'no' or $word eq 'false' or $word eq 'off';
+  return '1' if $word eq 'yes' or $word eq 'true' or $word eq 'on';
+  return $value ? '1' : '0';
+}
+
+# ZM_AUTH_HASH_SECRET is the HS256 token key, and php-jwt refuses one shorter than
+# 32 bytes. Repeat a shorter secret until it is long enough, so an upgrade keeps
+# the secret the user chose. Whole copies only, so a multibyte character is never
+# split. An empty value is left for generateAuthHashSecret() to replace.
+sub extendAuthHashSecret {
+  my $value = shift;
+  my $min = 32;
+  return $value if !length($value) or length($value) >= $min;
+  return $value x int(($min + length($value) - 1) / length($value));
+}
+
+# At load time rather than in an INIT block: ZoneMinder::Config requires this
+# module at run time, after Perl has run its INIT blocks, and Perl then warns
+# "Too late to run INIT block" and skips it.
+initialiseConfig();
 
 1;
 __END__

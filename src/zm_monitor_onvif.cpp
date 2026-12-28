@@ -18,14 +18,26 @@
 //
 
 #include "zm_monitor_onvif.h"
+#include "zm_config.h"
+#include "zm_db.h"
 #include "zm_monitor.h"
 #include "zm_signal.h"
 #include "zm_time.h"
 #include "zm_utils.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+
+// Publish the subscription state to shared memory so the web interface can
+// show it (refs #4191).
+void ONVIF::setHealthy(bool p_healthy) {
+  healthy_.store(p_healthy, std::memory_order_release);
+  if (parent and parent->shared_data)
+    parent->shared_data->onvif_status = p_healthy ? 2 : 1;
+}
 
 #ifdef WITH_GSOAP
 
@@ -152,9 +164,140 @@ bool ONVIFIsActionNotSupported(int result, const char *subcode, const char *faul
          (fault_string and std::strstr(fault_string, "ActionNotSupported"));
 }
 
+bool ONVIFAlarmExceedsMaxDuration(const SystemTimePoint &started, const SystemTimePoint &now, int max_seconds) {
+  if (max_seconds <= 0) return false;
+  if (started.time_since_epoch().count() == 0) return false;
+  return now - started >= std::chrono::seconds(max_seconds);
+}
+
+// Helper function to get local element name (strip namespace prefix)
+static const char* get_local_name(const char* name) {
+  if (!name) return nullptr;
+  const char *colon = std::strrchr(name, ':');
+  return colon ? colon + 1 : name;
+}
+
+// The vocabulary that alarm state and event notes are decided from, all lower
+// case. A camera with other words is handled by adding them here, not by a
+// per-vendor code path. The object names event tags come from are in the
+// database instead (see ONVIFAddTagNames).
+namespace {
+  // Values that say an alarm or item is inactive. "0", "00", ... also do.
+  const char *const ONVIF_INACTIVE_VALUES[] = {"false", "inactive", "off", "no", "idle", "normal", "closed"};
+  // Item values that say the item is active, so its name says it all.
+  const char *const ONVIF_ACTIVE_VALUES[] = {"true", "active", "on", "yes"};
+  // Item names that only say the topic is active (ONVIF Core spec), ignored
+  // when they do. "1" counts as active for these (State=1).
+  const char *const ONVIF_STATE_NAMES[] = {"state", "logicalstate"};
+  // Item names whose value changes per object rather than per detection; as
+  // event notes only accumulate, they would add a note for every object.
+  const char *const ONVIF_ID_NAMES[] = {"objectid"};
+  // Topic roots left off the front of the note: the root of every analytics
+  // topic, which leaves at least the detector and event names after it.
+  const char *const ONVIF_NOTE_DROPPED_ROOTS[] = {"ruleengine"};
+  const char *const ONVIF_WHITESPACE = " \t\r\n";
+
+  template <size_t N>
+  bool list_has(const char *const (&list)[N], const std::string &lower) {
+    return std::find(std::begin(list), std::end(list), lower) != std::end(list);
+  }
+
+  bool value_is_inactive(const std::string &value) {
+    if (list_has(ONVIF_INACTIVE_VALUES, StringToLower(value))) return true;
+    return !value.empty() && value.find_first_not_of('0') == std::string::npos;
+  }
+
+  // Whether name is a flag such as IsPeople, in any case: "Is" then a capital.
+  bool is_flag_name(const std::string &name) {
+    return name.size() > 2 && StringToLower(name.substr(0, 2)) == "is" &&
+           std::isupper(static_cast<unsigned char>(name[2]));
+  }
+
+  // The topic's segments, without namespace prefixes, whitespace or empties.
+  StringVector topic_segments(const std::string &topic) {
+    StringVector segments;
+    for (const std::string &raw : Split(topic, '/')) {
+      std::string segment = get_local_name(Trim(raw, ONVIF_WHITESPACE).c_str());
+      if (!segment.empty()) segments.push_back(segment);
+    }
+    return segments;
+  }
+
+  // Whether item says more than that the topic is active. If it does, value is
+  // its trimmed value and active whether that is an active word, or 1 for a
+  // flag or state item, so the item name carries the meaning.
+  bool item_is_telling(const ONVIFEventItem &item, std::string &value, bool &active) {
+    value = Trim(item.value, ONVIF_WHITESPACE);
+    const std::string lower_name = StringToLower(item.name);
+    if (value.empty() || value_is_inactive(value) || list_has(ONVIF_ID_NAMES, lower_name)) return false;
+    const std::string lower_value = StringToLower(value);
+    const bool is_state_name = list_has(ONVIF_STATE_NAMES, lower_name);
+    active = list_has(ONVIF_ACTIVE_VALUES, lower_value) ||
+             (lower_value == "1" && (is_state_name || is_flag_name(item.name)));
+    return !(is_state_name && active);
+  }
+
+}  // namespace
+
+std::string ONVIFEventNote(const std::string &topic, const std::vector<ONVIFEventItem> &items,
+                           const std::string &rule) {
+  StringVector segments = topic_segments(topic);
+  if (segments.size() > 1 && list_has(ONVIF_NOTE_DROPPED_ROOTS, StringToLower(segments.front())))
+    segments.erase(segments.begin());
+
+  std::string note = Join(segments, "/");
+  if (note.empty()) note = Trim(topic, ONVIF_WHITESPACE);  // nothing left to tidy
+  for (const ONVIFEventItem &item : items) {
+    std::string value;
+    bool active = false;
+    if (!item_is_telling(item, value, active)) continue;
+    if (item.name.empty()) {
+      if (!active) note += " " + value;
+    } else {
+      note += " " + (active ? item.name : item.name + "=" + value);
+    }
+  }
+  if (!rule.empty()) note += " (" + rule + ")";
+  return note;
+}
+
+void ONVIFAddTagNames(ONVIFTagNames &names, const std::string &class_name, const std::string &aliases) {
+  if (class_name.empty()) return;
+  names.emplace(StringToLower(class_name), class_name);
+  for (const std::string &alias : Split(aliases, ',')) {
+    const std::string lower = StringToLower(Trim(alias, ONVIF_WHITESPACE));
+    if (!lower.empty()) names[lower] = class_name;
+  }
+}
+
+std::vector<std::string> ONVIFEventTags(const std::string &topic, const std::vector<ONVIFEventItem> &items,
+                                        const ONVIFTagNames &names) {
+  const StringVector segments = topic_segments(topic);
+  StringVector words;
+  for (const ONVIFEventItem &item : items) {
+    std::string value;
+    bool active = false;
+    if (!item_is_telling(item, value, active)) continue;
+    if (active) {
+      words.push_back(is_flag_name(item.name) ? item.name.substr(2) : item.name);
+    } else {
+      for (const std::string &word : Split(value, " ,")) words.push_back(word);
+    }
+  }
+  if (!segments.empty()) words.push_back(segments.back());
+
+  std::vector<std::string> tags;
+  for (const std::string &word : words) {
+    const auto name = names.find(StringToLower(word));
+    if (name != names.end() && std::find(tags.begin(), tags.end(), name->second) == tags.end())
+      tags.push_back(name->second);
+  }
+  if (tags.empty() && !segments.empty()) tags.push_back(segments.back());  // no object named
+  return tags;
+}
+
 ONVIF::ONVIF(Monitor *parent_) :
   parent(parent_)
-  ,alarmed_(false)
   ,healthy_(false)
   ,closes_event(false)
   ,soap(nullptr)
@@ -174,10 +317,12 @@ ONVIF::ONVIF(Monitor *parent_) :
   ,renewal_enabled(true)
   ,camera_clock_offset(0)
   ,expire_alarms_enabled(true)
+  ,max_alarm_duration_seconds(0)
   ,timestamp_validity_seconds(ONVIF_DEFAULT_TIMESTAMP_VALIDITY)
   ,terminate_(false)
 {
   parse_onvif_options();
+  if (parent->onvif_event_tags) load_tag_names();
 
   // Clamp pull_timeout_seconds. It must stay below the renewal advance time (so
   // we renew before the subscription lapses) and below the SOAP socket timeout
@@ -197,7 +342,7 @@ ONVIF::ONVIF(Monitor *parent_) :
     url = Url(parent->path);
     url.scheme("http");
     url.path("/onvif/device_service");
-    Debug(1, "ONVIF defaulting url to %s", url.str().c_str());
+    Debug(1, "ONVIF defaulting url to %s", url_for_log(url.str()).c_str());
   }
   event_endpoint_url_ = url.str() + parent->onvif_events_path;
 
@@ -260,6 +405,18 @@ ONVIF::~ONVIF() {
   }  // end if soap
 }
 
+// The object class names, and what cameras call them, that ONVIF alarms are
+// tagged with. Without them (a database from before the Aliases column, which
+// zmDbFetch has logged) alarms are tagged with their topic.
+void ONVIF::load_tag_names() {
+  MYSQL_RES *result = zmDbFetch("SELECT `ClassName`, `Aliases` FROM `AI_Object_Classes` ORDER BY `Id`");
+  if (!result) return;
+  while (MYSQL_ROW row = mysql_fetch_row(result))
+    ONVIFAddTagNames(tag_names_, row[0] ? row[0] : "", row[1] ? row[1] : "");
+  mysql_free_result(result);
+  Debug(1, "ONVIF: %zu object names to tag events with", tag_names_.size());
+}
+
 void ONVIF::start() {
   // Start the polling thread if not already running
   // Thread will handle subscription setup and reconnection attempts
@@ -280,7 +437,8 @@ void ONVIF::Run() {
       WaitForMessage();
     } else {
       // Check if we've exceeded max_retries and need a longer cool-down
-      if (retry_count >= max_retries) {
+      // A max_retries of 0 allows no retries, not no first attempt
+      if (retry_count > 0 && retry_count >= max_retries) {
         Warning("ONVIF: Max retries (%d) exceeded, entering cool-down period of %d seconds before reset",
                 max_retries, ONVIF_COOLDOWN_RESET_SECONDS);
 
@@ -386,7 +544,8 @@ void ONVIF::Subscribe() {
     return;
   }
 
-  Debug(1, "ONVIF: Creating PullPoint subscription at endpoint: %s", proxyEvent.soap_endpoint);
+  Debug(1, "ONVIF: Creating PullPoint subscription at endpoint: %s",
+        proxyEvent.soap_endpoint ? url_for_log(std::string(proxyEvent.soap_endpoint)).c_str() : "(null)");
   rc = proxyEvent.CreatePullPointSubscription(&request, response);
 
   if (rc != SOAP_OK) {
@@ -401,7 +560,7 @@ void ONVIF::Subscribe() {
 
     logPrintf(Logger::ERROR + parent->Importance(), 
         "ONVIF: Couldn't create subscription at %s! %d %s, fault:%s, detail:%s",
-        event_endpoint_url_.c_str(),
+        url_for_log(event_endpoint_url_).c_str(),
         rc, soap_error_name(rc),
         fault_string, detail ? detail : "null");
 
@@ -469,11 +628,27 @@ void ONVIF::Subscribe() {
     }
   }
 
+  // A response without a SubscriptionReference Address leaves nothing to pull
+  // from, and a null char* cannot be assigned to a std::string.
+  if (!response.SubscriptionReference.Address || !response.SubscriptionReference.Address[0]) {
+    Error("ONVIF: Subscription response from %s has no address to pull from", url_for_log(event_endpoint_url_).c_str());
+    retry_count++;
+    soap_destroy(soap);
+    soap_end(soap);
+    soap_free(soap);
+    soap = nullptr;
+    setHealthy(false);
+    return;
+  }
+
   // Success handling - reached by either:
   // 1. First attempt succeeded (original rc == SOAP_OK)
   // 2. Plain auth retry succeeded (rc == SOAP_OK after retry)
-  retry_count = 0;
   has_valid_subscription_ = true;
+
+  // The camera's state on the new subscription arrives in the first pull below.
+  // Anything left from the old subscription would never be cleared by it.
+  ClearAlarms();
 
   // Clear tracking state from previous subscription
   initialized_count.clear();
@@ -483,7 +658,7 @@ void ONVIF::Subscribe() {
 
   // Cache the subscription address before any soap_end() calls free the response memory
   subscription_address_ = response.SubscriptionReference.Address;
-  Debug(2, "ONVIF: Cached subscription address: %s", subscription_address_.c_str());
+  Debug(2, "ONVIF: Cached subscription address: %s", url_for_log(subscription_address_).c_str());
 
   // Update renewal tracking times from initial subscription response
   if (response.wsnt__TerminationTime != 0) {
@@ -509,15 +684,22 @@ void ONVIF::Subscribe() {
   tev__PullMessages.MessageLimit = 10;
 
   Debug(2, "ONVIF: Using pull_timeout=%ds, subscription_timeout=%ds at %s",
-      pull_timeout_seconds, subscription_timeout_seconds, subscription_address_.c_str());
-  if ((proxyEvent.PullMessages(subscription_address_.c_str(), nullptr, &tev__PullMessages, tev__PullMessagesResponse) != SOAP_OK) &&
+      pull_timeout_seconds, subscription_timeout_seconds, url_for_log(subscription_address_).c_str());
+  int pull_rc = proxyEvent.PullMessages(subscription_address_.c_str(), nullptr, &tev__PullMessages, tev__PullMessagesResponse);
+  if ((pull_rc != SOAP_OK) &&
       (soap->error != SOAP_EOF)
      ) { //SOAP_EOF could indicate no messages to pull.
-    Error("ONVIF: Couldn't do initial event pull! Error %i %s, %s", soap->error, soap_fault_string(soap), soap_fault_detail(soap));
+    Error("ONVIF: Couldn't do initial event pull! Error %i %s, %s", soap->error, soap_fault_string(soap), soap_fault_detail(soap) ? soap_fault_detail(soap) : "null");
+    // Count it so the retry delay backs off instead of recreating the
+    // subscription every second.
+    retry_count++;
     setHealthy(false);
   } else {
-    Debug(1, "ONVIF: Good Initial Pull %i %s, %s", soap->error, soap_fault_string(soap), soap_fault_detail(soap));
+    Debug(1, "ONVIF: Good Initial Pull %i %s, %s", soap->error, soap_fault_string(soap), soap_fault_detail(soap) ? soap_fault_detail(soap) : "null");
+    retry_count = 0;
     setHealthy(true);
+    // A camera already in alarm reports it here as Initialized
+    if (pull_rc == SOAP_OK) ProcessPullResponse(tev__PullMessagesResponse);
   }
 
   // Clean up gSOAP allocated memory from initial PullMessages
@@ -525,7 +707,7 @@ void ONVIF::Subscribe() {
   soap_end(soap);
 
   // Perform initial renewal of the subscription
-  if (use_wsa) {  // Only if WS-Addressing is enabled
+  if (use_wsa && isHealthy()) {  // Only if WS-Addressing is enabled
     if (!Renew()) {
       Debug(1, "ONVIF: Initial renewal failed, but continuing");
     }
@@ -598,6 +780,8 @@ void ONVIF::WaitForMessage() {
         // the soap context to force a fresh TCP connection.
         cleanup_subscription();
         setHealthy(false);
+        // Nothing can report the end of an alarm while the subscription is down
+        ClearAlarms();
       } else {
         // SOAP_EOF - this is just a timeout, not an error
         Debug(2, "ONVIF PullMessage timeout (SOAP_EOF) - no new messages. result=%d soap_fault_string=%s detail=%s",
@@ -607,7 +791,7 @@ void ONVIF::WaitForMessage() {
         // Timeout is not an error, don't increment retry_count
 
         // Still sweep for expired alarms on timeout - stuck alarms may have expired
-        if (expire_alarms_enabled) {
+        if (expire_alarms_enabled || max_alarm_duration_seconds > 0) {
           std::unique_lock<std::mutex> lck(alarms_mutex);
           expire_stale_alarms(std::chrono::system_clock::now());
         }
@@ -625,189 +809,7 @@ void ONVIF::WaitForMessage() {
       warned_pull_auth_failure = false;
       Debug(1, "ONVIF polling : Got Good Response! %i, # of messages %zu", result, tev__PullMessagesResponse.wsnt__NotificationMessage.size());
 
-      // Extract TerminationTime from PullMessagesResponse for per-topic alarm expiry.
-      // This is the camera's indication of how long the current subscription/response is valid.
-      // Apply the camera clock offset to account for timezone/clock differences.
-      SystemTimePoint response_termination;
-      bool have_response_termination = ONVIFAlarmTermination(
-          tev__PullMessagesResponse.TerminationTime, tev__PullMessagesResponse.CurrentTime,
-          std::chrono::system_clock::now(), camera_clock_offset, response_termination);
-      Debug(2, "ONVIF: PullMessagesResponse TerminationTime=%ld CurrentTime=%ld (offset=%ld) %s",
-            static_cast<long>(tev__PullMessagesResponse.TerminationTime),
-            static_cast<long>(tev__PullMessagesResponse.CurrentTime),
-            static_cast<long>(camera_clock_offset),
-            have_response_termination ? SystemTimePointToString(response_termination).c_str()
-                                      : "not in the future, not used for alarm expiry");
-
-      {  // Scope for lock
-        std::unique_lock<std::mutex> lck(alarms_mutex);
-
-        // Compute termination time for alarm entries: prefer response termination,
-        // fall back to existing alarm's time, or epoch for new alarms.
-        auto alarm_termination = [&](const std::string &topic) -> SystemTimePoint {
-          if (have_response_termination) return response_termination;
-          auto it = alarms.find(topic);
-          return (it != alarms.end()) ? it->second.termination_time : SystemTimePoint{};
-        };
-
-        // Note: We do NOT clear alarms on empty PullMessages response.
-        // According to ONVIF spec, alarms should only be cleared based on explicit
-        // PropertyOperation="Deleted" or PropertyOperation="Changed" with inactive value.
-        // The old code cleared on empty messages because it wasn't properly handling
-        // PropertyOperation - cameras DO send proper "Deleted" or value changes, we just
-        // weren't interpreting them correctly.
-
-        int msg_index = 0;
-        for (auto msg : tev__PullMessagesResponse.wsnt__NotificationMessage) {
-          msg_index++;
-          std::string topic, value, operation;
-
-          // Use improved parsing that handles different message structures
-          if (!parse_event_message(msg, topic, value, operation)) {
-            Debug(1, "ONVIF Got a message that we couldn't parse. Topic: %s",
-                  ((msg->Topic && msg->Topic->__any.text) ? msg->Topic->__any.text : "null"));
-            continue;
-          }
-
-          Debug(2, "ONVIF parsed message: topic=%s value=%s operation=%s",
-                topic.c_str(), value.c_str(), operation.c_str());
-
-          // Use improved topic filtering with wildcard support
-          if (!matches_topic_filter(topic, parent->onvif_alarm_txt)) {
-            Debug(2, "ONVIF Got a message that didn't match onvif_alarm_txt filter. %s doesn't match %s",
-                  topic.c_str(), parent->onvif_alarm_txt.c_str());
-            continue;
-          }
-
-          last_topic = topic;
-          last_value = value;
-
-          Info("ONVIF Got Event [msg %d/%zu]! topic:%s value:%s operation:%s",
-               msg_index, tev__PullMessagesResponse.wsnt__NotificationMessage.size(),
-               last_topic.c_str(), last_value.c_str(), operation.c_str());
-
-          // Handle PropertyOperation according to ONVIF spec:
-          // - "Deleted" = property no longer exists (alarm ended)
-          // - "Initialized" = current state at subscription time (not a new alarm)
-          // - "Changed" = property value changed (actual alarm state transition)
-
-          if (operation == "Deleted") {
-            // PropertyOperation="Deleted" means the alarm has ended
-            Info("ONVIF Alarm Deleted for topic: %s", last_topic.c_str());
-            alarms.erase(last_topic);
-            Debug(1, "ONVIF Alarms count after delete: %zu, alarmed is %s",
-                  alarms.size(), isAlarmed() ? "true" : "false");
-            if (alarms.empty()) {
-              setAlarmed(false);
-            }
-            if (!closes_event) {
-              closes_event = true;
-              Info("Setting ClosesEvent (detected Deleted operation)");
-            }
-          } else if (operation == "Initialized") {
-            // PropertyOperation="Initialized" means this is the current state at subscription time,
-            // NOT a new alarm trigger. We should sync our state with the camera's current state,
-            // but not trigger a new event.
-
-            // Track repeated Initialized messages (non-compliant camera behavior)
-            initialized_count[last_topic]++;
-            if (!warned_initialized_repeat && initialized_count[last_topic] > 1) {
-              Warning("ONVIF: Camera is sending repeated PropertyOperation='Initialized' messages (count=%d for topic=%s).",
-                      initialized_count[last_topic], last_topic.c_str());
-              warned_initialized_repeat = true;
-            }
-
-            bool state_is_active = interpret_alarm_value(last_value);
-            Debug(2, "ONVIF Property Initialized: topic=%s value=%s active=%s",
-                  last_topic.c_str(), last_value.c_str(), state_is_active ? "true" : "false");
-
-            if (state_is_active && alarms.count(last_topic) == 0) {
-              // Camera reports an existing alarm we didn't know about
-              Debug(2, "ONVIF Syncing with camera: alarm is already active for topic: %s", last_topic.c_str());
-              alarms[last_topic] = AlarmEntry{last_value, alarm_termination(last_topic)};
-              if (!isAlarmed()) {
-                setAlarmed(true);
-                Info("ONVIF Alarm already active on subscription (Initialized): %s", last_topic.c_str());
-              }
-            } else if (!state_is_active && alarms.count(last_topic) > 0) {
-              // We thought there was an alarm, but camera says it's not active
-              Debug(2, "ONVIF Syncing with camera: clearing stale alarm for topic: %s", last_topic.c_str());
-              alarms.erase(last_topic);
-              if (alarms.empty()) {
-                setAlarmed(false);
-              }
-            }
-
-            // Set Closes_Event if we see the camera can send state updates
-            if (!closes_event) {
-              closes_event = true;
-              Info("Setting ClosesEvent (camera supports PropertyOperation)");
-            }
-          } else if (operation == "Changed") {
-            // PropertyOperation="Changed" means the alarm state actually changed
-            bool state_is_active = interpret_alarm_value(last_value);
-
-            if (!state_is_active) {
-              // Alarm turned off
-              Info("ONVIF Alarm Off (Changed to inactive): topic=%s value=%s", last_topic.c_str(), last_value.c_str());
-              alarms.erase(last_topic);
-              Debug(1, "ONVIF Alarms count after off: %zu, alarmed is %s",
-                    alarms.size(), isAlarmed() ? "true" : "false");
-              if (alarms.empty()) {
-                setAlarmed(false);
-              }
-              if (!closes_event) {
-                closes_event = true;
-                Info("Setting ClosesEvent (detected Changed to inactive)");
-              }
-            } else {
-              // Alarm turned on
-              Info("ONVIF Alarm On (Changed to active): topic=%s value=%s", last_topic.c_str(), last_value.c_str());
-              if (alarms.count(last_topic) == 0) {
-                alarms[last_topic] = AlarmEntry{last_value, alarm_termination(last_topic)};
-                if (!isAlarmed()) {
-                  Info("ONVIF Triggered Start Event on topic: %s", last_topic.c_str());
-                  setAlarmed(true);
-                }
-              } else {
-                // Update existing alarm value and refresh termination time
-                alarms[last_topic] = AlarmEntry{last_value, alarm_termination(last_topic)};
-              }
-            }
-          } else {
-            // Unknown operation (shouldn't happen with spec-compliant cameras)
-            // Treat as legacy behavior for backwards compatibility
-            Warning("ONVIF Unknown PropertyOperation '%s', treating as legacy event. topic=%s value=%s",
-                    operation.c_str(), last_topic.c_str(), last_value.c_str());
-            bool state_is_active = interpret_alarm_value(last_value);
-
-            if (!state_is_active) {
-              alarms.erase(last_topic);
-              if (alarms.empty()) {
-                setAlarmed(false);
-              }
-            } else {
-              if (alarms.count(last_topic) == 0) {
-                alarms[last_topic] = AlarmEntry{last_value, alarm_termination(last_topic)};
-                if (!isAlarmed()) {
-                  setAlarmed(true);
-                }
-              } else {
-                alarms[last_topic] = AlarmEntry{last_value, alarm_termination(last_topic)};
-              }
-            }
-          }
-          Debug(1, "ONVIF Alarms count is %zu, alarmed is %s", alarms.size(), isAlarmed() ? "true" : "false");
-        }  // end foreach msg
-
-        // Sweep and expire alarms whose per-topic TerminationTime has passed.
-        // This handles cameras (e.g., Reolink) that send alarm=true but never
-        // send the corresponding false. Alarms that are still being re-triggered
-        // will have had their TerminationTime refreshed above.
-        if (expire_alarms_enabled && !alarms.empty()) {
-          expire_stale_alarms(std::chrono::system_clock::now());
-        }
-      } // end scope for lock
+      ProcessPullResponse(tev__PullMessagesResponse);
 
       if (IsRenewalNeeded()) Renew();
     }  // end if SOAP OK/NOT OK
@@ -833,6 +835,230 @@ void ONVIF::WaitForMessage() {
       }
     }
   }
+}
+
+// Forget every active alarm and release the monitor's alarm.
+void ONVIF::ClearAlarms() {
+  std::unique_lock<std::mutex> lck(alarms_mutex);
+  alarms.clear();
+  setAlarmed(false);
+}
+
+// Apply the notifications in a PullMessagesResponse to the alarm state.
+void ONVIF::ProcessPullResponse(_tev__PullMessagesResponse &tev__PullMessagesResponse) {
+  // Extract TerminationTime from PullMessagesResponse for per-topic alarm expiry.
+  // This is the camera's indication of how long the current subscription/response is valid.
+  // Apply the camera clock offset to account for timezone/clock differences.
+  SystemTimePoint response_termination;
+  bool have_response_termination = ONVIFAlarmTermination(
+      tev__PullMessagesResponse.TerminationTime, tev__PullMessagesResponse.CurrentTime,
+      std::chrono::system_clock::now(), camera_clock_offset, response_termination);
+  Debug(2, "ONVIF: PullMessagesResponse TerminationTime=%ld CurrentTime=%ld (offset=%ld) %s",
+        static_cast<long>(tev__PullMessagesResponse.TerminationTime),
+        static_cast<long>(tev__PullMessagesResponse.CurrentTime),
+        static_cast<long>(camera_clock_offset),
+        have_response_termination ? SystemTimePointToString(response_termination).c_str()
+                                  : "not in the future, not used for alarm expiry");
+
+  {  // Scope for lock
+    std::unique_lock<std::mutex> lck(alarms_mutex);
+
+    // Compute termination time for alarm entries: prefer response termination,
+    // fall back to existing alarm's time, or epoch for new alarms.
+    auto alarm_termination = [&](const std::string &topic) -> SystemTimePoint {
+      if (have_response_termination) return response_termination;
+      auto it = alarms.find(topic);
+      return (it != alarms.end()) ? it->second.termination_time : SystemTimePoint{};
+    };
+
+    // Alarm entry for a topic going or staying active. Keeps the original start
+    // time across re-triggers so max_alarm_duration counts from the first one.
+    auto alarm_entry = [&](const std::string &topic, const std::string &value, const std::string &note,
+                           const std::vector<std::string> &tags) -> AlarmEntry {
+      auto it = alarms.find(topic);
+      SystemTimePoint started = (it != alarms.end()) ? it->second.started : std::chrono::system_clock::now();
+      return AlarmEntry{value, alarm_termination(topic), started, note, tags};
+    };
+
+    // Note: We do NOT clear alarms on empty PullMessages response.
+    // According to ONVIF spec, alarms should only be cleared based on explicit
+    // PropertyOperation="Deleted" or PropertyOperation="Changed" with inactive value.
+    // The old code cleared on empty messages because it wasn't properly handling
+    // PropertyOperation - cameras DO send proper "Deleted" or value changes, we just
+    // weren't interpreting them correctly.
+
+    int msg_index = 0;
+    for (auto msg : tev__PullMessagesResponse.wsnt__NotificationMessage) {
+      msg_index++;
+      std::string topic, value, operation, rule;
+      std::vector<ONVIFEventItem> items;
+
+      // Use improved parsing that handles different message structures
+      // A Deleted message ends the alarm whether or not it still carries a
+      // value, so it is handled even when no value could be parsed.
+      if (!parse_event_message(msg, topic, value, operation, items, rule) &&
+          !(operation == "Deleted" && !topic.empty())) {
+        Debug(1, "ONVIF Got a message that we couldn't parse. Topic: %s",
+              ((msg->Topic && msg->Topic->__any.text) ? msg->Topic->__any.text : "null"));
+        continue;
+      }
+
+      Debug(2, "ONVIF parsed message: topic=%s value=%s operation=%s",
+            topic.c_str(), value.c_str(), operation.c_str());
+
+      // Use improved topic filtering with wildcard support
+      if (!matches_topic_filter(topic, parent->onvif_alarm_txt)) {
+        Debug(2, "ONVIF Got a message that didn't match onvif_alarm_txt filter. %s doesn't match %s",
+              topic.c_str(), parent->onvif_alarm_txt.c_str());
+        continue;
+      }
+
+      last_topic = topic;
+      last_value = value;
+      // A value found outside the tt:Data SimpleItems (ElementItem, fallback
+      // search) still belongs in the note.
+      if (!value.empty() && std::none_of(items.begin(), items.end(),
+                                         [&](const ONVIFEventItem &item) { return item.value == value; }))
+        items.push_back({"", value});
+      const std::string note = ONVIFEventNote(topic, items, rule);
+      const std::vector<std::string> tags = ONVIFEventTags(topic, items, tag_names_);
+
+      Info("ONVIF Got Event [msg %d/%zu]! topic:%s value:%s operation:%s",
+           msg_index, tev__PullMessagesResponse.wsnt__NotificationMessage.size(),
+           last_topic.c_str(), last_value.c_str(), operation.c_str());
+
+      // Handle PropertyOperation according to ONVIF spec:
+      // - "Deleted" = property no longer exists (alarm ended)
+      // - "Initialized" = current state at subscription time (not a new alarm)
+      // - "Changed" = property value changed (actual alarm state transition)
+
+      if (operation == "Deleted") {
+        // PropertyOperation="Deleted" means the alarm has ended
+        Info("ONVIF Alarm Deleted for topic: %s", last_topic.c_str());
+        alarms.erase(last_topic);
+        Debug(1, "ONVIF Alarms count after delete: %zu, alarmed is %s",
+              alarms.size(), isAlarmed() ? "true" : "false");
+        if (alarms.empty()) {
+          setAlarmed(false);
+        }
+        if (!closes_event) {
+          closes_event = true;
+          Info("Setting ClosesEvent (detected Deleted operation)");
+        }
+      } else if (operation == "Initialized") {
+        // PropertyOperation="Initialized" means this is the current state at subscription time,
+        // NOT a new alarm trigger. We should sync our state with the camera's current state,
+        // but not trigger a new event.
+
+        // Track repeated Initialized messages (non-compliant camera behavior)
+        initialized_count[last_topic]++;
+        if (!warned_initialized_repeat && initialized_count[last_topic] > 1) {
+          Warning("ONVIF: Camera is sending repeated PropertyOperation='Initialized' messages (count=%d for topic=%s).",
+                  initialized_count[last_topic], last_topic.c_str());
+          warned_initialized_repeat = true;
+        }
+
+        bool state_is_active = interpret_alarm_value(last_value);
+        Debug(2, "ONVIF Property Initialized: topic=%s value=%s active=%s",
+              last_topic.c_str(), last_value.c_str(), state_is_active ? "true" : "false");
+
+        if (state_is_active && alarms.count(last_topic) == 0) {
+          // Camera reports an existing alarm we didn't know about
+          Debug(2, "ONVIF Syncing with camera: alarm is already active for topic: %s", last_topic.c_str());
+          alarms[last_topic] = alarm_entry(last_topic, last_value, note, tags);
+          last_alarm_note_ = note;
+          last_alarm_tags_ = tags;
+          if (!alarm_.active()) {
+            setAlarmed(true);
+            Info("ONVIF Alarm already active on subscription (Initialized): %s", last_topic.c_str());
+          }
+        } else if (!state_is_active && alarms.count(last_topic) > 0) {
+          // We thought there was an alarm, but camera says it's not active
+          Debug(2, "ONVIF Syncing with camera: clearing stale alarm for topic: %s", last_topic.c_str());
+          alarms.erase(last_topic);
+          if (alarms.empty()) {
+            setAlarmed(false);
+          }
+        }
+
+        // Set Closes_Event if we see the camera can send state updates
+        if (!closes_event) {
+          closes_event = true;
+          Info("Setting ClosesEvent (camera supports PropertyOperation)");
+        }
+      } else if (operation == "Changed") {
+        // PropertyOperation="Changed" means the alarm state actually changed
+        bool state_is_active = interpret_alarm_value(last_value);
+
+        if (!state_is_active) {
+          // Alarm turned off
+          Info("ONVIF Alarm Off (Changed to inactive): topic=%s value=%s", last_topic.c_str(), last_value.c_str());
+          alarms.erase(last_topic);
+          Debug(1, "ONVIF Alarms count after off: %zu, alarmed is %s",
+                alarms.size(), isAlarmed() ? "true" : "false");
+          if (alarms.empty()) {
+            setAlarmed(false);
+          }
+          if (!closes_event) {
+            closes_event = true;
+            Info("Setting ClosesEvent (detected Changed to inactive)");
+          }
+        } else {
+          // Alarm turned on
+          Info("ONVIF Alarm On (Changed to active): topic=%s value=%s", last_topic.c_str(), last_value.c_str());
+          if (alarms.count(last_topic) == 0) {
+            alarms[last_topic] = alarm_entry(last_topic, last_value, note, tags);
+            last_alarm_note_ = note;
+            last_alarm_tags_ = tags;
+            if (!alarm_.active()) {
+              Info("ONVIF Triggered Start Event on topic: %s", last_topic.c_str());
+              setAlarmed(true);
+            }
+          } else {
+            // Update existing alarm value and refresh termination time
+            alarms[last_topic] = alarm_entry(last_topic, last_value, note, tags);
+            last_alarm_note_ = note;
+            last_alarm_tags_ = tags;
+          }
+        }
+      } else {
+        // Unknown operation (shouldn't happen with spec-compliant cameras)
+        // Treat as legacy behavior for backwards compatibility
+        Warning("ONVIF Unknown PropertyOperation '%s', treating as legacy event. topic=%s value=%s",
+                operation.c_str(), last_topic.c_str(), last_value.c_str());
+        bool state_is_active = interpret_alarm_value(last_value);
+
+        if (!state_is_active) {
+          alarms.erase(last_topic);
+          if (alarms.empty()) {
+            setAlarmed(false);
+          }
+        } else {
+          if (alarms.count(last_topic) == 0) {
+            alarms[last_topic] = alarm_entry(last_topic, last_value, note, tags);
+            last_alarm_note_ = note;
+            last_alarm_tags_ = tags;
+            if (!alarm_.active()) {
+              setAlarmed(true);
+            }
+          } else {
+            alarms[last_topic] = alarm_entry(last_topic, last_value, note, tags);
+            last_alarm_note_ = note;
+            last_alarm_tags_ = tags;
+          }
+        }
+      }
+      Debug(1, "ONVIF Alarms count is %zu, alarmed is %s", alarms.size(), isAlarmed() ? "true" : "false");
+    }  // end foreach msg
+
+    // Sweep and expire alarms whose per-topic TerminationTime has passed.
+    // This handles cameras (e.g., Reolink) that send alarm=true but never
+    // send the corresponding false. Alarms that are still being re-triggered
+    // will have had their TerminationTime refreshed above.
+    if ((expire_alarms_enabled || max_alarm_duration_seconds > 0) && !alarms.empty()) {
+      expire_stale_alarms(std::chrono::system_clock::now());
+    }
+  } // end scope for lock
 }
 
 // Enable SOAP message logging to a file using the gSOAP logging plugin
@@ -907,6 +1133,13 @@ void ONVIF::cleanup_subscription() {
 
   Debug(2, "ONVIF: Cleaning up existing subscription");
 
+  // The WS-Security header does not survive the previous response, so add it
+  // again. Without it cameras refuse the Unsubscribe (401 or "Sender not
+  // Authorized") and keep the subscription, which on a camera that allows one
+  // pull point blocks every new subscription until it expires.
+  soap->header = nullptr;
+  set_credentials(soap);
+
   _wsnt__Unsubscribe wsnt__Unsubscribe;
   _wsnt__UnsubscribeResponse wsnt__UnsubscribeResponse;
 
@@ -955,9 +1188,16 @@ void ONVIF::cleanup_subscription() {
 //   max_retries=10 - Maximum retry attempts (default: 10)
 //   timestamp_validity=60 - WS-Security timestamp validity in seconds (default: 60, range: 10-600)
 //                          Increase if getting auth errors due to clock drift between ZM and camera
-//   soap_log=/path/to/logfile - Enable SOAP message logging
+//   soap_log[=false] - Log SOAP messages to ZM_PATH_LOGS/zmc_m<MonitorId>_soap.log
 //   renewal_enabled=false - Disable subscription renewal
+//   closes_event[=false] - Treat the camera as sending explicit alarm-off notifications
 //   expire_alarms=false - Disable per-topic alarm expiry
+//   max_alarm_duration=300 - Clear an alarm active longer than this many seconds, for cameras
+//                          that never send the alarm-off notification (default: 0, no limit)
+std::string soap_log_path(const std::string &log_dir, unsigned int monitor_id) {
+  return log_dir + "/zmc_m" + std::to_string(monitor_id) + "_soap.log";
+}
+
 void ONVIF::parse_onvif_options() {
   if (parent->onvif_options.empty()) {
     Info("ONVIF: Using pull_timeout=%ds, subscription_timeout=%ds, timestamp_validity=%ds, renewal_enabled=%s, expire_alarms=%s",
@@ -970,7 +1210,14 @@ void ONVIF::parse_onvif_options() {
   Debug(2, "ONVIF: Parsing options: %s", parent->onvif_options.c_str());
 
   for (const std::string &option : Split(parent->onvif_options, ',')) {
-    auto [key, value] = PairSplit(option, '=');
+    // Bare flag has no '=' so PairSplit would drop it; handle it before splitting.
+    const std::string trimmed = TrimSpaces(option);
+    if (trimmed == "closes_event") { closes_event = true; continue; }
+    if (trimmed == "soap_log") { soap_log_file = soap_log_path(staticConfig.PATH_LOGS, parent->Id()); continue; }
+    auto [key, value] = PairSplit(trimmed, '=');
+    // "pull_timeout=5, subscription_timeout=120" must not lose the second option
+    key = TrimSpaces(key);
+    value = TrimSpaces(value);
     if (key.empty()) continue;
 
     if (key == "pull_timeout") {
@@ -1017,10 +1264,24 @@ void ONVIF::parse_onvif_options() {
         Error("ONVIF: Invalid max_retries value '%s': %s", value.c_str(), e.what());
       }
     } else if (key == "soap_log") {
-      soap_log_file = value;
-      Debug(2, "ONVIF: Will enable SOAP logging to %s", soap_log_file.c_str());
+      // A switch: the log holds the WS-Security headers, so the file name is
+      // fixed per monitor rather than taken from the monitor form.
+      if (value == "false" || value == "0" || value == "no") {
+        soap_log_file.clear();
+      } else {
+        soap_log_file = soap_log_path(staticConfig.PATH_LOGS, parent->Id());
+        if (!value.empty() && value != "true" && value != "1" && value != "yes") {
+          Warning("ONVIF: soap_log now only turns SOAP logging on or off, the path '%s' is ignored and the log is written to %s",
+                  value.c_str(), soap_log_file.c_str());
+        }
+        Debug(2, "ONVIF: Will enable SOAP logging to %s", soap_log_file.c_str());
+      }
     } else if (key == "closes_event") {
-      closes_event = true;
+      if (value == "false" || value == "0" || value == "no") {
+        closes_event = false;
+      } else {
+        closes_event = true;
+      }
     } else if (key == "renewal_enabled") {
       if (value == "false" || value == "0" || value == "no") {
         renewal_enabled = false;
@@ -1034,6 +1295,18 @@ void ONVIF::parse_onvif_options() {
         Info("ONVIF: Per-topic alarm expiry disabled via option");
       } else {
         expire_alarms_enabled = true;
+      }
+    } else if (key == "max_alarm_duration") {
+      try {
+        int val = std::stoi(value);
+        if (val >= 0) {
+          max_alarm_duration_seconds = val;
+          Info("ONVIF: Alarms will be cleared after %d seconds (0 = no limit)", val);
+        } else {
+          Warning("ONVIF: max_alarm_duration %d is negative, ignoring", val);
+        }
+      } catch (const std::exception &e) {
+        Warning("ONVIF: Invalid max_alarm_duration value '%s': %s", value.c_str(), e.what());
       }
     } else if (key == "timestamp_validity") {
       try {
@@ -1223,11 +1496,12 @@ bool ONVIF::Renew() {
     Debug(1, "ONVIF: WS-Addressing setup failed for renewal, cleaning up subscription");
     cleanup_subscription();
     setHealthy(false);
+    ClearAlarms();  // Nothing can report the end of an alarm while the subscription is down
     return false;
   }
 
   if (proxyEvent.Renew(subscription_address_.c_str(), nullptr, &wsnt__Renew, wsnt__RenewResponse) != SOAP_OK) {
-    Debug(1, "ONVIF: Couldn't do Renew! Error %i %s, %s", soap->error, soap_fault_string(soap), soap_fault_detail(soap));
+    Debug(1, "ONVIF: Couldn't do Renew! Error %i %s, %s", soap->error, soap_fault_string(soap), soap_fault_detail(soap) ? soap_fault_detail(soap) : "null");
     if (ONVIFIsActionNotSupported(soap->error, soap_fault_subcode(soap), soap_fault_string(soap))) {
       // Renewal is checked after every PullMessages, so keep asking and every
       // poll would carry a doomed Renew.
@@ -1244,6 +1518,7 @@ bool ONVIF::Renew() {
       soap_end(soap);
       cleanup_subscription();
       setHealthy(false);
+      ClearAlarms();  // Nothing can report the end of an alarm while the subscription is down
       return false;
     }
   }
@@ -1321,7 +1596,7 @@ bool ONVIF::do_wsa_request(const char* address, const char* action) {
   const char* RequestMessageID = soap_wsa_rand_uuid(soap);
   if (soap_wsa_request(soap, RequestMessageID, address, action) != SOAP_OK) {
     Error("ONVIF: Couldn't set WS-Addressing headers. RequestMessageID=%s; TO=%s; Request=%s. Error %i %s, %s",
-        RequestMessageID, address, action, soap->error, soap_fault_string(soap), soap_fault_detail(soap));
+        RequestMessageID, address ? url_for_log(address).c_str() : "(null)", action, soap->error, soap_fault_string(soap), soap_fault_detail(soap) ? soap_fault_detail(soap) : "null");
     return false;
   }
 
@@ -1384,46 +1659,9 @@ void ONVIF::set_credentials(struct soap *soap) {
 // Returns true if the value indicates an active alarm, false otherwise
 // Handles formats from: Hikvision, Dahua, Axis, Reolink, Amcrest, Hanwha, etc.
 bool ONVIF::interpret_alarm_value(const std::string &value) {
-  if (value.empty()) {
-    return false;  // Empty value = no alarm
-  }
-
-  // Convert to lowercase once for case-insensitive comparison
-  std::string lower_value = StringToLower(value);
-
-  // Check for explicit false/inactive values
-  if (lower_value == "false" ||
-      lower_value == "inactive" ||
-      lower_value == "off" ||
-      lower_value == "no" ||
-      lower_value == "idle" ||
-      lower_value == "normal" ||
-      lower_value == "closed") {
-    return false;
-  }
-
-  // Check for numeric zero values (0, 00, 000, etc.)
-  bool all_zeros = true;
-  for (char c : value) {
-    if (c != '0') {
-      all_zeros = false;
-      break;
-    }
-  }
-  if (all_zeros) {
-    return false;  // "0", "00", "000", etc. = no alarm
-  }
-
-  // Any other non-zero/non-empty value is considered active
-  // This handles "true", "active", "1", "001", direction strings, etc.
-  return true;
-}
-
-// Helper function to get local element name (strip namespace prefix)
-static const char* get_local_name(const char* name) {
-  if (!name) return nullptr;
-  const char *colon = std::strrchr(name, ':');
-  return colon ? colon + 1 : name;
+  // Empty, an ONVIF_INACTIVE_VALUES word (any case) or all zeros is no alarm.
+  // Any other value is active: "true", "active", "1", "001", direction strings, etc.
+  return !value.empty() && !value_is_inactive(value);
 }
 
 // Helper function to extract SimpleItem Name and Value attributes
@@ -1454,7 +1692,9 @@ static bool extract_simple_item_attrs(struct soap_dom_element *elt,
 // Check if SimpleItem Name is a data field (not a source identifier)
 // Based on ONVIF Event Service Specification and common camera implementations:
 // - Hikvision, Dahua, Axis, Reolink, Amcrest, Hanwha/Samsung, etc.
-static bool is_data_simple_item(const std::string &item_name) {
+// Whether the item says if the alarm is on (IsMotion, State, ...), rather than
+// describing what was detected (ObjectId, Count, ...).
+static bool is_state_simple_item(const std::string &item_name) {
   // Convert to lowercase for case-insensitive comparison
   std::string lower_name = StringToLower(item_name);
 
@@ -1481,6 +1721,13 @@ static bool is_data_simple_item(const std::string &item_name) {
       lower_name == "motion") {          // Some cameras use just "Motion"
     return true;
   }
+
+  return false;
+}
+
+static bool is_data_simple_item(const std::string &item_name) {
+  if (is_state_simple_item(item_name)) return true;
+  const std::string lower_name = StringToLower(item_name);
 
   // Analytics/counting fields (these may have non-boolean values)
   if (lower_name == "count" ||           // Object counting
@@ -1516,10 +1763,17 @@ static bool is_data_simple_item(const std::string &item_name) {
 //   msg->Message.__any.atts -> attributes of tt:Message (PropertyOperation, UtcTime)
 //   msg->Message.__any.elts -> first child element of tt:Message (tt:Source)
 //   To find tt:Data, iterate through elts and siblings using ->next
+//
+// Besides the value that decides the alarm state, every tt:Data SimpleItem
+// goes into items and the tt:Source Rule into rule, for the event note.
 bool ONVIF::parse_event_message(wsnt__NotificationMessageHolderType *msg,
                                           std::string &topic,
                                           std::string &value,
-                                          std::string &operation) {
+                                          std::string &operation,
+                                          std::vector<ONVIFEventItem> &items,
+                                          std::string &rule) {
+  items.clear();
+  rule.clear();
   if (!msg || !msg->Topic || !msg->Topic->__any.text) {
     Debug(3, "ONVIF: Message has no topic");
     return false;
@@ -1558,9 +1812,9 @@ bool ONVIF::parse_event_message(wsnt__NotificationMessageHolderType *msg,
     return false;
   }
 
-  // Step 2: Find tt:Data element among tt:Message's children
-  // msg->Message.__any.elts is the first child (usually tt:Source)
-  // Iterate through siblings using ->next to find tt:Data
+  // Step 2: Find the first tt:Data element among tt:Message's children, and the
+  // Rule in tt:Source. msg->Message.__any.elts is the first child (usually
+  // tt:Source); iterate through siblings using ->next.
   struct soap_dom_element *data_elt = nullptr;
   struct soap_dom_element *child = msg->Message.__any.elts;
 
@@ -1569,16 +1823,25 @@ bool ONVIF::parse_event_message(wsnt__NotificationMessageHolderType *msg,
       const char *child_name = get_local_name(child->name);
       Debug(4, "ONVIF: tt:Message child: %s", child->name);
 
-      if (std::strcmp(child_name, "Data") == 0) {
+      if (!data_elt && std::strcmp(child_name, "Data") == 0) {
         data_elt = child;
         Debug(4, "ONVIF: Found tt:Data element");
-        break;
+      } else if (std::strcmp(child_name, "Source") == 0) {
+        for (struct soap_dom_element *source = child->elts; source; source = source->next) {
+          std::string item_name, item_value;
+          if (source->name && std::strcmp(get_local_name(source->name), "SimpleItem") == 0 &&
+              extract_simple_item_attrs(source, item_name, item_value) && item_name == "Rule") {
+            rule = item_value;
+          }
+        }
       }
     }
     child = child->next;
   }
 
-  // Step 3: If we found Data, look for SimpleItem within it
+  // Step 3: If we found Data, collect its SimpleItems. The alarm value is the
+  // first data SimpleItem or ElementItem, in document order.
+  bool have_value = false;
   if (data_elt && data_elt->elts) {
     struct soap_dom_element *item = data_elt->elts;
     while (item) {
@@ -1591,26 +1854,33 @@ bool ONVIF::parse_event_message(wsnt__NotificationMessageHolderType *msg,
           if (extract_simple_item_attrs(item, item_name, item_value)) {
             Debug(4, "ONVIF: SimpleItem in Data: Name=%s Value=%s",
                   item_name.c_str(), item_value.c_str());
+            items.push_back({item_name, item_value});
 
-            if (is_data_simple_item(item_name)) {
+            // The first data item, unless it is inactive and a later state
+            // item is active (Tapo: IsVehicle=false, IsPeople=true is a
+            // person). A later ObjectId or Count says nothing about the alarm.
+            if (is_data_simple_item(item_name) &&
+                (!have_value || (!interpret_alarm_value(value) && is_state_simple_item(item_name) &&
+                                 interpret_alarm_value(item_value)))) {
               value = item_value;
+              have_value = true;
               Debug(3, "ONVIF: Extracted data value: %s=%s (operation=%s)",
                     item_name.c_str(), value.c_str(), operation.c_str());
-              return true;
             }
           }
         } else if (std::strcmp(item_elem_name, "ElementItem") == 0) {
           // ElementItem might have child elements with text values
-          if (item->elts && item->elts->text) {
+          if (!have_value && item->elts && item->elts->text) {
             value = item->elts->text;
+            have_value = true;
             Debug(3, "ONVIF: Found ElementItem value: %s", value.c_str());
-            return true;
           }
         }
       }
       item = item->next;
     }
   }
+  if (have_value) return true;
 
   // Step 4: Fallback - some cameras may have a different structure
   // Try to find SimpleItem anywhere in the message using depth-first search
@@ -1694,6 +1964,23 @@ bool ONVIF::parse_event_message(wsnt__NotificationMessageHolderType *msg,
 bool ONVIF::matches_topic_filter(const std::string &topic, const std::string &filter) {
   if (filter.empty()) {
     return true;  // Empty filter matches all
+  }
+
+  // A comma separated list matches if any of its entries match
+  if (filter.find(',') != std::string::npos) {
+    size_t item_start = 0;
+    while (item_start <= filter.size()) {
+      size_t item_end = filter.find(',', item_start);
+      if (item_end == std::string::npos) item_end = filter.size();
+      size_t first = filter.find_first_not_of(" \t", item_start);
+      size_t last = filter.find_last_not_of(" \t", item_end == 0 ? 0 : item_end - 1);
+      if (first != std::string::npos && first < item_end && last >= first &&
+          matches_topic_filter(topic, filter.substr(first, last - first + 1))) {
+        return true;
+      }
+      item_start = item_end + 1;
+    }
+    return false;
   }
 
   // Simple substring match for backward compatibility
@@ -1789,6 +2076,16 @@ int SOAP_ENV__Fault(struct soap *soap, char *faultcode, char *faultstring, char 
 void ONVIF::expire_stale_alarms(const SystemTimePoint &now) {
   auto it = alarms.begin();
   while (it != alarms.end()) {
+    if (ONVIFAlarmExceedsMaxDuration(it->second.started, now, max_alarm_duration_seconds)) {
+      Info("ONVIF: Clearing alarm for topic=%s, active longer than max_alarm_duration=%ds",
+           it->first.c_str(), max_alarm_duration_seconds);
+      it = alarms.erase(it);
+      continue;
+    }
+    if (!expire_alarms_enabled) {
+      ++it;
+      continue;
+    }
     // Skip entries with no termination time set (epoch = uninitialized)
     if (it->second.termination_time.time_since_epoch().count() == 0) {
       ++it;
@@ -1808,12 +2105,35 @@ void ONVIF::expire_stale_alarms(const SystemTimePoint &now) {
   }
 }
 
+// The tags of the active alarms, or of the last activation for a momentary
+// pulse that has already cleared, as SetNoteSet does for notes.
+void ONVIF::SetTagSet(Event::StringSet &tagSet) {
+  std::unique_lock<std::mutex> lck(alarms_mutex);
+  if (alarms.empty()) {
+    tagSet.insert(last_alarm_tags_.begin(), last_alarm_tags_.end());
+    return;
+  }
+  for (const auto &[topic, entry] : alarms) {
+    tagSet.insert(entry.tags.begin(), entry.tags.end());
+  }
+}
+
 void ONVIF::SetNoteSet(Event::StringSet &noteSet) {
   std::unique_lock<std::mutex> lck(alarms_mutex);
-  if (alarms.empty()) return;
+
+  if (alarms.empty()) {
+    // The analysis thread only calls this while isAlarmed() is true, so an empty
+    // map here means a momentary pulse whose topic the camera has already cleared.
+    // Name it from the last activation so the event note still says what fired,
+    // rather than a bare "ONVIF" (refs #5301).
+    if (!last_alarm_note_.empty()) {
+      noteSet.insert(last_alarm_note_);
+    }
+    return;
+  }
 
   for (const auto &[topic, entry] : alarms) {
-    noteSet.insert(topic + "/" + entry.value);
+    noteSet.insert(entry.note.empty() ? topic : entry.note);
   }
 }
 
@@ -1823,7 +2143,6 @@ void ONVIF::SetNoteSet(Event::StringSet &noteSet) {
 
 ONVIF::ONVIF(Monitor *parent_) :
   parent(parent_)
-  ,alarmed_(false)
   ,healthy_(false)
   ,closes_event(false)
 {

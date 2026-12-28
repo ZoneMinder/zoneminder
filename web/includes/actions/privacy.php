@@ -23,20 +23,45 @@ if ( !canEdit('System') ) {
   return;
 }
 
+global $error_message;
+
+// Telemetry is written before the prompt flag so that if it cannot be saved the
+// prompt stays visible and the user can retry, instead of disappearing while
+// telemetry is still being sent.
 if ( ($action == 'privacy') && isset($_POST['option']) ) {
   switch( $_POST['option'] ) {
   case '0' :
-    dbQuery("UPDATE Config SET Value = '0' WHERE Name = 'ZM_SHOW_PRIVACY'");
-    dbQuery("UPDATE Config SET Value = '0' WHERE Name = 'ZM_TELEMETRY_DATA'");
+    if (dbQuery("UPDATE Config SET Value = '0' WHERE Name = 'ZM_TELEMETRY_DATA'") === null) {
+      $error_message .= 'Error saving privacy settings: '.validHtmlStr(dbLastError()).'<br/>';
+      ZM\Error('Error saving privacy settings: '.dbLastError());
+      return;
+    }
+    if (dbQuery("UPDATE Config SET Value = '0' WHERE Name = 'ZM_SHOW_PRIVACY'") === null) {
+      $error_message .= 'Error saving privacy settings: '.validHtmlStr(dbLastError()).'<br/>';
+      ZM\Error('Error saving privacy settings: '.dbLastError());
+      return;
+    }
     $redirect = '?view='.getHomeView();
     break;
   case '1' :
-    dbQuery("UPDATE Config SET Value = '0' WHERE Name = 'ZM_SHOW_PRIVACY'");
-    dbQuery("UPDATE Config SET Value = '1' WHERE Name = 'ZM_TELEMETRY_DATA'");
+    if (dbQuery("UPDATE Config SET Value = '1' WHERE Name = 'ZM_TELEMETRY_DATA'") === null) {
+      $error_message .= 'Error saving privacy settings: '.validHtmlStr(dbLastError()).'<br/>';
+      ZM\Error('Error saving privacy settings: '.dbLastError());
+      return;
+    }
+    if (dbQuery("UPDATE Config SET Value = '0' WHERE Name = 'ZM_SHOW_PRIVACY'") === null) {
+      $error_message .= 'Error saving privacy settings: '.validHtmlStr(dbLastError()).'<br/>';
+      ZM\Error('Error saving privacy settings: '.dbLastError());
+      return;
+    }
     $redirect = '?view='.getHomeView();
     break;
   default: # Enable the privacy statement if we somehow submit something other than accept or decline
-    dbQuery("UPDATE Config SET Value = '1' WHERE Name = 'ZM_SHOW_PRIVACY'");
+    if (dbQuery("UPDATE Config SET Value = '1' WHERE Name = 'ZM_SHOW_PRIVACY'") === null) {
+      $error_message .= 'Error saving privacy settings: '.validHtmlStr(dbLastError()).'<br/>';
+      ZM\Error('Error saving privacy settings: '.dbLastError());
+      return;
+    }
   } // end switch option
 } // end if
 ?>

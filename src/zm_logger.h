@@ -23,7 +23,9 @@
 #include "zm_db.h"
 #include "zm_config.h"
 #include "zm_define.h"
+#include "zm_time.h"
 #include <atomic>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -88,7 +90,10 @@ class Logger {
 
  private:
   static bool smInitialised;
-  static Logger *smInstance;
+  // Read by every log call on every thread; the first call creates the logger
+  // (fetchSlow), so it is published with release and read with acquire.
+  static std::atomic<Logger *> smInstance;
+  static Logger *fetchSlow();
 
   std::recursive_mutex log_mutex;
 
@@ -112,12 +117,15 @@ class Logger {
   std::string mIdRoot;
   std::string mIdArgs;
 
-  Level mLevel;             // Level that is currently in operation
+  // mLevel and mEffectiveLevel are read with no lock by every log statement on
+  // every thread, while level() changes them under log_mutex (a reload, SIGUSR1).
+  // The other levels are only read in logPrint() and level(), under log_mutex.
+  std::atomic<Level> mLevel;  // Level that is currently in operation
   Level mTerminalLevel;     // Maximum level output via terminal
   Level mDatabaseLevel;     // Maximum level output via database
   Level mFileLevel;         // Maximum level output via file
   Level mSyslogLevel;       // Maximum level output via syslog
-  Level mEffectiveLevel;    // Level optimised to take account of maxima
+  std::atomic<Level> mEffectiveLevel;  // Level optimised to take account of maxima
 
   bool mDbConnected;
 
@@ -127,6 +135,25 @@ class Logger {
 
   bool mHasTerminal;
   bool mFlush;
+
+  struct ThrottleKey {
+    const char *file;
+    int line;
+    int key;
+
+    bool operator<(const ThrottleKey &other) const {
+      if (std::less<const char *>()(file, other.file)) return true;
+      if (std::less<const char *>()(other.file, file)) return false;
+      if (line != other.line) return line < other.line;
+      return key < other.key;
+    }
+  };
+  struct Throttle {
+    TimePoint last;
+    uint64 suppressed = 0;
+    bool have_last = false;
+  };
+  std::map<ThrottleKey, Throttle> mThrottles;
 
  private:
   Logger();
@@ -170,15 +197,12 @@ class Logger {
     DatabaseLogPause &operator=(const DatabaseLogPause &) = delete;
   };
 
+  // Every log statement calls this, so keep the common case inline
   static Logger *fetch() {
-    if ( !smInstance ) {
-      smInstance = new Logger();
-      Options options;
-      smInstance->initialise("undef", options);
-    }
-    if (smLevelChange.load(std::memory_order_relaxed))
-      smInstance->applyLevelChange();
-    return smInstance;
+    Logger *instance = smInstance.load(std::memory_order_acquire);
+    if (!instance || smLevelChange.load(std::memory_order_relaxed))
+      return fetchSlow();
+    return instance;
   }
 
   void initialise(const std::string &id, const Options &options);
@@ -188,10 +212,10 @@ class Logger {
   const std::string &id(const std::string &id);
   const std::string &id() const { return mId; }
 
-  Level level() const { return mLevel; }
+  Level level() const { return mLevel.load(std::memory_order_relaxed); }
   Level level(Level = NOOPT);
 
-  bool debugOn() const { return mEffectiveLevel >= DEBUG1; }
+  bool debugOn() const { return mEffectiveLevel.load(std::memory_order_relaxed) >= DEBUG1; }
 
   Level terminalLevel(Level = NOOPT);
   Level databaseLevel(Level = NOOPT);
@@ -213,7 +237,19 @@ class Logger {
                 int level,
                 const char *fstring,
                 ...) __attribute__((format(printf, 6, 7)));
+
+  // Admits at most one call per (file, line, key) per interval. True when the
+  // caller may emit, with suppressed set to the number of calls held back
+  // since the last one. False counts the call and leaves suppressed alone.
+  bool throttle(const char *file, int line, int key, Microseconds interval,
+                uint64 &suppressed,
+                TimePoint now = std::chrono::steady_clock::now());
 };
+
+// The INSERT that stores one log line in the Logs table.
+std::string LogRowSql(time_t sec, int64 usec, const std::string &component, unsigned int server_id,
+                      int pid, int level, const char *code, const std::string &message,
+                      const char *file, int line);
 
 void logInit(
   const char *name,
@@ -239,15 +275,34 @@ inline Logger::Level logDebugging() {
 #define logPrintf(logLevel, params...)                              \
   do {                                                              \
     Logger *log = Logger::fetch();                                  \
-    if (logLevel <= log->level()) {                                 \
+    if (logLevel <= static_cast<const Logger *>(log)->level()) {    \
       log->logPrint(false, __FILE__, __LINE__, logLevel, ##params); \
     }                                                               \
+  } while (0)
+
+// Like logPrintf, but emits at most once per interval per (file, line, key),
+// appending the number of calls held back since the last emission.
+#define logPrintfEvery(logLevel, interval, key, fmt, params...)              \
+  do {                                                                       \
+    Logger *log = Logger::fetch();                                           \
+    if (logLevel <= log->level()) {                                          \
+      uint64 zm_suppressed = 0;                                              \
+      if (log->throttle(__FILE__, __LINE__, key, interval, zm_suppressed)) { \
+        if (zm_suppressed > 0) {                                             \
+          log->logPrint(false, __FILE__, __LINE__, logLevel,                 \
+                        fmt " (%" PRIu64 " more since the last)",            \
+                        ##params, zm_suppressed);                            \
+        } else {                                                             \
+          log->logPrint(false, __FILE__, __LINE__, logLevel, fmt, ##params); \
+        }                                                                    \
+      }                                                                      \
+    }                                                                        \
   } while (0)
 
 #define logHexdump(logLevel, data, len)                                       \
   do {                                                                        \
     Logger *log = Logger::fetch();                                            \
-    if (logLevel <= log->level()) {                                           \
+    if (logLevel <= static_cast<const Logger *>(log)->level()) {              \
       log->logPrint(true, __FILE__, __LINE__, logLevel, "%p (%d)", data, len);\
     }                                                                         \
   } while (0)
@@ -264,6 +319,8 @@ inline Logger::Level logDebugging() {
 /* Standard debug calls */
 #define Info(params...)   logPrintf(Logger::INFO, ##params)
 #define Warning(params...)  logPrintf(Logger::WARNING, ##params)
+#define WarningEvery(interval, key, params...) \
+  logPrintfEvery(Logger::WARNING, interval, key, ##params)
 #define Error(params...)  logPrintf(Logger::ERROR, ##params)
 #define Fatal(params...)  logPrintf(Logger::FATAL, ##params)
 #define Panic(params...)  logPrintf(Logger::PANIC, ##params)

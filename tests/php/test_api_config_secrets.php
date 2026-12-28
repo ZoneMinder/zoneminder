@@ -1,14 +1,9 @@
 <?php
 // Security regression test: the configs API must not leak a secret option's value.
 //
-// configs/index/Name:ZM_AUTH_HASH_SECRET/Value LIKE:a%.json answered a row for a right guess
-// and none for a wrong one: the answer's Value was blanked, but the WHERE clause still tested
-// it. ConfigsController::index() now adds Private = 0 and Name NOT IN SECRET_NAMES whenever the
-// filter tests Value; conditionsTestValue() decides that, so it must recognise every spelling
-// FilterComponent::buildFilter() lets through.
-//
-// ConfigsController can't be loaded without CakePHP, so the method is taken from the source and
-// run in a stand-in.
+// The passwords and secrets kept in the Config table are listed by name in
+// ConfigsController::SECRET_NAMES and marked Private in ConfigData.pm.in. index() leaves both out
+// of a filter on Value, which test_config_value_filter.php covers.
 //
 // Run as: php tests/php/test_api_config_secrets.php
 
@@ -27,29 +22,6 @@ function check($name, $got, $want) {
 }
 
 $source = file_get_contents(__DIR__.'/../../web/api/app/Controller/ConfigsController.php');
-if (!preg_match('/^  private static function conditionsTestValue\(.*?^  }\n/ms', $source, $m)) {
-  echo "FAIL - could not find conditionsTestValue in ConfigsController.php\n";
-  exit(1);
-}
-eval('class ConfigsHarness { '.str_replace('private static function', 'public static function', $m[0]).' }');
-
-function testsValue($conditions) {
-  return ConfigsHarness::conditionsTestValue($conditions);
-}
-
-// Shapes as buildFilter() returns them.
-check('Value LIKE', testsValue(array('Name' => 'ZM_AUTH_HASH_SECRET', 'Value LIKE' => 'a%')), true);
-check('bare Value', testsValue(array('Value' => 'abc')), true);
-check('Config.Value REGEXP', testsValue(array('Config.Value REGEXP' => '^a')), true);
-check('lower case value <', testsValue(array('value <' => 'b')), true);
-check('upper case CONFIG.VALUE', testsValue(array('CONFIG.VALUE >=' => 'a')), true);
-check('Value IN (nested by buildFilter)', testsValue(array(array('Value IN' => array('a', 'b')))), true);
-check('Name only', testsValue(array('Name' => 'ZM_AUTH_HASH_SECRET')), false);
-check('Name LIKE only', testsValue(array('Name LIKE' => '%SECRET%')), false);
-check('DefaultValue is another column', testsValue(array('DefaultValue' => 'x')), false);
-check('Category IN', testsValue(array(array('Category IN' => array('system')))), false);
-check('no conditions', testsValue(array()), false);
-
 if (!preg_match('/const SECRET_NAMES = array\((.*?)\);/s', $source, $m)) {
   echo "FAIL - could not find SECRET_NAMES in ConfigsController.php\n";
   exit(1);

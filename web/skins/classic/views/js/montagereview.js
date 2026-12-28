@@ -140,12 +140,29 @@ function findEventByTime(arr, time, debug=false) {
   return false;
 } // end function findEventByTime
 
+// Number of entries in events. outputUpdate() tests for an empty map on every
+// playback tick, and Object.keys(events) copies every event id to do it.
+let eventCount = 0;
+
+// getFrame() searches FramesById for every monitor on every playback tick, and
+// Object.keys() copies every FrameId of the event each time, so keep the list
+// until loadFrames() adds a frame.
+const frameKeysCache = new WeakMap();
+function frameKeys(arr) {
+  let keys = frameKeysCache.get(arr);
+  if (!keys) {
+    keys = Object.keys(arr);
+    frameKeysCache.set(arr, keys);
+  }
+  return keys;
+}
+
 function findFrameByTime(arr, time, debug=false) {
   if (!arr) {
     console.warn("No array in findFrameByTime");
     return false;
   }
-  const keys = Object.keys(arr);
+  const keys = frameKeys(arr);
   let start = 0;
   let end = keys.length-1;
 
@@ -192,7 +209,8 @@ function findFrameByTime(arr, time, debug=false) {
         if ((frame.TimeStampSecs != time) && (frame.Type == 'Bulk' || NextFrame.Type == 'Bulk')) {
           // There is time between this frame and a bulk frame
           var duration = frame.NextTimeStampSecs - frame.TimeStampSecs;
-          frame.FrameId = parseInt(frame.FrameId) + parseInt( (NextFrame.FrameId-frame.FrameId) * ( time-frame.TimeStampSecs )/duration );
+          // Interpolate on a copy: assigning to the stored frame moved it further on every call
+          return Object.assign({}, frame, {FrameId: parseInt(frame.FrameId) + parseInt( (NextFrame.FrameId-frame.FrameId) * ( time-frame.TimeStampSecs )/duration )});
           //console.log("Have NextFrame: duration: " + duration + " frame_id = " + frame.FrameId + " from " + NextFrame.FrameId + ' - ' + frame.FrameId + " time: " + (time-frame.TimeStampSecs)  );
         } else if (debug) {
           console.log("Bulk: " + "frame_id = " + frame.FrameId + " time: " + (time-frame.TimeStampSecs), (NextFrame.Type == 'Bulk'));
@@ -370,7 +388,7 @@ function getImageSource(monId, time) {
     const storage = Storage[e.StorageId] ? Storage[e.StorageId] : Storage[0];
     // monitorServerId may be 0, which gives us the default Server entry
     const server = storage.ServerId ? Servers[storage.ServerId] : Servers[monitorServerId[monId]];
-    return zmAuth.appendTo(server.PathToZMS + '?' +
+    return zmAuth.appendTo((server.Id ? server.urlToZMS() : server.PathToZMS) + '?' +
     //mode=jpeg
       "mode=single" +
       "&event=" + Frame.EventId +
@@ -405,6 +423,13 @@ function imagedone( obj, monId, success ) {
     evaluateLoadTimes();
   }
   monitorLoading[monId] = false;
+  // A newer image was staged while this one loaded; without a timer running
+  // (speed 0) nothing else would ever request it
+  const stagedURL = monitorLoadingStageURL[monId];
+  if (stagedURL) {
+    monitorLoadingStageURL[monId] = '';
+    loadImage2Monitor(monId, stagedURL);
+  }
   if ( ! success ) {
     // if we had a failrue queue up the no-data image
     //loadImage2Monitor(monId,"no data");  // leave the staged URL if there is one, just ignore it here.
@@ -430,6 +455,8 @@ function writeText(monId, text) {
   if (monId) {
     const canvasCtx = monitorCanvasCtx[monId];
     const canvasObj = monitorCanvasObj[monId];
+    // Replace the previous frame, otherwise the text is drawn over a stale image
+    canvasCtx.clearRect(0, 0, canvasObj.width, canvasObj.height);
     var textSize = canvasObj.width * 0.15;
     canvasCtx.font = '600 ' + textSize.toString() + "px Arial";
     canvasCtx.fillStyle = 'white';
@@ -487,7 +514,10 @@ function timerFire() {
     //outputUpdate(currentTimeSecs); // In live mode we basically do nothing but redisplay
   } else if (currentTimeSecs + playSecs >= maxTimeSecs) {
     // beyond the end just stop
-    if (speedIndex) setSpeed(0);
+    if (speedIndex) {
+      $j('#speedslider').val(0); // keep the slider showing what is playing
+      setSpeed(0);
+    }
     //outputUpdate(currentTimeSecs);
   } else if (playSecs || (currentTimeSecs==minTimeSecs)) {
     currentTimeSecs = playSecs + currentTimeSecs;
@@ -567,7 +597,9 @@ function drawSliderOnGraph(val) {
 } // end function drawSliderOnGraph(val)
 
 function drawFrameOnGraph(frame) {
-  if (!frame.Score) {
+  // Score arrives as a string, and "0" is truthy, so compare the number
+  const score = parseInt(frame.Score);
+  if (!score) {
     return;
   }
   const MonitorId = parseInt(events[frame.EventId].MonitorId);
@@ -577,7 +609,7 @@ function drawFrameOnGraph(frame) {
   let x2 = parseInt( (frame.TimeStampSecs - minTimeSecs) / rangeTimeSecs * cWidth + 0.5 ); // round up
   if (x2-x1 < 2) x2=x1+2; // So it is visible make them all at least this number of seconds wide
   ctx.fillStyle = monitorColour[MonitorId];
-  ctx.globalAlpha = 0.4 + 0.6 * (1 - frame.Score/maxScore); // Background is scaled but even lowest is twice as dark as the background
+  ctx.globalAlpha = 0.4 + 0.6 * (1 - score/Math.max(maxScore, score)); // Background is scaled but even lowest is twice as dark as the background
   ctx.fillRect(x1, monitorIndex[MonitorId]*rowHeight, x2-x1, rowHeight-2);
   //console.log("Drew frame from", x1, MonitorId, monitorIndex[MonitorId]*rowHeight, x2-x1, rowHeight, monitorColour[MonitorId]);
 }
@@ -682,7 +714,7 @@ function drawGraph() {
   }
 
   /* Maybe this should be done in loadEvents and be per monitor
-  if (events && ( Object.keys(events).length == 0 ) ) {
+  if (events && (eventCount == 0)) {
     ctx.font = "40px Georgia";
     ctx.globalAlpha = 1;
     ctx.fillStyle = "white";
@@ -703,7 +735,6 @@ function drawGraph() {
     if (zm_event.FramesById) {
       for (const frame_id in zm_event.FramesById ) {
         const frame = zm_event.FramesById[frame_id];
-        if (!frame.Score) continue;
         drawFrameOnGraph(frame);
       } // end foreach frame
     } else {
@@ -780,7 +811,7 @@ function redrawScreen() {
 } // end function redrawScreen
 
 function outputUpdate(time) {
-  if (eventStreamsActive && currentSpeed >= 1 && Object.keys(events).length !== 0) {
+  if (eventStreamsActive && currentSpeed >= 1 && eventCount !== 0) {
     // EventStream path — persistent MJPEG streaming for speeds >= 1x.
     // zms handles frame delivery and timing at the correct rate.
     for (let i = 0; i < numMonitors; i++) {
@@ -822,7 +853,7 @@ function outputUpdate(time) {
         writeText(monId, 'No Event');
       }
     }
-  } else if (Object.keys(events).length !== 0) {
+  } else if (liveMode == 1 || eventCount !== 0) {
     // Per-frame loading path — used for speeds < 1x, speed 0, live
     // mode, or when EventStreams are not active.  Each frame is an
     // independent mode=single HTTP request to zms.  This works well
@@ -848,8 +879,10 @@ function relMouseCoords(event) {
     totalOffsetY += currentElement.offsetTop - currentElement.scrollTop;
   } while (currentElement = currentElement.offsetParent);
 
-  const canvasX = event.pageX - totalOffsetX;
-  const canvasY = event.pageY - totalOffsetY;
+  // A TouchEvent has no pageX/pageY of its own, they are on the touch point
+  const point = (event.touches && event.touches.length) ? event.touches[0] : event;
+  const canvasX = point.pageX - totalOffsetX;
+  const canvasY = point.pageY - totalOffsetY;
 
   return {x: canvasX, y: canvasY};
 }
@@ -1023,6 +1056,35 @@ function setSpeed(speed_index) {
   timerFire();
 }
 
+function carryDisplayStateInForm(form) {
+  function setHidden(name, value) {
+    if (!form.elements[name]) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      form.appendChild(input);
+    }
+    form.elements[name].value = value;
+  }
+
+  // Fit, scale, zoom, the playhead and the display interval are changed in
+  // script only, so a form submit has to carry them or the reload starts from
+  // the values the page was rendered with.
+  form.elements['fit'].value = (fitMode == 1) ? '1' : '0';
+  setHidden('scale', currentScale);
+  setHidden('displayinterval', currentDisplayInterval);
+  if (currentTimeSecs > minTimeSecs && currentTimeSecs < maxTimeSecs) {
+    setHidden('current', secs2dbstr(currentTimeSecs));
+  }
+  for (let i = 0; i < numMonitors; i++) {
+    const monId = monitorPtr[i];
+    const zoom = monitorZoomScale[monId];
+    if (zoom < 0.99 || zoom > 1.01) {
+      setHidden('z' + monId, zoom.toFixed(2));
+    }
+  }
+}
+
 function setLive(value) {
   // Stop all EventStreams before switching modes
   if (eventStreamsActive) {
@@ -1040,6 +1102,7 @@ function setLive(value) {
   liveMode = value;
   var form = document.getElementById('montagereview_form');
   form.elements['live'].value = value;
+  carryDisplayStateInForm(form);
   form.submit();
   return false;
 }
@@ -1058,7 +1121,12 @@ function clicknav(minSecs, maxSecs, live) {// we use the current time if we can
   var currentStr = "";
   if ( minSecs > 0 ) {
     if ( maxSecs > now ) {
+      // Slide the whole window back instead of shrinking it, as the timeline
+      // does. Shift the playhead with it so it stays at the same position.
+      var shift = maxSecs - now;
       maxSecs = parseInt(now);
+      minSecs -= shift;
+      currentTimeSecs -= shift;
     }
     maxStr = "&maxTime=" + secs2inputstr(maxSecs);
     minStr = "&minTime=" + secs2inputstr(minSecs);
@@ -1130,6 +1198,7 @@ function click_panleft() {
 function click_panright() {
   minTimeSecs = parseInt(minTimeSecs + rangeTimeSecs/2);
   maxTimeSecs = minTimeSecs + rangeTimeSecs - 1;
+  currentTimeSecs += rangeTimeSecs/2;
   clicknav(minTimeSecs, maxTimeSecs, 0);
 }
 // Manage the DOWNLOAD VIDEO button
@@ -1157,6 +1226,35 @@ function click_download() {
       })
       .fail(logAjaxFail);
 } // end function click_download
+
+// Build the filter[Query][terms][n][...] query parameters for a list of terms.
+function filterTermsQueryString(terms) {
+  let query = '';
+  terms.forEach(function(term, index) {
+    const prefix = 'filter[Query][terms][' + index + ']';
+    if (term.cnj) query += '&' + encodeURIComponent(prefix + '[cnj]') + '=' + encodeURIComponent(term.cnj);
+    if (term.obr) query += '&' + encodeURIComponent(prefix + '[obr]') + '=' + encodeURIComponent(term.obr);
+    query += '&' + encodeURIComponent(prefix + '[attr]') + '=' + encodeURIComponent(term.attr);
+    query += '&' + encodeURIComponent(prefix + '[op]') + '=' + encodeURIComponent(term.op);
+    query += '&' + encodeURIComponent(prefix + '[val]') + '=' + encodeURIComponent(term.val);
+    if (term.cbr) query += '&' + encodeURIComponent(prefix + '[cbr]') + '=' + encodeURIComponent(term.cbr);
+  });
+  return query;
+}
+
+// List the events in the window being reviewed, on the monitors shown.
+// DateTime is what this view's filter and Download use: it means the event was
+// running then, so an event already recording when the window opens is kept.
+function click_events() {
+  const terms = [
+    {attr: 'DateTime', op: '>=', val: secs2dbstr(minTimeSecs)},
+    {cnj: 'and', attr: 'DateTime', op: '<=', val: secs2dbstr(maxTimeSecs)},
+  ];
+  const ids = [];
+  for (let i = 0; i < numMonitors; i++) ids.push(monitorPtr[i]);
+  if (ids.length) terms.push({cnj: 'and', attr: 'MonitorId', op: 'IN', val: ids.join(',')});
+  window.location = '?view=events' + filterTermsQueryString(terms);
+}
 
 function click_all_events() {
   clicknav(0, 0, 0);
@@ -1234,7 +1332,7 @@ function changeFilters(e) {
     if (this === minStartDateTimeElement) {
       if (minStartDateTime > maxStartDateTime) {
         maxStartDateTime = minStartDateTime.plus({hours: 1}); // Maybe leave a gap?
-        maxStartDateTimeElement.value = minStartDateTimeElement.value;
+        maxStartDateTimeElement.value = maxStartDateTime.toFormat('yyyy-MM-dd HH:mm:ss');
       } else {
         const diff = maxStartDateTime.diff(minStartDateTime, 'seconds').toObject();
         if (diff.seconds > 86400) { // 1 day
@@ -1247,10 +1345,10 @@ function changeFilters(e) {
         minStartDateTime = maxStartDateTime; // Maybe leave a gap?
         minStartDateTimeElement.value = maxStartDateTimeElement.value;
       } else {
-        const diff = minStartDateTime.diff(maxStartDateTime).toObject();
+        const diff = maxStartDateTime.diff(minStartDateTime).toObject();
         if (diff.milliseconds > 86400*1000) { // 1 day
           minStartDateTime = maxStartDateTime.plus({days: -1});
-          minStartDateTimeElement.value = maxStartDateTime.toFormat('yyyy-MM-dd HH:mm:ss');
+          minStartDateTimeElement.value = minStartDateTime.toFormat('yyyy-MM-dd HH:mm:ss');
         }
       }
     } else {
@@ -1261,7 +1359,8 @@ function changeFilters(e) {
     minTimeSecs = minStartDateTime.valueOf()/1000;
     maxTime = maxStartDateTime.toFormat('yyyy-MM-dd HH:mm:ss');
     maxTimeSecs = maxStartDateTime.valueOf()/1000;
-    rangeTimeSecs = maxTimeSecs - minTimeSecs;
+    // inclusive, as montagereview.js.php emits it; never 0 when min equals max
+    rangeTimeSecs = maxTimeSecs - minTimeSecs + 1;
     // On any change, jump to beginning ? No...
     if (currentTimeSecs < minTimeSecs) {
       // console.log("currentTimeSecs < minTimeSecs setting to ", minTimeSecs, minTime);
@@ -1277,6 +1376,7 @@ function changeFilters(e) {
   for (var key in events) {
     delete events[key];
   }
+  eventCount = 0;
   for (var key in events_for_monitor) {
     events_for_monitor[key] = [];
   }
@@ -1339,9 +1439,13 @@ function loadEventData(e) {
             // Normalize date/time values to YYYY-MM-DD HH:mm:ss for the API URL.
             // Locale formats using / as separator break the URL path.
             if (/Date|Time/.test(apiAttr)) {
-              const m = moment(val);
-              if (m.isValid()) {
-                urlVal = m.format('YYYY-MM-DD HH:mm:ss');
+              // Anything that isn't ISO or SQL (a locale format) is read the way the browser reads it, as
+              // moment did.
+              let dt = DateTime.fromISO(val);
+              if (!dt.isValid) dt = DateTime.fromSQL(val);
+              if (!dt.isValid) dt = DateTime.fromJSDate(new Date(val));
+              if (dt.isValid) {
+                urlVal = dt.toFormat('yyyy-MM-dd HH:mm:ss');
               }
             }
             url += '/'+apiAttr+' '+op.value+':'+encodeURIComponent(urlVal);
@@ -1390,6 +1494,7 @@ function loadEventData(e) {
         // Clearing it restores the open-ended handling the rest of this file
         // already implements for a missing EndTimeSecs.
         if (!ev.EndDateTime) ev.EndTimeSecs = null;
+        if (!(ev.Id in events)) eventCount++;
         event_list[ev.Id] = events[ev.Id] = ev;
 
         if ((!(ev.MonitorId in events_for_monitor)) || !events_for_monitor[ev.MonitorId]) {
@@ -1526,7 +1631,8 @@ function initPage() {
       const monId = monitorPtr[i];
       if (!monId || !monitorCanvasObj[monId]) continue;
       const server = Servers[monitorServerId[monId]] || Servers[0];
-      const monitor = monitorData[i];
+      // monitorData leaves out deleted monitors, so it cannot be indexed by position
+      const monitor = monitorData.find((m) => m.Id == monId);
 
       eventStreams[monId] = new EventStream({
         monitorId: monId,
@@ -1651,7 +1757,8 @@ function initDatepickerMontageReviewPage() {
 }
 
 function wait_for_events() {
-  if (Object.keys(events).length === 0) {
+  // Live mode shows the cameras, not events, so it must not wait for any
+  if (liveMode != 1 && eventCount === 0) {
     if (!wait_for_events_interval) {
       wait_for_events_interval = setInterval(wait_for_events, 1000);
     }
@@ -1735,14 +1842,36 @@ function loadFrames(zm_events) {
       return;
     }
 
+    // A failed fetch must drop the "loading" marker we set above, otherwise a
+    // closed event is skipped by the filter on every later call and its frames
+    // can never be loaded again until a page reload.
+    const clearLoadingMarkers = function(event_ids) {
+      for (let i=0; i<event_ids.length; i++) {
+        const e = zm_events[event_ids[i]];
+        if (e && e.FramesById && !e.FramesById.length) delete e.FramesById;
+      }
+    };
+
     let query = '';
+    let batch = [];
+    let outstanding = 0; // the caller redraws once, so resolve when every batch is in
     while (ids.length) {
-      query += '/EventId:'+ids.shift();
+      const id = ids.shift();
+      query += '/EventId:'+id;
+      batch.push(id);
 
       if ((!ids.length) || (query.length > 1000)) {
+        // Snapshot the batch for this request: the loop keeps pushing into it
+        // and the ajax callbacks run later.
+        const batch_ids = batch;
+        batch = [];
+        outstanding++;
         $j.ajax(zmAuth.appendTo(url+query+'.json'), {
           timeout: 0,
           success: function(data) {
+            if (data && data.result == 'Error') {
+              clearLoadingMarkers(batch_ids);
+            }
             if (data && data.frames && data.frames.length) {
               let last_frame = null;
 
@@ -1769,6 +1898,10 @@ function loadFrames(zm_events) {
 
                 //if (!zm_event.FramesById) zm_event.FramesById = [];
                 zm_event.FramesById[frame.FrameId] = frame;
+                frameKeysCache.delete(zm_event.FramesById);
+                // maxScore is emitted as 0 by the page, so track it as frames arrive
+                const frameScore = parseInt(frame.Score);
+                if (frameScore > maxScore) maxScore = frameScore;
                 // Remember how far this event has been read, so getFrame() can
                 // tell when a recording event has outgrown what we hold.
                 const frameSecs = parseFloat(frame.TimeStampSecs);
@@ -1780,10 +1913,11 @@ function loadFrames(zm_events) {
             } else {
               // console.log("No frames in data", data);
             } // end if there are frames
-            resolve();
+            if (--outstanding == 0) resolve();
           },
           error: function(jqXHR) {
             logAjaxFail(jqXHR);
+            clearLoadingMarkers(batch_ids);
             reject(Error("There was an error"));
           }
         }); // end ajax

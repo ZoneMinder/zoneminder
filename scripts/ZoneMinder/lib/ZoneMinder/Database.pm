@@ -53,6 +53,7 @@ our %EXPORT_TAGS = (
       zmSQLExecute
       zmDbFetchOne
       zmDbSupportsFeature
+      zmDbHostAndPort
       ) ]
     );
 push( @{$EXPORT_TAGS{all}}, @{$EXPORT_TAGS{$_}} ) foreach keys %EXPORT_TAGS;
@@ -91,6 +92,29 @@ sub zmDbDriver {
   return $db_driver;
 }
 
+# Split ZM_DB_HOST into a host and an optional port or socket path. A bracketed
+# IPv6 literal keeps its colons and loses the brackets, because DBI takes the
+# bare address; a bare IPv6 literal (two or more colons) is the host with no
+# port.
+sub zmDbHostAndPort {
+  my $value = shift // '';
+  my ($host, $portOrSocket);
+  if ( $value =~ /^\[([^\]]+)\](?::(.*))?$/ ) {
+    ( $host, $portOrSocket ) = ( $1, $2 );
+  } elsif ( $value =~ m{^([^:]+):(/.*)$} ) {
+    # A socket path may itself contain colons
+    ( $host, $portOrSocket ) = ( $1, $2 );
+  } elsif ( ( () = $value =~ /:/g ) > 1 ) {
+    $host = $value;
+  } else {
+    ( $host, $portOrSocket ) = ( $value =~ /^([^:]+)(?::(.*))?$/ );
+    $host = $value unless defined $host;
+  }
+  # An empty port is no port
+  undef $portOrSocket if defined($portOrSocket) and $portOrSocket eq '';
+  return ( $host, $portOrSocket );
+}
+
 # Build the DBI dsn for $driver from a hash of ZM_DB_* values. The two drivers
 # differ by more than the scheme: DBD::MariaDB spells DBD::mysql's mysql_*
 # parameters mariadb_*, and ignores parameters it does not recognise, so a dsn
@@ -102,7 +126,7 @@ sub zmDbDsn {
 
   my $dsn = 'DBI:'.$driver.':database='.$$config{ZM_DB_NAME};
 
-  my ( $host, $portOrSocket ) = ( $$config{ZM_DB_HOST} =~ /^([^:]+)(?::(.+))?$/ );
+  my ( $host, $portOrSocket ) = zmDbHostAndPort($$config{ZM_DB_HOST});
   if ( defined($portOrSocket) ) {
     if ( $portOrSocket =~ /^\// ) {
       $dsn .= ';'.$prefix.'_socket='.$portOrSocket;
@@ -110,23 +134,37 @@ sub zmDbDsn {
       $dsn .= ';host='.$host.';port='.$portOrSocket;
     }
   } else {
-    $dsn .= ';host='.$$config{ZM_DB_HOST};
+    $dsn .= ';host='.$host;
   }
 
   if ( $$config{ZM_DB_SSL_CA_CERT} ) {
     $dsn .= join(';', '',
         $prefix.'_ssl=1',
-        $prefix.'_ssl_ca_file='.$$config{ZM_DB_SSL_CA_CERT},
-        $prefix.'_ssl_client_key='.$$config{ZM_DB_SSL_CLIENT_KEY},
-        $prefix.'_ssl_client_cert='.$$config{ZM_DB_SSL_CLIENT_CERT}
+        $prefix.'_ssl_ca_file='.$$config{ZM_DB_SSL_CA_CERT}
         );
+    # Only for mutual TLS. The drivers try to load an empty path and then fail to
+    # connect, so leave out what is not set.
+    $dsn .= ';'.$prefix.'_ssl_client_key='.$$config{ZM_DB_SSL_CLIENT_KEY}
+      if $$config{ZM_DB_SSL_CLIENT_KEY};
+    $dsn .= ';'.$prefix.'_ssl_client_cert='.$$config{ZM_DB_SSL_CLIENT_CERT}
+      if $$config{ZM_DB_SSL_CLIENT_CERT};
     # Identity-verify the server certificate when ZM_DB_SSL_VERIFY_SERVER_CERT
     # is set: truthy verifies, false-y (0/false/no/off) allows a self-signed or
     # non-matching cert. An empty/unset value leaves the driver default so
     # existing installs are unchanged on upgrade.
     my $verify = $$config{ZM_DB_SSL_VERIFY_SERVER_CERT};
     if ( defined($verify) and ($verify ne '') ) {
-      $dsn .= ';'.$prefix.'_ssl_verify_server_cert=' . ((lc($verify) =~ /^(0|false|no|off)$/) ? '0' : '1');
+      if ( lc($verify) !~ /^(0|false|no|off)$/ ) {
+        $dsn .= ';'.$prefix.'_ssl_verify_server_cert=1';
+      } elsif ( $driver eq 'MariaDB' ) {
+        # With MariaDB's client library, DBD::MariaDB can only insist on TLS by
+        # verifying the certificate, and refuses verify_server_cert=0 outright.
+        # Making TLS optional is how to skip the check. zmDbTlsAsConfigured then
+        # makes sure that we did get TLS.
+        $dsn .= ';mariadb_ssl_optional=1';
+      } else {
+        $dsn .= ';mysql_ssl_verify_server_cert=0';
+      }
     }
   }
 
@@ -150,6 +188,14 @@ sub zmDbConnectAttributes {
   return { ($driver eq 'MariaDB') ? () : (mysql_enable_utf8mb4 => 1) };
 }
 
+# With mariadb_ssl_optional=1 the client carries on unencrypted if the server
+# does not offer TLS. TLS was asked for, so a connection without it is no good.
+sub zmDbTlsAsConfigured {
+  my ($dsn, $handle) = @_;
+  return 1 if $dsn !~ /;mariadb_ssl_optional=1(;|$)/;
+  return $$handle{mariadb_ssl_cipher} ? 1 : 0;
+}
+
 sub zmDbConnect {
   my $force = shift;
   if ( $force ) {
@@ -159,10 +205,11 @@ sub zmDbConnect {
 
   if ( ( !defined($dbh) ) or ! $dbh->ping() ) {
     my $driver = zmDbDriver();
+    my $dsn = zmDbDsn($driver, \%ZoneMinder::Config::Config, $options);
 
     eval {
       $dbh = DBI->connect(
-        zmDbDsn($driver, \%ZoneMinder::Config::Config, $options)
+        $dsn
         , $ZoneMinder::Config::Config{ZM_DB_USER}
         , $ZoneMinder::Config::Config{ZM_DB_PASS}
         , zmDbConnectAttributes($driver)
@@ -170,6 +217,9 @@ sub zmDbConnect {
     };
     if ( !$dbh or $@ ) {
       Error("Error reconnecting to db: errstr:$DBI::errstr error val:$@");
+    } elsif ( !zmDbTlsAsConfigured($dsn, $dbh) ) {
+      Error('Not using the database: ZM_DB_SSL_CA_CERT is set but the server did not offer an encrypted connection');
+      zmDbDisconnect();
     } else {
       $dbh->{AutoCommit} = 1;
       Error('Can\'t set AutoCommit on in database connection')
@@ -378,11 +428,13 @@ sub zmDbSupportsFeature {
   my $feature = shift;
   my $row = zmDbFetchOne('SELECT VERSION()');
   my ($version) = $$row{'VERSION()'} =~ /(^[0-9\.]+)/;
+  # A bare "10.6" is a decimal version, 10.600, which is above 10.11 and 10.6.12.
+  # The leading v makes it dotted.
   if ($feature eq 'skip_locked') {
     if ($$row{'VERSION()'} =~ /MariaDB/) {
-      return version->parse($version) >= version->parse('10.6');
+      return version->parse('v'.$version) >= version->parse('v10.6');
     } else {
-      return version->parse($version) >= version->parse('8.0.1');
+      return version->parse('v'.$version) >= version->parse('v8.0.1');
     }
   } else {
     Warning("Unknown feature requested $feature");

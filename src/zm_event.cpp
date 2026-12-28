@@ -42,6 +42,16 @@ const char * Event::frame_type_names[3] = { "Normal", "Bulk", "Alarm" };
 
 int Event::pre_alarm_count = 0;
 
+std::string EventNameOnCloseSql(const std::string &prefix, uint64_t id) {
+  return stringtf("IF(Name='New Event', CONCAT(LEFT('%s', %d), '%" PRIu64 "'), Name)",
+                  zmDbEscapeString(Utf8Sanitize(prefix)).c_str(), EventNamePrefixLength(id), id);
+}
+
+std::string EventNotesUpdateSql(const std::string &notes, uint64_t id) {
+  return stringtf("UPDATE `Events` SET `Notes` = '%s' WHERE `Id` = %" PRIu64,
+                  zmDbEscapeString(Utf8Sanitize(notes)).c_str(), id);
+}
+
 Event::PreAlarmData Event::pre_alarm_data[MAX_PRE_ALARM_FRAMES] = {};
 
 Event::Event(
@@ -49,11 +59,13 @@ Event::Event(
   packetqueue_iterator *p_packetqueue_it,
   SystemTimePoint p_start_time,
   const std::string &p_cause,
-  const StringSetMap &p_noteSetMap
+  const StringSetMap &p_noteSetMap,
+  SystemTimePoint p_counting_boundary
 ) :
   id(0),
   monitor(p_monitor),
   storage(nullptr),
+  storage_id(0),
   packetqueue_it(p_packetqueue_it),
   start_time(p_start_time),
   end_time(p_start_time),
@@ -62,12 +74,15 @@ Event::Event(
   frames(0),
   alarm_frames(0),
   alarm_frame_written(false),
+  alarm_image_pending(false),
   tot_score(0),
   max_score(-1),
   max_score_frame_id(0),
+  frame_write_failures(0),
   //path(""),
   //snapshit_file(),
   snapshot_file_written(false),
+  snapshot_from_analysis(false),
   //alarm_file(""),
   videoStore(nullptr),
   //video_file(""),
@@ -76,6 +91,7 @@ Event::Event(
   have_video_keyframe(false),
   //scheme
   save_jpegs(0),
+  counting_boundary(p_counting_boundary),
   terminate_(false) {
   std::string notes;
   createNotes(notes);
@@ -121,6 +137,7 @@ Event::Event(
   // Copy it in case opening the mp4 doesn't work we can set it to another value
   save_jpegs = monitor->GetOptSaveJPEGs();
   storage = monitor->getStorage();
+  storage_id = storage->Id();
   if (monitor->GetOptVideoWriter() != 0) {
     container = monitor->OutputContainer();
     if (container == "auto" || container == "") {
@@ -143,8 +160,10 @@ Event::Event(
                       monitor->Height(),
                       // Both come from outside the daemon: zone names (Monitors=Edit in the
                       // web UI) and the external trigger's cause and text. refs GHSA-hc5x-7jfw-r692
-                      zmDbEscapeString(cause).c_str(),
-                      zmDbEscapeString(notes).c_str(),
+                      // A trigger can cut either one in the middle of a UTF-8 character, and
+                      // MySQL refuses the insert, which the loop below would retry forever.
+                      zmDbEscapeString(Utf8Sanitize(cause)).c_str(),
+                      zmDbEscapeString(Utf8Sanitize(notes)).c_str(),
                       state_id,
                       monitor->getOrientation(),
                       0,
@@ -154,9 +173,23 @@ Event::Event(
                       monitor->Latitude(),
                       monitor->Longitude()
                     );
+  // zmDbDoInsert returns 0 on a failure it will not retry itself. Recording
+  // matters more than the row, so after a few tries record under a time-based
+  // id and leave the row to zmrecover.pl, which gives it a normal id. Shutting
+  // down leaves no time to retry, but the frames still need an id to go under.
+  int insert_attempts = 0;
   do {
     id = zmDbDoInsert(sql);
-  } while (!id and !zm_terminate);
+    if (id) break;
+    if (++insert_attempts >= 3 or zm_terminate) {
+      id = EventFallbackId(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count(), monitor->Id());
+      Error("Unable to insert event for monitor %u after %d attempts, recording it as event %" PRIu64
+          " without a database row. Run zmrecover.pl to add it.", monitor->Id(), insert_attempts, id);
+      break;
+    }
+    sleep(1);
+  } while (true);
 
   /* None of these are crucial, and are simple when done as individual transactions */
   sql = stringtf("INSERT INTO `Events_Hour` (EventId,MonitorId,StartDateTime,DiskSpace)"
@@ -193,6 +226,7 @@ Event::Event(
   dbQueue.push(std::move(sql));
 
   thread_ = std::thread(&Event::Run, this);
+  if (monitor->CPUAffinity()) PinToCaptureCpuSet(thread_);
 }
 
 Event::~Event() {
@@ -275,10 +309,14 @@ Event::~Event() {
         // video_incomplete_file, which would otherwise re-match its own
         // replacement forever.
         if (video_file != video_incomplete_file) {
-          size_t pos;
-          while ((pos = content.find(video_incomplete_file)) != std::string::npos) {
-            content.replace(pos, video_incomplete_file.size(), video_file);
+          std::string rewritten;
+          rewritten.reserve(content.size());
+          size_t offset = 0, pos;
+          while ((pos = content.find(video_incomplete_file, offset)) != std::string::npos) {
+            rewritten.append(content, offset, pos - offset).append(video_file);
+            offset = pos + video_incomplete_file.size();
           }
+          rewritten.append(content, offset, std::string::npos).swap(content);
         }
         fp = fopen(m3u8_path.c_str(), "w");
         if (fp) {
@@ -327,12 +365,12 @@ Event::~Event() {
   // Conditionally update Name only if it hasn't been changed by the user during recording.
   std::string sql = stringtf(
       "UPDATE Events SET"
-      " Name = IF(Name='New Event', '%s%" PRIu64 "', Name),"
+      " Name = %s,"
       " EndDateTime = from_unixtime(%jd), Length = %.2f, Frames = %d,"
       " AlarmFrames = %d, TotScore = %d, AvgScore = %d, MaxScore = %d,"
       " MaxScoreFrameId=%d, DefaultVideo='%s', DiskSpace=%" PRIu64
       " WHERE Id = %" PRIu64,
-      monitor->Substitute(monitor->EventPrefix(), start_time).c_str(), id,
+      EventNameOnCloseSql(monitor->Substitute(monitor->EventPrefix(), start_time), id).c_str(),
       static_cast<intmax_t>(std::chrono::system_clock::to_time_t(end_time.load())),
       delta_time.count(),
       frames.load(), alarm_frames.load(),
@@ -341,26 +379,34 @@ Event::~Event() {
       video_file.c_str(), // defaults to ""
       video_size,
       id);
-  zmDbDo(sql);
+  bool closed_in_db = zmDbDoUpdate(sql) > 0;
 
-  if (video_file_linked) {
+  if (video_file_linked && closed_in_db) {
     // Now that DefaultVideo=final is committed, remove the incomplete.* hard
     // link. A reader of the row before this point resolved the file under
     // either name; after it, only the final name remains.
     if (unlink(video_incomplete_path.c_str()) != 0)
       Warning("Failed unlinking %s: %s", video_incomplete_path.c_str(), strerror(errno));
+  } else if (video_file_linked) {
+    Error("Event %" PRIu64 " row was not updated, keeping %s", id, video_incomplete_path.c_str());
   }
 
-  if (storage && storage->Id()) {
-    sql = stringtf("UPDATE Storage SET DiskSpace = DiskSpace + %" PRIu64 " WHERE Id=%u", video_size, storage->Id());
+  if (storage_id) {
+    sql = stringtf("UPDATE Storage SET DiskSpace = COALESCE(DiskSpace,0) + %" PRIu64 " WHERE Id=%u", video_size, storage_id);
     dbQueue.push(std::move(sql));
+  }
+
+  if (frame_write_failures > 1) {
+    Warning("%d frame images could not be written for event %" PRIu64, frame_write_failures, id);
   }
   Debug(1, "~Event %" PRIu64 ": complete", id);
 }  // Event::~Event()
 
-void Event::createNotes(std::string &notes) {
-  notes.clear();
-  for (StringSetMap::const_iterator mapIter = noteSetMap.begin(); mapIter != noteSetMap.end(); ++mapIter) {
+std::string Event::BuildNotes(const StringSetMap &note_set_map) {
+  std::string notes;
+  for (StringSetMap::const_iterator mapIter = note_set_map.begin(); mapIter != note_set_map.end(); ++mapIter) {
+    if (!notes.empty())
+      notes += "; ";
     notes += mapIter->first;
     notes += ": ";
     const StringSet &stringSet = mapIter->second;
@@ -370,10 +416,19 @@ void Event::createNotes(std::string &notes) {
       notes += *setIter;
     }
   }
+  return notes;
+}
+
+void Event::createNotes(std::string &notes) {
+  notes = BuildNotes(noteSetMap);
 }  // void Event::createNotes(std::string &notes)
 
 void Event::addNote(const char *cause, const std::string &note) {
-  noteSetMap[cause].insert(note);
+  if (!noteSetMap[cause].insert(note).second)
+    return;
+  std::string notes;
+  createNotes(notes);
+  dbQueue.push(EventNotesUpdateSql(notes, id));
 }
 
 bool Event::WriteFrameImage(Image *image, SystemTimePoint timestamp, const char *event_file, bool alarm_frame) const {
@@ -445,11 +500,35 @@ void Event::updateNotes(const StringSetMap &newNoteSetMap) {
 
     Debug(2, "Updating notes for event %" PRIu64 ", '%s'", id, notes.c_str());
 
-    std::string sql = stringtf("UPDATE `Events` SET `Notes` = '%s' WHERE `Id` = %" PRIu64,
-                               zmDbEscapeString(notes).c_str(), id);
-    dbQueue.push(std::move(sql));
+    dbQueue.push(EventNotesUpdateSql(notes, id));
   }  // end if update
 }  // void Event::updateNotes(const StringSetMap &newNoteSetMap)
+
+// Link the tag called name to this event, creating the tag when it is new. Each
+// name is linked once per event.
+void Event::AddTag(const std::string &name, SystemTimePoint assigned_on) {
+  const std::string tag_name = Utf8Truncate(name, 64);  // Tags.Name is 64 characters
+  if (tag_name.empty()) return;
+  {
+    // Each name is tried once per event, so one that can't be saved is not
+    // retried on every frame. The lock is not held over the database work.
+    std::lock_guard<std::mutex> lck(tags_mutex_);
+    if (!tags.insert(tag_name).second) return;
+  }
+
+  std::unique_ptr<Tag> tag(Tag::find(tag_name));
+  if (!tag) {
+    tag = std::make_unique<Tag>();
+    tag->Name(tag_name);
+    if (!tag->save()) {
+      Error("Unable to create tag %s for event %" PRIu64, tag_name.c_str(), id);
+      return;
+    }
+    Debug(1, "Created new Tag %s", tag_name.c_str());
+  }
+  Event_Tag(tag->Id(), id, assigned_on).save();
+  Debug(1, "Tagged event %" PRIu64 " with %s", id, tag_name.c_str());
+}
 
 void Event::AddPacket_(const std::shared_ptr<ZMPacket>packet) {
   // Ask the videostore rather than the monitor: when the monitor wanted ENCODE
@@ -492,35 +571,7 @@ void Event::AddPacket_(const std::shared_ptr<ZMPacket>packet) {
     for (auto it = packet->detections.begin(); it != packet->detections.end(); ++it) {
       auto detection = *it;
       Debug(1, "detection %s", detection.dump().c_str());
-      std::string cls = detection["class"];
-      Tag *tag = nullptr;
-      auto tag_it = tags.find(cls);
-      if (tag_it == tags.end()) {
-        Debug(1, "Tag not found %s", cls.c_str());
-        tag = Tag::find(cls);
-        if (!tag) {
-          tag = new Tag();
-          tag->Name(cls);
-          tag->save();
-          Debug(1, "Created new Tag %s", cls.c_str());
-          tags.emplace(std::make_pair(cls, *tag));
-          uint64_t tag_id = tag->Id();
-          delete tag;  // Delete after copying into map
-          tag = nullptr;
-
-          if (tag_id) {
-            // Store
-            Event_Tag event_tag(tag_id, id, packet->timestamp);
-            event_tag.save();
-          }
-        } else {
-          Debug(1, "Found tag for %s", cls.c_str());
-        }
-
-      } else {
-        Debug(1, "Already have tag %s", cls.c_str());
-        tag = &(tag_it->second);
-      }
+      AddTag(detection["class"].get<std::string>(), packet->timestamp);
     }  // end foreach detection
   } else {
     Debug(3, "Detections is empty.");
@@ -588,7 +639,8 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
 
   frames++;
   Monitor::State monitor_state = monitor->GetState();
-  int score = packet->score;
+  const bool counted = EventCountsFrameStats(packet->timestamp, counting_boundary);
+  int score = counted ? packet->score : 0;
 
   bool write_to_db = false;
   FrameType frame_type = ( ( score > 0 ) ? ALARM : (
@@ -604,17 +656,25 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
   if (frame_type == ALARM) alarm_frames++;
 
   Debug(1, "Have frame type %s from score(%d) state %d frames %d bulk frame interval %d and mod%d",
-        frame_type_names[frame_type], score, monitor_state, frames.load(), config.bulk_frame_interval, (frames.load() % config.bulk_frame_interval));
+        frame_type_names[frame_type], score, monitor_state, frames.load(), config.bulk_frame_interval,
+        (config.bulk_frame_interval ? frames.load() % config.bulk_frame_interval : 0));
 
   if (score < 0) score = 0;
   tot_score += score;
 
+  auto note_frame_write_failure = [&](const std::string &message) {
+    if (frame_write_failures == 0)
+      Error("%s", message.c_str());
+    frame_write_failures++;
+  };
+
   if (packet->image) {
+
     if (save_jpegs & 1) {
       std::string event_file = stringtf(staticConfig.capture_file_format.c_str(), path.c_str(), frames.load());
       Debug(1, "Writing capture frame %d to %s", frames.load(), event_file.c_str());
       if (!WriteFrameImage(packet->image, packet->timestamp, event_file.c_str())) {
-        Error("Failed to write frame image at %s", event_file.c_str());
+        note_frame_write_failure(stringtf("Failed to write frame image at %s", event_file.c_str()));
       }
     }  // end if save_jpegs
 
@@ -629,35 +689,60 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
       Debug(1, "Not Writing snapshot because frames %d score %d > max %d", frames.load(), score, max_score);
     }
 
-    // We are writing an Alarm frame
-    if (frame_type == ALARM) {
+    // We are writing an Alarm frame, or the first frame with a picture after
+    // an alarm frame that had none
+    if (frame_type == ALARM or alarm_image_pending) {
       // The first frame with a score will be the frame that alarmed the event
       if (!alarm_frame_written) {
         write_to_db = true; // OD processing will need it, so the db needs to know about it
         alarm_frame_written = true;
+        alarm_image_pending = false;
         Debug(1, "Writing alarm image to %s", alarm_file.c_str());
         if (!WriteFrameImage(packet->image, packet->timestamp, alarm_file.c_str())) {
-          Error("Failed to write alarm frame image to %s", alarm_file.c_str());
+          note_frame_write_failure(stringtf("Failed to write alarm frame image to %s", alarm_file.c_str()));
         }
       } else {
         Debug(3, "Not Writing alarm image because alarm frame already written");
       }
     } // end if is an alarm frame
-
-    if (save_jpegs & 2) {
-      if (packet->analysis_image) {
-        std::string event_file = stringtf(staticConfig.analyse_file_format.c_str(), path.c_str(), frames.load());
-        Debug(1, "Writing analysis frame %d to %s", frames.load(), event_file.c_str());
-        if (!WriteFrameImage(packet->analysis_image, packet->timestamp, event_file.c_str(), true)) {
-          Error("Failed to write analysis frame image to %s", event_file.c_str());
-        }
-      } else {
-        Debug(1, "Wanted to save analysis frame, but packet has no analysis_image");
-      }  // end if is an alarm frame
-    }  // end if has analysis images turned on
   } else {
     Debug(1, "No image");
+    // Motion found on the secondary stream while the main stream is only
+    // decoded at keyframes: this frame has no full picture, only the
+    // analysis image. Write snapshot.jpg and alarm.jpg from that for now; the
+    // next frame with a picture replaces them.
+    if (packet->analysis_image and !snapshot_file_written and !snapshot_from_analysis) {
+      snapshot_from_analysis = true;
+      Debug(1, "Writing analysis image as the snapshot to %s", snapshot_file.c_str());
+      if (!WriteFrameImage(packet->analysis_image, packet->timestamp, snapshot_file.c_str(), true)) {
+        note_frame_write_failure(stringtf("Failed to write snapshot image to %s", snapshot_file.c_str()));
+      }
+    }
+    if (frame_type == ALARM and packet->analysis_image and !alarm_frame_written
+        and !alarm_image_pending) {
+      alarm_image_pending = true;
+      write_to_db = true;
+      Debug(1, "Writing analysis image as the alarm image to %s", alarm_file.c_str());
+      if (!WriteFrameImage(packet->analysis_image, packet->timestamp, alarm_file.c_str(), true)) {
+        note_frame_write_failure(stringtf("Failed to write alarm frame image to %s", alarm_file.c_str()));
+      }
+    }
   }  // end if has image
+
+  // Analysis images come from the frame motion was detected on, which with
+  // Analysis Source = Secondary is not the main frame, so they do not depend
+  // on packet->image.
+  if (save_jpegs & 2) {
+    if (packet->analysis_image) {
+      std::string event_file = stringtf(staticConfig.analyse_file_format.c_str(), path.c_str(), frames.load());
+      Debug(1, "Writing analysis frame %d to %s", frames.load(), event_file.c_str());
+      if (!WriteFrameImage(packet->analysis_image, packet->timestamp, event_file.c_str(), true)) {
+        note_frame_write_failure(stringtf("Failed to write analysis frame image to %s", event_file.c_str()));
+      }
+    } else if (packet->image) {
+      Debug(1, "Wanted to save analysis frame, but packet has no analysis_image");
+    }
+  }  // end if has analysis images turned on
 
   bool db_frame = ( frame_type == BULK )
                   or ( frame_type == ALARM )
@@ -667,7 +752,7 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
                   or ( monitor_state == Monitor::ALARM )
                   or ( monitor_state == Monitor::PREALARM );
 
-  if (score > max_score) {
+  if (counted and score > max_score) {
     max_score = score;
     max_score_frame_id = frames;
   }
@@ -708,7 +793,7 @@ void Event::AddFrame(const std::shared_ptr<ZMPacket>&packet) {
                           alarm_frames.load(),
                           tot_score,
                           static_cast<uint32>(alarm_frames ? (tot_score / alarm_frames) : 0),
-                          max_score,
+                          EventMaxScoreForDb(max_score),
                           max_score_frame_id,
                           id);
       dbQueue.push(std::move(sql));
@@ -742,9 +827,6 @@ bool Event::SetPath(Storage *storage) {
     dt_parts[4] = stime.tm_min;
     dt_parts[5] = stime.tm_sec;
 
-    std::string date_path;
-    std::string time_path;
-
     for (unsigned int i = 0; i < sizeof(dt_parts)/sizeof(*dt_parts); i++) {
       path += stringtf("/%02d", dt_parts[i]);
 
@@ -752,17 +834,10 @@ bool Event::SetPath(Storage *storage) {
         Error("Can't mkdir %s: %s", path.c_str(), strerror(errno));
         return false;
       }
-      if (i == 2)
-        date_path = path;
     }
-    time_path = stringtf("%02d/%02d/%02d", stime.tm_hour, stime.tm_min, stime.tm_sec);
 
-    // Create event id symlink
-    std::string id_file = stringtf("%s/.%" PRIu64, date_path.c_str(), id);
-    if (symlink(time_path.c_str(), id_file.c_str()) < 0) {
-      Error("Can't symlink %s -> %s: %s", id_file.c_str(), time_path.c_str(), strerror(errno));
+    if (!CreateIdMarker(scheme, path, id))
       return false;
-    }
   } else if (scheme == Storage::MEDIUM) {
     path += stringtf("/%04d-%02d-%02d",
                      stime.tm_year+1900, stime.tm_mon+1, stime.tm_mday
@@ -783,17 +858,41 @@ bool Event::SetPath(Storage *storage) {
       return false;
     }
 
-    // Create empty id tag file
-    std::string id_file = stringtf("%s/.%" PRIu64, path.c_str(), id);
+    if (!CreateIdMarker(scheme, path, id))
+      return false;
+  }  // deep storage or not
+  return true;
+}  // end bool Event::SetPath
+
+// Deep: a .<id> symlink in the day directory pointing at the event's time directory.
+// Shallow: an empty .<id> file in the event directory.
+bool Event::CreateIdMarker(Storage::Schemes scheme, const std::string &event_path, uint64_t id) {
+  if (scheme == Storage::DEEP) {
+    // event_path ends in YY/MM/DD/hh/mm/ss
+    size_t pos = event_path.size();
+    for (int i = 0; i < 3 && pos != std::string::npos; i++)
+      pos = (pos == 0) ? std::string::npos : event_path.rfind('/', pos - 1);
+    if (pos == std::string::npos) {
+      Error("Can't find day directory in %s", event_path.c_str());
+      return false;
+    }
+    std::string time_path = event_path.substr(pos + 1);
+    std::string id_file = stringtf("%s/.%" PRIu64, event_path.substr(0, pos).c_str(), id);
+    if (symlink(time_path.c_str(), id_file.c_str()) < 0) {
+      Error("Can't symlink %s -> %s: %s", id_file.c_str(), time_path.c_str(), strerror(errno));
+      return false;
+    }
+  } else if (scheme == Storage::SHALLOW) {
+    std::string id_file = stringtf("%s/.%" PRIu64, event_path.c_str(), id);
     if ( FILE *id_fp = fopen(id_file.c_str(), "w") ) {
       fclose(id_fp);
     } else {
       Error("Can't fopen %s: %s", id_file.c_str(), strerror(errno));
       return false;
     }
-  }  // deep storage or not
+  }
   return true;
-}  // end bool Event::SetPath
+}
 
 void Event::Run() {
   Debug(1, "Event::Run %" PRIu64 ": starting setup", id);
@@ -802,7 +901,7 @@ void Event::Run() {
     // Try another
     Warning("Failed creating event dir at %s", storage->Path());
 
-    std::string sql = stringtf("SELECT `Id` FROM `Storage` WHERE `Id` != %u", storage->Id());
+    std::string sql = stringtf("SELECT `Id` FROM `Storage` WHERE `Enabled` AND `Id` != %u", storage->Id());
     if (monitor->ServerId())
       sql += stringtf(" AND ServerId=%u", monitor->ServerId());
 
@@ -823,9 +922,10 @@ void Event::Run() {
     if (!storage) {
       Info("No valid local storage area found.  Trying all other areas.");
       // Try remote
-      sql = "SELECT `Id` FROM `Storage` WHERE ServerId IS NULL";
+      sql = "SELECT `Id` FROM `Storage` WHERE `Enabled` AND (ServerId IS NULL";
       if (monitor->ServerId())
         sql += stringtf(" OR ServerId != %u", monitor->ServerId());
+      sql += ")";
 
       result = zmDbFetch(sql);
       if (result) {
@@ -841,11 +941,16 @@ void Event::Run() {
       }
     }
     if (!storage) {
-      storage = new Storage();
-      Warning("Failed to find a storage area to save events.");
+      // Last resort: keep the monitor's own area (the built-in default path when no Storage rows exist).
+      // Events.StorageId already holds that area's Id from the insert, so the row stays consistent with the files.
+      storage = monitor->getStorage();
+      Error("Failed to find a storage area to save events, event %" PRIu64 " will use %s which could not be written", id, storage->Path());
+      SetPath(storage);
+    } else {
+      sql = stringtf("UPDATE Events SET StorageId = '%d', Scheme = '%s' WHERE Id=%" PRIu64, storage->Id(), storage->SchemeString().c_str(), id);
+      zmDbDo(sql);
+      storage_id = storage->Id();
     }
-    sql = stringtf("UPDATE Events SET StorageId = '%d' WHERE Id=%" PRIu64, storage->Id(), id);
-    zmDbDo(sql);
   }  // end if ! setPath(Storage)
   Debug(1, "Using storage area at %s", path.c_str());
 
@@ -901,9 +1006,11 @@ void Event::Run() {
   // The idea is to process the queue no matter what so that all packets get processed.
   // We only break if the queue is empty
   Debug(1, "Event::Run %" PRIu64 ": entering packet loop", id);
-  while (!terminate_ and !zm_terminate) {
+  while (!zm_terminate) {
     ZMPacketLock packet_lock = packetqueue->get_packet_no_wait(packetqueue_it);
     std::shared_ptr<ZMPacket> packet = packet_lock.packet_;
+    if (!EventKeepsDraining(terminate_, drain_until.load(), packet.get()))
+      break;
     if (packet) {
       if (!packet->decoded) {
         Debug(1, "Not decoded");
@@ -929,11 +1036,13 @@ void Event::Run() {
             packet->image = nullptr;
           }
         }
-        if (packet->analysis_image and !(save_jpegs & 2)) {
-          Debug(1, "Deleting analysis image data for %d", packet->image_index);
-          delete packet->analysis_image;
-          packet->analysis_image = nullptr;
-        }
+      }
+      // From the secondary stream there can be an analysis image without a
+      // decoded main image
+      if (packet->analysis_image and !(save_jpegs & 2)) {
+        Debug(1, "Deleting analysis image data for %d", packet->image_index);
+        delete packet->analysis_image;
+        packet->analysis_image = nullptr;
       }
       // Use wait=false: deletePacket may have advanced our iterator to end()
       // while we were in AddPacket_ without the queue lock.

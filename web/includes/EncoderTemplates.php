@@ -54,11 +54,9 @@ class EncoderTemplates {
     $rows = dbFetchAll('SELECT Id, Encoder, Name, Description, Params FROM EncoderTemplates ORDER BY Encoder, Name');
     foreach ($rows as $row) {
       $enc = $row['Encoder'];
-      if (!isset($byEncoder[$enc])) {
-        // Unknown encoder (e.g. user added a row for an encoder not in
-        // VALID_KEYS). No valid_keys -> lint says nothing about it.
-        $byEncoder[$enc] = ['valid_keys' => [], 'templates' => []];
-      }
+      // Unknown encoder (e.g. user added a row for an encoder not in
+      // VALID_KEYS). No valid_keys -> lint says nothing about it.
+      $byEncoder[$enc] ??= ['valid_keys' => [], 'templates' => []];
       $byEncoder[$enc]['templates'][] = [
         'id'          => (int)$row['Id'],
         'name'        => $row['Name'],
@@ -75,11 +73,12 @@ class EncoderTemplates {
 
   // Convert "key=value\nkey=value" text to {key: value} for the
   // JS module's mergeParams. Mirrors the parseParams JS function:
-  // splits on \n / , / # (matching av_dict_parse_string), trims keys
-  // and values, drops pairs without =, drops empty keys.
+  // drops # comments to end of line and splits on \n / , (matching
+  // zm_parse_options), trims keys and values, drops pairs without =,
+  // drops empty keys.
   private static function paramsTextToObject(string $text): array {
     $out = [];
-    $pairs = preg_split('/[#,\n]/', $text);
+    $pairs = preg_split('/[,\n]/', preg_replace('/#[^\n]*/', '', $text));
     if ($pairs === false) return $out;
     foreach ($pairs as $pair) {
       $idx = strpos($pair, '=');

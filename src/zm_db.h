@@ -20,11 +20,14 @@
 #ifndef ZM_DB_H
 #define ZM_DB_H
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
-#include <mysql/mysql.h>
-#include <mysql/mysqld_error.h>
+// MYSQLCLIENT_INCLUDE_DIR (CMakeLists.txt) is on the include path: the headers'
+// directory is include/mysql for libmysqlclient and include/mariadb for libmariadb.
+#include <mysql.h>
+#include <mysqld_error.h>
 #include <queue>
 #include <string>
 #include <thread>
@@ -44,20 +47,48 @@ constexpr int kMaxDbContentionRetries = 5;
 // 3 seconds across the whole budget.
 useconds_t zmDbContentionBackoff(int attempt);
 
+// Split a ZM_DB_HOST value into the host and an optional port or unix socket
+// path. A bracketed IPv6 literal ("[::1]:3306") keeps its colons and loses the
+// brackets, because the client library takes the bare address; a bare IPv6
+// literal (two or more colons) is the host with no port. Returns true when a
+// port or socket was present.
+bool zmDbHostAndPort(const std::string &value, std::string &host,
+                     std::string &portOrSocket);
+
 class zmDbQueue {
  private:
   // The flag marks rows the logger queued (inserts into Logs).
   std::queue<std::pair<std::string, bool>> mQueue;
+  size_t                  mMaxLogRows;
+  size_t                  mLogRows;
+  size_t                  mDroppedLogs;
   std::thread             mThread;
   std::mutex              mMutex;
   std::condition_variable mCondition;
   bool                    mTerminate;
+  std::condition_variable mDoneCondition;
+  bool                    mDone;
+  // Rows queued and rows written (or failed), so drain() can wait for the rows
+  // queued before it was called.
+  uint64_t                mPushed = 0;
+  uint64_t                mFinished = 0;
+  std::condition_variable mIdleCondition;
  public:
-  zmDbQueue();
+  // Log rows past this many waiting are dropped; other writes never are.
+  static constexpr size_t kMaxQueuedLogRows = 5000;
+
+  explicit zmDbQueue(size_t max_log_rows = kMaxQueuedLogRows);
   ~zmDbQueue();
-  void push(std::string &&sql, bool log_row = false);
+  // keep exempts a log row from the cap.
+  void push(std::string &&sql, bool log_row = false, bool keep = false);
+  size_t logRowsQueued();
+  size_t logRowsDropped();
   void process();
+  bool drain(std::chrono::milliseconds wait);
   void stop();
+  // Returns false, leaving the thread detached, if it is still inside a query
+  // after `wait`.
+  bool stop(std::chrono::milliseconds wait);
 };
 
 class zmDbRow {

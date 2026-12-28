@@ -38,6 +38,10 @@ require ZoneMinder::Control;
 
 our @ISA = qw(ZoneMinder::Control);
 
+# Seconds. The camera answers in milliseconds when it is there at all, so this
+# only ever bounds the case where it is not.
+use constant HTTP_TIMEOUT => 10;
+
 # ==========================================================================
 #
 # Axis V2 Control Protocol
@@ -56,7 +60,7 @@ sub open {
     $self->loadMonitor();
 
     use LWP::UserAgent;
-    $self->{ua} = LWP::UserAgent->new;
+    $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent/".$ZoneMinder::Base::VERSION );
 
     $self->{state} = 'open';
@@ -90,7 +94,7 @@ sub sendCmd {
             .'/cgi-bin/setGPIO.cgi?preventCache='.time
         ;
     } # en dif
-    Error("Url: $url  $cmd");
+    Error('Url: '.urlForLog($url)."  $cmd");
     my $uri     = URI::Encode->new( { encode_reserved => 0 } );
     my $encoded = $uri->encode( $cmd );
     my $res = $self->{ua}->post( $url, Content=>"data=$encoded" );
@@ -403,41 +407,15 @@ sub presetHome
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Database - Perl extension for blah blah blah
-
-=head1 SYNOPSIS
-
-  use ZoneMinder::Database;
-  blah blah blah
+ZoneMinder::Control::M8640 - control for the M8640 camera
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
+Control module for the M8640 camera API.
 
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+Used by zmcontrol.pl for monitors whose control type has this protocol.
 
 =head1 AUTHOR
 

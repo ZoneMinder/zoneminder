@@ -17,7 +17,12 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
-xhtmlHeaders(__FILE__, translate('Console'));
+if ( !defined('ZM_OPT_USE_GEOLOCATION') or !ZM_OPT_USE_GEOLOCATION ) {
+  $view = 'error';
+  return;
+}
+
+xhtmlHeaders(__FILE__, translate('Map'));
 getBodyTopHTML();
 $navbar = getNavBarHTML();
 echo $navbar ?>

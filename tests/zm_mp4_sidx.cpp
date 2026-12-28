@@ -313,6 +313,37 @@ TEST_CASE("Mp4SidxMergesWhenTheRegionIsTight") {
   }
 }
 
+TEST_CASE("Mp4SidxFoldsAZeroLengthLastFragmentIntoTheOneBefore") {
+  // An event that closes on a keyframe ends with a fragment of that one
+  // frame, which the muxer gives the packet's duration -- often 0.
+  std::vector<zm_mp4::Fragment> fragments;
+  for (int i = 0; i < 3; i++) {
+    zm_mp4::Fragment fragment;
+    fragment.offset = 1000 + i * 100;
+    fragment.size = 100;
+    fragment.tfdt = i * 90000;
+    fragment.trun_duration = i < 2 ? 90000 : 0;
+    fragments.push_back(fragment);
+  }
+  zm_mp4::VideoTrack track;
+  track.id = 1;
+  track.timescale = 90000;
+
+  const std::vector<uint8_t> region =
+      zm_mp4::build_sidx_region(track, fragments, zm_mp4::kSidxReserve);
+  REQUIRE(region.size() == size_t(zm_mp4::kSidxReserve));
+  const uint8_t *sidx = region.data() + zm_mp4::kSidxReserve - (40 + 12 * 2);
+  REQUIRE(memcmp(sidx + 4, "sidx", 4) == 0);
+  REQUIRE(be32(sidx + 36) == 2);                         // reserved + count
+  REQUIRE(be32(sidx + 40 + 12) == 200);                  // last reference covers both
+  REQUIRE(be32(sidx + 44 + 12) == 90000);
+
+  SECTION("a lone zero-length fragment is still refused") {
+    fragments.erase(fragments.begin(), fragments.begin() + 2);
+    REQUIRE(zm_mp4::build_sidx_region(track, fragments, zm_mp4::kSidxReserve).empty());
+  }
+}
+
 TEST_CASE("Mp4SidxSizesTheRegionForTheEvent") {
   SECTION("unknown length or GOP takes the most") {
     REQUIRE(zm_mp4::reserve_size(0, 1) == zm_mp4::kSidxReserve);
@@ -773,4 +804,195 @@ TEST_CASE("Mp4SidxManifestRangesCoverWholeFragments") {
                + std::to_string(frags[0].size) + "@"
                + std::to_string(frags[0].offset) + "\nv.mp4\n");
   }
+}
+
+namespace {
+
+std::vector<uint8_t> make_box(const char *type, const std::vector<uint8_t> &payload) {
+  std::vector<uint8_t> box(8 + payload.size());
+  const uint32_t size = static_cast<uint32_t>(box.size());
+  box[0] = static_cast<uint8_t>(size >> 24);
+  box[1] = static_cast<uint8_t>(size >> 16);
+  box[2] = static_cast<uint8_t>(size >> 8);
+  box[3] = static_cast<uint8_t>(size);
+  memcpy(&box[4], type, 4);
+  if (!payload.empty()) {
+    memcpy(&box[8], payload.data(), payload.size());
+  }
+  return box;
+}
+
+std::vector<uint8_t> make_fullbox(const char *type, uint8_t version, uint32_t flags,
+                                  const std::vector<uint8_t> &payload) {
+  std::vector<uint8_t> full(4 + payload.size());
+  full[0] = version;
+  full[1] = static_cast<uint8_t>(flags >> 16);
+  full[2] = static_cast<uint8_t>(flags >> 8);
+  full[3] = static_cast<uint8_t>(flags);
+  if (!payload.empty()) {
+    memcpy(&full[4], payload.data(), payload.size());
+  }
+  return make_box(type, full);
+}
+
+void append_be32(std::vector<uint8_t> *v, uint32_t val) {
+  v->push_back(static_cast<uint8_t>(val >> 24));
+  v->push_back(static_cast<uint8_t>(val >> 16));
+  v->push_back(static_cast<uint8_t>(val >> 8));
+  v->push_back(static_cast<uint8_t>(val));
+}
+
+}  // namespace
+
+TEST_CASE("Mp4SidxFirstCtsNotOverwrittenBySubsequentTrunWithoutCts") {
+  // When a video traf has multiple trun boxes, the first sample of the fragment
+  // resides in the first trun with samples. If that first trun does not have
+  // sample composition time offsets (kTrunSampleCts), its CTS offset is 0.
+  // A subsequent trun with CTS offsets must not overwrite first_cts, as that
+  // would miscalculate earliest_presentation_time in the sidx box.
+  const std::filesystem::path path = scratch("multi-trun.mp4");
+
+  auto build_fragment_file = [&path](uint8_t trun1_ver, uint32_t trun1_flags,
+                                     const std::vector<uint32_t> &trun1_vals,
+                                     uint8_t trun2_ver, uint32_t trun2_flags,
+                                     const std::vector<uint32_t> &trun2_vals,
+                                     uint32_t tfdt_val) {
+    std::vector<uint8_t> tfhd_payload;
+    append_be32(&tfhd_payload, 1);  // track_id = 1
+    const std::vector<uint8_t> tfhd = make_fullbox("tfhd", 0, 0, tfhd_payload);
+
+    std::vector<uint8_t> tfdt_payload;
+    append_be32(&tfdt_payload, tfdt_val);
+    const std::vector<uint8_t> tfdt = make_fullbox("tfdt", 0, 0, tfdt_payload);
+
+    std::vector<uint8_t> trun1_payload;
+    append_be32(&trun1_payload, 1);  // count = 1
+    for (uint32_t v : trun1_vals) append_be32(&trun1_payload, v);
+    const std::vector<uint8_t> trun1 = make_fullbox("trun", trun1_ver, trun1_flags, trun1_payload);
+
+    std::vector<uint8_t> trun2_payload;
+    append_be32(&trun2_payload, 1);  // count = 1
+    for (uint32_t v : trun2_vals) append_be32(&trun2_payload, v);
+    const std::vector<uint8_t> trun2 = make_fullbox("trun", trun2_ver, trun2_flags, trun2_payload);
+
+    std::vector<uint8_t> traf_payload;
+    traf_payload.insert(traf_payload.end(), tfhd.begin(), tfhd.end());
+    traf_payload.insert(traf_payload.end(), tfdt.begin(), tfdt.end());
+    traf_payload.insert(traf_payload.end(), trun1.begin(), trun1.end());
+    traf_payload.insert(traf_payload.end(), trun2.begin(), trun2.end());
+    const std::vector<uint8_t> traf = make_box("traf", traf_payload);
+
+    std::vector<uint8_t> moof_payload;
+    moof_payload.insert(moof_payload.end(), traf.begin(), traf.end());
+    const std::vector<uint8_t> moof = make_box("moof", moof_payload);
+
+    const std::vector<uint8_t> mdat_payload(100, 0);
+    const std::vector<uint8_t> mdat = make_box("mdat", mdat_payload);
+
+    std::vector<uint8_t> file;
+    file.insert(file.end(), moof.begin(), moof.end());
+    file.insert(file.end(), mdat.begin(), mdat.end());
+    write_file(path, file);
+    return file.size();
+  };
+
+  zm_mp4::VideoTrack track;
+  track.id = 1;
+  track.timescale = 10000;
+
+  SECTION("first trun has no CTS, second trun has CTS") {
+    // trun1 has sample duration 1000, no CTS
+    // trun2 has sample duration 1000, CTS 500
+    const size_t file_size = build_fragment_file(
+        0, 0x000100, {1000},
+        0, 0x000900, {1000, 500},
+        0);
+
+    const int fd = open(path.c_str(), O_RDONLY);
+    REQUIRE(fd >= 0);
+    std::vector<zm_mp4::Fragment> fragments;
+    REQUIRE(zm_mp4::scan_fragments(fd, 0, static_cast<int64_t>(file_size), track, &fragments));
+    close(fd);
+
+    REQUIRE(fragments.size() == 1);
+    REQUIRE(fragments[0].first_cts == 0);
+    REQUIRE(fragments[0].trun_duration == 2000);
+
+    const std::vector<uint8_t> region =
+        zm_mp4::build_sidx_region(track, fragments, zm_mp4::kSidxMinReserve);
+    REQUIRE_FALSE(region.empty());
+    const size_t sidx_at = zm_mp4::kSidxMinReserve - (40 + 12);
+    const uint8_t *sidx = region.data() + sidx_at;
+    // earliest_presentation_time must be 0 (tfdt 0 + first_cts 0), not 500
+    REQUIRE(be32(sidx + 20) == 0);
+    REQUIRE(be32(sidx + 24) == 0);
+  }
+
+  SECTION("first trun has version 1 signed CTS") {
+    // trun1 has sample duration 1000, CTS -200 (0xFFFFFF38)
+    // trun2 has sample duration 1000, no CTS
+    const uint32_t neg_cts = static_cast<uint32_t>(static_cast<int32_t>(-200));
+    const size_t file_size = build_fragment_file(
+        1, 0x000900, {1000, neg_cts},
+        0, 0x000100, {1000},
+        500);
+
+    const int fd = open(path.c_str(), O_RDONLY);
+    REQUIRE(fd >= 0);
+    std::vector<zm_mp4::Fragment> fragments;
+    REQUIRE(zm_mp4::scan_fragments(fd, 0, static_cast<int64_t>(file_size), track, &fragments));
+    close(fd);
+
+    REQUIRE(fragments.size() == 1);
+    REQUIRE(fragments[0].first_cts == -200);
+    REQUIRE(fragments[0].trun_duration == 2000);
+
+    const std::vector<uint8_t> region =
+        zm_mp4::build_sidx_region(track, fragments, zm_mp4::kSidxMinReserve);
+    REQUIRE_FALSE(region.empty());
+    const size_t sidx_at = zm_mp4::kSidxMinReserve - (40 + 12);
+    const uint8_t *sidx = region.data() + sidx_at;
+    // earliest_presentation_time = tfdt (500) + first_cts (-200) = 300
+    REQUIRE(be32(sidx + 20) == 0);
+    REQUIRE(be32(sidx + 24) == 300);
+  }
+
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+}
+
+TEST_CASE("VideoStoreFragmentsFromFileCheck") {
+  for (const auto *fn : {"sidx-moof.mp4", "sidx-abs.mp4", "sidx-nomfra.mp4"}) {
+    auto p = fixture(fn);
+    auto raw = read_file(p);
+    auto bxs = top_level(raw);
+    int64_t f_moof = static_cast<int64_t>(offset_of(bxs, "moof"));
+    std::vector<VideoStore::Fragment> res;
+    REQUIRE(VideoStore::fragmentsFromFile(p.string(), f_moof, &res));
+    REQUIRE(res.size() == 3);
+    REQUIRE(res.front().offset == f_moof);
+
+    double total = 0.0;
+    size_t idx = 0;
+    for (size_t i = 0; i + 1 < bxs.size(); ++i) {
+      if (bxs[i].type == "moof" && bxs[i + 1].type == "mdat") {
+        REQUIRE(idx < res.size());
+        REQUIRE(res[idx].offset == static_cast<int64_t>(bxs[i].offset));
+        REQUIRE(res[idx].size == static_cast<int64_t>(bxs[i + 1].offset + bxs[i + 1].size - bxs[i].offset));
+        if (idx > 0) {
+          REQUIRE(res[idx].offset == res[idx - 1].offset + res[idx - 1].size);
+        }
+        total += res[idx].duration;
+        ++idx;
+      }
+    }
+    REQUIRE(idx == res.size());
+    REQUIRE(VideoStore::m3u8TargetDuration(res) >= 2);
+    if (std::string(fn) == "sidx-moof.mp4") {
+      REQUIRE(total == Catch::Approx(3.023).margin(0.01));
+    }
+  }
+  std::vector<VideoStore::Fragment> keep = {{100, 200, 1.5}};
+  REQUIRE_FALSE(VideoStore::fragmentsFromFile(fixture("sidx-moof.mp4").string(), 16, &keep));
+  REQUIRE(keep.size() == 1);
 }

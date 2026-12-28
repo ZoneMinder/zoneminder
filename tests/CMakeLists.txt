@@ -56,6 +56,7 @@ set(TEST_SOURCES
   zm_rtsp_auth.cpp
   zm_user_default_password.cpp
   zm_user_token.cpp
+  zm_user_auth_hash_secret.cpp
   zm_utils.cpp
   zm_vector2.cpp
   zm_zone.cpp

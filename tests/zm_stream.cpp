@@ -21,12 +21,14 @@
 
 #include "zm_config.h"
 #include "zm_image.h"
+#include "zm_swscale.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -185,4 +187,25 @@ TEST_CASE("Image::Scale to a width and height refuses an invalid size", "[Image]
     REQUIRE(image.Height() == 96);
     REQUIRE(image.Size() == 128 * 96 * 4);
   }
+}
+
+TEST_CASE("SWScale::Convert keeps a narrower output inside its buffer", "[Image]") {
+  // What a zoomed stream at scale 1 asks for: 1280x720 down to 12x7. The input
+  // width is a multiple of 32 and the output width is not.
+  const unsigned int width = 1280, height = 720, new_width = 12, new_height = 7, colours = 4;
+  const size_t out_size = static_cast<size_t>(new_width) * new_height * colours;
+  const size_t guard_size = 256;
+  std::vector<uint8_t> in(static_cast<size_t>(width) * height * colours, 0x40);
+  std::vector<uint8_t> out(out_size + guard_size, 0xAA);
+
+  SWScale swscale;
+  REQUIRE(swscale.init());
+  REQUIRE(swscale.Convert(in.data(), in.size(), out.data(), out_size,
+        AV_PIX_FMT_RGBA, AV_PIX_FMT_RGBA, width, height, new_width, new_height) == 0);
+
+  size_t overwritten = 0;
+  for (size_t i = out_size; i < out.size(); i++) {
+    if (out[i] != 0xAA) overwritten++;
+  }
+  REQUIRE(overwritten == 0);
 }

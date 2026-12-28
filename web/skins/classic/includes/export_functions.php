@@ -246,14 +246,10 @@ function exportEventImages($event, $exportDetail, $exportFrames, $myfilelist) {
             console.error('videojs is not loaded');
             return;
           }
-          var player = videojs('videoobj', {
+          videojs('videoobj', {
             controls: true,
             autoplay: true,
             preload: 'auto'
-          });
-          player.zoomrotate({
-            zoom: 1,
-            rotate: 0
           });
         });
       </script>

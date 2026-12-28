@@ -168,7 +168,7 @@ Determining camera characteristics is one of the challenging aspects of ZoneMind
     Configuring Monitor - Source Tab
 
 * **Source Path**: Enter the URL for the camera stream you identified earlier. Note that if your URL contains camera authentication these may be automatically populated into the Username and Password fields.
-* **Capture Resolution:** Enter the resolution of the camera stream you are using. This example uses 1280x960 pixel resolution. The pulldown menu for this contains many commonly used camera resolutions or you can enter the horizontal and vertical resolution manually.
+* **Capture Resolution:** Enter the resolution of the camera stream you are using. This example uses 1280x960 pixel resolution. The pulldown menu for this contains many commonly used camera resolutions or you can enter the horizontal and vertical resolution manually. With *Detect automatically* ticked, ZoneMinder takes the resolution from the camera and you can leave this empty. A change on the camera is then picked up too, and starts a new event. Untick it to downscale on purpose.
 * Other options can be left as the default settings.
 * We are done with the Source tab. Move to the next tab by clicking on :guilabel:`Recording` tab link.
 

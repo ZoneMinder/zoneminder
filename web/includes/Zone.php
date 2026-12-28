@@ -71,7 +71,7 @@ class Zone extends ZM_Object {
     if ($width && $height) {
       $points = coordsToPoints($this->Coords());
       // Percent coordinates are always written with decimals; without any they are pixels
-      $isPixel = strpos($this->Coords(), '.') === false;
+      $isPixel = !str_contains($this->Coords(), '.');
       foreach ($points as $point) {
         if ($point['x'] > 100 || $point['y'] > 100) {
           $isPixel = true;

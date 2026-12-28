@@ -266,7 +266,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::Storage - Perl modules for Storage objects
+ZoneMinder::Storage - Perl module for Storage objects
 
 =head1 SYNOPSIS
 
@@ -277,28 +277,7 @@ ZoneMinder::Storage - Perl modules for Storage objects
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
-
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+A row of the Storage table, which is an area that events are saved to.
 
 =head1 AUTHOR
 

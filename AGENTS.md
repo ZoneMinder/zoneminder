@@ -200,8 +200,11 @@ When creating migrations: test upgrade path AND verify fresh install matches mig
 
 ### CI Notes
 
-- The Catch2 suite runs in two jobs: `ci-cpp-tests.yml` (Ubuntu 24.04) and `ci-macos-build.yml` (macOS arm64). Both run `./tests "~[notCI]"` from `build/tests`; tag cases that need a database, network or hardware `[notCI]`. The suite runs in random order on macOS, so tests must not depend on each other's state.
-- The packaging builds (Debian/Ubuntu/CentOS with GnuTLS/OpenSSL + libjwt/jwt_cpp matrix) and the `-Werror` job configure with `BUILD_TEST_SUITE=OFF`. CI also runs ESLint and CodeQL.
+- The Catch2 suite runs in two jobs: `ci-cpp-tests.yml` (Ubuntu 24.04) and `ci-macos-build.yml` (macOS arm64). Both run `./tests "~[notCI]"` from `build/tests`; tag cases that need a database, network or hardware `[notCI]`.
+- Tests run in parallel. Catch2 splits the suite into one process per CPU, and the Perl and PHP jobs run several files at once. Tests must not depend on each other's state, or share a fixed port, file name or shared memory name. Use `mkstemp`/`mkdtemp`, the process ID or port 0. The suite also runs in random order on macOS.
+- Pull requests skip the C++ jobs (C++ tests, macOS, `-Werror`) when nothing they use has changed. Pushes run everything. If a C++ test or the build starts reading a file under a skipped folder such as `web/` or `scripts/`, add the file to `paths:` in all three workflows. `tests/python/test_ci_workflow_filters.py` checks the files the C++ tests read.
+- The C++ jobs restore a `ccache` that builds on master save.
+- The `-Werror` job builds the test suite but does not run it. The packaging builds (Debian/Ubuntu/CentOS with GnuTLS/OpenSSL + libjwt/jwt_cpp matrix) configure with `BUILD_TEST_SUITE=OFF`. CI also runs ESLint and CodeQL.
 
 ### Portability: macOS CI builds `src/` and `tests/`
 

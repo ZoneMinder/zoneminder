@@ -27,7 +27,7 @@ if ( isset($_REQUEST['mid']) ) {
 } else if ($user->unviewableMonitorIds()) {
   $viewableMonitorIds = $user->viewableMonitorIds();
   if ( count($viewableMonitorIds) ) {
-    $mids = dbFetchAll('SELECT Id FROM Monitors WHERE Deleted=false AND Id IN ('.implode(',', array_map(function(){return '?';}, $viewableMonitorIds)).')', 'Id', $viewableMonitorIds);
+    $mids = dbFetchAll('SELECT Id FROM Monitors WHERE Deleted=false AND Id IN ('.implode(',', array_map(function(): string{return '?';}, $viewableMonitorIds)).')', 'Id', $viewableMonitorIds);
   } else {
     // IN () is a syntax error, so a user who can view no monitor has no zones
     $mids = array();
@@ -42,7 +42,7 @@ if ( !($mids and count($mids)) ) {
 }
 $monitors = ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Monitor', array('Id'=>$mids));
 # A monitor the user may not view is left out, as a monitor that does not exist is.
-$mids = array_values(array_filter($mids, function($mid) use ($monitors) { return isset($monitors[$mid]) and $monitors[$mid]->canView(); }));
+$mids = array_values(array_filter($mids, function($mid) use ($monitors): bool { return isset($monitors[$mid]) and $monitors[$mid]->canView(); }));
 if ( !count($mids) ) {
   $view = 'error';
   return;
@@ -66,6 +66,7 @@ echo getNavBarHTML();
 <?php
   foreach ( $mids as $mid ) {
     $monitor = $monitors[$mid];
+    $hasSize = ($monitor->ViewWidth() and $monitor->ViewHeight());
     # ViewWidth() and ViewHeight() are already rotated
     $minX = 0;
     $maxX = 100;
@@ -76,7 +77,7 @@ echo getNavBarHTML();
     foreach ( dbFetchAll('SELECT * FROM Zones WHERE MonitorId=? ORDER BY Area DESC', NULL, array($mid)) as $row ) {
       $row['Points'] = coordsToPoints($row['Coords']);
       # Percent coordinates are always written with decimals; without any they are pixels
-      if (strpos($row['Coords'], '.') === false) {
+      if (!str_contains($row['Coords'], '.')) {
         convertPixelPointsToPercent($row['Points'], $monitor->ViewWidth(), $monitor->ViewHeight(), true);
       }
 
@@ -104,6 +105,9 @@ echo getNavBarHTML();
 <?php } ?>
         <?php echo $monitor->getStreamHTML($options); ?>
         <div class="zones">
+<?php if (!$hasSize) { ?>
+          <p class="warning"><?php echo translate('ZoneNeedsResolution') ?></p>
+<?php } ?>
           <table id="zonesTable" class="major">
             <thead>
               <tr>
@@ -118,7 +122,7 @@ echo getNavBarHTML();
   foreach ($zones as $zone) {
 ?>
               <tr>
-                <td class="colName"><?php echo makeLink('?view=zone&mid='.$mid.'&zid='.$zone['Id'], validHtmlStr($zone['Name']), true, 'data-on-click-true="streamCmdQuit"');
+                <td class="colName"><?php echo makeLink('?view=zone&mid='.$mid.'&zid='.$zone['Id'], validHtmlStr($zone['Name']), $hasSize, 'data-on-click-true="streamCmdQuit"');
                   if ($zone['OutOfBounds']) {
                     echo ' <span class="text-warning" title="'.htmlspecialchars('Zone coordinates extend beyond image dimensions ('.$monitor->ViewWidth().'x'.$monitor->ViewHeight().'). Points have been clamped.').'">&nbsp;<i class="fa fa-exclamation-triangle"></i></span>';
                   }
@@ -133,7 +137,7 @@ echo getNavBarHTML();
             </tbody>
           </table>
           <div id="contentButtons">
-            <button type="button" data-on-click-this="AddNewZone" data-url="?view=zone&amp;mid=<?php echo $monitor->Id() ?>&amp;zid=0" <?php echo $monitor->canEdit() ? '' : 'disabled="disabled"' ?>>
+            <button type="button" data-on-click-this="AddNewZone" data-url="?view=zone&amp;mid=<?php echo $monitor->Id() ?>&amp;zid=0" <?php echo ($hasSize and $monitor->canEdit()) ? '' : 'disabled="disabled"' ?>>
               <i class="material-icons">add_circle</i><span class="text"><?php echo translate('Add New Zone') ?></span>
             </button>
             <button type="submit" name="action" id="deleteBtn" value="delete" disabled="disabled">

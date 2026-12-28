@@ -156,33 +156,17 @@ get_/set_ methods:
 
 =item * SnapshotUri
 
- Indicates if GetSnapshotUri is supported.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * Rotation
-
- Indicates whether or not Rotation feature is supported.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * VideoSourceMode
 
- Indicates the support for changing video source mode.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * OSD
-
- Indicates if OSD is supported.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

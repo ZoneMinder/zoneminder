@@ -108,7 +108,7 @@ $storage_areas = $resultMonitorFilters['storage_areas'];
 $StorageById = $resultMonitorFilters['StorageById'];
 $colAllAvailableMonitors = $resultMonitorFilters['selected_monitor_ids'];
 
-$displayMonitorIds = array_map(function($m){return $m['Id'];}, $displayMonitors);
+$displayMonitorIds = array_map(function(array $m){return $m['Id'];}, $displayMonitors);
 
 $show_storage_areas = (count($storage_areas) > 1) && canEdit('System');
 $zoneCount = 0;
@@ -116,21 +116,8 @@ $total_capturing_bandwidth = 0;
 $total_fps = 0;
 $total_analysis_fps = 0;
 
-$status_counts = array();
 for ( $i = 0; $i < count($displayMonitors); $i++ ) {
   $monitor = &$displayMonitors[$i];
-  if ( $monitor['Deleted'] ) {
-    # Whatever Monitor_Status row a deleted monitor left behind is stale.
-    $monitor['Status'] = 'Deleted';
-  } else if ( !$monitor['Status'] ) {
-    if ( $monitor['Type'] == 'WebSite' )
-     $monitor['Status'] = 'Running';
-    else
-     $monitor['Status'] = 'NotRunning';
-  }
-  if ( !isset($status_counts[$monitor['Status']]) )
-    $status_counts[$monitor['Status']] = 0;
-  $status_counts[$monitor['Status']] += 1;
   $zoneCount += $monitor['ZoneCount'];
   unset($monitor);
 } // end foreach display monitor
@@ -159,17 +146,8 @@ echo $navbar ?>
       <form name="monitorForm" id="monitorForm" method="post" action="?view=<?php echo $view; ?>">
         <input type="hidden" name="action" value=""/>
         <div id="toolbar" class="container-fluid pt-2 pb-2">
-          <div class="statusBreakdown">
-<?php
-  $html = '';
-  foreach ( array_keys($status_counts) as $status ) {
-      
-    $html .= '<span class="status"><label>'.translate('Status'.$status).'</label>'.round(100*($status_counts[$status]/count($displayMonitors)),1).'%</span>';
-  }
-  echo $html;
-?>
-      </div>
-
+          <!-- Filled by console.js from each table refresh, so it follows the monitors' state. -->
+          <div class="statusBreakdown"></div>
       <div class="middleButtons">
 <?php
   if ($canEditMonitors and (ZM_PATH_ARP or ZM_PATH_ARP_SCAN)) {

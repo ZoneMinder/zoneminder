@@ -74,6 +74,9 @@ sub prepare_cached { return bless {}, 'MockSTH'; }
 
 package MockSTH;
 sub execute { 1 }
+sub finish { 1 }
+# Width, Height, LastWidth and LastHeight as they are now
+sub fetchrow_array { return split(/x/, $ENV{TEST_SIZE} // '640x480x0x0'); }
 sub fetchrow_hashref {
   my %row = (
     Id => 1, Controllable => 1, TrackMotion => 1, TrackDelay => 0, ReturnLocation => -1,
@@ -173,6 +176,25 @@ check('moveMap on a horizontally flipped monitor',
 
 check('moveMap on a vertically flipped monitor',
   track(600, 100, 'CanMoveMap=1;Orientation=FLIP_VERT'), '--command=moveMap --xcoord=600 --ycoord=380');
+
+# Width and Height are 0 when zmc takes the size from the camera, which can change while
+# zmtrack runs. (600,240) is near the right edge of 640x480, but left of the centre of
+# 1920x1080.
+my $near_edge = '--command=moveRelRight --panstep=9 --panspeed=55';
+{
+  local $ENV{TEST_SIZE} = '0x0x1920x1080';
+  check('the last size seen is used when none is set',
+    track(600, 240, 'Width=0;Height=0'), '--command=moveRelUpLeft --panstep=4 --panspeed=24 --tiltstep=6 --tiltspeed=35');
+}
+{
+  local $ENV{TEST_SIZE} = '640x480x1920x1080';
+  check('a typed size wins', track(600, 240), $near_edge);
+}
+{
+  local $ENV{TEST_SIZE} = '0x0x0x0';
+  check('a size that is not known is not used', track(600, 240), $near_edge);
+  check('no command is sent when there is none at all', track(600, 240, 'Width=0;Height=0'), '');
+}
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

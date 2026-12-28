@@ -74,6 +74,7 @@ package ZoneMinder::Control::Fake;
 my \$opens = 0;
 sub getKey { 1 }
 sub loadMonitor {}
+sub refreshMonitorSize {}
 sub close {}
 sub open {
   my \$self = shift;

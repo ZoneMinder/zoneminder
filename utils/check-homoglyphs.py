@@ -35,7 +35,7 @@ EXCLUDE = re.compile(
     r'|/assets/'                    # bundled third-party skin assets
     r'|/vendor/|/dist/|/lib/'       # vendored libraries
     r'|node_modules/'
-    r'|jquery|bootstrap|chosen|moment|video\.js|audiomotion'
+    r'|jquery|bootstrap|chosen|moment|video\.js|/adapter\.js|audiomotion'
     r'|pro-sidebar|dygraph|packery|flatpickr'
     r')',
     re.IGNORECASE,

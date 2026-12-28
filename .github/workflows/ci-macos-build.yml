@@ -15,6 +15,34 @@ on:
       - '**'
   pull_request:
     branches: [ master ]
+    # Skip the job when nothing it uses has changed. The last pattern that matches
+    # decides, so the ones without a ! bring back files the build or the tests read.
+    # tests/python/test_ci_workflow_filters.py checks this list.
+    paths:
+      - '**'
+      - '!.github/**'
+      - '!distros/**'
+      - '!docs/**'
+      - '!misc/**'
+      - '!onvif/**'
+      - '!scripts/**'
+      - '!tests/js/**'
+      - '!tests/perl/**'
+      - '!tests/php/**'
+      - '!tests/python/**'
+      - '!utils/**'
+      - '!web/**'
+      - '!**/*.md'
+      - '**/CMakeLists.txt'
+      - 'scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in'
+      - 'web/ajax/status.php'
+      - '.github/workflows/ci-macos-build.yml'
+
+# A newer push to a pull request cancels the run for the old commit. Branch pushes
+# get a group each (run_id), so they always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -29,6 +57,11 @@ jobs:
       # and cleanup buys nothing on a throwaway runner.
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # CMake uses ccache when it is installed. Compare the compiler by its content, as
+      # a new runner image can carry a different one with the same date.
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 250M
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -42,6 +75,7 @@ jobs:
         run: |
           brew install \
             catch2 \
+            ccache \
             ffmpeg \
             gsoap \
             jpeg-turbo \
@@ -50,6 +84,13 @@ jobs:
             nlohmann-json \
             openssl@3 \
             pcre2
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
+          restore-keys: ccache-macos-
 
       - name: Configure
         # mysql-client is keg-only, so it is neither on the default include path
@@ -68,7 +109,21 @@ jobs:
             -DCMAKE_CXX_FLAGS="-I${MYSQL_PREFIX}/include"
 
       - name: Build
-        run: cmake --build build -j"$(sysctl -n hw.ncpu)"
+        id: build
+        run: |
+          ccache --zero-stats
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" {print $2}')" >> "$GITHUB_OUTPUT"
+
+      # Pull requests can read master's cache but not each other's, so only master
+      # saves one, and only when it compiled something new.
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/master' && steps.build.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
 
       # Run the binary rather than ctest, for the reasons ci-cpp-tests.yml
       # gives: catch_discover_tests does not map Catch2 tags onto ctest labels,
@@ -76,4 +131,20 @@ jobs:
       # listening socket, and zm_font.cpp loads its fixtures by relative path.
       - name: Run the tests
         working-directory: build/tests
-        run: ./tests "~[notCI]"
+        run: |
+          # Catch2 splits the tests into one part per CPU, and each part runs in a
+          # process of its own. Print each part's output when it ends.
+          parts="$(sysctl -n hw.ncpu)"
+          pids=()
+          for ((i = 0; i < parts; i++)); do
+            ./tests "~[notCI]" --shard-count "$parts" --shard-index "$i" > "part-$i.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for ((i = 0; i < parts; i++)); do
+            rc=0; wait "${pids[$i]}" || rc=$?
+            echo "--- part $((i + 1)) of $parts: exit $rc"
+            cat "part-$i.log"
+            [ $rc -eq 0 ] || failed=1
+          done
+          exit $failed

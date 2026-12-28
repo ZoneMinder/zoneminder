@@ -316,7 +316,7 @@ function monitorActionControls($monitor) {
     $target = $action->TargetMonitor();
     if ( !$target or !canView('Control', $target->Id()) )
       continue;
-    $label = $action->Label() ? $action->Label() :
+    $label = $action->Label() ?:
       translate('Action'.$action->ActionType()).' - '.$target->Name();
 ?>
   <button type="button" class="ptzTextBtn monitorActionBtn" data-on-click-this="fireMonitorAction" data-action-id="<?php echo $action->Id() ?>" title="<?php echo validHtmlStr($label) ?>"><?php echo validHtmlStr($label) ?></button>

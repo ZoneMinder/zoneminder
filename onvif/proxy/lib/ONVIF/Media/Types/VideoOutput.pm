@@ -85,11 +85,6 @@ ONVIF::Media::Types::VideoOutput
 Perl data type class for the XML Schema defined complexType
 VideoOutput from the namespace http://www.onvif.org/ver10/schema.
 
-Representation of a physical video outputs.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

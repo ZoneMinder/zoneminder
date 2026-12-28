@@ -26,3 +26,10 @@ TEST_CASE("EventMaxScoreForDb") {
   REQUIRE(EventMaxScoreForDb(0) == 0);
   REQUIRE(EventMaxScoreForDb(42) == 42);
 }
+
+TEST_CASE("EventNameSql escapes the event prefix") {
+  REQUIRE(EventNameSql("Front-", 12) == "'Front-12'");
+  REQUIRE(EventNameSql("Joe's-", 12) == "'Joe\\'s-12'");
+  REQUIRE(EventNameSql("',Cause=USER(),Name='", 7) == "'\\',Cause=USER(),Name=\\'7'");
+  REQUIRE(EventNameSql("a\\", 7) == "'a\\\\7'");
+}

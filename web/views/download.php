@@ -58,6 +58,9 @@ class downloadingGeneratedEventFile {
       }
 
       $this->connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+      # connkey goes into the default file name, so it must not be able to add
+      # a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
+      $this->connkey = preg_replace('/[^\w\-.]/', '', $this->connkey);
       # Both must be a single path component, not a path. Stripping only '/' used
       # to leave '..' intact, so export_root=.. climbed out of the downloads
       # directory into an arbitrary-file read and delete (GHSA-fvx4-86xp-9v22).

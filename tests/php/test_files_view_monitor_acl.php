@@ -34,12 +34,14 @@ namespace {
   class Stop extends Exception {}
   $GLOBALS['system'] = false;
   function canView($r) { return $r == 'System' ? $GLOBALS['system'] : true; }
-  function detaintPathAllowAbsolute($path) {
-    if (!is_scalar($path)) return '';
-    do { $path = str_replace('://', '', $path, $count); } while($count);
-    do { $path = str_replace('../', '', $path, $count); } while($count);
-    return $path;
+  // The tree's own detaintPathAllowAbsolute(), so the test follows the code. functions.php
+  // can't be included without the rest of the web bootstrap, so the function is taken from the source.
+  $source = file_get_contents($root.'/includes/functions.php');
+  if (!preg_match('/^function detaintPathAllowAbsolute\(.*?^}\n/ms', $source, $m)) {
+    echo "FAIL - could not find detaintPathAllowAbsolute in functions.php\n";
+    exit(1);
   }
+  eval($m[0]);
   function array_to_hash_by_key($k, $a) { return array(); }
   function output_file($p) { $GLOBALS['served'][] = $p; return true; }
   function translate($s) { return $s; }
@@ -53,7 +55,8 @@ namespace {
     $_REQUEST = array('path' => $path);
     $GLOBALS['system'] = $system;
     try { include $root.'/skins/classic/views/files.php'; echo "RESULT ".($view == 'error' ? 'denied' : ($served ? 'served' : 'none'))."\n"; }
-    catch (Stop $e) { echo "RESULT page\n"; }
+    // The page is reached for a listing and for the "Path is not valid" message; tell them apart.
+    catch (Stop $e) { echo "RESULT ".(empty($is_ok_path) ? 'invalid' : 'page')."\n"; }
     exit(0);
   }
 
@@ -63,6 +66,12 @@ namespace {
   file_put_contents("$store/1/e/a.jpg", 'a');
   file_put_contents("$store/2/e/b.jpg", 'b');
   file_put_contents("$store/secret.txt", 's');
+  // A folder that only shares the Storage path as a prefix, and links that leave
+  // the viewable monitor's folder.
+  mkdir("{$store}2/1/e", 0777, true);
+  file_put_contents("{$store}2/1/e/c.jpg", 'c');
+  symlink("$store/2", "$store/1/link2");
+  symlink("{$store}2", "$store/1/out");
 
   function run($root, $path, $system = false) {
     global $store;
@@ -82,8 +91,14 @@ namespace {
   check('a dot segment before a denied monitor folder is refused', run($root, "$store/./2/e/b.jpg"), 'denied');
   check('a trailing slash and dot on the Storage root is refused', run($root, "$store/."), 'denied');
   check('System view may read other monitors', run($root, "$store/2/e/b.jpg", true), 'served');
+  check('a sibling folder that shares the Storage path prefix is refused', run($root, "{$store}2/1/e/c.jpg"), 'invalid');
+  check('a sibling folder is not listed either', run($root, "{$store}2/1/e"), 'invalid');
+  check('System view is refused the sibling folder too', run($root, "{$store}2/1/e/c.jpg", true), 'invalid');
+  check('a symlink from a viewable monitor into a denied monitor is refused', run($root, "$store/1/link2/e/b.jpg"), 'denied');
+  check('a symlink from a viewable monitor out of the Storage area is refused', run($root, "$store/1/out/1/e/c.jpg"), 'invalid');
+  check('System view is refused a symlink out of the Storage area', run($root, "$store/1/out/1/e/c.jpg", true), 'invalid');
 
-  shell_exec('rm -rf '.escapeshellarg($store));
+  shell_exec('rm -rf '.escapeshellarg($store).' '.escapeshellarg($store.'2'));
   echo $failures ? "\n$failures failed\n" : "\nall passed\n";
   exit($failures ? 1 : 0);
 }

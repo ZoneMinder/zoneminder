@@ -77,6 +77,17 @@ function removeUrlCredentials($value) {
     '$1=', removeUserinfo($value));
 }
 
+// An option value for someone who may not change the options: an option that holds
+// a URL (ZM_UPDATE_CHECK_PROXY, ZM_OPT_GEOLOCATION_TILE_PROVIDER, ...) may carry
+// credentials, as user:password@ or as parameters, and only those who can edit System
+// need them. A host may come without a scheme (user:password@host:port).
+// Parameters are only emptied after a scheme or a user:password@. Other values are
+// returned as they are.
+function configValueWithoutCredentials($value) {
+  if (is_string($value) and preg_match('#^(?:[a-z][a-z0-9+.-]*://|[^\s/:@]+:[^\s@]*@[a-z0-9\[])#i', $value)) return removeUrlCredentials($value);
+  return $value;
+}
+
 // Why the last PHP call failed (error_get_last()), for a log line, without the
 // call itself: for file_get_contents($url) or fopen($url) PHP's message starts
 // with the call and its URL, ?auth= or user:password@ included. Callers use @ so

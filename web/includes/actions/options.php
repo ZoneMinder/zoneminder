@@ -232,7 +232,7 @@ if ( $action == 'delete' ) {
 } else if ($action == 'save') {
   if (isset($_REQUEST['object'])) {
     if ($_REQUEST['object'] == 'dnsmasq') {
-      $config = isset($_REQUEST['config']) ? $_REQUEST['config'] : [];
+      $config = $_REQUEST['config'] ?? [];
       $conf = dnsmasqConfText($config);
       if ($conf === false) {
         ZM\Warning('Refusing to write the dnsmasq configuration: it names a directive that is not allowed or has a line break in it');
@@ -330,7 +330,7 @@ if ( $action == 'delete' ) {
         if ($label === '') $label = null;
         $sortOrder = isset($new['SortOrder']) && is_scalar($new['SortOrder']) ? intval($new['SortOrder']) : 0;
 
-        $iconType = isset($new['IconType']) ? $new['IconType'] : 'material';
+        $iconType = $new['IconType'] ?? 'material';
         if (!in_array($iconType, ['material', 'fontawesome', 'image', 'none'])) $iconType = 'material';
         $icon = isset($new['Icon']) ? trim($new['Icon']) : null;
         if ($icon === '') $icon = null;

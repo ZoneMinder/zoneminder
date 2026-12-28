@@ -41,7 +41,7 @@ if ($path) {
       $base = realpath($storage->Path());
       if ($base === false) continue;
       $base = rtrim($base, '/');
-      if ($real === $base or strpos($real, $base.'/') === 0) {
+      if ($real === $base or str_starts_with($real, $base.'/')) {
         $is_ok_path = true;
         $real_bases[] = $base;
       }
@@ -53,7 +53,7 @@ if ($path) {
   if ($is_ok_path and !canView('System')) {
     $visible = false;
     foreach ($real_bases as $base) {
-      if (strpos($path, $base.'/') !== 0) continue;
+      if (!str_starts_with($path, $base.'/')) continue;
       $parts = explode('/', substr($path, strlen($base) + 1));
       if (ctype_digit($parts[0])) {
         $monitor = ZM\Monitor::find_one(['Id'=>$parts[0]]);
@@ -79,7 +79,7 @@ if ($path) {
   }
 } # end if path
 
-$show_hidden = isset($_REQUEST['show_hidden']) ? $_REQUEST['show_hidden'] : 0;
+$show_hidden = $_REQUEST['show_hidden'] ?? 0;
 
 function guess_material_icon($file) {
   $path_parts = pathinfo($file);
@@ -180,7 +180,7 @@ if ($path) {
     if ($file == '.' || $file == '..') {
       continue;
     }
-    if (!$show_hidden && substr($file, 0, 1) === '.') {
+    if (!$show_hidden && str_starts_with($file, '.')) {
       continue;
     }
     $full_path = $path.'/'.$file;

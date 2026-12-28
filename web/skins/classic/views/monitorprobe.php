@@ -459,11 +459,11 @@ echo getNavBarHTML();
 <?php
 $interfaces = array('', 'select');
   $interfaces += get_networks();
-  $default_interface = isset($interfaces['default']) ? $interfaces['default'] : '';
+  $default_interface = $interfaces['default'] ?? '';
   unset($interfaces['default']);
 
   echo htmlSelect('interface', $interfaces,
-    (isset($_REQUEST['interface']) ? $_REQUEST['interface'] : $default_interface),
+    ($_REQUEST['interface'] ?? $default_interface),
     array('id'=>'interface', 'data-on-change-this'=>'changeInterface') );
 
 ?>

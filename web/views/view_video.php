@@ -155,7 +155,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
     fclose($fh);
     exit();
   } else if ($range !== false) {
-    list($begin, $end) = $range;
+    [$begin, $end] = $range;
     $partial = true;
     ZM\Debug("Using Range $begin-$end of $size");
   }
@@ -166,7 +166,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
 $length = $end - $begin + 1;
 if ($length < 0) $length = 0;
 
-$path_info = pathinfo($path ? $path : (($Event) ? $Event->DefaultVideo() : ''));
+$path_info = pathinfo($path ?: (($Event) ? $Event->DefaultVideo() : ''));
 header('Content-type: '.videoMimeType($path_info['extension'] ?? ''));
 header('Accept-Ranges: bytes');
 header('Content-Length: '.$length);

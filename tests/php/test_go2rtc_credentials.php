@@ -66,6 +66,7 @@ namespace {
       'ZM_GO2RTC_PATH' => array('Value' => 'http://admin:p#a?s/s@w@go2rtc.lan:1984/api', 'Type' => 'string', 'Private' => 0),
       'ZM_RTSP2WEB_PATH' => array('Value' => 'https://demo:demo-pw@zm.lan/rtsp2web', 'Type' => 'string', 'Private' => 0),
       'ZM_JANUS_PATH' => array('Value' => 'http://zm.lan:8088/janus', 'Type' => 'string', 'Private' => 0),
+      'ZM_OPT_GEOLOCATION_TILE_PROVIDER' => array('Value' => 'https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token={accessToken}', 'Type' => 'string', 'Private' => 0),
       'ZM_FROM_EMAIL' => array('Value' => 'zm@example.com', 'Type' => 'email', 'Private' => 0),
       'ZM_WEB_LOGIN_MESSAGE' => array('Value' => 'Ask: admin:x@example.com', 'Type' => 'text', 'Private' => 0),
       'ZM_FPS' => array('Value' => '5', 'Type' => 'integer', 'Private' => 0),
@@ -74,6 +75,8 @@ namespace {
     ob_start();
     eval($m[0]);
     $js = ob_get_clean();
+    check('the map tile provider keeps its access key',
+      strpos($js, json_encode('https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token={accessToken}')) !== false, true);
     check('ZM_GO2RTC_PATH exported without its credentials',
       strpos($js, 'const ZM_GO2RTC_PATH = "http:\/\/go2rtc.lan:1984\/api";') !== false, true);
     check('ZM_RTSP2WEB_PATH exported without its credentials',
@@ -90,13 +93,13 @@ namespace {
   preg_match_all('/ZM_(?:GO2RTC|RTSP2WEB|JANUS)_PATH(?![\'=])/', $console, $uses, PREG_OFFSET_CAPTURE);
   $raw = array();
   foreach ($uses[0] as $use) {
-    $before = substr($console, max(0, $use[1] - 25), 25);
-    // A use as a value must go through removeUserinfo(); conditions (&& ZM_X, ? ZM_X) don't output it.
+    $before = substr($console, max(0, $use[1] - 40), min(40, $use[1]));
+    // A use as a value must go through configValueWithoutCredentials(); conditions (&& ZM_X, ? ZM_X) don't output it.
     $after = substr($console, $use[1] + strlen($use[0]), 2);
     $is_condition = preg_match('/(&&|and|\?)\s*$/', $before) && preg_match('/^\s*[?)]/', $after);
-    if (!$is_condition and !preg_match('/removeUserinfo\($/', $before)) $raw[] = trim($before).$use[0];
+    if (!$is_condition and !preg_match('/configValueWithoutCredentials\($/', $before)) $raw[] = trim($before).$use[0];
   }
-  check('console.php outputs stream server URLs only through removeUserinfo()', $raw, array());
+  check('console.php outputs stream server URLs only through configValueWithoutCredentials()', $raw, array());
 
   echo "\n".($failures ? "FAILURES: $failures\n" : "All passed\n");
   exit($failures ? 1 : 0);

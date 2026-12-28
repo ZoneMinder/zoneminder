@@ -62,7 +62,7 @@ if ( 0 ) {
         if ( ! isset($new_stream['scheme'] ) )
           $new_stream['scheme'] = 'http';
         $url = unparse_url($new_stream, array('path'=>'/', 'query'=>'action=snapshot'));
-        list($width, $height, $type, $attr) = getimagesize( $url );
+        [$width, $height, $type, $attr] = getimagesize( $url );
         ZM\Info("Got $width x $height from ".ZM\urlForLog($url));
         $new_stream['Width'] = $width;
         $new_stream['Height'] = $height;

@@ -345,7 +345,9 @@ function setRatioForMonitor(objStream, id=null) {
     ratio = (value == 'auto') ? averageMonitorsRatio : partsRatio[0]/partsRatio[1];
   }
 
-  const height = ((currentMonitor.width / currentMonitor.height > 1) ? (objStream.clientWidth / ratio) /* landscape */ : (objStream.clientWidth * ratio)).toFixed(0);
+  // A camera that has not been seen yet gets a landscape box
+  const landscape = !(currentMonitor.width > 0 && currentMonitor.height > 0) || (currentMonitor.width / currentMonitor.height > 1);
+  const height = (landscape ? (objStream.clientWidth / ratio) /* landscape */ : (objStream.clientWidth * ratio)).toFixed(0);
   const numericHeight = Number(height);
   if (!Number.isFinite(numericHeight) || numericHeight <= 0) {
     console.log("0 height from ", currentMonitor.width, currentMonitor.height, (currentMonitor.width / currentMonitor.height > 1), objStream.clientWidth / ratio);
@@ -657,17 +659,7 @@ function initPage() {
     buildRatioSelect($j(this).find("#ratio"+stringToNumber(this.id))[0]); //For each monitor
   });
 
-  $j("#hdrbutton").click(function() {
-    $j("#flipMontageHeader").slideToggle("slow");
-    $j("#hdrbutton").toggleClass('glyphicon-menu-down').toggleClass('glyphicon-menu-up');
-    setCookie('zmMontageHeaderFlip', $j('#hdrbutton').hasClass('glyphicon-menu-up') ? 'up' : 'down');
-  });
   setupPauseAllMonitors();
-  if (getCookie('zmMontageHeaderFlip') == 'down') {
-    // The chosen dropdowns require the selects to be visible, so once chosen has initialized, we can hide the header
-    $j("#flipMontageHeader").slideToggle("fast");
-    $j("#hdrbutton").toggleClass('glyphicon-menu-down').toggleClass('glyphicon-menu-up');
-  }
   //if (getCookie('zmMontageLayout')) { //This is implemented in montage.php And the cookies may contain the number of a non-existent Layouts!!!
   //  $j('#zmMontageLayout').val(getCookie('zmMontageLayout'));
   //}
@@ -705,6 +697,12 @@ function initPage() {
     const monitor = monitors[i] = new MonitorStream(monitorData[i]);
     monitor.controlMute('on'); // Default to no audio. User can toggle audio for individual streams manually
     monitor.setGridStack(objGridStack);
+    monitor.onresize = (width, height) => {
+      monitorData[i].width = width;
+      monitorData[i].height = height;
+      calculateAverageMonitorsRatio(monitors.map((m) => Math.max(m.width / m.height, m.height / m.width)));
+      setTriggerChangedMonitors(monitor.id);
+    };
     //Create a Ratio array for each monitor
     const r = monitor.width / monitor.height;
     arrRatioMonitors.push(r > 1 ? r : 1/r); //landscape or portret orientation

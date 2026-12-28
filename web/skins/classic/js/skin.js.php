@@ -166,9 +166,14 @@ if ($user) {
       } else {
         // An option that holds a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry
         // user:password@ for the server side (zmc); every logged-in user gets this file,
-        // whatever their permissions, so the browser gets the URL without it.
+        // whatever their permissions, so the browser gets the URL without it. The stream
+        // servers' URLs lose credentials given as parameters too; other options keep them,
+        // because the browser needs the key in ZM_OPT_GEOLOCATION_TILE_PROVIDER.
         $value = $c['Value'];
-        if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value)) $value = ZM\removeUserinfo($value);
+        if (in_array($name, array('ZM_GO2RTC_PATH', 'ZM_RTSP2WEB_PATH', 'ZM_JANUS_PATH')))
+          $value = ZM\configValueWithoutCredentials($value);
+        else if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
+          $value = ZM\removeUserinfo($value);
         echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
       }
     }

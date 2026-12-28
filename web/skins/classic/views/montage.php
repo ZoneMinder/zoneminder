@@ -333,7 +333,7 @@ echo htmlSelect('changeRate', $maxfps_options, $options['maxfps'], array('id'=>'
 ?>
           </span>
 <?php
-      if ((defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) && strpos(strtolower($whatDisplaySelected), 'onlyvideo') !== 0) {
+      if ((defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) && !str_starts_with(strtolower($whatDisplaySelected), 'onlyvideo')) {
         $htmlAudioControlPanel = '
           <span id="audioControlPanel" class="audio-control-panel">
             <div id="volumeControls" class="disabled volume">
@@ -393,6 +393,7 @@ foreach ($monitors as $monitor) {
   $monitor_options['scale'] = 50; # ensure defined value, but not 100 because this is montage... we assume at least 2 streams
 
   if ($monitor->Type() == 'WebSite') {
+    // A viewer keeps the URL's parameters: the browser loads this page and may need them.
     echo getWebSiteUrl(
       'liveStream'.$monitor->Id(),
       $monitor->canEdit() ? $monitor->Path() : ZM\removeUserinfo($monitor->Path()),
@@ -419,7 +420,7 @@ foreach ($monitors as $monitor) {
         # We know the # of columns so can figure out a proper scale
         if (preg_match('/^(\d+) Wide$/', $layout->Name(), $matches)) {
           if ($matches[1]) {
-            $monitor_options['scale'] = intval(100*(($browser_width/$matches[1])/max(1, $monitor->Width())));
+            $monitor_options['scale'] = intval(100*(($browser_width/$matches[1])/max(1, $monitor->CaptureWidth())));
             if ($monitor_options['scale'] < 10) $monitor_options['scale'] = 10;
             else if ($monitor_options['scale'] > 100) $monitor_options['scale'] = 100;
           }
@@ -430,7 +431,7 @@ foreach ($monitors as $monitor) {
       if ($divisor < 2) $divisor = 2;
 
       # Custom, default to 25% of 1920 for now, because 25% of a 4k is very different from 25% of 640px
-      $monitor_options['scale'] = intval(100*(($browser_width/$divisor)/max(1, $monitor->Width())));
+      $monitor_options['scale'] = intval(100*(($browser_width/$divisor)/max(1, $monitor->CaptureWidth())));
       if ($monitor_options['scale'] > 100) $monitor_options['scale'] = 100;
       else if ($monitor_options['scale'] < 10) $monitor_options['scale'] = 10;
     }

@@ -944,7 +944,7 @@ class Filter extends ZM_Object {
     else if ( $position < 0 )
       $position = 0;
 
-    array_splice($terms, $position, 0, array($term ? $term : array()));
+    array_splice($terms, $position, 0, array($term ?: array()));
     $this->terms($terms);
 
     return $this;
@@ -1318,7 +1318,7 @@ class Filter extends ZM_Object {
         } else if ( $term['attr'] == 'StateId' ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $states, $term['val'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
-        } else if ( strpos($term['attr'], 'Weekday') !== false ) {
+        } else if ( str_contains($term['attr'], 'Weekday') ) {
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][op]", $opTypes, $term['op'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
           $html .= '<td>'.htmlSelect("filter[Query][terms][$i][val]", $weekdays, $term['val'], ['class'=>'chosen chosen-full-width']).'</td>'.PHP_EOL;
         } else if ( $term['attr'] == 'Monitor' ) {
@@ -1524,7 +1524,7 @@ class Filter extends ZM_Object {
           $html .= htmlSelect("filter[Query][terms][$i][val]", $states, $term['val'], ['class'=>'chosen chosen-auto-width']).PHP_EOL;
           $html .= $this->addButtonForFilterSelect("filter[Query][terms][$i][val]");
           $html .= '</span>';
-        } else if ( strpos($term['attr'], 'Weekday') !== false ) {
+        } else if ( str_contains($term['attr'], 'Weekday') ) {
           $html .= '<span class="term-value-wrapper">';
           $html .= htmlSelect("filter[Query][terms][$i][val]", $weekdays, $term['val'], ['class'=>'chosen chosen-auto-width']).PHP_EOL;
           $html .= $this->addButtonForFilterSelect("filter[Query][terms][$i][val]");

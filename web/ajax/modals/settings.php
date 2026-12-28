@@ -23,7 +23,7 @@ if (!$monitor->canView()) {
 $zmuCommand = getZmuCommand(' -m '.escapeshellarg($mid).' -B -C -H -O');
 $zmuOutput = exec( $zmuCommand );
 if ($zmuOutput) {
-  list($brightness, $contrast, $hue, $colour) = explode(' ', $zmuOutput);
+  [$brightness, $contrast, $hue, $colour] = explode(' ', $zmuOutput);
 
   $monitor->Brightness($brightness);
   $monitor->Contrast($contrast);
@@ -108,7 +108,7 @@ foreach ($ctls as $line) {
 
   # The purpose is security
   foreach (explode(' ', trim($ctl[1])) as $prop) {
-    list($key, $val) = array_pad(explode('=', $prop, 2), 2, '');
+    [$key, $val] = array_pad(explode('=', $prop, 2), 2, '');
 
     // get current value
     if ($key == 'value') {

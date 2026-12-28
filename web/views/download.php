@@ -33,7 +33,7 @@ class downloadingGeneratedEventFile {
 
     public function __construct() {
       register_shutdown_function(array($this, 'callRegisteredShutdown'));
-      $this->fileType = isset($_REQUEST['type']) ? $_REQUEST['type'] : '';
+      $this->fileType = $_REQUEST['type'] ?? '';
 
       switch ($this->fileType) {
         case 'tar.gz':
@@ -57,7 +57,7 @@ class downloadingGeneratedEventFile {
           $this->fileExt = NULL;
       }
 
-      $this->connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+      $this->connkey = $_REQUEST['connkey'] ?? '';
       # connkey goes into the default file name, so it must not be able to add
       # a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
       $this->connkey = preg_replace('/[^\w\-.]/', '', $this->connkey);
@@ -69,7 +69,7 @@ class downloadingGeneratedEventFile {
       $this->exportRoot = isset($_REQUEST['export_root']) ? safeExportComponent($_REQUEST['export_root']) : '';
 
       # The first path component is the export root, or the file when there is none.
-      if (!exportNameBelongsToUser($this->exportRoot ? $this->exportRoot : $this->filename)) {
+      if (!exportNameBelongsToUser($this->exportRoot ?: $this->filename)) {
         ZM\Warning('Refusing a download that does not belong to the requesting user.');
         $this->exportRoot = '';
         $this->filename = '';

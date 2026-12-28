@@ -70,7 +70,7 @@ function canStream() { return true; }
 function validInt($v) { return (int)$v; }
 function validJsStr($v) { return (string)$v; }
 function generateAuthHash($a) { return ''; }
-function getImageStreamHTML($id, $src, $width, $height, $title = '') { return '<img id="'.$id.'" src="'.$src.'">'; }
+function getImageStreamHTML($id, $src, $width, $height, $title = '') { return '<img id="'.$id.'" src="'.$src.'" style="width:'.$width.'; height:'.$height.'">'; }
 function getImageStill($id, $src, $width, $height, $title = '') { return '<img id="'.$id.'" src="'.$src.'">'; }
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title = '') { return '<video id="'.$id.'" src="'.$src.'"></video>'; }
 function getWebSiteUrl($id, $src, $width, $height, $title = '') { return '<iframe id="'.$id.'" src="'.$src.'"></iframe>'; }
@@ -125,6 +125,18 @@ check('zero-size monitor getStreamHTML(width=640px) renders the stream at scale 
 $html = call($ok, 'getStreamHTML', array('width'=>'320px'));
 check('640x480 monitor getStreamHTML(width=320px) computes scale=50',
   is_string($html) and strpos($html, 'THREW:') !== 0 and strpos($html, 'scale=50') !== false, true);
+
+// --- a scale, as montage sends, of a size that is not known ------------------
+// The picture was written with width:0px; height:0px and stayed invisible.
+$html = call($zero, 'getStreamHTML', array('scale'=>75));
+check('zero-size monitor getStreamHTML(scale=75) fills the width it has',
+  preg_match('/<img [^>]*style="([^"]*)"/', (string)$html, $m) ? $m[1] : $html, 'width:100%; height:0');
+check('zero-size monitor getStreamHTML(scale=75) asks zms for that scale', strpos($html, 'scale=75') !== false, true);
+check('zero-size monitor has no data-width or data-height', preg_match('/data-(width|height)=/', $html), 0);
+
+$html = call($ok, 'getStreamHTML', array('scale'=>50));
+check('640x480 monitor getStreamHTML(scale=50) is 320x240',
+  preg_match('/<img [^>]*style="([^"]*)"/', (string)$html, $m) ? $m[1] : $html, 'width:320px; height:240px');
 
 @unlink($stub_dir.'/database.php');
 foreach (array('Control', 'Group', 'Manufacturer', 'Model', 'Zone', 'Server', 'Storage') as $c) @unlink("$stub_dir/$c.php");

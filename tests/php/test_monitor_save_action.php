@@ -45,6 +45,8 @@ namespace ZM {
       return isset($this->f[$name]) ? $this->f[$name] : null;
     }
     public function Id($v = null) { return isset($this->f['Id']) ? $this->f['Id'] : null; }
+    public function CaptureWidth() { return $this->Width(); }
+    public function CaptureHeight() { return $this->Height(); }
     public function Storage() { return new Storage(); }
     public function zmcControl($m) {}
     public function zmtrackControl($m) {}

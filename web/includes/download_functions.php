@@ -70,7 +70,7 @@ function exportOwnerPrefix() {
 }
 
 function exportNameBelongsToUser($name) {
-  return strpos((string)$name, exportOwnerPrefix()) === 0;
+  return str_starts_with((string)$name, exportOwnerPrefix());
 }
 
 # Remove what a failed downloadEvents() call created: its export directory and
@@ -228,7 +228,7 @@ function downloadEvents(
       # Cleared at the first file whose duration is unknown: the files after it
       # start at an unknown point in the merged video, so they get no cues.
       $offsetKnown = true;
-      foreach ($group as list($event, $filePath, $fileDuration)) {
+      foreach ($group as [$event, $filePath, $fileDuration]) {
         if ($minTimeSecs == -1 or $minTimeSecs > $event->StartDateTimeSecs()) {
           $minTimeSecs = $event->StartDateTimeSecs();
           $minTime = $event->StartDateTime();
@@ -241,7 +241,7 @@ function downloadEvents(
         }
 
         $fileName = basename($filePath);
-        if (strpos($fileName, 'incomplete') !== false && !$endSecs) $maxTime = date('Y-m-d H:i:s'); # Probably incomplete event.
+        if (str_contains($fileName, 'incomplete') && !$endSecs) $maxTime = date('Y-m-d H:i:s'); # Probably incomplete event.
         $eventFileList .= 'file \''.(isset($generatedVideos[$event->Id()]) ? $filePath : $event->Path().'/'.$fileName).'\''.PHP_EOL;
 
         if ($useTimestampTrack and $offsetKnown) {
@@ -483,7 +483,7 @@ function contentDispositionAttachment($filename) {
 function safeExportComponent($value) {
   $value = (string)$value;
   if ($value === '' or $value === '.' or $value === '..') return '';
-  if (preg_match('@[/\\\\]@', $value) or strpos($value, "\0") !== false) return '';
+  if (preg_match('@[/\\\\]@', $value) or str_contains($value, "\0")) return '';
   return $value;
 }
 
@@ -495,7 +495,7 @@ function pathWithinExportDir($path, $base) {
   $realBase = realpath($base);
   $realPath = realpath($path);
   if ($realBase === false or $realPath === false) return false;
-  if ($realPath !== $realBase and strpos($realPath, $realBase.DIRECTORY_SEPARATOR) !== 0) return false;
+  if ($realPath !== $realBase and !str_starts_with($realPath, $realBase.DIRECTORY_SEPARATOR)) return false;
   return $realPath;
 }
 

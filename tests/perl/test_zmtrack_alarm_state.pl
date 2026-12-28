@@ -82,6 +82,8 @@ sub prepare_cached { return $_[0]->{sth}; }
 
 package MockSTH;
 sub execute { 1 }
+sub finish { 1 }
+sub fetchrow_array { return (640, 480, 0, 0); } # Width, Height, LastWidth, LastHeight
 sub fetchrow_hashref {
   return {
     Id => 1,

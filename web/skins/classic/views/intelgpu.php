@@ -53,7 +53,7 @@ function parseIntelGpuTop() {
   $jsonOutput = implode("\n", $output);
 
   // Check for permission error
-  if (strpos($jsonOutput, 'Permission denied') !== false || strpos($jsonOutput, 'CAP_PERFMON') !== false) {
+  if (str_contains($jsonOutput, 'Permission denied') || str_contains($jsonOutput, 'CAP_PERFMON')) {
     return ['error' => 'Permission denied. intel_gpu_top requires CAP_PERFMON capability or root access. See "man 7 capabilities" for details.'];
   }
 
@@ -117,7 +117,7 @@ function getIntelGpuDevices() {
   $devices = [];
   foreach ($output as $line) {
     $line = trim($line);
-    if (!empty($line) && strpos($line, 'card') !== false) {
+    if (!empty($line) && str_contains($line, 'card')) {
       $devices[] = $line;
     }
   }

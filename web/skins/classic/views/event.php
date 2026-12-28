@@ -205,7 +205,7 @@ if ( !isset($_REQUEST['filter']) ) {
 parseSort();
 $filter = ZM\Filter::parse($_REQUEST['filter']);
 $idTerm = $filter->has_term('Id');
-if (count($filter->terms())==1 and $idTerm and !is_array($idTerm['val']) and strpos($idTerm['val'], ',') === false) {
+if (count($filter->terms())==1 and $idTerm and !is_array($idTerm['val']) and !str_contains($idTerm['val'], ',')) {
   # Special case, coming from filter specifying this exact event. A list of events is kept.
   $filter->terms([]);
   $filter->addTerm(['attr' => 'MonitorId', 'op' => '=', 'val' => $Event->MonitorId(), 'cnj' => 'and']);
@@ -216,7 +216,7 @@ $connkey = generateConnKey();
 $whatDisplay = (isset($_COOKIE["zmWhatDisplay"])) ? strtolower($_COOKIE["zmWhatDisplay"]) : 'default';
 $dataNotDisplayVideo = 'false';
 
-if (false !== strpos($whatDisplay, 'default')) { // Default monitor settings
+if (str_contains($whatDisplay, 'default')) { // Default monitor settings
   if (false === (strpos(strtolower($monitor->WhatDisplay()), 'video'))) $dataNotDisplayVideo = 'true';
 } else {
   if (false === (strpos($whatDisplay, 'video'))) $dataNotDisplayVideo = 'true';

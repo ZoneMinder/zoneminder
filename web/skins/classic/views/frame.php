@@ -89,7 +89,7 @@ if ($scaleSelected === 'fit_to_width') {
   // Max width: the percentage that gives that width, never above actual size.
   $scale = $Event->Width() ? min(SCALE_BASE, (int)floor($m[1]*SCALE_BASE/$Event->Width())) : 0;
 }
-$scale = $scale ? $scale : 0;
+$scale = $scale ?: 0;
 
 $imageData = $Event->getImageSrc($frame, $scale, 0);
 if (!$imageData) {

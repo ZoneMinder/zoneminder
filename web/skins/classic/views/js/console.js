@@ -361,7 +361,7 @@ function processRows(rows) {
     } else {
       sourceHtml = row.Source;
     }
-    sourceHtml += '<br/>' + row.Width + 'x' + row.Height;
+    if (row.Width > 0) sourceHtml += '<br/>' + row.Width + 'x' + row.Height;
     row.Source = sourceHtml;
 
     // Format event count columns

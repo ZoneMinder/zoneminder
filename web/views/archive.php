@@ -25,7 +25,7 @@ if (!(canView('Events') or canView('Snapshots'))) {
   return;
 }
 
-$archivetype = isset($_REQUEST['type']) ? $_REQUEST['type'] : '';
+$archivetype = $_REQUEST['type'] ?? '';
 if ( !$archivetype ) {
   ZM\Error('No archive type given to archive.php. Please specify a tar or zip archive.');
   return;
@@ -54,7 +54,7 @@ if ( !$mimetype ) {
   return;
 }
 
-$connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+$connkey = $_REQUEST['connkey'] ?? '';
 # The default name below is built from connkey, so connkey must not be able
 # to add a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
 $connkey = preg_replace('/[^\w\-.]/', '', $connkey);

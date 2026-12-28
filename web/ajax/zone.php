@@ -26,7 +26,7 @@ if ( isset($_REQUEST['command']) and $_REQUEST['command'] == 'test' ) {
   if ( !$zid or !ZM\Zone::find_one(array('Id'=>$zid, 'MonitorId'=>$monitor->Id())) ) {
     ajaxError('Save the zone before testing it');
   }
-  $event = new ZM\Event(validCardinal(isset($_REQUEST['eid']) ? $_REQUEST['eid'] : 0));
+  $event = new ZM\Event(validCardinal($_REQUEST['eid'] ?? 0));
   if ( !$event->Id() or $event->MonitorId() != $monitor->Id() or !$event->canView() ) {
     ajaxError('Unknown event for this monitor');
   }

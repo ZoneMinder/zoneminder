@@ -22,10 +22,12 @@
 #include "zm_fifo.h"
 #include "zm_fifo_debug.h"
 #include "zm_monitor.h"
+#include "zm_motion.h"
 
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <stdexcept>
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -298,7 +300,47 @@ static unsigned int filter_pixels(uint8_t *diff, int stride, int width, int heig
   return count;
 }
 
-bool Zone::CheckAlarms(const Image *delta_image) {
+void MotionMask::expand(uint8_t *dst, size_t bytes) const {
+  if (!dst || mask.empty() || bytes != mask.size() * 32) throw std::invalid_argument("Invalid output mask size");
+#if defined(__SSE2__)
+  // Replicate each source byte over eight lanes and select one bit per lane.
+  const auto bits = _mm_set1_epi64x(0x8040201008040201ULL);
+  for (auto word : mask) {
+    auto x = _mm_cvtsi32_si128(int(word));
+    x = _mm_unpacklo_epi8(x, x);
+    x = _mm_unpacklo_epi16(x, x);
+    auto emit = [&](__m128i v) {
+      _mm_storeu_si128(reinterpret_cast<__m128i *>(dst), _mm_cmpeq_epi8(_mm_and_si128(v, bits), bits));
+      dst += 16;
+    };
+    emit(_mm_unpacklo_epi32(x, x));
+    emit(_mm_unpackhi_epi32(x, x));
+  }
+#else
+  for (auto word : mask)
+    for (int bit = 0; bit < 32; ++bit) *dst++ = ((word >> bit) & 1u) ? 255 : 0;
+#endif
+}
+
+bool Zone::GetMotionConfig(MotionConfig &cfg) const {
+  int w = cfg.width, h = cfg.height;
+  if (type != ACTIVE || check_method != BLOBS || overload_frames || overload_count || filter_box.x_ != 3 ||
+      filter_box.y_ != 3 || min_alarm_pixels != min_filter_pixels || max_alarm_pixels != max_filter_pixels ||
+      pixel_area != w * h || !pg_image || pg_image->Width() != cfg.width || pg_image->Height() != cfg.height)
+    return false;
+  const auto &v = polygon.GetVertices();
+  if (v.size() != 4 || v[0] != Vector2(0, 0) || v[1] != Vector2(w - 1, 0) || v[2] != Vector2(w - 1, h - 1) ||
+      v[3] != Vector2(0, h - 1))
+    return false;
+  cfg.low = std::max(1, min_alarm_pixels);
+  cfg.high = max_alarm_pixels ? max_alarm_pixels : w * h;
+  cfg.threshold = std::clamp(min_pixel_threshold, 0, 255);
+  cfg.ceiling = std::clamp(max_pixel_threshold, 0, 255);
+  if (!cfg.ceiling) cfg.ceiling = 255;
+  return cfg.high >= cfg.low && cfg.high <= cfg.width * cfg.height;
+}
+
+bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
   ResetStats();
 
   if (overload_count) {
@@ -306,6 +348,9 @@ bool Zone::CheckAlarms(const Image *delta_image) {
     overload_count--;
     return false;
   }
+
+  // A prepared full-frame mask has the same dimensions as the zone image.
+  if (prepared) delta_image = pg_image;
 
   // Validate delta_image dimensions
   if (!delta_image->Buffer() || delta_image->Width() == 0 || delta_image->Height() == 0) {
@@ -413,7 +458,13 @@ bool Zone::CheckAlarms(const Image *delta_image) {
   Debug(4, "Checking alarms for zone %d/%s in lines %d -> %d", id, label.c_str(), lo_y, hi_y);
 
   Box alarmed_box;
-  std_alarmedpixels(delta_image, diff_image, pg_image, &stats.alarm_pixels_, &pixel_diff_count, &alarmed_box);
+  if (prepared) {
+    stats.alarm_pixels_ = prepared->raw;
+    pixel_diff_count = prepared->sum;
+    alarmed_box = prepared->raw_box;
+  } else {
+    std_alarmedpixels(delta_image, diff_image, pg_image, &stats.alarm_pixels_, &pixel_diff_count, &alarmed_box);
+  }
 
   if (config.record_diag_images) {
     diff_image->WriteJpeg(diag_path, config.record_diag_images_fifo);
@@ -462,7 +513,17 @@ bool Zone::CheckAlarms(const Image *delta_image) {
     int by = filter_box.y_;
 
     Debug(5, "Checking for filtered pixels");
-    if (bx >= 1 && by >= 1 && (bx > 1 || by > 1)) {
+    if (prepared) {
+      stats.alarm_filter_pixels_ = prepared->filtered;
+      if (prepared->filtered) {
+        const auto &box = prepared->filtered_box;
+        alarm_lo_x = box.Lo().x_;
+        alarm_lo_y = box.Lo().y_;
+        alarm_hi_x = box.Hi().x_;
+        alarm_hi_y = box.Hi().y_;
+        diag.filtered_box = box;
+      }
+    } else if (bx >= 1 && by >= 1 && (bx > 1 || by > 1)) {
       // Now remove any pixels smaller than our filter size
       const int lo_x = std::max(polygon.Extent().Lo().x_, 0);
       int box_lo_x, box_hi_x, box_lo_y, box_hi_y;
@@ -519,6 +580,7 @@ bool Zone::CheckAlarms(const Image *delta_image) {
 
     if (check_method >= BLOBS) {
       Debug(5, "Checking for blob pixels");
+      if (prepared) prepared->expand(diff_buff, size_t(diff_width) * diff_height);
       // Where the old 254 tag table gave out. Kept as the point at which a
       // frame is noisy enough to be worth telling the operator about.
       constexpr int kBlobSensitivityWarning = 254;

@@ -197,7 +197,10 @@ RtspThread::RtspThread(
   else
     mAuthenticator = new zm::Authenticator(parts[0], "");
 
-  mThread = std::thread(&RtspThread::Run, this);
+  // Run() has many ways out. Whichever it takes, leave the thread marked stopped,
+  // so that capture sees IsStopped() and reconnects instead of polling a session
+  // that is gone.
+  mThread = std::thread([this] { Run(); Stop(); });
 }
 
 void RtspThread::addSource(uint32_t ssrc, const std::shared_ptr<RtpSource> &source) {
@@ -208,6 +211,16 @@ void RtspThread::addSource(uint32_t ssrc, const std::shared_ptr<RtpSource> &sour
 void RtspThread::removeSources() {
   std::lock_guard<std::mutex> lck(mSourcesMutex);
   mSources.clear();
+}
+
+void RtspThread::Stop() {
+  mTerminate = true;
+  // Run() may be asleep in RtpSource::handlePacket() waiting for the capture thread
+  // to take a frame, and would never look at mTerminate. Wake it. Nothing takes
+  // mSourcesMutex while holding a source's own mutexes, so the order here is safe.
+  std::lock_guard<std::mutex> lck(mSourcesMutex);
+  for ( SourceMap::iterator iter = mSources.begin(); iter != mSources.end(); ++iter )
+    iter->second->Stop();
 }
 
 RtspThread::~RtspThread() {
@@ -613,8 +626,9 @@ void RtspThread::Run() {
       addSource(ssrc, source);
       RtpDataThread rtpDataThread( *this, *source );
       RtpCtrlThread rtpCtrlThread( *this, *source );
-      // Declared after the RTP threads so it runs before they are joined.
-      SourceRelease release([this, &source] { source->Stop(); removeSources(); });
+      // Declared after the RTP threads so it runs before they are joined. Stop() marks
+      // the thread stopped first, so capture does not spin while they are joined.
+      SourceRelease release([this] { Stop(); removeSources(); });
 
       while (!mTerminate) {
         now = time(nullptr);
@@ -665,8 +679,9 @@ void RtspThread::Run() {
       // These never actually run
       RtpDataThread rtpDataThread( *this, *source );
       RtpCtrlThread rtpCtrlThread( *this, *source );
-      // Declared after the RTP threads so it runs before they are joined.
-      SourceRelease release([this, &source] { source->Stop(); removeSources(); });
+      // Declared after the RTP threads so it runs before they are joined. Stop() marks
+      // the thread stopped first, so capture does not spin while they are joined.
+      SourceRelease release([this] { Stop(); removeSources(); });
 
       ZM::Select select( double(config.http_timeout)/1000.0 );
       select.addReader( &mRtspSocket );
@@ -784,8 +799,9 @@ void RtspThread::Run() {
       addSource(ssrc, source);
       RtpDataThread rtpDataThread( *this, *source );
       RtpCtrlThread rtpCtrlThread( *this, *source );
-      // Declared after the RTP threads so it runs before they are joined.
-      SourceRelease release([this, &source] { source->Stop(); removeSources(); });
+      // Declared after the RTP threads so it runs before they are joined. Stop() marks
+      // the thread stopped first, so capture does not spin while they are joined.
+      SourceRelease release([this] { Stop(); removeSources(); });
 
 
       while (!mTerminate) {

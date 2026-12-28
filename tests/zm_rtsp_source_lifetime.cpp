@@ -22,8 +22,13 @@
 
 #include <arpa/inet.h>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <csignal>
+#include <cstdint>
 #include <cstring>
+#include <future>
+#include <memory>
 #include <netinet/in.h>
 #include <string>
 #include <sys/socket.h>
@@ -40,11 +45,23 @@
 
 namespace {
 
-// Answers OPTIONS, DESCRIBE, SETUP and PLAY over interleaved TCP, then sends no
-// RTP at all and holds the connection open until told to stop.
-class SilentRtspCamera {
+// MSG_NOSIGNAL is Linux only. Elsewhere the socket option does the same job.
+#if defined(MSG_NOSIGNAL)
+const int kSendFlags = MSG_NOSIGNAL;
+#else
+const int kSendFlags = 0;
+#endif
+
+// Answers OPTIONS, DESCRIBE, SETUP and PLAY over interleaved TCP. What it does
+// next depends on the mode: Silent sends no RTP at all and holds the connection
+// open until told to stop, Stream sends a one packet frame every few
+// milliseconds, CloseAfterPlay closes the connection, and CloseAtOnce closes it
+// before answering anything.
+class FakeRtspCamera {
  public:
-  SilentRtspCamera() {
+  enum Mode { Silent, Stream, CloseAfterPlay, CloseAtOnce };
+
+  explicit FakeRtspCamera(Mode mode = Silent) : mode_(mode) {
     listen_fd_ = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
@@ -57,10 +74,10 @@ class SilentRtspCamera {
     getsockname(listen_fd_, reinterpret_cast<sockaddr *>(&addr), &len);
     port_ = ntohs(addr.sin_port);
     listen(listen_fd_, 1);
-    thread_ = std::thread(&SilentRtspCamera::Serve, this);
+    thread_ = std::thread(&FakeRtspCamera::Serve, this);
   }
 
-  ~SilentRtspCamera() {
+  ~FakeRtspCamera() {
     stop_ = true;
     if (thread_.joinable()) thread_.join();
     if (listen_fd_ >= 0) close(listen_fd_);
@@ -73,6 +90,14 @@ class SilentRtspCamera {
   void Serve() {
     int fd = accept(listen_fd_, nullptr, nullptr);
     if (fd < 0) return;
+#if defined(SO_NOSIGPIPE)
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    if (mode_ == CloseAtOnce) {
+      close(fd);
+      return;
+    }
     const std::string sdp =
       "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=Silent\r\n"
       "c=IN IP4 127.0.0.1\r\nt=0 0\r\n"
@@ -108,19 +133,41 @@ class SilentRtspCamera {
           if (method == "PLAY") playing = true;
         }
         std::string response = "RTSP/1.0 200 OK\r\nCSeq: " + cseq + "\r\n" + headers;
-        send(fd, response.data(), response.size(), MSG_NOSIGNAL);
+        send(fd, response.data(), response.size(), kSendFlags);
       }
     }
-    // No RTP. Drain whatever the client sends (TEARDOWN) until told to stop.
-    while (!stop_) {
+    // Drain whatever the client sends (TEARDOWN) until told to stop.
+    uint16_t seq = 0;
+    while (!stop_ and mode_ != CloseAfterPlay) {
       char buf[1024];
       ssize_t n = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
       if (n == 0) break;
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      if (mode_ == Stream) {
+        // '$', channel 0, length, then a 12 byte RTP header with the marker bit
+        // set and 8 bytes of H264 payload: one whole frame for getFrame().
+        unsigned char packet[4 + 12 + 8] = {};
+        packet[0] = '$';
+        packet[3] = 12 + 8;
+        packet[4] = 0x80;
+        packet[5] = 0x80 | 96;
+        packet[6] = seq >> 8;
+        packet[7] = seq & 0xff;
+        seq++;
+        packet[16] = 0x41;
+        packet[17] = 0x01;
+        // Never block here: the client may have stopped reading.
+        if (send(fd, packet, sizeof(packet), kSendFlags | MSG_DONTWAIT) < 0
+            and errno != EAGAIN and errno != EWOULDBLOCK)
+          break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
     }
     close(fd);
   }
 
+  Mode mode_;
   int listen_fd_ = -1;
   int port_ = 0;
   std::atomic<bool> stop_{false};
@@ -133,7 +180,7 @@ TEST_CASE("RtspThread::getFrame survives the session ending while it waits", "[R
   int saved_timeout = config.http_timeout;
   config.http_timeout = 500;  // milliseconds of silence before Run() gives up
 
-  SilentRtspCamera camera;
+  FakeRtspCamera camera;
   {
     RtspThread rtsp(1, RtspThread::RTP_RTSP, "rtsp", "127.0.0.1", std::to_string(camera.port()),
                     "/stream", "", false);
@@ -157,4 +204,113 @@ TEST_CASE("RtspThread::getFrame survives the session ending while it waits", "[R
     REQUIRE_FALSE(rtsp.getFrame(frame));
   }
   config.http_timeout = saved_timeout;
+}
+
+namespace {
+
+// The client writes to the camera with plain send(). A write to a connection the
+// camera has closed can raise SIGPIPE, which would end the whole test run.
+class IgnoreSigpipe {
+ public:
+  IgnoreSigpipe() : saved_(signal(SIGPIPE, SIG_IGN)) {}
+  ~IgnoreSigpipe() { signal(SIGPIPE, saved_); }
+ private:
+  void (*saved_)(int);
+};
+
+// Sets how long Run() waits for the camera before "RTSP timed out", in
+// milliseconds. Long here, so that it is not the timeout that ends the session.
+class HttpTimeout {
+ public:
+  explicit HttpTimeout(int timeout) : saved_(config.http_timeout) { config.http_timeout = timeout; }
+  ~HttpTimeout() { config.http_timeout = saved_; }
+ private:
+  int saved_;
+};
+
+bool WaitUntilStopped(const RtspThread &rtsp) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!rtsp.IsStopped() and std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return rtsp.IsStopped();
+}
+
+// What RemoteCameraRtsp::Capture() does while it has no frame: test IsStopped(),
+// call getFrame(), go round again. Returns how often getFrame() was called.
+long CaptureLoopCalls(RtspThread &rtsp, std::chrono::milliseconds duration) {
+  Buffer frame;
+  long calls = 0;
+  auto until = std::chrono::steady_clock::now() + duration;
+  while (!rtsp.IsStopped() and std::chrono::steady_clock::now() < until) {
+    if (rtsp.getFrame(frame)) break;
+    calls++;
+  }
+  return calls;
+}
+
+}  // namespace
+
+// Run() left on "RTSP connection closed" (and on "RTSP timed out") without
+// marking the thread stopped. IsStopped() stayed false, getFrame() returned false
+// at once because the source was gone, and the capture loop span on the two
+// forever instead of returning -1 so that zmc reconnects.
+TEST_CASE("RtspThread is stopped once the camera closes the connection", "[RtspThread]") {
+  IgnoreSigpipe ignore_sigpipe;
+  HttpTimeout http_timeout(30000);
+  FakeRtspCamera camera(FakeRtspCamera::CloseAfterPlay);
+  RtspThread rtsp(1, RtspThread::RTP_RTSP, "rtsp", "127.0.0.1", std::to_string(camera.port()),
+                  "/stream", "", false);
+
+  CHECK(WaitUntilStopped(rtsp));
+  REQUIRE(CaptureLoopCalls(rtsp, std::chrono::milliseconds(200)) == 0);
+}
+
+// The same for a way out of Run() that comes before any source exists.
+TEST_CASE("RtspThread is stopped once the handshake fails", "[RtspThread]") {
+  IgnoreSigpipe ignore_sigpipe;
+  HttpTimeout http_timeout(30000);
+  FakeRtspCamera camera(FakeRtspCamera::CloseAtOnce);
+  RtspThread rtsp(1, RtspThread::RTP_RTSP, "rtsp", "127.0.0.1", std::to_string(camera.port()),
+                  "/stream", "", false);
+
+  CHECK(WaitUntilStopped(rtsp));
+  REQUIRE_FALSE(rtsp.hasSources());
+  REQUIRE(CaptureLoopCalls(rtsp, std::chrono::milliseconds(200)) == 0);
+}
+
+// While the camera streams, Run() sleeps in RtpSource::handlePacket() until the
+// capture thread takes the frame. Stop() only set a flag that Run() was not
+// looking at, so ~RtspThread joined a thread that never woke.
+TEST_CASE("RtspThread can be destroyed while the camera is streaming", "[RtspThread]") {
+  IgnoreSigpipe ignore_sigpipe;
+  HttpTimeout http_timeout(30000);
+  // On the heap: if the destructor hangs, both are left behind with the stuck
+  // thread so that the test fails instead of hanging the run.
+  FakeRtspCamera *camera = new FakeRtspCamera(FakeRtspCamera::Stream);
+  RtspThread *rtsp = new RtspThread(1, RtspThread::RTP_RTSP, "rtsp", "127.0.0.1",
+                                    std::to_string(camera->port()), "/stream", "", false);
+
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!rtsp->hasSources() and std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  REQUIRE(rtsp->hasSources());
+
+  // Take one frame, as capture would, then stop taking them. Run() is soon
+  // waiting for the next one to be taken.
+  Buffer frame;
+  REQUIRE(rtsp->getFrame(frame));
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+  auto destroyed = std::make_shared<std::promise<void>>();
+  std::future<void> done = destroyed->get_future();
+  std::thread destroyer([rtsp, destroyed] {
+    delete rtsp;
+    destroyed->set_value();
+  });
+  if (done.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+    destroyer.detach();
+    FAIL("~RtspThread did not return within 5 seconds");
+  }
+  destroyer.join();
+  delete camera;
 }

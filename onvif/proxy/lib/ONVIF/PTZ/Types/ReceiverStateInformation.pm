@@ -67,11 +67,6 @@ ONVIF::PTZ::Types::ReceiverStateInformation
 Perl data type class for the XML Schema defined complexType
 ReceiverStateInformation from the namespace http://www.onvif.org/ver10/schema.
 
-Contains information about a receiver's current state. 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

@@ -82,11 +82,6 @@ ONVIF::PTZ::Types::OSDColor
 Perl data type class for the XML Schema defined complexType
 OSDColor from the namespace http://www.onvif.org/ver10/schema.
 
-The value range of "Transparent" could be defined by vendors only should follow this rule: the minimum value means non-transparent and the maximum value maens fully transparent.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

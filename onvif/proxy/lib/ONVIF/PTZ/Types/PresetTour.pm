@@ -227,10 +227,6 @@ get_/set_ methods:
 
 =item * token
 
- Unique identifier of this preset tour.
-
-
-
 This attribute is of type L<ONVIF::PTZ::Types::ReferenceToken|ONVIF::PTZ::Types::ReferenceToken>.
 
 

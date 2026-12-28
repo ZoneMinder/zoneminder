@@ -30,12 +30,6 @@ WSNotification::Attributes::base
 Perl data type class for the XML Schema defined attribute
 base from the namespace http://www.w3.org/XML/1998/namespace.
 
-http://www.w3.org/TR/xmlbase/ for information about this attribute. 
-
-
-
-
-
 =head1 METHODS
 
 =head2 new

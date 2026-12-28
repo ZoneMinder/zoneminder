@@ -720,9 +720,9 @@ sub presetGoto
 __END__
 # Below is stub documentation for your module. You'd better edit it!
 
-=head1 FI9831W
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for FOSCAM FI9831W
+ZoneMinder::Control::FI9831W - PTZ control for the Foscam FI9831W
 
 =head1 SYNOPSIS
 

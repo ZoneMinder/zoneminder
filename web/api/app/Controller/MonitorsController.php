@@ -38,6 +38,9 @@ class MonitorsController extends AppController {
       // below. Anything else would reach MySQL as an unknown column and come
       // back as a 500.
       $fields = array('Monitor' => array_keys($this->Monitor->schema()));
+      if (!$this->canQueryCredentials($this->Monitor->find('list', array('fields' => array('Id', 'Id'), 'conditions' => array('Monitor.Deleted' => 0))))) {
+        $fields['Monitor'] = array_values(array_diff($fields['Monitor'], $this->monitorCredentialColumns()));
+      }
       foreach (array_merge(array_keys($this->Monitor->hasOne), array_keys($this->Monitor->belongsTo)) as $alias) {
         $fields[$alias] = array_keys($this->Monitor->{$alias}->schema());
       }
@@ -67,6 +70,7 @@ class MonitorsController extends AppController {
     foreach ($monitors as $m) {
       $monitor = new ZM\Monitor($m['Monitor']);
       if (!$monitor->canView()) continue;
+      $m['Monitor'] = $this->hideCredentials($m['Monitor'], $monitor);
       array_push($allowed_monitors, $m);
     }
     $this->set(array(
@@ -100,10 +104,22 @@ class MonitorsController extends AppController {
     if ($zm_monitor->JanusEnabled()) {
       $monitor['Monitor']['Janus_Pin'] = $zm_monitor->Janus_Pin();
     }
+    $monitor['Monitor'] = $this->hideCredentials($monitor['Monitor'], $zm_monitor);
     $this->set(array(
       'monitor' => $monitor,
       '_serialize' => array('monitor')
     ));
+  }
+
+  // A filter on a credential column would let a user probe values the
+  // response hides, so only a user who can edit every monitor they can view may.
+  private function canQueryCredentials($monitorIds) {
+    global $user;
+    if (!$user) return false;
+    foreach ($monitorIds as $id) {
+      if (visibleMonitor($id) and !editableMonitor($id)) return false;
+    }
+    return true;
   }
 
 /**

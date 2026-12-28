@@ -99,6 +99,15 @@ function consoleMonitorStatus($monitor) {
   return $monitor['Type'] == 'WebSite' ? 'Running' : 'NotRunning';
 }
 
+// Cameras often take credentials as query parameters (user=, pwd=) or in the path,
+// and Path() only strips user:pass@, so match the path without either.
+// The search box takes any text, so it leaves out the whole query string.
+function pathWithoutQuery($path) {
+  $path = ZM\removeUrlCredentials($path);
+  $cut = strcspn((string)$path, '?#');
+  return substr((string)$path, 0, $cut);
+}
+
 // The legacy Function column is skipped: nothing maintains it any more.
 function monitorMatchesSearch($monitor, $search) {
   foreach (array('Name', 'Device', 'Id', 'Status') as $field) {
@@ -108,20 +117,6 @@ function monitorMatchesSearch($monitor, $search) {
   // The raw Host and Path hold credentials: match what the Source column shows, as the Source filter does.
   $Monitor = new ZM\Monitor($monitor);
   return stripos($Monitor->Source(), $search) !== false || stripos(pathWithoutQuery($Monitor->Path()), $search) !== false;
-}
-
-// Cameras often take credentials as query parameters (user=, pwd=), and Path()
-// only strips user:pass@, so match the path without its query string.
-function pathWithoutQuery($path) {
-  $cut = strcspn((string)$path, '?#');
-  return substr((string)$path, 0, $cut);
-}
-
-// The Source filter matches what the Source column shows, or the Path, as the
-// filter bar does. The raw Host holds credentials and hides the port.
-function monitorMatchesSource($monitor, $regexp) {
-  $Monitor = new ZM\Monitor($monitor);
-  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, pathWithoutQuery($Monitor->Path()));
 }
 
 // Source, Server, Storage and Function are display values, not row columns.
@@ -579,10 +574,10 @@ function queryRequest() {
       $liveStreamAttr = '';
 
       // Debug info for troubleshooting. The stream servers' URLs go to every console
-      // viewer, so never with the user:password@ an admin may have put in them.
+      // viewer, so never with the credentials an admin may have put in them.
       $debugInfo = 'Analysing='.$monitor['Analysing'].',Decoding='.$monitor['Decoding'].
         ',Go2RTC='.$Monitor->Go2RTCEnabled().
-        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM\removeUserinfo(ZM_GO2RTC_PATH) : 'undefined');
+        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH) : 'undefined');
       $debugAttr = ' data-debug="'.htmlspecialchars($debugInfo).'"';
 
       // STILL THUMBNAIL: When not analysing/decoding, use the most recent event thumbnail
@@ -613,19 +608,19 @@ function queryRequest() {
       // Priority: go2rtc > rtsp2web > janus > event replay > ZM native stream
       if ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) {
         $liveStreamAttr = ' data-stream-type="go2rtc"'.
-          ' data-go2rtc-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'"'.
+          ' data-go2rtc-src="'.htmlspecialchars(ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
-        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'" go2rtc_mid="'.$monitor['Id'].'"';
+        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH)).'" go2rtc_mid="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="go2rtc"';
       } else if ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) {
         $liveStreamAttr = ' data-stream-type="rtsp2web"'.
-          ' data-rtsp2web-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_RTSP2WEB_PATH)).'"'.
+          ' data-rtsp2web-src="'.htmlspecialchars(ZM\configValueWithoutCredentials(ZM_RTSP2WEB_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="rtsp2web"';
       } else if ($Monitor->JanusEnabled()) {
-        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM\removeUserinfo(ZM_JANUS_PATH) : '';
+        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM\configValueWithoutCredentials(ZM_JANUS_PATH) : '';
         $liveStreamAttr = ' data-stream-type="janus"'.
           ' data-janus-src="'.htmlspecialchars($janusPath).'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
@@ -743,7 +738,7 @@ function exportStripCredentials(array $data) {
   unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password'], $data['ControlDevice']);
   foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
     if (isset($data[$field])) {
-      $data[$field] = ZM\removeUserinfo($data[$field]);
+      $data[$field] = ZM\removeUrlCredentials($data[$field]);
     }
   }
   return $data;

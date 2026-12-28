@@ -27,7 +27,7 @@ if (!canEdit('Monitors')) {
 if ($action == 'save') {
   global $error_message;
   // Fields the form left as "Unchanged" because the monitors differ
-  $newMonitor = array_filter($_REQUEST['newMonitor'], function($value) {
+  $newMonitor = array_filter($_REQUEST['newMonitor'], function($value): bool {
     return $value !== 'unchanged';
   });
   // A posted Id would pick the row save() writes, past the permission check on each mid

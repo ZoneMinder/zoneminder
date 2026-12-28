@@ -82,7 +82,7 @@ function zm_session_is_persistable() {
 // by the option's default, 3600, with one warning per request.
 function zmCookieLifetime($value = null) {
   static $warned = false;
-  if ($value === null) $value = defined('ZM_COOKIE_LIFETIME') ? ZM_COOKIE_LIFETIME : 3600;
+  $value ??= defined('ZM_COOKIE_LIFETIME') ? ZM_COOKIE_LIFETIME : 3600;
   $value = intval($value);
   if ($value >= 60) return $value;
   if (!$warned) {

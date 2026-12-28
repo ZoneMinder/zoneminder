@@ -104,10 +104,6 @@ get_/set_ methods:
 
 =item * AuxiliaryCommands
 
- Lists of commands supported by SendAuxiliaryCommand.
-
-
-
 This attribute is of type L<ONVIF::Device::Types::StringAttrList|ONVIF::Device::Types::StringAttrList>.
 
 

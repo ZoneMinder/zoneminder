@@ -195,6 +195,12 @@ while (!$zm_terminate) {
       && (($now - $start_time) < $Config{ZM_WATCH_MAX_DELAY});
 
     if (!zmMemVerify($monitor)) {
+      if ($monitor->WaitingForResolution()) {
+        # Its time to come up starts when the camera has given it a size
+        delete $no_shared_data_since{$monitor->{Id}};
+        Debug("Not restarting $monitor->{Id} $monitor->{Name}, its camera has not given it a resolution yet");
+        next;
+      }
       my $since = $no_shared_data_since{$monitor->{Id}} //= $now;
       if ($starting_up or (($now - $since) < $Config{ZM_WATCH_MAX_DELAY})) {
         Debug("Not restarting $monitor->{Id} $monitor->{Name} yet, no shared data for ".($now - $since)."s, still inside its startup grace");

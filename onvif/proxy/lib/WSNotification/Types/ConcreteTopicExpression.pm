@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 ConcreteTopicExpression from the namespace http://docs.oasis-open.org/wsn/t-1.
 
-The pattern allows strings matching the following EBNF: ConcreteTopicPath ::= RootTopic ChildTopic* RootTopic ::= QName ChildTopic ::= '/' (QName | NCName) 
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::token
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

@@ -72,11 +72,6 @@ ONVIF::Media::Types::CodingCapabilities
 Perl data type class for the XML Schema defined complexType
 CodingCapabilities from the namespace http://www.onvif.org/ver10/schema.
 
-This type contains the Audio and Video coding capabilities of a display service.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

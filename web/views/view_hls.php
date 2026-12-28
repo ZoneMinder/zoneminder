@@ -45,7 +45,7 @@ if ($m3u8_content_check === false) {
   header('Cache-Control: no-cache');
   ZM\Debug('HLS manifest ' . $m3u8_path . ' is not available yet');
   exit;
-} else if (strpos($m3u8_content_check, '#EXTINF:') === false) {
+} else if (!str_contains($m3u8_content_check, '#EXTINF:')) {
   header('HTTP/1.1 204 No Content');
   header('Cache-Control: no-cache');
   ZM\Debug('HLS manifest ' . $m3u8_path .' has no fragments yet');

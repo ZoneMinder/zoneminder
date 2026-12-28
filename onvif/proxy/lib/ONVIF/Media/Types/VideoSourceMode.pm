@@ -184,17 +184,9 @@ get_/set_ methods:
 
 =item * token
 
- Indicate token for video source mode.
-
-
-
 This attribute is of type L<ONVIF::Media::Types::ReferenceToken|ONVIF::Media::Types::ReferenceToken>.
 
 =item * Enabled
-
- Indication of whether this mode is active. If active this value is true. In case of non-indication, it means as false. The value of true shall be had by only one video source mode.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

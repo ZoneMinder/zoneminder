@@ -141,17 +141,9 @@ get_/set_ methods:
 
 =item * Name
 
- Name of the configuration.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::string|SOAP::WSDL::XSD::Typelib::Builtin::string>.
 
 =item * Type
-
- Type of the configuration represented by a unique QName. The Type characterizes a ConfigDescription defining the Parameters.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::QName|SOAP::WSDL::XSD::Typelib::Builtin::QName>.
 

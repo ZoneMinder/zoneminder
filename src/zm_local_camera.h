@@ -28,6 +28,7 @@
 
 _AVPIXELFORMAT getFfPixFormatFromV4lPalette(int v4l_version, unsigned int palette);
 extern int (*zm_v4l2_ioctl)(int, unsigned long, void *);
+extern int (*zm_v4l2_attach)(int);
 
 //
 // Class representing 'local' cameras, i.e. those which are

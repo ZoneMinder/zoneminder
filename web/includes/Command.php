@@ -89,7 +89,7 @@ function commandIsAllowed($command, $allowed) {
 
   if (!is_string($command)) return false;
   foreach (ZM_COMMAND_CHAINING as $chain) {
-    if (strpos($command, $chain) !== false) return false;
+    if (str_contains($command, $chain)) return false;
   }
   // A newline separates commands in a shell just as a semicolon does.
   if (preg_match('/[\r\n]/', $command)) return false;

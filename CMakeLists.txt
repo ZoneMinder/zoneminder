@@ -276,6 +276,8 @@ set(ZM_NO_PCRE "OFF" CACHE BOOL
   "Set to ON to skip libpcre2 checks and force building ZM without libpcre2. default: OFF")
 set(ZM_NO_RTSPSERVER "OFF" CACHE BOOL
   "Set to ON to skip building ZM with rtsp server support. default: OFF")
+set(ZM_NO_LIBV4L2 "OFF" CACHE BOOL
+  "Set to ON to build local camera support without libv4l2 even when it is installed. default: OFF")
 set(ZM_NO_MQTT "OFF" CACHE BOOL
   "Set to ON to skip MQTT (Mosquitto) checks and force building ZM without MQTT support. default: OFF")
 set(ZM_PERL_SEARCH_PATH "" CACHE PATH
@@ -692,12 +694,22 @@ if((NOT HAVE_LIBJWT) AND (NOT HAVE_LIBOPENSSL))
   message(FATAL_ERROR "Using the jwt-cpp backend requires OpenSSL as crypto backend.")
 endif()
 
-find_package(V4L2)
+find_package(V4L2 OPTIONAL_COMPONENTS libv4l2)
 if(TARGET V4L2::videodev2)
   set(ZM_HAS_V4L2 1)
 else()
   set(ZM_HAS_V4L2 0)
   message(AUTHOR_WARNING "Video 4 Linux headers weren't found - Analog and USB camera support will not be available")
+endif()
+# libv4l2 converts the formats of cameras whose own formats ZoneMinder can't decode, such as
+# gspca webcams. Without it local cameras talk to the driver directly.
+if(ZM_HAS_V4L2 AND TARGET V4L2::libv4l2 AND NOT ZM_NO_LIBV4L2)
+  set(HAVE_LIBV4L2 1)
+else()
+  set(HAVE_LIBV4L2 0)
+  if(ZM_HAS_V4L2)
+    message(STATUS "Building local camera support without libv4l2")
+  endif()
 endif()
 
 # Check for PCRE and enable ZM_PCRE accordingly

@@ -232,7 +232,7 @@ if ( $action == 'delete' ) {
 } else if ($action == 'save') {
   if (isset($_REQUEST['object'])) {
     if ($_REQUEST['object'] == 'dnsmasq') {
-      $config = isset($_REQUEST['config']) ? $_REQUEST['config'] : [];
+      $config = $_REQUEST['config'] ?? [];
       $conf = dnsmasqConfText($config);
       if ($conf === false) {
         ZM\Warning('Refusing to write the dnsmasq configuration: it names a directive that is not allowed or has a line break in it');
@@ -330,7 +330,7 @@ if ( $action == 'delete' ) {
         if ($label === '') $label = null;
         $sortOrder = isset($new['SortOrder']) && is_scalar($new['SortOrder']) ? intval($new['SortOrder']) : 0;
 
-        $iconType = isset($new['IconType']) ? $new['IconType'] : 'material';
+        $iconType = $new['IconType'] ?? 'material';
         if (!in_array($iconType, ['material', 'fontawesome', 'image', 'none'])) $iconType = 'material';
         $icon = isset($new['Icon']) ? trim($new['Icon']) : null;
         if ($icon === '') $icon = null;
@@ -360,7 +360,7 @@ if ( $action == 'delete' ) {
   if (!canEdit('System')) {
     ZM\Warning('Need System permission to delete menu items');
   } else if (!empty($_REQUEST['deleteIds']) && is_array($_REQUEST['deleteIds'])) {
-    $ids = array_values(array_filter(array_map('intval', array_filter($_REQUEST['deleteIds'], 'is_scalar')), function($v) { return $v > 0; }));
+    $ids = array_values(array_filter(array_map('intval', array_filter($_REQUEST['deleteIds'], 'is_scalar')), function($v): bool { return $v > 0; }));
     if (count($ids)) {
       $placeholders = implode(',', array_fill(0, count($ids), '?'));
       if (dbQuery('DELETE FROM `Menu_Items` WHERE `Id` IN ('.$placeholders.')', $ids) === null) {

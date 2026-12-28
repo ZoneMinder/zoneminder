@@ -18,6 +18,9 @@ on:
       - '**/*.md'
       - '**/*.sql'
       - '**/*.in'
+      - '**/*.php'
+      - 'tests/perl/**'
+      - 'tests/python/**'
       - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     # The branches below must be a subset of the branches above
@@ -32,9 +35,18 @@ on:
       - '**/*.md'
       - '**/*.sql'
       - '**/*.in'
+      - '**/*.php'
+      - 'tests/perl/**'
+      - 'tests/python/**'
       - '.github/ISSUE_TEMPLATE/**'
   schedule:
     - cron: '0 3 * * 5'
+
+# A newer push to a pull request cancels the run for the old commit. Branch pushes
+# get a group each (run_id), so they always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

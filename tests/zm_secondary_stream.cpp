@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_analysis_feed.h"
 #include "zm_comms.h"
 #include "zm_config.h"
 #include "zm_monitor.h"
@@ -31,6 +32,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <netinet/in.h>
 #include <string>
 #include <poll.h>
@@ -671,4 +673,213 @@ TEST_CASE("SecondaryStream rescales pts and passes a missing one through", "[sec
   REQUIRE(SecondaryStream::RescalePts(90000, {1, 90000}) == AV_TIME_BASE);
   REQUIRE(SecondaryStream::RescalePts(-45000, {1, 90000}) == -AV_TIME_BASE / 2);
   REQUIRE(SecondaryStream::RescalePts(AV_NOPTS_VALUE, {1, 90000}) == AV_NOPTS_VALUE);
+}
+
+namespace {
+
+// Records what the relay hands its sink, and wants the stream when told to.
+class RecordingSink : public SecondaryStreamSink {
+ public:
+  void StreamOpened(const AVCodecParameters *par, AVRational) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    events_.push_back("open");
+    width_ = par->width;
+  }
+  void StreamPacket(const AVPacket *, SystemTimePoint) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto now = std::chrono::steady_clock::now();
+    if (events_.empty() or events_.back() != "packet") {
+      events_.push_back("packet");
+    } else if (now - last_packet_ > longest_gap_) {
+      longest_gap_ = now - last_packet_;
+    }
+    last_packet_ = now;
+    ++packets_;
+  }
+  void StreamClosed() override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    events_.push_back("close");
+  }
+  bool Wanted(std::chrono::steady_clock::time_point) const override { return wanted; }
+
+  std::vector<std::string> Events() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return events_;
+  }
+  int Packets() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return packets_;
+  }
+  // The longest wait between two packets of one open stream
+  std::chrono::steady_clock::duration LongestGap() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return longest_gap_;
+  }
+  int Width() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return width_;
+  }
+
+  std::atomic<bool> wanted{false};
+
+ private:
+  std::mutex mutex_;
+  std::vector<std::string> events_;
+  int packets_ = 0;
+  std::chrono::steady_clock::time_point last_packet_;
+  std::chrono::steady_clock::duration longest_gap_{};
+  int width_ = 0;
+};
+
+SecondaryStream::Config camera_config(const EndlessCamera &camera) {
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.linger = 300ms;
+  return config;
+}
+
+}  // namespace
+
+TEST_CASE("SecondaryStream hands its sink the codec, then packets, then a close", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  auto sink = std::make_shared<RecordingSink>();
+  sink->wanted = true;
+  SecondaryStream stream(1, camera_config(camera), &socket, sink);
+  stream.Start();
+
+  REQUIRE(wait_for([&] { return sink->Packets() > 10; }, 10s));
+  stream.Stop();
+  socket.Stop();
+
+  std::vector<std::string> events = sink->Events();
+  REQUIRE(events.size() >= 3);
+  REQUIRE(events[0] == "open");
+  REQUIRE(events[1] == "packet");
+  REQUIRE(events.back() == "close");
+  REQUIRE(sink->Width() == 160);
+}
+
+// When a read times out, FFmpeg hands over the packets it was still holding
+// before it reports the error. They are as old as the timeout, so the sink
+// must not get them as if the stream had come back.
+TEST_CASE("SecondaryStream hands its sink nothing from a read that timed out", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  camera.burst_then_quiet = true;
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  auto sink = std::make_shared<RecordingSink>();
+  sink->wanted = true;
+  SecondaryStream::Config config;
+  config.path = "tcp://127.0.0.1:" + std::to_string(camera.Port());
+  config.protocol_whitelist = "tcp";
+  config.poll_interval = 10ms;
+  config.read_timeout = 500ms;
+  config.retry_delay = 5s;
+  SecondaryStream stream(1, config, &socket, sink);
+  stream.Start();
+
+  REQUIRE(wait_for([&] {
+    auto events = sink->Events();
+    return !events.empty() and events.back() == "close";
+  }, 10s));
+  stream.Stop();
+  socket.Stop();
+  REQUIRE(sink->Packets() > 0);
+  REQUIRE(sink->LongestGap() < 400ms);
+}
+
+TEST_CASE("SecondaryStream stays open while its sink wants it, with no consumer connected", "[secondary_stream]") {
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  auto sink = std::make_shared<RecordingSink>();
+  SecondaryStream stream(1, camera_config(camera), &socket, sink);
+  stream.Start();
+
+  // A sink that does not want the stream is no reason to open it
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 0);
+
+  sink->wanted = true;
+  REQUIRE(wait_for([&] { return stream.IsOpen(); }, 10s));
+  // Well past the linger with nobody connected to the socket: still open
+  std::this_thread::sleep_for(1s);
+  REQUIRE(stream.IsOpen());
+  REQUIRE(socket.ClientCount() == 0);
+  int packets = sink->Packets();
+  REQUIRE(wait_for([&] { return sink->Packets() > packets; }, 5s));
+
+  // Once the sink lets go it closes after the linger, and stays closed
+  sink->wanted = false;
+  REQUIRE(wait_for([&] { return !stream.IsOpen(); }, 10s));
+  REQUIRE(wait_for([&] { return camera.PeerGone(); }, 5s));
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 1);
+
+  stream.Stop();
+  socket.Stop();
+}
+
+TEST_CASE("An AnalysisFeed's lease opens the secondary stream, which it then decodes", "[secondary_stream]") {
+  if (!config.font_file_location) config.font_file_location = "";
+  if (!config.event_close_mode) config.event_close_mode = "idle";
+  EndlessCamera camera(fixture("sidx-moof.mp4"));
+  StreamSocket socket(1, kSockPath);
+  REQUIRE(socket.Start());
+  AnalysisFeed::Options options;
+  // Long enough that a test runner that stalls the thread below does not drop it
+  options.lease = 1s;
+  auto feed = std::make_shared<AnalysisFeed>(1, options);
+  AnalysisFeed::Settings settings;
+  settings.monitor_width = 640;
+  settings.monitor_height = 480;
+  feed->SetSettings(settings);
+  SecondaryStream stream(1, camera_config(camera), &socket, feed);
+  stream.Start();
+
+  // No lease, no consumer: the camera is left alone
+  std::this_thread::sleep_for(300ms);
+  REQUIRE(stream.Opens() == 0);
+
+  // Analysis renews the lease as it goes; frames come and the feed is healthy
+  std::atomic<bool> leasing{true};
+  std::thread analysis([&] {
+    while (leasing) {
+      feed->Lease(std::chrono::steady_clock::now());
+      std::this_thread::sleep_for(20ms);
+    }
+  });
+  // A failed REQUIRE below must not leave the thread running
+  struct Joiner {
+    std::atomic<bool> &leasing;
+    std::thread &thread;
+    ~Joiner() {
+      leasing = false;
+      if (thread.joinable())
+        thread.join();
+    }
+  } joiner{leasing, analysis};
+  const bool healthy = wait_for([&] { return feed->Healthy(); }, 30s);
+  INFO("opens " << stream.Opens() << ", open " << stream.IsOpen() << ", frames decoded " << feed->FramesDecoded());
+  REQUIRE(healthy);
+  REQUIRE(socket.ClientCount() == 0);
+  auto frame = feed->Select(std::chrono::system_clock::now(), 0);
+  REQUIRE(frame != nullptr);
+  REQUIRE(frame->width == 160);
+
+  // Analysis stops: the lease lapses, the relay closes after the linger and
+  // the feed is no longer usable
+  leasing = false;
+  analysis.join();
+  REQUIRE(wait_for([&] { return !stream.IsOpen(); }, 10s));
+  REQUIRE_FALSE(feed->Healthy());
+  REQUIRE(stream.Opens() == 1);
+
+  stream.Stop();
+  feed->Stop();
+  socket.Stop();
 }

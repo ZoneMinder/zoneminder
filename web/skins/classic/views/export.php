@@ -104,7 +104,7 @@ parseSort();
 // turn into every event, one click from an export. An id is a string of digits; 0 is one, matching no event.
 $eid = $_REQUEST['eid'] ?? '';
 $eids = $_REQUEST['eids'] ?? '';
-$isId = function($v) { return (is_string($v) or is_int($v)) and preg_match('/^[0-9]+$/', (string)$v); };
+$isId = function($v): bool { return (is_string($v) or is_int($v)) and preg_match('/^[0-9]+$/', (string)$v); };
 $eidList = is_array($eids) ? array_map('strval', array_values(array_filter($eids, $isId))) : array();
 if ( $eid !== '' and $isId($eid) ) {
   $eventsWhere[] = 'E.Id=?';
@@ -115,10 +115,10 @@ if ( $eid !== '' and $isId($eid) ) {
   $selectionQuery = 'eids%5B%5D=';
   if ( $eid !== '' ) $_REQUEST['eid'] = '0';
 } else if ( count($eidList) > 0 ) {
-  $eventsWhere[] = 'E.Id IN ('.implode(',', array_map(function(){return '?';}, $eidList)). ')';
+  $eventsWhere[] = 'E.Id IN ('.implode(',', array_map(function(): string{return '?';}, $eidList)). ')';
   $eventsValues = array_merge($eventsValues, $eidList);
   // Keep the selection when a column header is clicked
-  $selectionQuery = implode('&amp;', array_map(function($id) {
+  $selectionQuery = implode('&amp;', array_map(function($id): string {
     return 'eids%5B%5D='.urlencode($id);
   }, $eidList));
 } else if ( isset($_REQUEST['filter']) ) {
@@ -262,7 +262,7 @@ while ( $event_row = dbFetchNext($results) ) {
         <label for="exportFormat"><?php echo translate('ExportFormat') ?>
           <?php echo html_radio('exportFormat',
             array('tar'=>translate('ExportFormatTar'), 'zip' => translate('ExportFormatZip')),
-            (isset($_REQUEST['exportFormat'])?$_REQUEST['exportFormat']:'zip'), # default to zip
+            ($_REQUEST['exportFormat'] ?? 'zip'), # default to zip
             array(),
             array('data-on-click'=>'configureExportButton')
           ); ?>
@@ -272,7 +272,7 @@ while ( $event_row = dbFetchNext($results) ) {
         <label for="exportCompress"><?php echo translate('ExportCompress') ?>
           <?php echo html_radio('exportCompress',
             array('1'=>translate('Yes'), '0' => translate('No')),
-            (isset($_REQUEST['exportCompress'])?$_REQUEST['exportCompress']:'0'), # default to no
+            ($_REQUEST['exportCompress'] ?? '0'), # default to no
             array(),
             array('data-on-click'=>'configureExportButton')
           ); ?>

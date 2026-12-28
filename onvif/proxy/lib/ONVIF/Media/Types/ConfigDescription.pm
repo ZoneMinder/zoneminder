@@ -228,10 +228,6 @@ get_/set_ methods:
 
 =item * Name
 
- XML Type of the Configuration (e.g. "tt::LineDetector"). 
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::QName|SOAP::WSDL::XSD::Typelib::Builtin::QName>.
 
 

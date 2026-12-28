@@ -3,6 +3,11 @@
 // given, so a body naming another Id overwrote that row instead; add() saved the body
 // too, so an Id in it turned the insert into an update of another user's row.
 // release-1.38 has no NotificationsController. refs GHSA-9m8x-h27m-rp2w
+//
+// edit() then set Id and UserId on the body, but Cake's Model::set() reads a
+// UserPreference entry in the data in place of the flat fields, so a body nested twice
+// still chose the row and its owner. The model here runs Cake's own set(), taken from
+// the source, so the test sees the row save() would write.
 // Run as: php tests/php/test_api_edit_ignores_body_id.php [root]
 error_reporting(E_ALL & ~E_WARNING); // edit() has a stray compact() warning
 $failures = 0;
@@ -27,25 +32,10 @@ class FakeRequest {
   function allowMethod() {}
 }
 class Resp { function statusCode($c) {} }
-// Like Cake's Model::save(): an Id in the data decides which row is written.
-class FakeModel {
-  public $id = null; public $primaryKey = 'Id'; public $validationErrors = array();
-  public $written = null; public $alias;
-  function __construct($alias) { $this->alias = $alias; }
-  function exists($id = null) { return true; }
-  function create() { $this->id = null; }
-  function find($type, $o = array()) { return array($this->alias => array('Id' => 7, 'UserId' => 5)); }
-  function save($d) {
-    $row = isset($d[$this->alias]) ? $d[$this->alias] : $d;
-    $this->written = array('id' => isset($row['Id']) ? $row['Id'] : $this->id, 'UserId' => isset($row['UserId']) ? $row['UserId'] : null);
-    return true;
-  }
-}
-
-function method($file, $name) {
+function method($file, $name, $dir = 'web/api/app/Controller', $visibility = 'public') {
   global $root;
-  $source = file_get_contents("$root/web/api/app/Controller/$file");
-  $start = strpos($source, "public function $name(");
+  $source = file_get_contents("$root/$dir/$file");
+  $start = strpos($source, "$visibility function $name(");
   $depth = 0;
   for ($i = strpos($source, '{', $start); $i < strlen($source); $i++) {
     if ($source[$i] == '{') $depth++;
@@ -53,6 +43,29 @@ function method($file, $name) {
   }
   return substr($source, $start, $i - $start + 1);
 }
+// Like Cake's Model::save(): it starts with set(), which is Cake's own here. set()
+// decides which fields are saved, and an Id among them decides which row is written.
+// With no id at all save() inserts.
+eval('class FakeModel {
+  public $id = null; public $primaryKey = "Id"; public $validationErrors = array();
+  public $written = null; public $alias; public $data = array();
+  function __construct($alias) { $this->alias = $alias; }
+  function exists($id = null) { return true; }
+  function create() { $this->id = null; $this->data = array(); }
+  function find($type, $o = array()) { return array($this->alias => array("Id" => 7, "UserId" => 5)); }
+  function schema($field = false) { return array("Id" => 1, "UserId" => 1, "Name" => 1, "Value" => 1); }
+  function getAssociated($type = null) { return array("User" => "belongsTo"); }
+  function deconstruct($field, $data) { return $data; }
+  '.method('Model.php', 'set', 'web/api/lib/Cake/Model').'
+  '.method('Model.php', '_setAliasData', 'web/api/lib/Cake/Model', 'protected').'
+  function save($d) {
+    $this->set($d);
+    $row = isset($this->data[$this->alias]) ? $this->data[$this->alias] : array();
+    $this->written = array("id" => $this->id, "UserId" => isset($row["UserId"]) ? $row["UserId"] : null,
+      "Name" => isset($row["Name"]) ? $row["Name"] : null, "Value" => isset($row["Value"]) ? $row["Value"] : null);
+    return true;
+  }
+}');
 class RH { function requestedWith($t) { return false; } }
 eval('class PCtl { public $request; public $UserPreference; public $RequestHandler;
   function set($v) {}
@@ -78,7 +91,46 @@ $c->UserPreference = new FakeModel('UserPreference');
 $c->edit(7);
 check('a nested body Id does not pick the row either', $c->UserPreference->written['id'], 7);
 
+// Model::set() reads a UserPreference entry in the data and drops the flat fields beside
+// it, so a body nested twice used to override the Id and UserId that edit() had set.
+$c = new PCtl; $c->request = new FakeRequest(array('UserPreference' => array('UserPreference' => array('Id' => 8, 'Value' => 'all'))));
+$c->UserPreference = new FakeModel('UserPreference');
+$c->edit(7);
+check('a body nested twice does not pick the row', $c->UserPreference->written['id'], 7);
+check('a body nested twice does not carry its Value to the row', $c->UserPreference->written['Value'], null);
+
+$c = new PCtl; $c->request = new FakeRequest(array('UserPreference' => array('UserPreference' => array('Id' => 8, 'UserId' => 5))));
+$c->UserPreference = new FakeModel('UserPreference');
+$c->edit(7);
+check('a body nested twice cannot take over another row', $c->UserPreference->written['id'], 7);
+
+$c = new PCtl; $c->request = new FakeRequest(array('UserPreference' => array('UserPreference' => array('UserId' => 9, 'Name' => 'x', 'Value' => 'y'))));
+$c->UserPreference = new FakeModel('UserPreference');
+$c->edit(7);
+check('a body nested twice with no Id does not insert a row', $c->UserPreference->written['id'], 7);
+check('a body nested twice does not choose the owner', $c->UserPreference->written['UserId'], 5);
+check('a body nested twice does not choose the name', $c->UserPreference->written['Name'], null);
+
+$c = new PCtl; $c->request = new FakeRequest(array('UserPreference' => 'x'));
+$c->UserPreference = new FakeModel('UserPreference');
+$thrown = null;
+try { $c->edit(7); } catch (Throwable $e) { $thrown = get_class($e); }
+check('a UserPreference that is not an array is a bad request', $thrown, 'BadRequestException');
+check('and nothing is saved', $c->UserPreference->written, null);
+
+$c = new PCtl; $c->request = new FakeRequest(array('UserPreference' => array('Value' => 'all')));
+$c->UserPreference = new FakeModel('UserPreference');
+$c->edit(7);
+check('an honest edit writes the URL row', $c->UserPreference->written['id'], 7);
+check('an honest edit saves the Value', $c->UserPreference->written['Value'], 'all');
+check('an honest edit keeps the caller as owner', $c->UserPreference->written['UserId'], 5);
+
 $user = new StubUser(1, 'Edit');
+$c = new PCtl; $c->request = new FakeRequest(array('UserPreference' => array('UserPreference' => array('Id' => 8, 'UserId' => 9))));
+$c->UserPreference = new FakeModel('UserPreference');
+$c->edit(7);
+check('admin edit with a body nested twice writes the URL row', $c->UserPreference->written['id'], 7);
+
 $c = new PCtl; $c->request = new FakeRequest(array('Id' => 8, 'UserId' => 9, 'Name' => 'n'));
 $c->UserPreference = new FakeModel('UserPreference');
 $c->edit(7);

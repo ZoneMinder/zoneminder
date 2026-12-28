@@ -18,9 +18,15 @@
 #include <gnutls/crypto.h>
 #endif
 
+// Only zmu takes type zmu, the token the web side puts on its command line, where every
+// local user can read it. refs GHSA-3qq8-fq8j-rx7j
+static bool isAllowedTokenType(const std::string &type, bool allow_zmu) {
+  return type == "access" || (allow_zmu && type == "zmu");
+}
+
 // returns username if valid, "" if not
 #if HAVE_LIBJWT
-std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std::string key) {
+std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std::string key, bool allow_zmu) {
   std::string username = "";
   unsigned int token_issued_at = 0;
   int err = 0;
@@ -48,7 +54,7 @@ std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std
     jwt_free(jwt);
     Error("Missing token type. This should not happen");
     return std::make_pair("", 0);
-  } else if (std::string(c_type) != "access") {
+  } else if (!isAllowedTokenType(std::string(c_type), allow_zmu)) {
     jwt_free(jwt);
     Error("Only access tokens are allowed. Please do not use refresh tokens");
     return std::make_pair("", 0);
@@ -76,7 +82,7 @@ std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std
   return std::make_pair(username, token_issued_at);
 }
 #else // HAVE_LIBJWT
-std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std::string key) {
+std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std::string key, bool allow_zmu) {
   std::string username = "";
   unsigned int token_issued_at = 0;
   try {
@@ -92,7 +98,7 @@ std::pair <std::string, unsigned int> verifyToken(std::string jwt_token_str, std
     // make sure it has fields we need
     if (decoded.has_payload_claim("type")) {
       std::string type = decoded.get_payload_claim("type").as_string();
-      if (type != "access") {
+      if (!isAllowedTokenType(type, allow_zmu)) {
         Error("Only access tokens are allowed. Please do not use refresh tokens");
         return std::make_pair("", 0);
       }

@@ -50,10 +50,29 @@ ajaxError('Unrecognised action '.$_REQUEST['action'].' or insufficient permissio
 // FUNCTION DEFINITIONS
 //
 
+// Cameras often take credentials as query parameters (user=, pwd=) or in the path,
+// and Path() only strips user:pass@, so match the path without either.
+// The search box takes any text, so it leaves out the whole query string.
+function pathWithoutQuery($path) {
+  $path = ZM\removeUrlCredentials($path);
+  return substr($path, 0, strcspn($path, '?#'));
+}
+
+function monitorMatchesSearch($monitor, $search) {
+  foreach (array('Name', 'Function', 'Device', 'Id', 'Status') as $field) {
+    if (isset($monitor[$field]) && stripos($monitor[$field], $search) !== false) return true;
+  }
+  // Host and Path hold camera credentials, so match the address without them:
+  // a search that finds a monitor by its password tells a viewer the password.
+  $Monitor = new ZM\Monitor($monitor);
+  return stripos($Monitor->Source(), $search) !== false || stripos(pathWithoutQuery($Monitor->Path()), $search) !== false;
+}
+
 function queryRequest() {
   global $user, $Servers;
   require_once('includes/Monitor.php');
   require_once('includes/Group_Monitor.php');
+  require_once getSkinFile('views/_monitor_filters.php');
   
   $data = array(
     'total' => 0,
@@ -166,16 +185,7 @@ function queryRequest() {
   if ($search != '') {
     $search_lower = strtolower($search);
     $filtered_monitors = array_filter($unfiltered_monitors, function($monitor) use ($search_lower) {
-      // Search across common fields without creating Monitor object
-      return (
-        stripos($monitor['Name'], $search_lower) !== false ||
-        stripos($monitor['Function'], $search_lower) !== false ||
-        stripos($monitor['Path'], $search_lower) !== false ||
-        stripos($monitor['Device'], $search_lower) !== false ||
-        stripos($monitor['Host'], $search_lower) !== false ||
-        stripos($monitor['Id'], $search_lower) !== false ||
-        (isset($monitor['Status']) && stripos($monitor['Status'], $search_lower) !== false)
-      );
+      return monitorMatchesSearch($monitor, $search_lower);
     });
   }
   
@@ -193,8 +203,7 @@ function queryRequest() {
     if (!preg_match("/^\/.+\/[a-z]*$/i", $regexp))
       $regexp = '/'.$regexp.'/i';
     $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($regexp) {
-      // Match against Path field directly instead of creating Monitor object
-      return (preg_match($regexp, $monitor['Path']) || preg_match($regexp, $monitor['Device']) || preg_match($regexp, $monitor['Host']));
+      return monitorMatchesSource($monitor, $regexp);
     });
   }
   

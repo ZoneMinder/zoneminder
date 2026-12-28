@@ -25,6 +25,7 @@ if (!canView('Stream')) {
 
 require_once('includes/MontageLayout.php');
 require_once('includes/Zone.php');
+require_once('includes/log_redact.php');
 
 $showControl = false;
 $showZones = false;
@@ -347,9 +348,10 @@ foreach ($monitors as $monitor) {
   $monitor_options['scale'] = 50; # ensure defined value, but not 100 because this is montage... we assume at least 2 streams
 
   if ($monitor->Type() == 'WebSite') {
+    // A viewer keeps the URL's parameters: the browser loads this page and may need them.
     echo getWebSiteUrl(
       'liveStream'.$monitor->Id(),
-      $monitor->Path(),
+      $monitor->canEdit() ? $monitor->Path() : ZM\removeUserinfo($monitor->Path()),
       (isset($options['width']) ? $options['width'] : reScale($monitor->ViewWidth(), $scale).'px' ),
       (isset($options['height']) ? $options['height'] : reScale($monitor->ViewHeight(), $scale).'px' ),
       $monitor->Name()

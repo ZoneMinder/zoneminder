@@ -1,4 +1,5 @@
 <?php
+require_once('includes/log_redact.php');
 if (!isset($_REQUEST['entity'])) {
   Error("No entity pass to status request.");
   http_response_code(404);
@@ -234,6 +235,20 @@ $statusData = array(
   )
 );
 
+// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part or credentials given as URL parameters, and no ControlDevice.
+function statusHideMonitorCredentials(array $row) {
+  if (!isset($row['Id']) || editableMonitor($row['Id'])) return $row;
+  // The request may name an element in any case, and the row has the name as requested.
+  foreach ($row as $field=>$value) {
+    if ($value === null or $value === '') continue;
+    $name = strtolower($field);
+    if ($name == 'controldevice') $row[$field] = '';
+    else if (in_array($name, array('host', 'path', 'controladdress')))
+      $row[$field] = ZM\removeUrlCredentials($value);
+  }
+  return $row;
+}
+
 function collectData() {
   global $statusData;
 
@@ -438,6 +453,7 @@ function collectData() {
             return;
           }
         }
+        if ($entity == 'monitor') $sqlData = statusHideMonitorCredentials($sqlData);
         foreach ( $postFuncs as $element=>$func )
           $sqlData[$element] = call_user_func($func, $sqlData);
         foreach ( $postFunctions as $element=>$function )
@@ -456,6 +472,7 @@ function collectData() {
           if (!$object->canView()) continue;
         }
 
+        if ($entity == 'monitor') $sqlData = statusHideMonitorCredentials($sqlData);
         foreach ( $postFuncs as $element=>$func )
           $sqlData[$element] = call_user_func($func, $sqlData);
         foreach ( $postFunctions as $element=>$function )

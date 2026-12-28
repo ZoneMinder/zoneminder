@@ -9,6 +9,7 @@ require_once('Model.php');
 require_once('Server.php');
 require_once('Storage.php');
 require_once('Zone.php');
+require_once('log_redact.php');
 
 class Monitor extends ZM_Object {
   protected static $setters = array('User', 'ViewWidth', 'ViewHeight', 'Storage', 'Groups', 'connKey', 'Model', 'Manufacturer');
@@ -778,12 +779,13 @@ class Monitor extends ZM_Object {
     if ($this->{'Type'} == 'Local') {
       $source = $this->{'Device'}.' ('.$this->{'Channel'}.')';
     } else if ($this->{'Type'} == 'Remote') {
-      $source = preg_replace('/^.*@/', '', $this->{'Host'});
+      // Host may hold credentials as user:password@ or as parameters
+      $source = preg_replace('/^.*@/', '', removeUrlCredentials($this->{'Host'}));
       if ($this->{'Port'} != '80' and $this->{'Port'} != '554') {
         $source .= ':'.$this->{'Port'};
       }
     } else if ($this->{'Type'} == 'VNC') {
-      $source = preg_replace( '/^.*@/', '', $this->{'Host'} );
+      $source = preg_replace('/^.*@/', '', removeUrlCredentials($this->{'Host'}));
       if ($this->{'Port'} != '5900') {
         $source .= ':'.$this->{'Port'};
       }
@@ -795,7 +797,7 @@ class Monitor extends ZM_Object {
           if (isset($url_parts['host'])) {
             $source = $url_parts['host'];
           } else {
-            $source = $this->{'Path'};
+            $source = removeUrlCredentials($this->{'Path'});
           }
         } else if (ZM_WEB_FILTER_SOURCE == 'NoCredentials') {
           # Filter out sensitive and common items
@@ -806,7 +808,8 @@ class Monitor extends ZM_Object {
           #unset($url_parts['path']);
           if (isset($url_parts['port']) and ($url_parts['port'] == '80' or $url_parts['port'] == '554'))
             unset($url_parts['port']);
-          $source = unparse_url($url_parts);
+          # Some cameras take them in the path: /user=admin&password=..
+          $source = removeUrlCredentials(unparse_url($url_parts));
         } else { # Don't filter anything
           $source = $this->{'Path'};
         }
@@ -1233,8 +1236,9 @@ class Monitor extends ZM_Object {
     $player = isset($options['player']) ? $options['player'] : $this->DefaultPlayer();
 
     if ($this->Type() == 'WebSite') {
+      // A viewer keeps the URL's parameters: the browser loads this page and may need them.
       $html .= getWebSiteUrl(
-        'liveStream'.$this->Id(), $this->Path(),
+        'liveStream'.$this->Id(), $this->canEdit() ? $this->Path() : removeUserinfo($this->Path()),
         ( isset($options['width']) ? $options['width'] : NULL ),
         ( isset($options['height']) ? $options['height'] : NULL ),
         $this->Name()

@@ -10,6 +10,7 @@
   global $labels;
   global $cycle;
   global $player;
+  require_once('includes/log_redact.php');
 ?>
 //
 // Import constants
@@ -46,8 +47,8 @@ monitorData[monitorData.length] = {
   'RTSPServer':<?php echo $m->RTSPServer() ? 'true' : 'false' ?>,
   'StreamChannel':'<?php echo validJsStr($m->StreamChannel()) ?>',
   'Go2RTCEnabled': <?php echo $m->Go2RTCEnabled() ?>,
-  'Path':'<?php echo validJsStr($m->Path()) ?>',
-  'SecondPath':'<?php echo validJsStr($m->SecondPath()) ?>',
+  'Path':'<?php echo validJsStr($m->canEdit() ? $m->Path() : ZM\removeUrlCredentials($m->Path())) ?>',
+  'SecondPath':'<?php echo validJsStr($m->canEdit() ? $m->SecondPath() : ZM\removeUrlCredentials($m->SecondPath())) ?>',
   'Restream':<?php echo $m->Restream() ? 'true' : 'false' ?>,
   'janusEnabled':<?php echo $m->JanusEnabled() ?>,
   'url': '<?php echo $m->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',

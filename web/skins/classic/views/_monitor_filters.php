@@ -43,6 +43,14 @@ function getFilterSelection($name) {
   return $selectedValue;
 }
 
+// The Source filter matches what the Source column shows, or the Path, in every
+// monitor view. The raw Host holds credentials and hides the port, and the Path may
+// hold them as parameters (user=, pwd=), so their values are not matched.
+function monitorMatchesSource($monitor, $regexp) {
+  $Monitor = new ZM\Monitor($monitor);
+  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, ZM\removeUrlCredentials($Monitor->Path()));
+}
+
 function addFilterSelect($name, $options, $selectedValue=null) {
   if ($selectedValue == null) $selectedValue = getFilterSelection($name);
   
@@ -278,7 +286,6 @@ function buildMonitorsFilters() {
 
     $sourceFilter = getFilterSelection('Source');
     if ( $sourceFilter ) {
-      $Monitor = new ZM\Monitor($monitors[$i]);
       ini_set('track_errors', 'on');
       $php_errormsg = '';
       $regexp = $sourceFilter;
@@ -291,11 +298,8 @@ function buildMonitorsFilters() {
         ZM\Warning($sourceFilter.' is not a valid search string');
       } else {
         ZM\Debug("Using $regexp for source");
-        if ( !preg_match($regexp, $Monitor->Source()) ) {
-          ZM\Debug("Source didn't match $regexp ".$Monitor->Source());
-          if ( !preg_match($regexp, $Monitor->Path()) ) {
-            continue;
-          }
+        if ( !monitorMatchesSource($monitors[$i], $regexp) ) {
+          continue;
         }
       }
     }

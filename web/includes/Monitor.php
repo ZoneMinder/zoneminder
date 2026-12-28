@@ -1560,7 +1560,7 @@ class Monitor extends ZM_Object {
   }
 
   public function link_to($text='') {
-    return '<a href="?view=monitor&mid='.$this->Id().'">'.($text ? $text : $this->Name()).'</a>';
+    return '<a href="?view=monitor&mid='.$this->Id().'">'.($text ?: $this->Name()).'</a>';
   }
 
   public function connect() {

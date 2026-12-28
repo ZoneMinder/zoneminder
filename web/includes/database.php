@@ -158,7 +158,7 @@ function zmDbConn() {
 function zmDbConnOrNull() {
   global $dbConn;
   if ($dbConn === false) dbConnect();
-  return $dbConn ? $dbConn : null;
+  return $dbConn ?: null;
 }
 
 function dbDisconnect() {

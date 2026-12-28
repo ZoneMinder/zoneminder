@@ -1018,7 +1018,7 @@ function addFilterTerm($filter, $position, $term=false) {
 
   if ( $term && $position == 0 )
     unset($term['cnj']);
-  array_splice($filter['Query']['terms'], $position, 0, array($term ? $term : array()));
+  array_splice($filter['Query']['terms'], $position, 0, array($term ?: array()));
 
   return $filter;
 }

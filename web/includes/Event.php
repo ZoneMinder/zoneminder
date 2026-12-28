@@ -945,7 +945,7 @@ class Event extends ZM_Object {
       $command = array_merge(
         [ZM_PATH_FFMPEG, '-y', '-r', $frame_rate],
         preg_split('/\s+/', ZM_FFMPEG_INPUT_OPTIONS, -1, PREG_SPLIT_NO_EMPTY),
-        ['-i', $event_path.'/'.( $this->DefaultVideo() ? $this->DefaultVideo() : '%0'.ZM_EVENT_IMAGE_DIGITS .'d-capture.jpg' )]
+        ['-i', $event_path.'/'.( $this->DefaultVideo() ?: '%0'.ZM_EVENT_IMAGE_DIGITS .'d-capture.jpg' )]
       );
       foreach (explode(',', $transforms) as $t) {
         if ($t !== '') array_push($command, '-vf', $t);

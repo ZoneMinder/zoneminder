@@ -228,13 +228,13 @@ if ( count($test_events) and dbFetchAll("SHOW TABLES LIKE 'Events_Tags'") ) {
   $ids = array_map(function($e) { return $e->Id(); }, $test_events);
   $rows = dbFetchAll('SELECT ET.EventId, T.Name FROM Events_Tags AS ET INNER JOIN Tags AS T ON T.Id=ET.TagId
     WHERE ET.EventId IN ('.implode(',', array_fill(0, count($ids), '?')).') ORDER BY T.Name', NULL, $ids);
-  foreach ( ($rows ? $rows : array()) as $row ) $test_tags[$row['EventId']][] = $row['Name'];
+  foreach ( ($rows ?: array()) as $row ) $test_tags[$row['EventId']][] = $row['Name'];
 }
 # What was in each event, so the right one is easy to find: when, how long,
 # its notes (where detection writes what it saw) or cause, and any tags.
 $test_options = array();
 foreach ( $test_events as $test_event ) {
-  $what = trim(preg_replace('/\s+/', ' ', (string)($test_event->Notes() ? $test_event->Notes() : $test_event->Cause())));
+  $what = trim(preg_replace('/\s+/', ' ', (string)($test_event->Notes() ?: $test_event->Cause())));
   if ( mb_strlen($what) > 60 ) $what = mb_substr($what, 0, 59).'…';
   $tags = isset($test_tags[$test_event->Id()]) ? $test_tags[$test_event->Id()] : array();
   $test_options[$test_event->Id()] = $test_event->Id().' - '

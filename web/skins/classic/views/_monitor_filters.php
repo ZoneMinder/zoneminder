@@ -166,7 +166,7 @@ function getFilteredMonitorIds() {
 function addFilterSelect($name, $options, $selectedValue=null, $label=null) {
   if ($selectedValue == null) $selectedValue = getFilterSelection($name);
   
-  $html = '<span class="term '.$name.'Filter"><label>'.translate($label ? $label : $name).'</label>';
+  $html = '<span class="term '.$name.'Filter"><label>'.translate($label ?: $name).'</label>';
   $html .= '<span class="term-value-wrapper">';
   $html .= htmlSelect($name.'[]', $options,
     $selectedValue,

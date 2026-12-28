@@ -66,7 +66,7 @@ class downloadingGeneratedEventFile {
       $this->exportRoot = isset($_REQUEST['export_root']) ? safeExportComponent($_REQUEST['export_root']) : '';
 
       # The first path component is the export root, or the file when there is none.
-      if (!exportNameBelongsToUser($this->exportRoot ? $this->exportRoot : $this->filename)) {
+      if (!exportNameBelongsToUser($this->exportRoot ?: $this->filename)) {
         ZM\Warning('Refusing a download that does not belong to the requesting user.');
         $this->exportRoot = '';
         $this->filename = '';

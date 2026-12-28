@@ -944,7 +944,7 @@ class Filter extends ZM_Object {
     else if ( $position < 0 )
       $position = 0;
 
-    array_splice($terms, $position, 0, array($term ? $term : array()));
+    array_splice($terms, $position, 0, array($term ?: array()));
     $this->terms($terms);
 
     return $this;

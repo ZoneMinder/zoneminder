@@ -161,7 +161,7 @@ foreach ( $monitors as $m ) {
   echo "  monitorWidth["           . $m->Id() . "]=" . ($sized ? validHtmlStr($m->ViewWidth()) : 1280) . ";\n";
   echo "  monitorHeight["          . $m->Id() . "]=" . ($sized ? validHtmlStr($m->ViewHeight()) : 720) . ";\n";
   echo "  monitorIndex["           . $m->Id() . "]=" . $numMonitors . ";\n";
-  echo "  monitorServerId["        . $m->Id() . "]='" .($m->ServerId() ?  $m->ServerId() : '0'). "';\n";
+  echo "  monitorServerId["        . $m->Id() . "]='" .($m->ServerId() ?: '0'). "';\n";
   echo "  monitorName["            . $m->Id() . "]=\"" . validJsStr($m->Name()) . "\";\n";
   echo "  monitorLoadStartTimems[" . $m->Id() . "]=0;\n";
   echo "  monitorLoadEndTimems["   . $m->Id() . "]=0;\n";

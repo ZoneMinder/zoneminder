@@ -103,6 +103,11 @@ namespace {
       isset($s[3]) and is_numeric($s[3]) and is_finite((float)$s[3]), isset($s[3]) ? $s[3] : substr($js, 0, 80));
     check("a $label monitor leaves the other scales unchanged",
       isset($s[1], $s[2]) and near($s[1], $want[1]) and near($s[2], $want[2]), json_encode($s));
+    // The canvas used to be 3x3 pixels
+    check("a $label monitor gets a box of a common shape",
+      strpos($js, 'monitorWidth[3]=1280;') !== false and strpos($js, 'monitorHeight[3]=720;') !== false);
+    check("a $label monitor leaves the other sizes unchanged",
+      strpos($js, 'monitorWidth[1]=640;') !== false and strpos($js, 'monitorHeight[1]=480;') !== false);
   }
 
   $monitors = array(new StubMonitor(4, 0, 0));

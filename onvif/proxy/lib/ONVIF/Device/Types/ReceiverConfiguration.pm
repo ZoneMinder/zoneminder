@@ -72,11 +72,6 @@ ONVIF::Device::Types::ReceiverConfiguration
 Perl data type class for the XML Schema defined complexType
 ReceiverConfiguration from the namespace http://www.onvif.org/ver10/schema.
 
-Describes the configuration of a receiver. 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

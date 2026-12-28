@@ -62,11 +62,6 @@ ONVIF::PTZ::Types::ReplayConfiguration
 Perl data type class for the XML Schema defined complexType
 ReplayConfiguration from the namespace http://www.onvif.org/ver10/schema.
 
-Configuration parameters for the replay service. 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

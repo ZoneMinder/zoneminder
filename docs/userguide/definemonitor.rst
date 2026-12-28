@@ -22,3 +22,21 @@ In ZoneMinder the source of a video stream is called a Monitor and this can come
     definemonitor/definemonitor_x10
     definemonitor/definemonitor_misc
     definemonitor/definemonitor_mqtt
+
+If you used Function in 1.36 or earlier
+---------------------------------------
+
+Up to 1.36 each monitor had a single Function setting. It is now three settings: :guilabel:`Capturing` on the Source tab, :guilabel:`Motion Detection` on the Analysis tab and :guilabel:`Recording` on the Recording tab. An upgrade converts every monitor. This table shows what each Function value became.
+
+=========  =========  ================  =====================
+Function   Capturing  Motion Detection  Recording
+=========  =========  ================  =====================
+None       None       None              Always
+Monitor    Always     None              None
+Modect     Always     Always            On Motion/Trigger/etc
+Record     Always     None              Always
+Mocord     Always     Always            Always
+Nodect     Always     None              On Motion/Trigger/etc
+=========  =========  ================  =====================
+
+With Capturing set to None nothing is captured, so the Recording value in the first row has no effect.

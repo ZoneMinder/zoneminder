@@ -125,12 +125,12 @@ function zone($id, $coords, $units, $extra = array()) {
     'MinAlarmPixels' => null, 'MaxAlarmPixels' => null, 'MinFilterPixels' => null, 'MaxFilterPixels' => null,
     'MinBlobPixels' => null, 'MaxBlobPixels' => null), $extra);
 }
-function run($oldW, $oldH, $newW, $newH, $zones) {
+function run($oldW, $oldH, $newW, $newH, $zones, $last = array('LastWidth' => 0, 'LastHeight' => 0)) {
   ZM\Zone::$zones = $zones;
   ZM\Zone::$saves = array();
   $c = new FakeControllerWithEdit();
-  $c->Monitor = new FakeModel(array('Id' => 1, 'Type' => 'Local', 'Width' => $oldW, 'Height' => $oldH),
-    array('Id' => 1, 'Type' => 'Local', 'Width' => $newW, 'Height' => $newH));
+  $c->Monitor = new FakeModel(array('Id' => 1, 'Type' => 'Local', 'Width' => $oldW, 'Height' => $oldH) + $last,
+    array('Id' => 1, 'Type' => 'Local', 'Width' => $newW, 'Height' => $newH) + $last);
   $c->request = new FakeRequest();
   $c->request->data = array('Monitor' => array('Width' => $newW, 'Height' => $newH));
   $c->edit(1);
@@ -166,6 +166,19 @@ check('coords are not rewritten on a plain resize', isset($saves[4]) && array_ke
 // No size change: nothing to do.
 list($msg, $saves) = run(640, 480, 640, 480, array(zone(5, '0,0 320,0 320,240 0,240', 'Pixels')));
 check('same size touches no zone', $saves, array());
+
+// Automatic resolution, a size of 0: zmc changes the size from now on, and only percentages follow it.
+$pixel = zone(6, '0,0 320,0 320,240 0,240', 'Pixels', array('Area' => 76800, 'MinAlarmPixels' => 1536));
+$mixed = zone(7, '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', 'Pixels', array('Area' => 2500, 'MinAlarmPixels' => 100));
+list($msg, $saves) = run(640, 480, 0, 0, array($pixel, $mixed));
+check('a pixel zone becomes percent when the size becomes automatic',
+  isset($saves[6]) ? array($saves[6]['Coords'], $saves[6]['MinAlarmPixels']) : null, array('0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', 2.0));
+check('pixel thresholds are not scaled to nothing', array_key_exists(7, $saves), false);
+$last = array('LastWidth' => 640, 'LastHeight' => 480);
+list($msg, $saves) = run(0, 0, 1280, 960, array($mixed), $last);
+check('back to a typed size, they are scaled from the last size seen', isset($saves[7]) ? $saves[7]['MinAlarmPixels'] : null, 400);
+list($msg, $saves) = run(0, 0, 0, 0, array($pixel), $last);
+check('a size that stays automatic touches no zone', $saves, array());
 
 @unlink($empty);
 @unlink($helpers);

@@ -90,6 +90,24 @@ function saveMonitorSequence($monitor_ids) {
   return $ok;
 }
 
+// The status the console shows. A deleted monitor has no daemons, so whatever
+// Monitor_Status row it left behind is stale - report it as Deleted instead of a
+// status the row cannot actually be in. No row means no daemon has run.
+function consoleMonitorStatus($monitor) {
+  if ($monitor['Deleted']) return 'Deleted';
+  if ($monitor['Status']) return $monitor['Status'];
+  return $monitor['Type'] == 'WebSite' ? 'Running' : 'NotRunning';
+}
+
+// Cameras often take credentials as query parameters (user=, pwd=) or in the path,
+// and Path() only strips user:pass@, so match the path without either.
+// The search box takes any text, so it leaves out the whole query string.
+function pathWithoutQuery($path) {
+  $path = ZM\removeUrlCredentials($path);
+  $cut = strcspn((string)$path, '?#');
+  return substr((string)$path, 0, $cut);
+}
+
 // The legacy Function column is skipped: nothing maintains it any more.
 function monitorMatchesSearch($monitor, $search) {
   foreach (array('Name', 'Device', 'Id', 'Status') as $field) {
@@ -99,20 +117,6 @@ function monitorMatchesSearch($monitor, $search) {
   // The raw Host and Path hold credentials: match what the Source column shows, as the Source filter does.
   $Monitor = new ZM\Monitor($monitor);
   return stripos($Monitor->Source(), $search) !== false || stripos(pathWithoutQuery($Monitor->Path()), $search) !== false;
-}
-
-// Cameras often take credentials as query parameters (user=, pwd=), and Path()
-// only strips user:pass@, so match the path without its query string.
-function pathWithoutQuery($path) {
-  $cut = strcspn((string)$path, '?#');
-  return substr((string)$path, 0, $cut);
-}
-
-// The Source filter matches what the Source column shows, or the Path, as the
-// filter bar does. The raw Host holds credentials and hides the port.
-function monitorMatchesSource($monitor, $regexp) {
-  $Monitor = new ZM\Monitor($monitor);
-  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, pathWithoutQuery($Monitor->Path()));
 }
 
 // Source, Server, Storage and Function are display values, not row columns.
@@ -277,7 +281,7 @@ function queryRequest() {
   // Apply MonitorName and Source request filters
   if ($request_filters['MonitorName']) {
     $regexp = monitorNameRegexp($request_filters['MonitorName']);
-    $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($regexp) {
+    $filtered_monitors = array_filter($filtered_monitors, function(array $monitor) use ($regexp): int|false {
       return preg_match($regexp, $monitor['Name']);
     });
   }
@@ -294,7 +298,7 @@ function queryRequest() {
     $monitor_ids = is_array($request_filters['MonitorId']) ? $request_filters['MonitorId'] : array($request_filters['MonitorId']);
     $monitor_ids = array_values(array_filter(array_map('validCardinal', $monitor_ids)));
     if (count($monitor_ids)) {
-      $filtered_monitors = array_filter($filtered_monitors, function($monitor) use ($monitor_ids) {
+      $filtered_monitors = array_filter($filtered_monitors, function(array $monitor) use ($monitor_ids): bool {
         return in_array($monitor['Id'], $monitor_ids);
       });
     }
@@ -319,7 +323,7 @@ function queryRequest() {
   foreach ($filtered_monitors as $monitor) {
     $sort_values[$monitor['Id']] = monitorSortValue($monitor, $sort, $ServersById, $StorageById);
   }
-  usort($filtered_monitors, function($a, $b) use ($sort_values, $order, $sort) {
+  usort($filtered_monitors, function(array $a, array $b) use ($sort_values, $order, $sort) {
     $aVal = $sort_values[$a['Id']];
     $bVal = $sort_values[$b['Id']];
     
@@ -339,7 +343,7 @@ function queryRequest() {
   }
   
   // Get group IDs for each monitor
-  $monitor_ids = array_map(function($m) { return $m['Id']; }, $filtered_monitors);
+  $monitor_ids = array_map(function(array $m) { return $m['Id']; }, $filtered_monitors);
   $group_ids_by_monitor_id = array();
   if (count($monitor_ids)) {
     foreach (ZM\Group_Monitor::find(array('MonitorId'=>$monitor_ids)) as $GM) {
@@ -376,6 +380,7 @@ function queryRequest() {
     'total_fps' => 0,
     'total_analysis_fps' => 0,
     'total_zones' => 0,
+    'status_counts' => array(),
     'event_totals' => array(
       'Total' => array('events' => 0, 'diskspace' => 0),
       'Hour' => array('events' => 0, 'diskspace' => 0),
@@ -387,10 +392,14 @@ function queryRequest() {
   );
   
   foreach ($all_filtered_monitors as $monitor) {
-    $footer_totals['total_bandwidth'] += isset($monitor['CaptureBandwidth']) ? $monitor['CaptureBandwidth'] : 0;
+    $footer_totals['total_bandwidth'] += $monitor['CaptureBandwidth'] ?? 0;
     $footer_totals['total_fps'] += isset($monitor['CaptureFPS']) ? floatval($monitor['CaptureFPS']) : 0;
     $footer_totals['total_analysis_fps'] += isset($monitor['AnalysisFPS']) ? floatval($monitor['AnalysisFPS']) : 0;
     $footer_totals['total_zones'] += isset($monitor['ZoneCount']) ? intval($monitor['ZoneCount']) : 0;
+    $status = consoleMonitorStatus($monitor);
+    if (!isset($footer_totals['status_counts'][$status]))
+      $footer_totals['status_counts'][$status] = 0;
+    $footer_totals['status_counts'][$status] += 1;
     
     foreach (array('Total', 'Hour', 'Day', 'Week', 'Month', 'Archived') as $period) {
       $footer_totals['event_totals'][$period]['events'] += isset($monitor[$period.'Events']) ? intval($monitor[$period.'Events']) : 0;
@@ -409,33 +418,23 @@ function queryRequest() {
     $row['Enabled'] = $monitor['Enabled'];
     $row['Manufacturer'] = $monitor['Manufacturer'];
     $row['Model'] = $monitor['Model'];
-    $row['Sequence'] = isset($monitor['Sequence']) ? $monitor['Sequence'] : 0;
+    $row['Sequence'] = $monitor['Sequence'] ?? 0;
     
-    // Status. A deleted monitor has no daemons, so whatever Monitor_Status row
-    // it left behind is stale - report it as Deleted instead of a status the
-    // row cannot actually be in.
     $row['Deleted'] = $monitor['Deleted'] ? 1 : 0;
-    if ($monitor['Deleted']) {
-      $monitor['Status'] = 'Deleted';
-    } else if (!$monitor['Status']) {
-      if ($monitor['Type'] == 'WebSite')
-        $monitor['Status'] = 'Running';
-      else
-        $monitor['Status'] = 'NotRunning';
-    }
+    $monitor['Status'] = consoleMonitorStatus($monitor);
     $row['Status'] = $monitor['Status'];
     
     // Server
     if (count($Servers)) {
-      $Server = isset($ServersById[$monitor['ServerId']]) ? $ServersById[$monitor['ServerId']] : new ZM\Server($monitor['ServerId']);
+      $Server = $ServersById[$monitor['ServerId']] ?? new ZM\Server($monitor['ServerId']);
       $row['Server'] = validHtmlStr($Server->Name());
       $row['ServerId'] = $monitor['ServerId'];
     }
     
     // Source
     $row['Source'] = validHtmlStr($Monitor->Source());
-    $row['Width'] = $Monitor->Width();
-    $row['Height'] = $Monitor->Height();
+    $row['Width'] = $Monitor->CaptureWidth();
+    $row['Height'] = $Monitor->CaptureHeight();
     
     // Storage
     if (isset($StorageById[$monitor['StorageId']])) {
@@ -496,30 +495,30 @@ function queryRequest() {
     $row['ZoneCount'] = $monitor['ZoneCount'];
     
     // FPS and bandwidth
-    $row['CaptureFPS'] = isset($monitor['CaptureFPS']) ? $monitor['CaptureFPS'] : '0.00';
-    $row['AnalysisFPS'] = isset($monitor['AnalysisFPS']) ? $monitor['AnalysisFPS'] : '0.00';
+    $row['CaptureFPS'] = $monitor['CaptureFPS'] ?? '0.00';
+    $row['AnalysisFPS'] = $monitor['AnalysisFPS'] ?? '0.00';
 
     // Format bandwidth with units (bytes per second) - use human_filesize for consistency
-    $bandwidth = isset($monitor['CaptureBandwidth']) ? $monitor['CaptureBandwidth'] : 0;
+    $bandwidth = $monitor['CaptureBandwidth'] ?? 0;
     if ($bandwidth > 0) {
       $row['CaptureBandwidth'] = human_filesize($bandwidth).'/s';
     } else {
       $row['CaptureBandwidth'] = '';
     }
-    $row['Analysing'] = isset($monitor['Analysing']) ? $monitor['Analysing'] : 'None';
-    $row['Recording'] = isset($monitor['Recording']) ? $monitor['Recording'] : 'None';
+    $row['Analysing'] = $monitor['Analysing'] ?? 'None';
+    $row['Recording'] = $monitor['Recording'] ?? 'None';
     // console.js treats this as both an enable flag AND the text to display:
     //   if (row.ONVIF_Event_Listener) html += "Use ONVIF '" + row.ONVIF_Event_Listener + "'"
     // So send the alarm text only when the listener is actually enabled, else 0.
     $row['ONVIF_Event_Listener'] = !empty($monitor['ONVIF_Event_Listener']) ? $monitor['ONVIF_Alarm_Text'] : 0;
-    $row['UpdatedOn'] = isset($monitor['UpdatedOn']) ? $monitor['UpdatedOn'] : '';
+    $row['UpdatedOn'] = $monitor['UpdatedOn'] ?? '';
     $row['Type'] = $monitor['Type'];
-    $row['Capturing'] = isset($monitor['Capturing']) ? $monitor['Capturing'] : 'None';
+    $row['Capturing'] = $monitor['Capturing'] ?? 'None';
     
     // Groups
     if (canView('Groups')) {
       $groups_html = implode('<br/>',
-        array_map(function($group_id) {
+        array_map(function($group_id): string {
           $Group = ZM\Group::find_one(array('Id'=>$group_id));
           if ($Group) {
             $Groups = $Group->Parents();
@@ -544,10 +543,11 @@ function queryRequest() {
     // Thumbnail
     $row['Thumbnail'] = '';
     if (ZM_WEB_LIST_THUMBS && ($monitor['Capturing'] != 'None') && canView('Stream')) {
-      $ratio_factor = $Monitor->ViewWidth() ? $Monitor->ViewHeight() / $Monitor->ViewWidth() : 1;
+      # Without a size the browser takes the height from the picture
+      $ratio_factor = $Monitor->ViewWidth() ? $Monitor->ViewHeight() / $Monitor->ViewWidth() : 0;
       $options = array(
         'width'  => ZM_WEB_LIST_THUMB_WIDTH,
-        'height' => ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH * $ratio_factor,
+        'height' => ZM_WEB_LIST_THUMB_HEIGHT ?: ZM_WEB_LIST_THUMB_WIDTH * $ratio_factor,
         'scale'  => $Monitor->ViewWidth() ? max(1, (int)round(100 * ZM_WEB_LIST_THUMB_WIDTH / $Monitor->ViewWidth())) : 100,
         'mode'   => 'single',
       );
@@ -574,17 +574,17 @@ function queryRequest() {
       $liveStreamAttr = '';
 
       // Debug info for troubleshooting. The stream servers' URLs go to every console
-      // viewer, so never with the user:password@ an admin may have put in them.
+      // viewer, so never with the credentials an admin may have put in them.
       $debugInfo = 'Analysing='.$monitor['Analysing'].',Decoding='.$monitor['Decoding'].
         ',Go2RTC='.$Monitor->Go2RTCEnabled().
-        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM\removeUserinfo(ZM_GO2RTC_PATH) : 'undefined');
+        ',ZM_GO2RTC_PATH='.(defined('ZM_GO2RTC_PATH') ? ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH) : 'undefined');
       $debugAttr = ' data-debug="'.htmlspecialchars($debugInfo).'"';
 
       // STILL THUMBNAIL: When not analysing/decoding, use the most recent event thumbnail
       // (ZM's nph-zms can't produce frames when not decoding)
       if ($monitor['Analysing'] == 'None' && $monitor['Decoding'] == 'None') {
         $debugAttr .= ' data-debug-still="event"';
-        $event = isset($still_events_by_monitor_id[$monitor['Id']]) ? $still_events_by_monitor_id[$monitor['Id']] : null;
+        $event = $still_events_by_monitor_id[$monitor['Id']] ?? null;
         if ($event) {
           $stillSrc = $event->getThumbnailSrc(array(), '&amp;');
           // Default stream/video sources from event (may be overridden by live streaming below)
@@ -608,19 +608,19 @@ function queryRequest() {
       // Priority: go2rtc > rtsp2web > janus > event replay > ZM native stream
       if ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) {
         $liveStreamAttr = ' data-stream-type="go2rtc"'.
-          ' data-go2rtc-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'"'.
+          ' data-go2rtc-src="'.htmlspecialchars(ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
-        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM\removeUserinfo(ZM_GO2RTC_PATH)).'" go2rtc_mid="'.$monitor['Id'].'"';
+        $go2rtcAttr = ' go2rtc_src="'.htmlspecialchars(ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH)).'" go2rtc_mid="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="go2rtc"';
       } else if ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) {
         $liveStreamAttr = ' data-stream-type="rtsp2web"'.
-          ' data-rtsp2web-src="'.htmlspecialchars(ZM\removeUserinfo(ZM_RTSP2WEB_PATH)).'"'.
+          ' data-rtsp2web-src="'.htmlspecialchars(ZM\configValueWithoutCredentials(ZM_RTSP2WEB_PATH)).'"'.
           ' data-stream-channel="'.validHtmlStr($Monitor->StreamChannel() ?: 'Restream').'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
         $debugAttr .= ' data-debug-overlay="rtsp2web"';
       } else if ($Monitor->JanusEnabled()) {
-        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM\removeUserinfo(ZM_JANUS_PATH) : '';
+        $janusPath = defined('ZM_JANUS_PATH') && ZM_JANUS_PATH ? ZM\configValueWithoutCredentials(ZM_JANUS_PATH) : '';
         $liveStreamAttr = ' data-stream-type="janus"'.
           ' data-janus-src="'.htmlspecialchars($janusPath).'"'.
           ' data-monitor-id="'.$monitor['Id'].'"';
@@ -639,7 +639,7 @@ function queryRequest() {
       $row['Thumbnail'] = '<div class="colThumbnail" style="'.$thmbHeight.'"><a href="?view=watch&amp;mid='.$monitor['Id'].'">'.
         '<img id="thumbnail'.$Monitor->Id().'" src="'.$stillSrc.'" style="'.$thmbWidth.$thmbHeight.
         '" stream_src="'.$streamSrc.'" still_src="'.$stillSrc.'"'.$videoAttr.$go2rtcAttr.$liveStreamAttr.$debugAttr.
-        ' data-monitor-width="'.$Monitor->ViewWidth().'" data-monitor-height="'.$Monitor->ViewHeight().'"'.
+        ($ratio_factor ? ' data-monitor-width="'.$Monitor->ViewWidth().'" data-monitor-height="'.$Monitor->ViewHeight().'"' : '').
         ($options['width'] ? ' width="'.$options['width'].'"' : '').
         ($options['height'] ? ' height="'.$options['height'].'"' : '').
         ' loading="lazy" /></a></div>';
@@ -656,6 +656,26 @@ function queryRequest() {
                        round($footer_totals['total_analysis_fps'], 2).' fps',
     'total_zones' => $footer_totals['total_zones']
   );
+
+  // The status breakdown above the buttons, over every monitor the filters
+  // select, in a fixed order so the line doesn't reshuffle between refreshes.
+  $data['statusCounts'] = array();
+  $status_order = array('Connected', 'Running', 'NotRunning', 'Unknown', 'Deleted');
+  $statuses = array_keys($footer_totals['status_counts']);
+  usort($statuses, function($a, $b) use ($status_order) {
+    $ai = array_search($a, $status_order);
+    $bi = array_search($b, $status_order);
+    if ($ai === false) $ai = count($status_order);
+    if ($bi === false) $bi = count($status_order);
+    return $ai == $bi ? strcmp($a, $b) : $ai - $bi;
+  });
+  foreach ($statuses as $status) {
+    $data['statusCounts'][] = array(
+      'status' => $status,
+      'label' => translate('Status'.$status),
+      'count' => $footer_totals['status_counts'][$status],
+    );
+  }
 
   // Build filter querystrings for footer event totals (matching header behavior)
   $eventCountsFooter = array(
@@ -718,7 +738,7 @@ function exportStripCredentials(array $data) {
   unset($data['User'], $data['Pass'], $data['ONVIF_Username'], $data['ONVIF_Password'], $data['ControlDevice']);
   foreach (array('Host', 'Path', 'SecondPath', 'ControlAddress', 'ONVIF_URL') as $field) {
     if (isset($data[$field])) {
-      $data[$field] = ZM\removeUserinfo($data[$field]);
+      $data[$field] = ZM\removeUrlCredentials($data[$field]);
     }
   }
   return $data;
@@ -779,9 +799,8 @@ function exportMonitorsJSON() {
     }
 
     // Add group names
-    $monitor_data['Groups'] = isset($group_names_by_monitor[$db_row['Id']])
-      ? $group_names_by_monitor[$db_row['Id']]
-      : array();
+    $monitor_data['Groups'] = $group_names_by_monitor[$db_row['Id']]
+      ?? array();
 
     // Add zones
     $zones = ZM\Zone::find(array('MonitorId' => $db_row['Id']));

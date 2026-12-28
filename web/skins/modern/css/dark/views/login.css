@@ -9,11 +9,44 @@ body.postlogin-page .layout-main {
   margin-left: 0;
 }
 
+#loginform {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+#loginform h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
 /* Auth card sizing and theme surfaces for login and postlogin */
 .zm-auth-card {
   max-width: 26rem;
   background-color: var(--zm-surface);
   border-color: var(--zm-border);
+}
+
+.zm-auth-card #page {
+  text-align: center;
+}
+
+.zm-auth-card #header h1 {
+  margin-bottom: 0.5rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.zm-auth-card #content h2 {
+  margin-bottom: 0;
+  color: var(--zm-muted);
+  font-size: 1.1rem;
+  font-weight: 400;
 }
 
 /* Display login error as flex only when .hidden is removed */

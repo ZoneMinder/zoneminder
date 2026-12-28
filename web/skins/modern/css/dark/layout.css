@@ -695,7 +695,7 @@ aside#sidebarMain.collapsed .hidden-for-collapsed {
   min-width: 140px;
 }
 
-/* Bootstrap 4 to Bootstrap 5 modal compatibility helpers */
+/* +++ Bootstrap 4 to Bootstrap 5 modal compatibility helpers */
 .hidden {
   display: none;
 }
@@ -737,6 +737,30 @@ aside#sidebarMain.collapsed .hidden-for-collapsed {
   border-color: var(--zm-accent);
   color: var(--zm-text);
 }
+/* --- Bootstrap 4 to Bootstrap 5 modal compatibility helpers */
+
+/* +++ Shims for Bootstrap 4 classes used in shared templates */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.input-group-append {
+  display: flex;
+}
+
+.btn-block {
+  display: block;
+  width: 100%;
+}
+/* --- Shims for Bootstrap 4 classes used in shared templates */
 
 .zm-ms-wrap {
   position: relative;

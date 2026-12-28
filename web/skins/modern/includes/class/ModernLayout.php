@@ -492,8 +492,9 @@ final class ModernLayout {
       $skinStylesheets[] = 'css/base/views/control.css';
       if ($css !== 'base') { $skinStylesheets[] = 'css/' . $css . '/views/control.css'; }
     }
-    $skinStylesheets[] = 'css/dark/views/' . $basename . '.css';
-    if ($bsTheme !== 'dark') { $skinStylesheets[] = 'css/' . $bsTheme . '/views/' . $basename . '.css'; }
+    $viewCss = ($basename === 'postlogin') ? 'login' : $basename;
+    $skinStylesheets[] = 'css/dark/views/' . $viewCss . '.css';
+    if ($bsTheme !== 'dark') { $skinStylesheets[] = 'css/' . $bsTheme . '/views/' . $viewCss . '.css'; }
     echo output_link_if_exists($skinStylesheets, true);
 
     // 4. Dynamic PHP stylesheets

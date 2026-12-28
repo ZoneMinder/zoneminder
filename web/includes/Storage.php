@@ -68,9 +68,7 @@ class Storage extends ZM_Object {
     if ( $this->{'Id'} and ! isset($this->{'Events'}) ) {
       $this->{'Events'} = Event::find(array('StorageId'=>$this->{'Id'}));
     }
-    if ( ! isset($this->{'Events'}) ) {
-      $this->{'Events'} = array();
-    }
+    $this->{'Events'} ??= array();
     return $this->{'Events'};
   }
 

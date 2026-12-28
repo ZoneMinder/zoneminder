@@ -237,10 +237,8 @@ if (!isset($minTime) || !isset($maxTime)) {
   // Dynamically determine range
   $row = dbFetchOne($rangeSql);
   if ( $row ) {
-    if ( !isset($minTime) )
-      $minTime = $row['MinTime'];
-    if ( !isset($maxTime) )
-      $maxTime = $row['MaxTime'];
+    $minTime ??= $row['MinTime'];
+    $maxTime ??= $row['MaxTime'];
   }
 
   if ( empty($minTime) )

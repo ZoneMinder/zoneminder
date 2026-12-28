@@ -125,7 +125,7 @@ function passwordProblem($password) {
 // hash fail here while zms and zmu (zm_user.cpp) treat 0 as 2; use 2 as they do.
 function authHashTtl($ttl = null) {
   static $warned = false;
-  if ($ttl === null) $ttl = defined('ZM_AUTH_HASH_TTL') ? ZM_AUTH_HASH_TTL : 2;
+  $ttl ??= defined('ZM_AUTH_HASH_TTL') ? ZM_AUTH_HASH_TTL : 2;
   $ttl = intval($ttl);
   if ($ttl < 1) {
     if (!$warned) {
@@ -613,9 +613,7 @@ function visibleMonitor($mid) {
   global $monitor_permissions;
 
   # First check for direct monitor permission
-  if ($monitor_permissions === null) {
-    $monitor_permissions = array_to_hash_by_key('MonitorId', $user->Monitor_Permissions());
-  }
+  $monitor_permissions ??= array_to_hash_by_key('MonitorId', $user->Monitor_Permissions());
 
   if (isset($monitor_permissions[$mid])) {
     $permission = $monitor_permissions[$mid]->Permission();
@@ -626,8 +624,7 @@ function visibleMonitor($mid) {
   }
 
   global $group_permissions;
-  if ($group_permissions === null)
-    $group_permissions = $user->Group_Permissions();
+  $group_permissions ??= $user->Group_Permissions();
 
   # Check user's group permissions
   $group_permission_value = 'Inherit';
@@ -646,9 +643,7 @@ function visibleMonitor($mid) {
   $role = $user->Role();
   if ($role) {
     global $role_monitor_permissions;
-    if ($role_monitor_permissions === null) {
-      $role_monitor_permissions = array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
-    }
+    $role_monitor_permissions ??= array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
 
     if (isset($role_monitor_permissions[$mid])) {
       $permission = $role_monitor_permissions[$mid]->Permission();
@@ -659,8 +654,7 @@ function visibleMonitor($mid) {
     }
 
     global $role_group_permissions;
-    if ($role_group_permissions === null)
-      $role_group_permissions = $role->Group_Permissions();
+    $role_group_permissions ??= $role->Group_Permissions();
 
     # Check role's group permissions
     $role_group_permission_value = 'Inherit';
@@ -730,9 +724,7 @@ function editableMonitor($mid) {
   global $monitor_permissions;
 
   # First check for direct monitor permission
-  if ($monitor_permissions === null) {
-    $monitor_permissions = array_to_hash_by_key('MonitorId', ZM\Monitor_Permission::find(array('UserId'=>$user->Id())));
-  }
+  $monitor_permissions ??= array_to_hash_by_key('MonitorId', ZM\Monitor_Permission::find(array('UserId'=>$user->Id())));
   if (isset($monitor_permissions[$mid])) {
     $permission = $monitor_permissions[$mid]->Permission();
     if ($permission == 'None' or $permission == 'View') {
@@ -743,8 +735,7 @@ function editableMonitor($mid) {
   }
 
   global $group_permissions;
-  if ($group_permissions === null)
-    $group_permissions = ZM\Group_Permission::find(array('UserId'=>$user->Id()));
+  $group_permissions ??= ZM\Group_Permission::find(array('UserId'=>$user->Id()));
 
   # Check user's group permissions
   foreach ($group_permissions as $permission) {
@@ -758,9 +749,7 @@ function editableMonitor($mid) {
   $role = $user->Role();
   if ($role) {
     global $role_monitor_permissions;
-    if ($role_monitor_permissions === null) {
-      $role_monitor_permissions = array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
-    }
+    $role_monitor_permissions ??= array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
 
     if (isset($role_monitor_permissions[$mid])) {
       $permission = $role_monitor_permissions[$mid]->Permission();
@@ -772,8 +761,7 @@ function editableMonitor($mid) {
     }
 
     global $role_group_permissions;
-    if ($role_group_permissions === null)
-      $role_group_permissions = $role->Group_Permissions();
+    $role_group_permissions ??= $role->Group_Permissions();
 
     # Check role's group permissions
     foreach ($role_group_permissions as $permission) {

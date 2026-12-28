@@ -95,24 +95,20 @@ class Monitor extends ZM_Object {
 
   protected static $CapturingOptions = null;
   public static function getCapturingOptions() {
-    if (!isset($CapturingOptions)) {
-      $CapturingOptions = array(
-        'None'=>translate('None'),
-        'Ondemand'  =>  translate('On Demand'),
-        'Always'    =>  translate('Always'),
-      );
-    }
+    $CapturingOptions ??= array(
+      'None'=>translate('None'),
+      'Ondemand'  =>  translate('On Demand'),
+      'Always'    =>  translate('Always'),
+    );
     return $CapturingOptions;
   }
 
   protected static $AnalysingOptions = null;
   public static function getAnalysingOptions() {
-    if (!isset($AnalysingOptions)) {
-      $AnalysingOptions = array(
-        'None'   => translate('None'),
-        'Always' => translate('Always'),
-      );
-    }
+    $AnalysingOptions ??= array(
+      'None'   => translate('None'),
+      'Always' => translate('Always'),
+    );
     return $AnalysingOptions;
   }
   public static function getAnalysingString($option) {
@@ -122,35 +118,29 @@ class Monitor extends ZM_Object {
 
   protected static $AnalysisSourceOptions = null;
   public static function getAnalysisSourceOptions() {
-    if (!isset($AnalysisSourceOptions)) {
-      $AnalysisSourceOptions = array(
-        'Primary'   => translate('Primary'),
-        'Secondary' => translate('Secondary'),
-      );
-    }
+    $AnalysisSourceOptions ??= array(
+      'Primary'   => translate('Primary'),
+      'Secondary' => translate('Secondary'),
+    );
     return $AnalysisSourceOptions;
   }
 
   protected static $AnalysisImageOptions = null;
   public static function getAnalysisImageOptions() {
-    if (!isset($AnalysisImageOptions)) {
-      $AnalysisImageOptions = array(
-        'FullColour'   => translate('Full Colour'),
-        'YChannel' => translate('Y-Channel (Greyscale)'),
-      );
-    }
+    $AnalysisImageOptions ??= array(
+      'FullColour'   => translate('Full Colour'),
+      'YChannel' => translate('Y-Channel (Greyscale)'),
+    );
     return $AnalysisImageOptions;
   }
 
   protected static $RecordingOptions = null;
   public static function getRecordingOptions() {
-    if (!isset($RecordingOptions)) {
-      $RecordingOptions = array(
-        'None'     => translate('None'),
-        'OnMotion' => translate('On Motion / Trigger / etc'),
-        'Always'   => translate('Always'),
-      );
-    }
+    $RecordingOptions ??= array(
+      'None'     => translate('None'),
+      'OnMotion' => translate('On Motion / Trigger / etc'),
+      'Always'   => translate('Always'),
+    );
     return $RecordingOptions;
   }
 
@@ -161,41 +151,35 @@ class Monitor extends ZM_Object {
 
   protected static $RecordingSourceOptions = null;
   public static function getRecordingSourceOptions() {
-    if (!isset($RecordingSourceOptions)) {
-      $RecordingSourceOptions = array(
-        'Primary'   => translate('Primary'),
-        'Secondary' => translate('Secondary'),
-        'Both'      => translate('Both'),
-      );
-    }
+    $RecordingSourceOptions ??= array(
+      'Primary'   => translate('Primary'),
+      'Secondary' => translate('Secondary'),
+      'Both'      => translate('Both'),
+    );
     return $RecordingSourceOptions;
   }
 
   protected static $DecodingOptions = null;
   public static function getDecodingOptions() {
-    if (!isset($DecodingOptions)) {
-      $DecodingOptions = array(
-        'None'      =>  translate('None'),
-        'Ondemand'  =>  translate('On Demand'),
-        'KeyFrames' =>  translate('KeyFrames Only'),
-        'KeyFrames+Ondemand' => translate('Keyframes + Ondemand'),
-        'Always'    =>  translate('Always'),
-      );
-    }
+    $DecodingOptions ??= array(
+      'None'      =>  translate('None'),
+      'Ondemand'  =>  translate('On Demand'),
+      'KeyFrames' =>  translate('KeyFrames Only'),
+      'KeyFrames+Ondemand' => translate('Keyframes + Ondemand'),
+      'Always'    =>  translate('Always'),
+    );
     return $DecodingOptions;
   }
 
   protected static $Statuses = null;
   public static function getStatuses() {
-    if (!isset($Statuses)) {
-      $Statuses = array(
-        0 => 'Unknown',
-        1 => 'Idle',
-        2 => 'PreAlarm',
-        3 => 'Alarm',
-        4 => 'Alert',
-      );
-    }
+    $Statuses ??= array(
+      0 => 'Unknown',
+      1 => 'Idle',
+      2 => 'PreAlarm',
+      3 => 'Alarm',
+      4 => 'Alert',
+    );
     return $Statuses;
   }
 
@@ -208,13 +192,11 @@ class Monitor extends ZM_Object {
 
   protected static $StreamChannelOptions = null;
   public static function getStreamChannelOptions() {
-    if (!isset($StreamChannelOptions)) {
-      $StreamChannelOptions = array(
-        'Restream' => translate('Restream'),
-        'CameraDirectPrimary' => translate('Camera Direct Primary'),
-        'CameraDirectSecondary' => translate('Camera Direct Secondary')
-      );
-    }
+    $StreamChannelOptions ??= array(
+      'Restream' => translate('Restream'),
+      'CameraDirectPrimary' => translate('Camera Direct Primary'),
+      'CameraDirectSecondary' => translate('Camera Direct Secondary')
+    );
     return $StreamChannelOptions;
   }
 

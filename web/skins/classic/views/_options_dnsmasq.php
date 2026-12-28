@@ -122,16 +122,12 @@ function process_dnsmasq_configfile($configFile) {
 
         if ($name == 'dhcp-option') {
           # these can be arrays
-          if (!isset($our_configvals[$name])) {
-            $our_configvals[$name] = [];
-          }
+          $our_configvals[$name] ??= [];
           $option = explode(',', $value, 2);
           $our_configvals[$name][$option[0]] = $option[1] ?? '';
         } else if ($name == 'dhcp-host') {
           # Reservations as this page writes them: dhcp-host=<mac>,<ip>
-          if (!isset($our_configvals[$name])) {
-            $our_configvals[$name] = [];
-          }
+          $our_configvals[$name] ??= [];
           if (preg_match('/^([0-9a-f]{2}(?::[0-9a-f]{2}){5}),(\d{1,3}(?:\.\d{1,3}){3})$/i', $value, $host)) {
             $our_configvals[$name][strtolower($host[1])] = $host[2];
           }

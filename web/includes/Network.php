@@ -29,9 +29,7 @@
 // ponytail: exact address match only. Add CIDR ranges if proxies on dynamic
 // addresses (e.g. container networks) need it.
 function getRemoteAddr($trustedProxies=null) {
-  if ($trustedProxies === null) {
-    $trustedProxies = defined('ZM_AUTH_TRUSTED_PROXIES') ? ZM_AUTH_TRUSTED_PROXIES : '';
-  }
+  $trustedProxies ??= defined('ZM_AUTH_TRUSTED_PROXIES') ? ZM_AUTH_TRUSTED_PROXIES : '';
   $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
   $trusted = preg_split('/[\s,]+/', $trustedProxies, -1, PREG_SPLIT_NO_EMPTY);
   if (empty($_SERVER['HTTP_X_FORWARDED_FOR']) or !in_array($remoteAddr, $trusted, true)) {
@@ -62,9 +60,7 @@ function corsAllowedOrigin($servers=null, $minStreamingPort=null) {
     global $Servers;
     $servers = $Servers ?? array();
   }
-  if ($minStreamingPort === null) {
-    $minStreamingPort = defined('ZM_MIN_STREAMING_PORT') ? ZM_MIN_STREAMING_PORT : 0;
-  }
+  $minStreamingPort ??= defined('ZM_MIN_STREAMING_PORT') ? ZM_MIN_STREAMING_PORT : 0;
   $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
   // scheme://host[:port] and nothing else, which is what browsers send.
   if (!preg_match('#^https?://[^/?\#@\\\\]+$#i', $origin)) return '';

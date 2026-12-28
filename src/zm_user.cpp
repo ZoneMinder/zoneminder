@@ -148,8 +148,7 @@ bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry) {
 User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
   // The shipped ZM_AUTH_HASH_SECRET is public, so a token signed with it proves nothing.
   // refs GHSA-wmcc-x64g-jr84
-  if (!config.auth_hash_secret || !*config.auth_hash_secret
-      || !strcmp(config.auth_hash_secret, "...Change me to something unique...")) {
+  if (!isUsableAuthHashSecret(config.auth_hash_secret)) {
     Error("Refusing token authentication: ZM_AUTH_HASH_SECRET is empty or still the shipped default.");
     return nullptr;
   }
@@ -210,6 +209,12 @@ User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
  
 // Function to validate an authentication string
 User *zmLoadAuthUser(const char *auth, bool use_remote_addr) {
+  // The shipped ZM_AUTH_HASH_SECRET is public, so a hash made with it proves nothing.
+  // refs GHSA-684w-7vr2-9h3h
+  if (!isUsableAuthHashSecret(config.auth_hash_secret)) {
+    Error("Refusing auth hash authentication: ZM_AUTH_HASH_SECRET is empty or still the shipped default.");
+    return nullptr;
+  }
 #if HAVE_DECL_MD5 || HAVE_DECL_GNUTLS_FINGERPRINT
 #ifdef HAVE_GCRYPT_H
   // Special initialisation for libgcrypt
@@ -336,4 +341,8 @@ bool checkPass(const char *password) {
     return false;
 
   return true;
+}
+
+bool isUsableAuthHashSecret(const char *secret) {
+  return secret && *secret && strcmp(secret, "...Change me to something unique...") != 0;
 }

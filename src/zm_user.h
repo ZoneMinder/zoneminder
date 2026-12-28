@@ -76,4 +76,7 @@ bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry);
 bool checkUser(const char *username);
 bool checkPass(const char *password);
 
+// False for an empty ZM_AUTH_HASH_SECRET or the public shipped default, which prove nothing.
+bool isUsableAuthHashSecret(const char *secret);
+
 #endif // ZM_USER_H

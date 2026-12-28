@@ -15,6 +15,7 @@ set(TEST_SOURCES
   zm_box.cpp
   zm_buffer.cpp
   zm_comms.cpp
+  zm_event_name.cpp
   zm_crypt.cpp
   zm_font.cpp
   zm_logger_overflow.cpp

@@ -322,7 +322,32 @@ void zmDbQueue::push(std::string &&sql) {
   mCondition.notify_all();
 }
 
+// Used when there is no connection to ask about the character set. The connection is utf8,
+// where no byte of a multi-byte character can be taken for a quote or a backslash.
+static std::string escape_without_connection(const std::string &to_escape) {
+  std::string escaped;
+  escaped.reserve(to_escape.length() * 2);
+
+  for (char c : to_escape) {
+    switch (c) {
+      case '\0':   escaped += "\\0"; break;
+      case '\n':   escaped += "\\n"; break;
+      case '\r':   escaped += "\\r"; break;
+      case '\\':   escaped += "\\\\"; break;
+      case '\'':   escaped += "\\'"; break;
+      case '"':    escaped += "\\\""; break;
+      case '\x1a': escaped += "\\Z"; break;
+      default:     escaped += c; break;
+    }
+  }
+  return escaped;
+}
+
 std::string zmDbEscapeString(const std::string& to_escape) {
+  // mysql_real_escape_string reads the character set off the connection, so a
+  // closed handle sends it into freed state.
+  if (!zmDbConnected) return escape_without_connection(to_escape);
+
   // According to docs, size of safer_whatever must be 2 * length + 1
   // due to unicode conversions + null terminator.
   std::string escaped((to_escape.length() * 2) + 1, '\0');

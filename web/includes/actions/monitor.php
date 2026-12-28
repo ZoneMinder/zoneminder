@@ -182,7 +182,7 @@ if ($action == 'save') {
     }
   } # end foreach type
 
-  if ($type == 'Ffmpeg') {
+  if ($type == 'Ffmpeg' or $type == 'Local') {
     # No size means that zmc takes it from the camera
     foreach (array('Width', 'Height') as $field) {
       if (empty($newMonitor[$field]) and (isset($newMonitor[$field]) or !$monitor->Id())) $newMonitor[$field] = 0;

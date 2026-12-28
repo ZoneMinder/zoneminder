@@ -569,8 +569,8 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   camera_height = atoi(dbrow[col]);
   col++;
   // Without a typed size it comes from the camera. Start from the last one seen, so that
-  // shared memory is there while the camera is away. Only FfmpegCamera reports its size.
-  auto_resolution = (type == FFMPEG) and (!camera_width or !camera_height);
+  // shared memory is there while the camera is away. FfmpegCamera and LocalCamera report theirs.
+  auto_resolution = (type == FFMPEG or type == LOCAL) and (!camera_width or !camera_height);
   if (auto_resolution) {
     camera_width = atoi(dbrow[col]);
     camera_height = atoi(dbrow[col + 1]);

@@ -80,6 +80,7 @@ check('a monitor whose camera was seen before is restarted',
   restarts(%unseen, LastWidth => 640, LastHeight => 480), 1);
 check('so is one with a typed size', restarts(%unseen, Width => 640, Height => 480), 1);
 check('and one of a type that needs a typed size', restarts(%unseen, Type => 'Remote'), 1);
+check('but not a Local one, which takes its device\'s size', restarts(%unseen, Type => 'Local'), 0);
 
 sub size { return join('x', FakeMonitor->new(@_)->CaptureSize()); }
 my %last = (LastWidth => 1920, LastHeight => 1080);

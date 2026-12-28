@@ -1,6 +1,6 @@
 <?php
 // A Width and Height of 0 mean that zmc takes the size from the camera (issue #14). The API
-// accepts that for an Ffmpeg monitor and refuses it for any other type. LastWidth and
+// accepts that for an Ffmpeg or Local monitor and refuses it for any other type. LastWidth and
 // LastHeight are zmc's: a client that reads a monitor, edits a field and sends the whole row
 // back must not undo a size detected in between.
 //
@@ -54,6 +54,8 @@ $ffmpeg = array('Type' => 'Ffmpeg');
 
 list($errors) = validate(false, $none + $ffmpeg);
 check('a new Ffmpeg monitor may leave the size to the camera', $errors, array());
+list($errors) = validate(false, $none + array('Type' => 'Local'));
+check('and so may a Local one', $errors, array());
 foreach (array('', null) as $blank) {
   list($errors, $saved) = validate(false, array('Width' => $blank, 'Height' => $blank) + $ffmpeg);
   check(var_export($blank, true).' is saved as 0', array($errors, $saved['Width'], $saved['Height']), array(array(), 0, 0));
@@ -80,8 +82,10 @@ list($errors, $saved) = validate(3, $none, $manual);
 check('a typed size can be made automatic', array($errors, $saved['Width']), array(array(), 0));
 list($errors, $saved) = validate(3, array('Width' => 640, 'Height' => 480), $auto);
 check('and back', array($errors, $saved['Width']), array(array(), 640));
-list($errors) = validate(3, $none, array('Type' => 'Local') + $manual);
+list($errors) = validate(3, $none, array('Type' => 'Remote') + $manual);
 check('a stored monitor of another type still needs a size', $errors, $both);
+list($errors) = validate(3, $none, array('Type' => 'Local') + $manual);
+check('but a stored Local one does not', $errors, array());
 list($errors) = validate(3, array('Type' => 'Remote'), $auto);
 check('changing the type of an automatic monitor needs a size', $errors, $both);
 list($errors) = validate(3, array('Type' => 'Remote', 'Width' => 640, 'Height' => 480), $auto);

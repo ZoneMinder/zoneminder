@@ -1038,7 +1038,7 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-<?php if ($monitor->Type() == 'Ffmpeg') {
+<?php if ($monitor->Type() == 'Ffmpeg' or $monitor->Type() == 'Local') {
   # Only empties the size fields, and is not saved: no size means automatic
 ?>
             <label class="AutoResolution"><input type="checkbox" name="autoResolution" value="1"<?php echo ($monitor->Width() and $monitor->Height()) ? '' : ' checked="checked"' ?>/> <?php echo translate('AutoResolution') ?></label>

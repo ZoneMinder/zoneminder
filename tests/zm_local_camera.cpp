@@ -86,6 +86,7 @@ struct FakeV4L2 {
   bool fail_enum_std = false;
   int last_fd = -1;  // the descriptor the driver was last asked about
   unsigned fmt_width = 64;
+  std::vector<unsigned> requested_widths;  // asked for with VIDIOC_S_FMT
   unsigned bytesused = 128 * 48;
 };
 FakeV4L2 g_fake;
@@ -155,6 +156,8 @@ static int FakeIoctl(int fd, unsigned long request, void *arg) {
   case VIDIOC_G_FMT:
   case VIDIOC_S_FMT: {
     auto *fmt = static_cast<v4l2_format *>(arg);
+    if (static_cast<uint32_t>(request) == static_cast<uint32_t>(VIDIOC_S_FMT))
+      g_fake.requested_widths.push_back(fmt->fmt.pix.width);
     fmt->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     fmt->fmt.pix.width = g_fake.fmt_width;
     fmt->fmt.pix.height = 48;
@@ -244,10 +247,10 @@ class TestMonitor : public Monitor {
   TestMonitor() : Monitor() {}
 };
 
-std::unique_ptr<LocalCamera> MakeLocalCamera(const Monitor *monitor, int channel) {
+std::unique_ptr<LocalCamera> MakeLocalCamera(const Monitor *monitor, int channel, int width = 64, int height = 48) {
   return std::make_unique<LocalCamera>(
            monitor, "/dev/zero", channel, V4L2_STD_UNKNOWN, false, 1, "v4l2",
-           64, 48, ZM_COLOUR_RGB24, V4L2_PIX_FMT_YUYV, -1, -1, -1, -1, true, false);
+           width, height, ZM_COLOUR_RGB24, V4L2_PIX_FMT_YUYV, -1, -1, -1, -1, true, false);
 }
 
 }  // namespace
@@ -487,3 +490,37 @@ TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts"
 }
 
 #endif
+
+// A monitor with no size (Width/Height 0) keeps the size the device is already set to.
+TEST_CASE("LocalCamera: a camera with no size takes the device's", "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+  auto camera = MakeLocalCamera(&monitor, 0, 0, 0);
+  auto shared = MakeLocalCamera(&monitor, 0, 0, 0);
+  REQUIRE(camera->SourceSize() == Vector2());
+  REQUIRE(camera->conversion_type == 1);
+
+  REQUIRE(camera->PrimeCapture() == 1);
+  // The driver is not asked for 0x0
+  for (unsigned width : g_fake.requested_widths) CHECK(width == 64);
+  CHECK(camera->SourceSize() == Vector2(64, 48));
+  CHECK(camera->ImageSize() == 64 * 48 * 3);
+
+  auto packet = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(packet) == 1);
+  REQUIRE(packet->image != nullptr);
+  CHECK(packet->image->Width() == 64);
+  CHECK(packet->image->Height() == 48);
+
+  // Another channel camera on the device does not set it up, and takes its size too
+  REQUIRE(shared->PrimeCapture() == 1);
+  CHECK(shared->SourceSize() == Vector2(64, 48));
+
+  camera->Close();
+  shared.reset();
+  camera.reset();
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}

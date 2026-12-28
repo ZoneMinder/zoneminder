@@ -505,7 +505,7 @@ sub CaptureSize {
 sub WaitingForResolution {
   my $self = shift;
   my ( $width, $height ) = $self->CaptureSize();
-  return ($$self{Type} eq 'Ffmpeg' and !($width and $height)) ? 1 : 0;
+  return (($$self{Type} eq 'Ffmpeg' or $$self{Type} eq 'Local') and !($width and $height)) ? 1 : 0;
 }
 
 # How long zmwatch lets a capture daemon go without a first image after it set

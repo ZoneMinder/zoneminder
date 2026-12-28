@@ -126,6 +126,8 @@ class LocalCamera : public Camera {
   int Colour( int p_colour=-1 ) override;
   int Contrast( int p_contrast=-1 ) override;
 
+  // The device's size, which a monitor with no size takes when it primes
+  Vector2 SourceSize() const override { return {width, height}; }
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

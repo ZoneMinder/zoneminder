@@ -53,6 +53,9 @@ if ( !$mimetype ) {
 }
 
 $connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+# The default name below is built from connkey, so connkey must not be able
+# to add a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
+$connkey = preg_replace('/[^\w\-.]/', '', $connkey);
 $filename = isset($_REQUEST['file'])?$_REQUEST['file']:exportOwnerPrefix()."zmExport_$connkey.$file_ext";
 # The archive name must be a single path component, not a path. Stripping only
 # '/' left '..' intact (GHSA-fvx4-86xp-9v22); a value with a directory

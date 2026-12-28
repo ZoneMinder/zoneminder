@@ -145,9 +145,7 @@ class Event extends ZM_Object {
   }
 
   public function Time() {
-    if ( ! isset($this->{'Time'}) ) {
-      $this->{'Time'} = $this->StartDateTimeSecs();
-    }
+    $this->{'Time'} ??= $this->StartDateTimeSecs();
     return $this->{'Time'};
   }
 
@@ -867,9 +865,7 @@ class Event extends ZM_Object {
   }
 
   public function Event_Tags() {
-    if (!isset($this->Event_Tags)) {
-      $this->Event_Tags = $this->Id() ? Event_Tag::find(['EventId'=>$this->Id()]) : [];
-    }
+    $this->Event_Tags ??= $this->Id() ? Event_Tag::find(['EventId'=>$this->Id()]) : [];
     return $this->Event_Tags;
   }
 

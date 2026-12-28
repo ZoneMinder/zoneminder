@@ -2809,9 +2809,7 @@ function dnsmasqConfText($config) {
 }
 
 function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
-  if ($skinsPath === null) {
-    $skinsPath = defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
-  }
+  $skinsPath ??= defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
   $map = array();
 
   if (!is_dir($skinsPath)) {

@@ -634,7 +634,7 @@ function probeUbiquiti($ip, $username, $password) {
 }
 
 function probeFoscam($ip, $username, $password) {
-  if ($username === null) $username = 'admin';
+  $username ??= 'admin';
 
   $rtsp_port = 0;
   $http_port = 0;
@@ -670,8 +670,8 @@ function probeFoscam($ip, $username, $password) {
 }
 
 function probeDLinkInternational($ip, $username, $password) {
-  if ($username === null) $username = 'admin';
-  if ($password === null) $password = '';
+  $username ??= 'admin';
+  $password ??= '';
   $cameras = [];
   $camera = array(
     'ip'      => $ip,
@@ -694,8 +694,8 @@ function probeDLinkInternational($ip, $username, $password) {
 }
 
 function probeHanwhaTechwinSecurityVietnam($ip, $username, $password) {
-  if ($username === null) $username = 'admin';
-  if ($password === null) $password = '';
+  $username ??= 'admin';
+  $password ??= '';
   $cameras = [];
   $camera = array(
     'ip'      => $ip,
@@ -718,8 +718,8 @@ function probeHanwhaTechwinSecurityVietnam($ip, $username, $password) {
 }
 
 function probeVivotek($ip, $username, $password) {
-  if ($username === null) $username = 'root';
-  if ($password === null) $password = '';
+  $username ??= 'root';
+  $password ??= '';
 
   $control = ZM\Control::find_one(['Name'=>'Vivotek ePTZ']);
 
@@ -1002,7 +1002,7 @@ function probeNetwork() {
           continue;
         }
         $macRoot = str_replace(':', '', substr($mac, 0, 8));
-        if (!isset($cameras[$mac])) $cameras[$mac] = [];
+        $cameras[$mac] ??= [];
         #ZM\Debug("Got $macRoot from $mac");
         if (isset($macBases[$macRoot])) {
           ZM\Debug("Have match for $macRoot $ip ".$macBases[$macRoot]['type']);

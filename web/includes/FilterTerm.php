@@ -3,12 +3,10 @@ namespace ZM;
 $validConjunctionTypes = null;
 
 function getFilterQueryConjunctionTypes() {
-  if ( !isset($validConjunctionTypes ) ) {
-    $validConjunctionTypes = array(
-      'and' => translate('ConjAnd'),
-      'or'  => translate('ConjOr')
-    );
-  }
+  $validConjunctionTypes ??= array(
+    'and' => translate('ConjAnd'),
+    'or'  => translate('ConjOr')
+  );
   return $validConjunctionTypes;
 }
 

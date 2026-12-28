@@ -92,7 +92,7 @@ class User {
 
 User *zmLoadUser(const std::string&username, const std::string &password="");
 User *zmLoadAuthUser(const std::string &auth, const std::string &user, bool use_remote_addr);
-User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
+User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr, bool allow_zmu = false);
 // Whether a password change or a revocation (Users.TokenMinExpiry) ended a token. One from
 // the same second counts as from before, as in validateToken() in web/includes/auth.php.
 bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry);

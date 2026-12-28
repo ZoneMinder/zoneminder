@@ -489,8 +489,6 @@ TEST_CASE("getFfPixFormatFromV4lPalette maps palettes to matching pixel layouts"
 #endif
 }
 
-#endif
-
 // A monitor with no size (Width/Height 0) keeps the size the device is already set to.
 TEST_CASE("LocalCamera: a camera with no size takes the device's", "[local_camera]") {
   FakeGuard fake;
@@ -524,3 +522,5 @@ TEST_CASE("LocalCamera: a camera with no size takes the device's", "[local_camer
   LocalCamera::camera_count = 0;
   LocalCamera::channel_count = 0;
 }
+
+#endif

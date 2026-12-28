@@ -256,6 +256,17 @@ function calculateAuthHash($remoteAddr) {
   return md5($authKey);
 }
 
+// True when the session is logged in as $username. The auth hash kept in a session is
+// what logs it in on the next request, so only its own user's may be stored in it, be
+// served from it or count for it: a request can carry one user's session cookie and
+// another's credentials. refs GHSA-2pgc-q5p3-2j6m
+function sessionIsFor($username) {
+  if (!isset($_SESSION['username'])) return false;
+  return ZM_CASE_INSENSITIVE_USERNAMES
+    ? (strcasecmp($_SESSION['username'], $username) === 0)
+    : ($_SESSION['username'] === $username);
+}
+
 function generateAuthHash($useRemoteAddr, $force=false) {
   global $user;
   if (ZM_OPT_USE_AUTH and (ZM_AUTH_RELAY == 'hashed') and isset($user['Username']) and isset($user['Password']) and isset($_SESSION)) {
@@ -265,6 +276,7 @@ function generateAuthHash($useRemoteAddr, $force=false) {
     $mintime = $time - (ZM_AUTH_HASH_TTL * 1800);
 
     $remoteAddr = ZM_AUTH_HASH_IPS ? $_SESSION['remoteAddr'] : '';
+    if (!sessionIsFor($user['Username'])) return calculateAuthHash($useRemoteAddr ? $remoteAddr : '');
     # Appending the remoteAddr prevents us from using an auth hash generated for a different ip
     if ($force or ( !isset($_SESSION['AuthHash'.$remoteAddr]) ) or ( $_SESSION['AuthHashGeneratedAt'] < $mintime )) {
       $auth = calculateAuthHash($useRemoteAddr ? $remoteAddr : '');
@@ -303,9 +315,13 @@ function userFromSession() {
     if (ZM_AUTH_HASH_LOGINS and (ZM_AUTH_RELAY == 'hashed')) {
       # Extra validation, if logged in, then the auth hash will be set in the session, so we can validate it.
       # This prevent session modification to switch users
-      if (isset($_SESSION['AuthHash'.$remoteAddr]))
+      if (isset($_SESSION['AuthHash'.$remoteAddr])) {
         $user = getAuthUser($_SESSION['AuthHash'.$remoteAddr]);
-      else
+        if ($user and !sessionIsFor($user['Username'])) {
+          ZM\Warning('Ignoring an auth hash of another user in the session of '.$_SESSION['username']);
+          $user = null;
+        }
+      } else
         ZM\Debug('No auth hash in session, there should have been');
     } else {
       # Need to refresh permissions and validate that the user still exists

@@ -28,6 +28,7 @@ use 5.006;
 use strict;
 use warnings;
 use version;
+use Module::Load::Conditional qw(check_install);
 
 require Exporter;
 require ZoneMinder::Base;
@@ -75,6 +76,128 @@ require ZoneMinder::Config;
 
 our $dbh = undef;
 
+# Which DBD do we drive the database with? DBD::mysql 4 drives both MySQL and
+# MariaDB, so keep using it where that is what is installed. DBD::mysql 5 does
+# not support MariaDB, so there prefer DBD::MariaDB, which also drives both.
+#
+# This is narrower than master, which prefers DBD::MariaDB whenever it is
+# installed. DBD::MariaDB verifies the server's certificate where DBD::mysql does
+# not, so switching a working host to it can stop it connecting.
+#
+# ZM_DB_TYPE is deliberately not consulted. It also builds the PHP PDO dsn, and
+# PDO has no MariaDB driver, so its only working value is mysql whichever server
+# is in use.
+sub zmDbChooseDriver {
+  my ($mysql_version, $have_mariadb) = @_;
+  return 'mysql' if defined($mysql_version) and version->parse($mysql_version) < version->parse('5');
+  return $have_mariadb ? 'MariaDB' : 'mysql';
+}
+
+# Debian builds DBD::mysql 4 with MariaDB's client library, and that combination
+# refuses to use TLS at all. It says so before it contacts the server.
+# DBD::MariaDB has no such trouble, so use it instead if we can. Any other
+# failure is the administrator's to fix, not a reason to change driver.
+sub zmDbFallbackDriver {
+  my ($driver, $error, $have_mariadb) = @_;
+  return undef if $driver ne 'mysql' or !$have_mariadb or !defined($error);
+  return $error =~ /Enforcing SSL encryption is not supported/ ? 'MariaDB' : undef;
+}
+
+# Cached, and only changed if zmDbConnect finds that the driver can't do TLS.
+my $db_driver;
+sub zmDbDriver {
+  return $db_driver if defined $db_driver;
+
+  # Reads the version without loading the module, so that only the driver we
+  # settle on, and its client library, ends up in the process.
+  my $mysql = check_install(module => 'DBD::mysql');
+  my $mariadb = check_install(module => 'DBD::MariaDB');
+  $db_driver = zmDbChooseDriver($mysql ? $$mysql{version} : undef, $mariadb);
+  Debug("Using DBD::$db_driver to reach the database");
+  return $db_driver;
+}
+
+# Build the DBI dsn for $driver from a hash of ZM_DB_* values. The two drivers
+# differ by more than the scheme: DBD::MariaDB spells DBD::mysql's mysql_*
+# parameters mariadb_*, and ignores parameters it does not recognise, so a dsn
+# built with the wrong prefix does not fail. It quietly drops the socket path
+# and the TLS settings and connects over plain TCP instead.
+sub zmDbDsn {
+  my ($driver, $config, $options) = @_;
+  my $prefix = ($driver eq 'MariaDB') ? 'mariadb' : 'mysql';
+
+  my $dsn = 'DBI:'.$driver.':database='.$$config{ZM_DB_NAME};
+
+  my ( $host, $portOrSocket ) = ( $$config{ZM_DB_HOST} =~ /^([^:]+)(?::(.+))?$/ );
+  if ( defined($portOrSocket) ) {
+    if ( $portOrSocket =~ /^\// ) {
+      $dsn .= ';'.$prefix.'_socket='.$portOrSocket;
+    } else {
+      $dsn .= ';host='.$host.';port='.$portOrSocket;
+    }
+  } else {
+    $dsn .= ';host='.$$config{ZM_DB_HOST};
+  }
+
+  if ( $$config{ZM_DB_SSL_CA_CERT} ) {
+    $dsn .= join(';', '',
+        $prefix.'_ssl=1',
+        $prefix.'_ssl_ca_file='.$$config{ZM_DB_SSL_CA_CERT}
+        );
+    # Only for mutual TLS. The drivers try to load an empty path and then fail to
+    # connect, so leave out what is not set.
+    $dsn .= ';'.$prefix.'_ssl_client_key='.$$config{ZM_DB_SSL_CLIENT_KEY}
+      if $$config{ZM_DB_SSL_CLIENT_KEY};
+    $dsn .= ';'.$prefix.'_ssl_client_cert='.$$config{ZM_DB_SSL_CLIENT_CERT}
+      if $$config{ZM_DB_SSL_CLIENT_CERT};
+    # Identity-verify the server certificate when ZM_DB_SSL_VERIFY_SERVER_CERT
+    # is set: truthy verifies, false-y (0/false/no/off) allows a self-signed or
+    # non-matching cert. An empty/unset value leaves the driver default so
+    # existing installs are unchanged on upgrade.
+    my $verify = $$config{ZM_DB_SSL_VERIFY_SERVER_CERT};
+    if ( defined($verify) and ($verify ne '') ) {
+      $dsn .= ';'.$prefix.'_ssl_verify_server_cert=' . ((lc($verify) =~ /^(0|false|no|off)$/) ? '0' : '1');
+    }
+  }
+
+  # Callers name their driver parameters after DBD::mysql, which is all the code
+  # has ever had to talk to. Rename them for DBD::MariaDB rather than let it
+  # ignore them. Sorted so a given set of options always produces the same dsn.
+  if ( $options ) {
+    $dsn .= join(';', '', map {
+        (my $key = $_) =~ s/^mysql_/${prefix}_/;
+        $key.'='.$$options{$_};
+      } sort keys %{$options});
+  }
+
+  return $dsn;
+}
+
+# DBD::MariaDB is always utf8mb4. DBD::mysql has to be told, or the utf8 alias
+# gets us utf8mb3 and 4 byte characters are mangled.
+sub zmDbConnectAttributes {
+  my $driver = shift;
+  return { ($driver eq 'MariaDB') ? () : (mysql_enable_utf8mb4 => 1) };
+}
+
+# Returns a handle, or undef and an error message. PrintError is off for the
+# attempt because zmDbConnect reports the failure, or tries the other driver.
+sub zmDbOpen {
+  my ($driver, $options) = @_;
+
+  my $handle = eval {
+    DBI->connect(
+      zmDbDsn($driver, \%ZoneMinder::Config::Config, $options)
+      , $ZoneMinder::Config::Config{ZM_DB_USER}
+      , $ZoneMinder::Config::Config{ZM_DB_PASS}
+      , { %{zmDbConnectAttributes($driver)}, PrintError => 0 }
+      );
+  };
+  return (undef, $@ || $DBI::errstr) if !$handle;
+  $handle->{PrintError} = 1;
+  return ($handle, undef);
+}
+
 sub zmDbConnect {
   my $force = shift;
   if ( $force ) {
@@ -83,40 +206,20 @@ sub zmDbConnect {
   my $options = shift;
 
   if ( ( !defined($dbh) ) or ! $dbh->ping() ) {
-    my ( $host, $portOrSocket ) = ( $ZoneMinder::Config::Config{ZM_DB_HOST} =~ /^([^:]+)(?::(.+))?$/ );
-    my $socket;
+    my $driver = zmDbDriver();
+    ( $dbh, my $error ) = zmDbOpen($driver, $options);
 
-    if ( defined($portOrSocket) ) {
-      if ( $portOrSocket =~ /^\// ) {
-        $socket = ';mysql_socket='.$portOrSocket;
-      } else {
-        $socket = ';host='.$host.';port='.$portOrSocket;
+    if ( !$dbh ) {
+      my $fallback = zmDbFallbackDriver($driver, $error, check_install(module => 'DBD::MariaDB'));
+      if ( $fallback ) {
+        Debug("DBD::$driver can't use TLS here, using DBD::$fallback instead");
+        $db_driver = $fallback;
+        ( $dbh, $error ) = zmDbOpen($fallback, $options);
       }
-    } else {
-      $socket = ';host='.$ZoneMinder::Config::Config{ZM_DB_HOST}; 
     }
 
-    my $sslOptions = '';
-    if ( $ZoneMinder::Config::Config{ZM_DB_SSL_CA_CERT} ) {
-      $sslOptions = join(';', '',
-          'mysql_ssl=1',
-          'mysql_ssl_ca_file='.$ZoneMinder::Config::Config{ZM_DB_SSL_CA_CERT},
-          'mysql_ssl_client_key='.$ZoneMinder::Config::Config{ZM_DB_SSL_CLIENT_KEY},
-          'mysql_ssl_client_cert='.$ZoneMinder::Config::Config{ZM_DB_SSL_CLIENT_CERT}
-          );
-    }
-
-    eval {
-      $dbh = DBI->connect(
-        'DBI:'.$ZoneMinder::Config::Config{ZM_DB_TYPE}.':database='.$ZoneMinder::Config::Config{ZM_DB_NAME}
-        .$socket . $sslOptions . ($options?join(';', '', map { $_.'='.$$options{$_} } keys %{$options} ) : '')
-        , $ZoneMinder::Config::Config{ZM_DB_USER}
-        , $ZoneMinder::Config::Config{ZM_DB_PASS}
-        , { ($ZoneMinder::Config::Config{ZM_DB_TYPE} eq 'mysql' ? (mysql_enable_utf8mb4 => 1) : ()) }
-        );
-    };
-    if ( !$dbh or $@ ) {
-      Error("Error reconnecting to db: errstr:$DBI::errstr error val:$@");
+    if ( !$dbh ) {
+      Error('Error reconnecting to db: '.($error // 'unknown error'));
     } else {
       $dbh->{AutoCommit} = 1;
       Error('Can\'t set AutoCommit on in database connection')

@@ -601,41 +601,21 @@ sub User {
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Database - Perl extension for blah blah blah
+ZoneMinder::Filter - Filter objects, which select events and act on them
 
 =head1 SYNOPSIS
 
-use ZoneMinder::Filter;
-blah blah blah
+  use ZoneMinder::Filter;
+
+  my $Filter = ZoneMinder::Filter->find_one(Name=>'PurgeWhenFull');
+  my @Events = $Filter->Execute();
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
-
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+A row of the Filters table. zmfilter.pl uses it to build the SQL for a filter
+and to run it.
 
 =head1 AUTHOR
 

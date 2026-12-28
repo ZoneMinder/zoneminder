@@ -706,41 +706,15 @@ sub presetGoto
 
 1;
 __END__
-# Below is stub documentation for your module. You'd better edit it!
-
 =head1 NAME
 
-ZoneMinder::Control::FI9821W - Perl extension for FOSCAM FI9821W
-
-=head1 SYNOPSIS
-
-  use ZoneMinder::Database;
-  blah blah blah
+ZoneMinder::Control::FI9821W_Y2k - PTZ control for the Foscam FI9821W
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
+Control module for the Foscam FI9821W IP camera.
 
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+Used by zmcontrol.pl for monitors whose control type has this protocol.
 
 =head1 AUTHOR
 

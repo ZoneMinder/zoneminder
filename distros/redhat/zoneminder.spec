@@ -9,7 +9,7 @@
 %global ceb_version 1.0-zm
 
 # RtspServer is configured as a git submodule
-%global rtspserver_commit     cc7549da23419ac9545edda381932b77e4cf25fb
+%global rtspserver_commit     00c95a6e6279d86eb0fec6a5ef7fb7004502bebd
 
 # CxxUrl is configured as a git submodule
 %global CxxUrl_version     eaf46c0207df24853a238d4499e7f4426d9d234c
@@ -133,6 +133,11 @@ Requires: vlc-core
 Requires: %{_bindir}/ffmpeg
 Requires: perl(:MODULE_COMPAT_%(eval "`%{__perl} -V:version`"; echo $version))
 Requires: perl(DBD::mysql)
+# DBD::mysql on Fedora 45 can't log in to MariaDB (its MySQL 9 client has no
+# mysql_native_password); ZoneMinder uses DBD::MariaDB when it is installed.
+%if 0%{?fedora} >= 45
+Requires: perl(DBD::MariaDB)
+%endif
 Requires: perl(Archive::Tar)
 Requires: perl(Archive::Zip)
 Requires: perl(MIME::Entity)

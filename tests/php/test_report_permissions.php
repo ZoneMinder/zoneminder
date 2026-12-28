@@ -42,6 +42,7 @@ namespace ZM {
     function Name() { return 'filter'.$this->id; }
     function canView() { return $this->id == 5; }
     function addTerm($t) { return $this; }
+    function addRequiredTerm($t) { return $this; }
     static function find() { return array(new Filter(5), new Filter(6)); }
     function Events() {
       return array(new Event(array('Id' => 1, 'MonitorId' => 1, 'Name' => 'VISIBLE-'.$this->id)),

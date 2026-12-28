@@ -82,11 +82,6 @@ WSDiscovery10::Types::EndpointReferenceType
 Perl data type class for the XML Schema defined complexType
 EndpointReferenceType from the namespace http://schemas.xmlsoap.org/ws/2004/08/addressing.
 
-If "Policy" elements from namespace "http://schemas.xmlsoap.org/ws/2002/12/policy#policy" are used, they must appear first (before any extensibility elements). 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

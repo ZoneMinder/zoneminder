@@ -26,6 +26,7 @@ set(TEST_SOURCES
   zm_db_logging_live.cpp
   zm_event_hardlink.cpp
   zm_event_score.cpp
+  zm_ffmpeg_camera_second_input.cpp
   zm_font.cpp
   zm_image_annotate.cpp
   zm_monitor_shm.cpp
@@ -53,6 +54,7 @@ set(TEST_SOURCES
   zm_poll_thread.cpp
   zm_rtp_source.cpp
   zm_rtsp_auth.cpp
+  zm_rtsp_server_requests.cpp
   zm_rtsp_server_request.cpp
   zm_user_default_password.cpp
   zm_utils.cpp
@@ -64,6 +66,7 @@ set(TEST_SOURCES
   zm_image_encodejpeg.cpp
   zm_image_readjpeg.cpp
   zm_logger_reload.cpp
+  zm_libvnc_loader.cpp
   zm_zone_blobs.cpp)
 
 add_executable(tests main.cpp ${TEST_SOURCES})

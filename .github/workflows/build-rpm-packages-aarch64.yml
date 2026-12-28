@@ -9,9 +9,6 @@ permissions:
   contents: write
 
 env:
-  GPG_KEY_ID: ${{ secrets.ZMREPO_GPG_KEY_ID }}
-  GPG_PASSPHRASE: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
-  GPG_PRIVATE_KEY_B64: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY_B64 }}
   TZ: America/New_York
   SMPFLAGS: -j10
 
@@ -79,6 +76,7 @@ jobs:
           dnf -y install \
             git \
             rpm-build \
+            rpm-sign \
             rpmdevtools \
             rpmlint \
             gnupg2 \
@@ -113,6 +111,7 @@ jobs:
           echo "GNUPGHOME=${GNUPGHOME}" >> "$GITHUB_ENV"
 
       - name: Import GPG key
+        id: import-gpg
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
         with:
           gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
@@ -121,14 +120,13 @@ jobs:
           git_commit_gpgsign: false
 
       - name: Configure RPM signing
+        # Only the key is set. The arguments rpm passes to gpg differ between
+        # rpm 4 (EL) and rpm 6 (Fedora), so leave %__gpg_sign_cmd to rpm.
+        env:
+          GPG_FINGERPRINT: ${{ steps.import-gpg.outputs.fingerprint }}
         run: |
           set -eux
-          cat > ~/.rpmmacros << EOF
-          %_signature gpg
-          %_gpg_name ${GPG_KEY_ID}
-          %__gpg /usr/bin/gpg2
-          %__gpg_sign_cmd %{__gpg} gpg --batch --verbose --no-armor --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}'
-          EOF
+          echo "%_gpg_name ${GPG_FINGERPRINT}" > ~/.rpmmacros
 
       - name: Install build dependencies
         run: |
@@ -201,18 +199,7 @@ jobs:
           ls -la ~/rpmbuild/RPMS/
 
       - name: Sign RPMs
-        run: |
-          set -eux
-          # Sign all RPM packages
-          echo "${GPG_PASSPHRASE}" | gpg2 --batch --yes --passphrase-fd 0 \
-            --pinentry-mode loopback -ab ~/rpmbuild/SRPMS/*.src.rpm || true
-
-          for rpm in ~/rpmbuild/RPMS/*/*.rpm; do
-            echo "${GPG_PASSPHRASE}" | rpm --addsign "$rpm" || echo "Warning: Failed to sign $rpm"
-          done
-
-          # Verify signatures
-          rpm -K ~/rpmbuild/RPMS/*/*.rpm || true
+        run: utils/sign_rpms.sh ~/rpmbuild/SRPMS/*.src.rpm ~/rpmbuild/RPMS/*/*.rpm
 
       - name: Collect RPM artifacts
         run: |
@@ -229,6 +216,8 @@ jobs:
           echo "artifact_name=rpm-aarch64-${sanitized_distro_name}" >> $GITHUB_ENV
 
       - name: Upload RPM artifacts
+        # Only the release job reads these, and it only runs on a tag.
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: artifacts/rpm
@@ -267,6 +256,18 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: rpm/${{ env.DEPLOY_PREFIX }}/${{ matrix.family }}/${{ matrix.releasever }}/aarch64/
+
+      - name: Update ZMREPO metadata
+        # rsync only copies the packages; dnf can't see them until the repo
+        # metadata is rebuilt. The script survives this job being cancelled
+        # and clears what an interrupted earlier run left behind.
+        env:
+          ZMREPO_DEST: ${{ secrets.ZMREPO_SSH_USER }}@${{ secrets.ZMREPO_HOST }}
+          ZMREPO_DIR: rpm/${{ env.DEPLOY_PREFIX }}/${{ matrix.family }}/${{ matrix.releasever }}/aarch64/
+        run: |
+          set -eux
+          ssh -i ~/.ssh/zmrepo_deploy_key -o StrictHostKeyChecking=no \
+            "$ZMREPO_DEST" "bash -s -- $ZMREPO_DIR" < utils/zmrepo_createrepo.sh
 
   release:
     name: Create GitHub Release (on tag)

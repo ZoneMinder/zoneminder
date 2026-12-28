@@ -270,7 +270,6 @@ ZoneMinder::Control::MaginonIPC - Zoneminder PTZ control module for the Maginon 
 =head1 SYNOPSIS
 
   use ZoneMinder::Control::MaginonIPC;
-  blah blah blah
 
 =head1 DESCRIPTION
 

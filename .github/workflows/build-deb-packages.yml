@@ -53,7 +53,7 @@ jobs:
             git ca-certificates gnupg lsb-release \
             build-essential devscripts debhelper equivs fakeroot \
             cmake pkg-config ccache curl bash rsync openssh-client
-          apt install -y debhelper sphinx-doc dh-linktree dh-apache2 cmake \
+          apt install -y debhelper dh-linktree dh-apache2 cmake \
             libavcodec-dev libavdevice-dev libavformat-dev libavutil-dev \
             libswresample-dev libswscale-dev libbz2-dev \
             libturbojpeg0-dev default-libmysqlclient-dev \
@@ -127,6 +127,8 @@ jobs:
           echo "artifact_name=binary-${sanitized_distro_name}" >> $GITHUB_ENV
 
       - name: Upload .deb artifacts
+        # Only the release job reads these, and it only runs on a tag.
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: artifacts/deb

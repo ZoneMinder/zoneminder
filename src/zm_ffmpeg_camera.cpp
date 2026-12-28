@@ -632,6 +632,10 @@ int FfmpegCamera::OpenFfmpeg() {
       mAudioCodecContext = mSecondInput->get_audio_codec_context();
     } else {
       Warning("Failed to open secondary input");
+      mSecondFormatContext = nullptr;
+      mAudioStream = nullptr;
+      mAudioStreamId = -1;
+      mSecondInput.reset();
     }
   }  // end if have audio stream
 
@@ -687,6 +691,18 @@ int FfmpegCamera::Close() {
     avformat_close_input(&mFormatContext);
     mFormatContext = nullptr;
   }
+
+  if ( mSecondFormatContext ) {
+    mSecondFormatContext = nullptr;
+    mAudioStream = nullptr;
+    mAudioStreamId = -1;
+  }
+  if (mSecondInput) {
+    // mAudioCodecContext came from mSecondInput, which frees it on reset.
+    // Clear it so the next Close() doesn't free it again once mSecondInput is gone.
+    mAudioCodecContext = nullptr;
+  }
+  mSecondInput.reset();
 
   return 0;
 }  // end FfmpegCamera::Close

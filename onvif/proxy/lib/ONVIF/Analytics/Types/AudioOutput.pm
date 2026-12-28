@@ -60,11 +60,6 @@ ONVIF::Analytics::Types::AudioOutput
 Perl data type class for the XML Schema defined complexType
 AudioOutput from the namespace http://www.onvif.org/ver10/schema.
 
-Representation of a physical audio outputs.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

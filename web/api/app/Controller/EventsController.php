@@ -390,7 +390,9 @@ class EventsController extends AppController {
   }
 
   // Create a thumbnail and return the thumbnail's data for a given event id.
-  public function createThumbnail($id = null) {
+  // Private, as on 1.38: a public method is an action anyone logged in can call by URL,
+  // and this one has no monitor check.
+  private function createThumbnail($id = null) {
     $this->Event->recursive = -1;
 
     if ( !$this->Event->exists($id) ) {
@@ -492,7 +494,8 @@ class EventsController extends AppController {
     ));
   }
 
-  public function getMaxScoreAlarmFrameId($id = null) {
+  // Private for the same reason as createThumbnail(). Only index() calls it.
+  private function getMaxScoreAlarmFrameId($id = null) {
     $this->Event->recursive = -1;
 
     if ( !$this->Event->exists($id) ) {

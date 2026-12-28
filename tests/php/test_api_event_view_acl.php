@@ -149,6 +149,13 @@ namespace {
   list($r, $e) = view(99);
   check('missing event is still a 404', $r, 'NotFoundException');
 
+  // A public controller method is an action anyone logged in can call by URL
+  // through the default routes. These two are helpers with no monitor check.
+  foreach (array('createThumbnail', 'getMaxScoreAlarmFrameId') as $helper) {
+    $m = new ReflectionMethod('EventsController', $helper);
+    check("$helper is not a public method", $m->isPublic(), false);
+  }
+
   echo "\n$passes passed, $failures failed\n";
   exit($failures ? 1 : 0);
 }

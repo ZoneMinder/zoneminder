@@ -93,7 +93,7 @@ if ( defined('ZM_OPT_USE_AUTH') and ZM_OPT_USE_AUTH ) {
       <input type="hidden" name="postLoginQuery" value="<?php echo validHtmlStr($postLoginQuery); ?>" />
 
       <div id="loginError" class="hidden alarm" role="alert">
-        <span class="glyphicon glyphicon-exclamation-sign" aria-hidden="true"></span>
+        <i class="material-icons" aria-hidden="true">error</i>
         Invalid username or password.
       </div>
 

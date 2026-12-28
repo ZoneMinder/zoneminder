@@ -47,6 +47,6 @@ if ( $action == 'control' ) {
     return;
   }
   // Back to the page the command came from, if that is on this server.
-  $redirect = localRedirectUrl(isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '', '?view=control&mid='.$mid);
+  $redirect = localRedirectUrl($_SERVER['HTTP_REFERER'] ?? '', '?view=control&mid='.$mid);
 }
 ?>

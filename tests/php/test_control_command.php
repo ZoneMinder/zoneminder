@@ -43,8 +43,9 @@ class StubMonitor {
   public function Control() { return null; }
   public function Id() { return 1; }
   public function Orientation() { return $this->orientation; }
-  public function Width() { return 640; }
-  public function Height() { return 480; }
+  private function turned() { return in_array($this->orientation, array('ROTATE_90', 'ROTATE_270')); }
+  public function ViewWidth() { return $this->turned() ? 480 : 640; }
+  public function ViewHeight() { return $this->turned() ? 640 : 480; }
   public $orientation = 'ROTATE_0';
 }
 

@@ -2213,8 +2213,6 @@ hash refs. See the respective class' documentation for additional information.
 
 =head3 GetServices
 
-Returns information about services on the device.
-
 Returns a L<ONVIF::Device::Elements::GetServicesResponse|ONVIF::Device::Elements::GetServicesResponse> object.
 
  $response = $interface->GetServices( {
@@ -2224,8 +2222,6 @@ Returns a L<ONVIF::Device::Elements::GetServicesResponse|ONVIF::Device::Elements
 
 =head3 GetServiceCapabilities
 
-Returns the capabilities of the device service. The result is returned in a typed answer.
-
 Returns a L<ONVIF::Device::Elements::GetServiceCapabilitiesResponse|ONVIF::Device::Elements::GetServiceCapabilitiesResponse> object.
 
  $response = $interface->GetServiceCapabilities( {
@@ -2234,8 +2230,6 @@ Returns a L<ONVIF::Device::Elements::GetServiceCapabilitiesResponse|ONVIF::Devic
 
 =head3 GetDeviceInformation
 
-This operation gets basic device information from the device.
-
 Returns a L<ONVIF::Device::Elements::GetDeviceInformationResponse|ONVIF::Device::Elements::GetDeviceInformationResponse> object.
 
  $response = $interface->GetDeviceInformation( {
@@ -2243,8 +2237,6 @@ Returns a L<ONVIF::Device::Elements::GetDeviceInformationResponse|ONVIF::Device:
  );
 
 =head3 SetSystemDateAndTime
-
-The DayLightSavings flag should be set to true to activate any DST settings of the TimeZone string. Clear the DayLightSavings flag if the DST portion of the TimeZone settings should be ignored. 
 
 Returns a L<ONVIF::Device::Elements::SetSystemDateAndTimeResponse|ONVIF::Device::Elements::SetSystemDateAndTimeResponse> object.
 
@@ -2271,8 +2263,6 @@ Returns a L<ONVIF::Device::Elements::SetSystemDateAndTimeResponse|ONVIF::Device:
 
 =head3 GetSystemDateAndTime
 
- A device shall provide the UTCDateTime information.
-
 Returns a L<ONVIF::Device::Elements::GetSystemDateAndTimeResponse|ONVIF::Device::Elements::GetSystemDateAndTimeResponse> object.
 
  $response = $interface->GetSystemDateAndTime( {
@@ -2280,8 +2270,6 @@ Returns a L<ONVIF::Device::Elements::GetSystemDateAndTimeResponse|ONVIF::Device:
  );
 
 =head3 SetSystemFactoryDefault
-
-This operation reloads the parameters on the device to their factory default values.
 
 Returns a L<ONVIF::Device::Elements::SetSystemFactoryDefaultResponse|ONVIF::Device::Elements::SetSystemFactoryDefaultResponse> object.
 
@@ -2291,8 +2279,6 @@ Returns a L<ONVIF::Device::Elements::SetSystemFactoryDefaultResponse|ONVIF::Devi
  );
 
 =head3 UpgradeSystemFirmware
-
-This operation upgrades a device firmware version. After a successful upgrade the response message is sent before the device reboots. The device should support firmware upgrade through the UpgradeSystemFirmware command. The exact format of the firmware data is outside the scope of this standard.
 
 Returns a L<ONVIF::Device::Elements::UpgradeSystemFirmwareResponse|ONVIF::Device::Elements::UpgradeSystemFirmwareResponse> object.
 
@@ -2306,8 +2292,6 @@ Returns a L<ONVIF::Device::Elements::UpgradeSystemFirmwareResponse|ONVIF::Device
 
 =head3 SystemReboot
 
-This operation reboots the device.
-
 Returns a L<ONVIF::Device::Elements::SystemRebootResponse|ONVIF::Device::Elements::SystemRebootResponse> object.
 
  $response = $interface->SystemReboot( {
@@ -2315,8 +2299,6 @@ Returns a L<ONVIF::Device::Elements::SystemRebootResponse|ONVIF::Device::Element
  );
 
 =head3 RestoreSystem
-
-This operation restores the system backup configuration files(s) previously retrieved from a device. The device should support restore of backup configuration file(s) through the RestoreSystem command. The exact format of the backup configuration file(s) is outside the scope of this standard. If the command is supported, it shall accept backup files returned by the GetSystemBackup command.
 
 Returns a L<ONVIF::Device::Elements::RestoreSystemResponse|ONVIF::Device::Elements::RestoreSystemResponse> object.
 
@@ -2333,8 +2315,6 @@ Returns a L<ONVIF::Device::Elements::RestoreSystemResponse|ONVIF::Device::Elemen
 
 =head3 GetSystemBackup
 
-This operation is retrieves system backup configuration file(s) from a device. The device should support return of back up configuration file(s) through the GetSystemBackup command. The backup is returned with reference to a name and mime-type together with binary data. The exact format of the backup configuration files is outside the scope of this standard.
-
 Returns a L<ONVIF::Device::Elements::GetSystemBackupResponse|ONVIF::Device::Elements::GetSystemBackupResponse> object.
 
  $response = $interface->GetSystemBackup( {
@@ -2342,8 +2322,6 @@ Returns a L<ONVIF::Device::Elements::GetSystemBackupResponse|ONVIF::Device::Elem
  );
 
 =head3 GetSystemLog
-
-This operation gets a system log from the device. The exact format of the system logs is outside the scope of this standard.
 
 Returns a L<ONVIF::Device::Elements::GetSystemLogResponse|ONVIF::Device::Elements::GetSystemLogResponse> object.
 
@@ -2354,8 +2332,6 @@ Returns a L<ONVIF::Device::Elements::GetSystemLogResponse|ONVIF::Device::Element
 
 =head3 GetSystemSupportInformation
 
-This operation gets arbitrary device diagnostics information from the device.
-
 Returns a L<ONVIF::Device::Elements::GetSystemSupportInformationResponse|ONVIF::Device::Elements::GetSystemSupportInformationResponse> object.
 
  $response = $interface->GetSystemSupportInformation( {
@@ -2364,8 +2340,6 @@ Returns a L<ONVIF::Device::Elements::GetSystemSupportInformationResponse|ONVIF::
 
 =head3 GetScopes
 
-Configurable Fixed scope parameters are permanent device characteristics and cannot be removed through the device management interface. The scope type is indicated in the scope list returned in the get scope parameters response. A device shall support retrieval of discovery scope parameters through the GetScopes command. As some scope parameters are mandatory, the device shall return a non-empty scope list in the response.
-
 Returns a L<ONVIF::Device::Elements::GetScopesResponse|ONVIF::Device::Elements::GetScopesResponse> object.
 
  $response = $interface->GetScopes( {
@@ -2373,8 +2347,6 @@ Returns a L<ONVIF::Device::Elements::GetScopesResponse|ONVIF::Device::Elements::
  );
 
 =head3 SetScopes
-
-This operation sets the scope parameters of a device. The scope parameters are used in the device discovery to match a probe message. This operation replaces all existing configurable scope parameters (not fixed parameters). If this shall be avoided, one should use the scope add command instead. The device shall support configuration of discovery scope parameters through the SetScopes command.
 
 Returns a L<ONVIF::Device::Elements::SetScopesResponse|ONVIF::Device::Elements::SetScopesResponse> object.
 
@@ -2385,8 +2357,6 @@ Returns a L<ONVIF::Device::Elements::SetScopesResponse|ONVIF::Device::Elements::
 
 =head3 AddScopes
 
-This operation adds new configurable scope parameters to a device. The scope parameters are used in the device discovery to match a probe message. The device shall support addition of discovery scope parameters through the AddScopes command.
-
 Returns a L<ONVIF::Device::Elements::AddScopesResponse|ONVIF::Device::Elements::AddScopesResponse> object.
 
  $response = $interface->AddScopes( {
@@ -2395,8 +2365,6 @@ Returns a L<ONVIF::Device::Elements::AddScopesResponse|ONVIF::Device::Elements::
  );
 
 =head3 RemoveScopes
-
-This operation deletes scope-configurable scope parameters from a device. The scope parameters are used in the device discovery to match a probe message, see Section 7. The device shall support deletion of discovery scope parameters through the RemoveScopes command. Table
 
 Returns a L<ONVIF::Device::Elements::RemoveScopesResponse|ONVIF::Device::Elements::RemoveScopesResponse> object.
 
@@ -2407,8 +2375,6 @@ Returns a L<ONVIF::Device::Elements::RemoveScopesResponse|ONVIF::Device::Element
 
 =head3 GetDiscoveryMode
 
-This operation gets the discovery mode of a device. See Section 7.2 for the definition of the different device discovery modes. The device shall support retrieval of the discovery mode setting through the GetDiscoveryMode command.
-
 Returns a L<ONVIF::Device::Elements::GetDiscoveryModeResponse|ONVIF::Device::Elements::GetDiscoveryModeResponse> object.
 
  $response = $interface->GetDiscoveryMode( {
@@ -2416,8 +2382,6 @@ Returns a L<ONVIF::Device::Elements::GetDiscoveryModeResponse|ONVIF::Device::Ele
  );
 
 =head3 SetDiscoveryMode
-
-This operation sets the discovery mode operation of a device. See Section 7.2 for the definition of the different device discovery modes. The device shall support configuration of the discovery mode setting through the SetDiscoveryMode command.
 
 Returns a L<ONVIF::Device::Elements::SetDiscoveryModeResponse|ONVIF::Device::Elements::SetDiscoveryModeResponse> object.
 
@@ -2428,8 +2392,6 @@ Returns a L<ONVIF::Device::Elements::SetDiscoveryModeResponse|ONVIF::Device::Ele
 
 =head3 GetRemoteDiscoveryMode
 
-This operation gets the remote discovery mode of a device. See Section 7.4 for the definition of remote discovery extensions. A device that supports remote discovery shall support retrieval of the remote discovery mode setting through the GetRemoteDiscoveryMode command.
-
 Returns a L<ONVIF::Device::Elements::GetRemoteDiscoveryModeResponse|ONVIF::Device::Elements::GetRemoteDiscoveryModeResponse> object.
 
  $response = $interface->GetRemoteDiscoveryMode( {
@@ -2437,8 +2399,6 @@ Returns a L<ONVIF::Device::Elements::GetRemoteDiscoveryModeResponse|ONVIF::Devic
  );
 
 =head3 SetRemoteDiscoveryMode
-
-This operation sets the remote discovery mode of operation of a device. See Section 7.4 for the definition of remote discovery remote extensions. A device that supports remote discovery shall support configuration of the discovery mode setting through the SetRemoteDiscoveryMode command.
 
 Returns a L<ONVIF::Device::Elements::SetRemoteDiscoveryModeResponse|ONVIF::Device::Elements::SetRemoteDiscoveryModeResponse> object.
 
@@ -2449,8 +2409,6 @@ Returns a L<ONVIF::Device::Elements::SetRemoteDiscoveryModeResponse|ONVIF::Devic
 
 =head3 GetDPAddresses
 
-This operation gets the remote DP address or addresses from a device. If the device supports remote discovery, as specified in Section 7.4, the device shall support retrieval of the remote DP address(es) through the GetDPAddresses command.
-
 Returns a L<ONVIF::Device::Elements::GetDPAddressesResponse|ONVIF::Device::Elements::GetDPAddressesResponse> object.
 
  $response = $interface->GetDPAddresses( {
@@ -2458,8 +2416,6 @@ Returns a L<ONVIF::Device::Elements::GetDPAddressesResponse|ONVIF::Device::Eleme
  );
 
 =head3 GetEndpointReference
-
-A client can ask for the device service endpoint reference address property that can be used to derive the password equivalent for remote user operation. The device shall support the GetEndpointReference command returning the address property of the device service endpoint reference.
 
 Returns a L<ONVIF::Device::Elements::GetEndpointReferenceResponse|ONVIF::Device::Elements::GetEndpointReferenceResponse> object.
 
@@ -2469,8 +2425,6 @@ Returns a L<ONVIF::Device::Elements::GetEndpointReferenceResponse|ONVIF::Device:
 
 =head3 GetRemoteUser
 
- The algorithm to use for deriving the password is described in section 5.12.2.1 of the core specification.
-
 Returns a L<ONVIF::Device::Elements::GetRemoteUserResponse|ONVIF::Device::Elements::GetRemoteUserResponse> object.
 
  $response = $interface->GetRemoteUser( {
@@ -2478,8 +2432,6 @@ Returns a L<ONVIF::Device::Elements::GetRemoteUserResponse|ONVIF::Device::Elemen
  );
 
 =head3 SetRemoteUser
-
- To remove the remote user SetRemoteUser should be called without the RemoteUser parameter.
 
 Returns a L<ONVIF::Device::Elements::SetRemoteUserResponse|ONVIF::Device::Elements::SetRemoteUserResponse> object.
 
@@ -2494,8 +2446,6 @@ Returns a L<ONVIF::Device::Elements::SetRemoteUserResponse|ONVIF::Device::Elemen
 
 =head3 GetUsers
 
-This operation lists the registered users and corresponding credentials on a device. The device shall support retrieval of registered device users and their credentials for the user token through the GetUsers command.
-
 Returns a L<ONVIF::Device::Elements::GetUsersResponse|ONVIF::Device::Elements::GetUsersResponse> object.
 
  $response = $interface->GetUsers( {
@@ -2503,8 +2453,6 @@ Returns a L<ONVIF::Device::Elements::GetUsersResponse|ONVIF::Device::Elements::G
  );
 
 =head3 CreateUsers
-
- ONVIF compliant devices are recommended to support password length of at least 28 bytes, as clients may follow the password derivation mechanism which results in 'password equivalent' of length 28 bytes, as described in section 3.1.2 of the ONVIF security white paper.
 
 Returns a L<ONVIF::Device::Elements::CreateUsersResponse|ONVIF::Device::Elements::CreateUsersResponse> object.
 
@@ -2521,8 +2469,6 @@ Returns a L<ONVIF::Device::Elements::CreateUsersResponse|ONVIF::Device::Elements
 
 =head3 DeleteUsers
 
-This operation deletes users on a device. The device shall support deletion of device users and their credentials through the DeleteUsers command. A device may have one or more fixed users that cannot be deleted to ensure access to the unit. Either all users are deleted successfully or a fault message shall be returned and no users be deleted.
-
 Returns a L<ONVIF::Device::Elements::DeleteUsersResponse|ONVIF::Device::Elements::DeleteUsersResponse> object.
 
  $response = $interface->DeleteUsers( {
@@ -2531,8 +2477,6 @@ Returns a L<ONVIF::Device::Elements::DeleteUsersResponse|ONVIF::Device::Elements
  );
 
 =head3 SetUser
-
-This operation updates the settings for one or several users on a device for authentication purposes. The device shall support update of device users and their credentials through the SetUser command. Either all change requests are processed successfully or a fault message shall be returned and no change requests be processed.
 
 Returns a L<ONVIF::Device::Elements::SetUserResponse|ONVIF::Device::Elements::SetUserResponse> object.
 
@@ -2549,8 +2493,6 @@ Returns a L<ONVIF::Device::Elements::SetUserResponse|ONVIF::Device::Elements::Se
 
 =head3 GetWsdlUrl
 
-It is possible for an endpoint to request a URL that can be used to retrieve the complete schema and WSDL definitions of a device. The command gives in return a URL entry point where all the necessary product specific WSDL and schema definitions can be retrieved. The device shall provide a URL for WSDL and schema download through the GetWsdlUrl command.
-
 Returns a L<ONVIF::Device::Elements::GetWsdlUrlResponse|ONVIF::Device::Elements::GetWsdlUrlResponse> object.
 
  $response = $interface->GetWsdlUrl( {
@@ -2558,8 +2500,6 @@ Returns a L<ONVIF::Device::Elements::GetWsdlUrlResponse|ONVIF::Device::Elements:
  );
 
 =head3 GetCapabilities
-
-Any endpoint can ask for the capabilities of a device using the capability exchange request response operation. The device shall indicate all its ONVIF compliant capabilities through the GetCapabilities command. The capability list includes references to the addresses (XAddr) of the service implementing the interface operations in the category. Apart from the addresses, the capabilities only reflect optional functions.
 
 Returns a L<ONVIF::Device::Elements::GetCapabilitiesResponse|ONVIF::Device::Elements::GetCapabilitiesResponse> object.
 
@@ -2569,8 +2509,6 @@ Returns a L<ONVIF::Device::Elements::GetCapabilitiesResponse|ONVIF::Device::Elem
  );
 
 =head3 SetDPAddresses
-
-This operation sets the remote DP address or addresses on a device. If the device supports remote discovery, as specified in Section 7.4, the device shall support configuration of the remote DP address(es) through the SetDPAddresses command.
 
 Returns a L<ONVIF::Device::Elements::SetDPAddressesResponse|ONVIF::Device::Elements::SetDPAddressesResponse> object.
 
@@ -2588,8 +2526,6 @@ Returns a L<ONVIF::Device::Elements::SetDPAddressesResponse|ONVIF::Device::Eleme
 
 =head3 GetHostname
 
-This operation is used by an endpoint to get the hostname from a device. The device shall return its hostname configurations through the GetHostname command.
-
 Returns a L<ONVIF::Device::Elements::GetHostnameResponse|ONVIF::Device::Elements::GetHostnameResponse> object.
 
  $response = $interface->GetHostname( {
@@ -2597,8 +2533,6 @@ Returns a L<ONVIF::Device::Elements::GetHostnameResponse|ONVIF::Device::Elements
  );
 
 =head3 SetHostname
-
-A device shall accept string formatted according to RFC 1123 section 2.1 or alternatively to RFC 952, other string shall be considered as invalid strings.
 
 Returns a L<ONVIF::Device::Elements::SetHostnameResponse|ONVIF::Device::Elements::SetHostnameResponse> object.
 
@@ -2609,8 +2543,6 @@ Returns a L<ONVIF::Device::Elements::SetHostnameResponse|ONVIF::Device::Elements
 
 =head3 SetHostnameFromDHCP
 
-This operation controls whether the hostname is set manually or retrieved via DHCP.
-
 Returns a L<ONVIF::Device::Elements::SetHostnameFromDHCPResponse|ONVIF::Device::Elements::SetHostnameFromDHCPResponse> object.
 
  $response = $interface->SetHostnameFromDHCP( {
@@ -2620,8 +2552,6 @@ Returns a L<ONVIF::Device::Elements::SetHostnameFromDHCPResponse|ONVIF::Device::
 
 =head3 GetDNS
 
-This operation gets the DNS settings from a device. The device shall return its DNS configurations through the GetDNS command.
-
 Returns a L<ONVIF::Device::Elements::GetDNSResponse|ONVIF::Device::Elements::GetDNSResponse> object.
 
  $response = $interface->GetDNS( {
@@ -2629,8 +2559,6 @@ Returns a L<ONVIF::Device::Elements::GetDNSResponse|ONVIF::Device::Elements::Get
  );
 
 =head3 SetDNS
-
-This operation sets the DNS settings on a device. It shall be possible to set the device DNS configurations through the SetDNS command.
 
 Returns a L<ONVIF::Device::Elements::SetDNSResponse|ONVIF::Device::Elements::SetDNSResponse> object.
 
@@ -2647,8 +2575,6 @@ Returns a L<ONVIF::Device::Elements::SetDNSResponse|ONVIF::Device::Elements::Set
 
 =head3 GetNTP
 
-This operation gets the NTP settings from a device. If the device supports NTP, it shall be possible to get the NTP server settings through the GetNTP command.
-
 Returns a L<ONVIF::Device::Elements::GetNTPResponse|ONVIF::Device::Elements::GetNTPResponse> object.
 
  $response = $interface->GetNTP( {
@@ -2656,8 +2582,6 @@ Returns a L<ONVIF::Device::Elements::GetNTPResponse|ONVIF::Device::Elements::Get
  );
 
 =head3 SetNTP
-
-Changes to the NTP server list will not affect the clock mode DateTimeType. Use SetSystemDateAndTime to activate NTP operation. 
 
 Returns a L<ONVIF::Device::Elements::SetNTPResponse|ONVIF::Device::Elements::SetNTPResponse> object.
 
@@ -2676,8 +2600,6 @@ Returns a L<ONVIF::Device::Elements::SetNTPResponse|ONVIF::Device::Elements::Set
 
 =head3 GetDynamicDNS
 
-This operation gets the dynamic DNS settings from a device. If the device supports dynamic DNS as specified in [RFC 2136] and [RFC 4702], it shall be possible to get the type, name and TTL through the GetDynamicDNS command.
-
 Returns a L<ONVIF::Device::Elements::GetDynamicDNSResponse|ONVIF::Device::Elements::GetDynamicDNSResponse> object.
 
  $response = $interface->GetDynamicDNS( {
@@ -2685,8 +2607,6 @@ Returns a L<ONVIF::Device::Elements::GetDynamicDNSResponse|ONVIF::Device::Elemen
  );
 
 =head3 SetDynamicDNS
-
-This operation sets the dynamic DNS settings on a device. If the device supports dynamic DNS as specified in [RFC 2136] and [RFC 4702], it shall be possible to set the type, name and TTL through the SetDynamicDNS command.
 
 Returns a L<ONVIF::Device::Elements::SetDynamicDNSResponse|ONVIF::Device::Elements::SetDynamicDNSResponse> object.
 
@@ -2699,8 +2619,6 @@ Returns a L<ONVIF::Device::Elements::SetDynamicDNSResponse|ONVIF::Device::Elemen
 
 =head3 GetNetworkInterfaces
 
-This operation gets the network interface configuration from a device. The device shall support return of network interface configuration settings as defined by the NetworkInterface type through the GetNetworkInterfaces command.
-
 Returns a L<ONVIF::Device::Elements::GetNetworkInterfacesResponse|ONVIF::Device::Elements::GetNetworkInterfacesResponse> object.
 
  $response = $interface->GetNetworkInterfaces( {
@@ -2708,8 +2626,6 @@ Returns a L<ONVIF::Device::Elements::GetNetworkInterfacesResponse|ONVIF::Device:
  );
 
 =head3 SetNetworkInterfaces
-
- For interoperability with a client unaware of the IEEE 802.11 extension a device shall retain its IEEE 802.11 configuration if the IEEE 802.11 configuration element isn't present in the request.
 
 Returns a L<ONVIF::Device::Elements::SetNetworkInterfacesResponse|ONVIF::Device::Elements::SetNetworkInterfacesResponse> object.
 
@@ -2771,8 +2687,6 @@ Returns a L<ONVIF::Device::Elements::SetNetworkInterfacesResponse|ONVIF::Device:
 
 =head3 GetNetworkProtocols
 
-This operation gets defined network protocols from a device. The device shall support the GetNetworkProtocols command returning configured network protocols.
-
 Returns a L<ONVIF::Device::Elements::GetNetworkProtocolsResponse|ONVIF::Device::Elements::GetNetworkProtocolsResponse> object.
 
  $response = $interface->GetNetworkProtocols( {
@@ -2780,8 +2694,6 @@ Returns a L<ONVIF::Device::Elements::GetNetworkProtocolsResponse|ONVIF::Device::
  );
 
 =head3 SetNetworkProtocols
-
-This operation configures defined network protocols on a device. The device shall support configuration of defined network protocols through the SetNetworkProtocols command.
 
 Returns a L<ONVIF::Device::Elements::SetNetworkProtocolsResponse|ONVIF::Device::Elements::SetNetworkProtocolsResponse> object.
 
@@ -2798,8 +2710,6 @@ Returns a L<ONVIF::Device::Elements::SetNetworkProtocolsResponse|ONVIF::Device::
 
 =head3 GetNetworkDefaultGateway
 
-This operation gets the default gateway settings from a device. The device shall support the GetNetworkDefaultGateway command returning configured default gateway address(es).
-
 Returns a L<ONVIF::Device::Elements::GetNetworkDefaultGatewayResponse|ONVIF::Device::Elements::GetNetworkDefaultGatewayResponse> object.
 
  $response = $interface->GetNetworkDefaultGateway( {
@@ -2807,8 +2717,6 @@ Returns a L<ONVIF::Device::Elements::GetNetworkDefaultGatewayResponse|ONVIF::Dev
  );
 
 =head3 SetNetworkDefaultGateway
-
-This operation sets the default gateway settings on a device. The device shall support configuration of default gateway through the SetNetworkDefaultGateway command.
 
 Returns a L<ONVIF::Device::Elements::SetNetworkDefaultGatewayResponse|ONVIF::Device::Elements::SetNetworkDefaultGatewayResponse> object.
 
@@ -2820,8 +2728,6 @@ Returns a L<ONVIF::Device::Elements::SetNetworkDefaultGatewayResponse|ONVIF::Dev
 
 =head3 GetZeroConfiguration
 
- Devices supporting zero configuration on more than one interface shall use the extension to list the additional interface settings.
-
 Returns a L<ONVIF::Device::Elements::GetZeroConfigurationResponse|ONVIF::Device::Elements::GetZeroConfigurationResponse> object.
 
  $response = $interface->GetZeroConfiguration( {
@@ -2829,8 +2735,6 @@ Returns a L<ONVIF::Device::Elements::GetZeroConfigurationResponse|ONVIF::Device:
  );
 
 =head3 SetZeroConfiguration
-
-This operation sets the zero-configuration. Use GetCapalities to get if zero-zero-configuration is supported or not.
 
 Returns a L<ONVIF::Device::Elements::SetZeroConfigurationResponse|ONVIF::Device::Elements::SetZeroConfigurationResponse> object.
 
@@ -2842,8 +2746,6 @@ Returns a L<ONVIF::Device::Elements::SetZeroConfigurationResponse|ONVIF::Device:
 
 =head3 GetIPAddressFilter
 
-This operation gets the IP address filter settings from a device. If the device supports device access control based on IP filtering rules (denied or accepted ranges of IP addresses), the device shall support the GetIPAddressFilter command.
-
 Returns a L<ONVIF::Device::Elements::GetIPAddressFilterResponse|ONVIF::Device::Elements::GetIPAddressFilterResponse> object.
 
  $response = $interface->GetIPAddressFilter( {
@@ -2851,8 +2753,6 @@ Returns a L<ONVIF::Device::Elements::GetIPAddressFilterResponse|ONVIF::Device::E
  );
 
 =head3 SetIPAddressFilter
-
-This operation sets the IP address filter settings on a device. If the device supports device access control based on IP filtering rules (denied or accepted ranges of IP addresses), the device shall support configuration of IP filtering rules through the SetIPAddressFilter command.
 
 Returns a L<ONVIF::Device::Elements::SetIPAddressFilterResponse|ONVIF::Device::Elements::SetIPAddressFilterResponse> object.
 
@@ -2875,8 +2775,6 @@ Returns a L<ONVIF::Device::Elements::SetIPAddressFilterResponse|ONVIF::Device::E
 
 =head3 AddIPAddressFilter
 
-This operation adds an IP filter address to a device. If the device supports device access control based on IP filtering rules (denied or accepted ranges of IP addresses), the device shall support adding of IP filtering addresses through the AddIPAddressFilter command.
-
 Returns a L<ONVIF::Device::Elements::AddIPAddressFilterResponse|ONVIF::Device::Elements::AddIPAddressFilterResponse> object.
 
  $response = $interface->AddIPAddressFilter( {
@@ -2897,8 +2795,6 @@ Returns a L<ONVIF::Device::Elements::AddIPAddressFilterResponse|ONVIF::Device::E
  );
 
 =head3 RemoveIPAddressFilter
-
-This operation deletes an IP filter address from a device. If the device supports device access control based on IP filtering rules (denied or accepted ranges of IP addresses), the device shall support deletion of IP filtering addresses through the RemoveIPAddressFilter command.
 
 Returns a L<ONVIF::Device::Elements::RemoveIPAddressFilterResponse|ONVIF::Device::Elements::RemoveIPAddressFilterResponse> object.
 
@@ -2921,8 +2817,6 @@ Returns a L<ONVIF::Device::Elements::RemoveIPAddressFilterResponse|ONVIF::Device
 
 =head3 GetAccessPolicy
 
-Access to different services and sub-sets of services should be subject to access control. The WS-Security framework gives the prerequisite for end-point authentication. Authorization decisions can then be taken using an access security policy. This standard does not mandate any particular policy description format or security policy but this is up to the device manufacturer or system provider to choose policy and policy description format of choice. However, an access policy (in arbitrary format) can be requested using this command. If the device supports access policy settings based on WS-Security authentication, then the device shall support this command.
-
 Returns a L<ONVIF::Device::Elements::GetAccessPolicyResponse|ONVIF::Device::Elements::GetAccessPolicyResponse> object.
 
  $response = $interface->GetAccessPolicy( {
@@ -2930,8 +2824,6 @@ Returns a L<ONVIF::Device::Elements::GetAccessPolicyResponse|ONVIF::Device::Elem
  );
 
 =head3 SetAccessPolicy
-
-This command sets the device access security policy (for more details on the access security policy see the Get command). If the device supports access policy settings based on WS-Security authentication, then the device shall support this command.
 
 Returns a L<ONVIF::Device::Elements::SetAccessPolicyResponse|ONVIF::Device::Elements::SetAccessPolicyResponse> object.
 
@@ -2943,8 +2835,6 @@ Returns a L<ONVIF::Device::Elements::SetAccessPolicyResponse|ONVIF::Device::Elem
  );
 
 =head3 CreateCertificate
-
- If a device supports onboard key pair generation, the device that supports TLS shall support this certificate creation command. And also, if a device supports onboard key pair generation, the device that support IEEE 802.1X shall support this command for the purpose of key pair generation. Certificates and key pairs are identified using certificate IDs. These IDs are either chosen by the certificate generation requester or by the device (in case that no ID value is given).
 
 Returns a L<ONVIF::Device::Elements::CreateCertificateResponse|ONVIF::Device::Elements::CreateCertificateResponse> object.
 
@@ -2958,8 +2848,6 @@ Returns a L<ONVIF::Device::Elements::CreateCertificateResponse|ONVIF::Device::El
 
 =head3 GetCertificates
 
-This operation gets all device server certificates (including self-signed) for the purpose of TLS authentication and all device client certificates for the purpose of IEEE 802.1X authentication. This command lists only the TLS server certificates and IEEE 802.1X client certificates for the device (neither trusted CA certificates nor trusted root certificates). The certificates are returned as binary data. A device that supports TLS shall support this command and the certificates shall be encoded using ASN.1 [X.681], [X.682], [X.683] DER [X.690] encoding rules.
-
 Returns a L<ONVIF::Device::Elements::GetCertificatesResponse|ONVIF::Device::Elements::GetCertificatesResponse> object.
 
  $response = $interface->GetCertificates( {
@@ -2968,8 +2856,6 @@ Returns a L<ONVIF::Device::Elements::GetCertificatesResponse|ONVIF::Device::Elem
 
 =head3 GetCertificatesStatus
 
-This operation is specific to TLS functionality. This operation gets the status (enabled/disabled) of the device TLS server certificates. A device that supports TLS shall support this command.
-
 Returns a L<ONVIF::Device::Elements::GetCertificatesStatusResponse|ONVIF::Device::Elements::GetCertificatesStatusResponse> object.
 
  $response = $interface->GetCertificatesStatus( {
@@ -2977,8 +2863,6 @@ Returns a L<ONVIF::Device::Elements::GetCertificatesStatusResponse|ONVIF::Device
  );
 
 =head3 SetCertificatesStatus
-
-This operation is specific to TLS functionality. This operation sets the status (enable/disable) of the device TLS server certificates. A device that supports TLS shall support this command. Typically only one device server certificate is allowed to be enabled at a time.
 
 Returns a L<ONVIF::Device::Elements::SetCertificatesStatusResponse|ONVIF::Device::Elements::SetCertificatesStatusResponse> object.
 
@@ -2992,8 +2876,6 @@ Returns a L<ONVIF::Device::Elements::SetCertificatesStatusResponse|ONVIF::Device
 
 =head3 DeleteCertificates
 
-This operation deletes a certificate or multiple certificates. The device MAY also delete a private/public key pair which is coupled with the certificate to be deleted. The device that support either TLS or IEEE 802.1X shall support the deletion of a certificate or multiple certificates through this command. Either all certificates are deleted successfully or a fault message shall be returned without deleting any certificate.
-
 Returns a L<ONVIF::Device::Elements::DeleteCertificatesResponse|ONVIF::Device::Elements::DeleteCertificatesResponse> object.
 
  $response = $interface->DeleteCertificates( {
@@ -3002,8 +2884,6 @@ Returns a L<ONVIF::Device::Elements::DeleteCertificatesResponse|ONVIF::Device::E
  );
 
 =head3 GetPkcs10Request
-
- A device that support onboard key pair generation that supports either TLS or IEEE 802.1X using client certificate shall support this command.
 
 Returns a L<ONVIF::Device::Elements::GetPkcs10RequestResponse|ONVIF::Device::Elements::GetPkcs10RequestResponse> object.
 
@@ -3017,8 +2897,6 @@ Returns a L<ONVIF::Device::Elements::GetPkcs10RequestResponse|ONVIF::Device::Ele
  );
 
 =head3 LoadCertificates
-
- This command is applicable to any device type, although the parameter name is called for historical reasons NVTCertificate.
 
 Returns a L<ONVIF::Device::Elements::LoadCertificatesResponse|ONVIF::Device::Elements::LoadCertificatesResponse> object.
 
@@ -3034,8 +2912,6 @@ Returns a L<ONVIF::Device::Elements::LoadCertificatesResponse|ONVIF::Device::Ele
 
 =head3 GetClientCertificateMode
 
-This operation is specific to TLS functionality. This operation gets the status (enabled/disabled) of the device TLS client authentication. A device that supports TLS shall support this command.
-
 Returns a L<ONVIF::Device::Elements::GetClientCertificateModeResponse|ONVIF::Device::Elements::GetClientCertificateModeResponse> object.
 
  $response = $interface->GetClientCertificateMode( {
@@ -3043,8 +2919,6 @@ Returns a L<ONVIF::Device::Elements::GetClientCertificateModeResponse|ONVIF::Dev
  );
 
 =head3 SetClientCertificateMode
-
-This operation is specific to TLS functionality. This operation sets the status (enabled/disabled) of the device TLS client authentication. A device that supports TLS shall support this command.
 
 Returns a L<ONVIF::Device::Elements::SetClientCertificateModeResponse|ONVIF::Device::Elements::SetClientCertificateModeResponse> object.
 
@@ -3055,8 +2929,6 @@ Returns a L<ONVIF::Device::Elements::SetClientCertificateModeResponse|ONVIF::Dev
 
 =head3 GetRelayOutputs
 
- This method has been deprecated with version 2.0. Refer to the DeviceIO service.
-
 Returns a L<ONVIF::Device::Elements::GetRelayOutputsResponse|ONVIF::Device::Elements::GetRelayOutputsResponse> object.
 
  $response = $interface->GetRelayOutputs( {
@@ -3064,8 +2936,6 @@ Returns a L<ONVIF::Device::Elements::GetRelayOutputsResponse|ONVIF::Device::Elem
  );
 
 =head3 SetRelayOutputSettings
-
-This method has been deprecated with version 2.0. Refer to the DeviceIO service.
 
 Returns a L<ONVIF::Device::Elements::SetRelayOutputSettingsResponse|ONVIF::Device::Elements::SetRelayOutputSettingsResponse> object.
 
@@ -3081,8 +2951,6 @@ Returns a L<ONVIF::Device::Elements::SetRelayOutputSettingsResponse|ONVIF::Devic
 
 =head3 SetRelayOutputState
 
-This method has been deprecated with version 2.0. Refer to the DeviceIO service.
-
 Returns a L<ONVIF::Device::Elements::SetRelayOutputStateResponse|ONVIF::Device::Elements::SetRelayOutputStateResponse> object.
 
  $response = $interface->SetRelayOutputState( {
@@ -3093,8 +2961,6 @@ Returns a L<ONVIF::Device::Elements::SetRelayOutputStateResponse|ONVIF::Device::
 
 =head3 SendAuxiliaryCommand
 
-tt:IRLamp|Auto - Request to configure an IR illuminator attached to the unit so that it automatically turns ON and OFF. A device that indicates auxiliary service capability shall support this command.
-
 Returns a L<ONVIF::Device::Elements::SendAuxiliaryCommandResponse|ONVIF::Device::Elements::SendAuxiliaryCommandResponse> object.
 
  $response = $interface->SendAuxiliaryCommand( {
@@ -3104,8 +2970,6 @@ Returns a L<ONVIF::Device::Elements::SendAuxiliaryCommandResponse|ONVIF::Device:
 
 =head3 GetCACertificates
 
-CA certificates will be loaded into a device and be used for the sake of following two cases. The one is for the purpose of TLS client authentication in TLS server function. The other one is for the purpose of Authentication Server authentication in IEEE 802.1X function. This operation gets all CA certificates loaded into a device. A device that supports either TLS client authentication or IEEE 802.1X shall support this command and the returned certificates shall be encoded using ASN.1 [X.681], [X.682], [X.683] DER [X.690] encoding rules.
-
 Returns a L<ONVIF::Device::Elements::GetCACertificatesResponse|ONVIF::Device::Elements::GetCACertificatesResponse> object.
 
  $response = $interface->GetCACertificates( {
@@ -3113,8 +2977,6 @@ Returns a L<ONVIF::Device::Elements::GetCACertificatesResponse|ONVIF::Device::El
  );
 
 =head3 LoadCertificateWithPrivateKey
-
- A device that does not support onboard key pair generation and support either TLS or IEEE 802.1X using client certificate shall support this command. A device that support onboard key pair generation MAY support this command. The security policy of a device that supports this operation should make sure that the private key is sufficiently protected.
 
 Returns a L<ONVIF::Device::Elements::LoadCertificateWithPrivateKeyResponse|ONVIF::Device::Elements::LoadCertificateWithPrivateKeyResponse> object.
 
@@ -3133,8 +2995,6 @@ Returns a L<ONVIF::Device::Elements::LoadCertificateWithPrivateKeyResponse|ONVIF
 
 =head3 GetCertificateInformation
 
- A device that supports either TLS or IEEE 802.1X should support this command.
-
 Returns a L<ONVIF::Device::Elements::GetCertificateInformationResponse|ONVIF::Device::Elements::GetCertificateInformationResponse> object.
 
  $response = $interface->GetCertificateInformation( {
@@ -3143,8 +3003,6 @@ Returns a L<ONVIF::Device::Elements::GetCertificateInformationResponse|ONVIF::De
  );
 
 =head3 LoadCACertificates
-
- A device that support either TLS or IEEE 802.1X shall support this command. As for the supported certificate format, either DER format or PEM format is possible to be used. But a device that support this command shall support at least DER format as supported format type. The device may sort the received certificate(s) based on the public key and subject information in the certificate(s). Either all CA certificates are loaded successfully or a fault message shall be returned without loading any CA certificate.
 
 Returns a L<ONVIF::Device::Elements::LoadCACertificatesResponse|ONVIF::Device::Elements::LoadCACertificatesResponse> object.
 
@@ -3159,8 +3017,6 @@ Returns a L<ONVIF::Device::Elements::LoadCACertificatesResponse|ONVIF::Device::E
  );
 
 =head3 CreateDot1XConfiguration
-
-This operation newly creates IEEE 802.1X configuration parameter set of the device. The device shall support this command if it supports IEEE 802.1X. If the device receives this request with already existing configuration token (Dot1XConfigurationToken) specification, the device should respond with 'ter:ReferenceToken ' error to indicate there is some configuration conflict.
 
 Returns a L<ONVIF::Device::Elements::CreateDot1XConfigurationResponse|ONVIF::Device::Elements::CreateDot1XConfigurationResponse> object.
 
@@ -3187,8 +3043,6 @@ Returns a L<ONVIF::Device::Elements::CreateDot1XConfigurationResponse|ONVIF::Dev
 
 =head3 SetDot1XConfiguration
 
-While the CreateDot1XConfiguration command is trying to create a new configuration parameter set, this operation modifies existing IEEE 802.1X configuration parameter set of the device. A device that support IEEE 802.1X shall support this command.
-
 Returns a L<ONVIF::Device::Elements::SetDot1XConfigurationResponse|ONVIF::Device::Elements::SetDot1XConfigurationResponse> object.
 
  $response = $interface->SetDot1XConfiguration( {
@@ -3214,8 +3068,6 @@ Returns a L<ONVIF::Device::Elements::SetDot1XConfigurationResponse|ONVIF::Device
 
 =head3 GetDot1XConfiguration
 
- A device that supports IEEE 802.1X shall support this command. Regardless of whether the 802.1X method in the retrieved configuration has a password or not, the device shall not include the Password element in the response.
-
 Returns a L<ONVIF::Device::Elements::GetDot1XConfigurationResponse|ONVIF::Device::Elements::GetDot1XConfigurationResponse> object.
 
  $response = $interface->GetDot1XConfiguration( {
@@ -3225,8 +3077,6 @@ Returns a L<ONVIF::Device::Elements::GetDot1XConfigurationResponse|ONVIF::Device
 
 =head3 GetDot1XConfigurations
 
- Regardless of whether the 802.1X method in the retrieved configuration has a password or not, the device shall not include the Password element in the response.
-
 Returns a L<ONVIF::Device::Elements::GetDot1XConfigurationsResponse|ONVIF::Device::Elements::GetDot1XConfigurationsResponse> object.
 
  $response = $interface->GetDot1XConfigurations( {
@@ -3234,8 +3084,6 @@ Returns a L<ONVIF::Device::Elements::GetDot1XConfigurationsResponse|ONVIF::Devic
  );
 
 =head3 DeleteDot1XConfiguration
-
-This operation deletes an IEEE 802.1X configuration parameter set from the device. Which configuration should be deleted is specified by the 'Dot1XConfigurationToken' in the request. A device that support IEEE 802.1X shall support this command.
 
 Returns a L<ONVIF::Device::Elements::DeleteDot1XConfigurationResponse|ONVIF::Device::Elements::DeleteDot1XConfigurationResponse> object.
 
@@ -3246,8 +3094,6 @@ Returns a L<ONVIF::Device::Elements::DeleteDot1XConfigurationResponse|ONVIF::Dev
 
 =head3 GetDot11Capabilities
 
-This operation returns the IEEE802.11 capabilities. The device shall support this operation.
-
 Returns a L<ONVIF::Device::Elements::GetDot11CapabilitiesResponse|ONVIF::Device::Elements::GetDot11CapabilitiesResponse> object.
 
  $response = $interface->GetDot11Capabilities( {
@@ -3255,8 +3101,6 @@ Returns a L<ONVIF::Device::Elements::GetDot11CapabilitiesResponse|ONVIF::Device:
  );
 
 =head3 GetDot11Status
-
-This operation returns the status of a wireless network interface. The device shall support this command.
 
 Returns a L<ONVIF::Device::Elements::GetDot11StatusResponse|ONVIF::Device::Elements::GetDot11StatusResponse> object.
 
@@ -3267,8 +3111,6 @@ Returns a L<ONVIF::Device::Elements::GetDot11StatusResponse|ONVIF::Device::Eleme
 
 =head3 ScanAvailableDot11Networks
 
-This operation returns a lists of the wireless networks in range of the device. A device should support this operation.
-
 Returns a L<ONVIF::Device::Elements::ScanAvailableDot11NetworksResponse|ONVIF::Device::Elements::ScanAvailableDot11NetworksResponse> object.
 
  $response = $interface->ScanAvailableDot11Networks( {
@@ -3278,8 +3120,6 @@ Returns a L<ONVIF::Device::Elements::ScanAvailableDot11NetworksResponse|ONVIF::D
 
 =head3 GetSystemUris
 
- If the device allows retrieval of system logs, support information or system backup data, it should make them available via HTTP GET. If it does, it shall support the GetSystemUris command.
-
 Returns a L<ONVIF::Device::Elements::GetSystemUrisResponse|ONVIF::Device::Elements::GetSystemUrisResponse> object.
 
  $response = $interface->GetSystemUris( {
@@ -3288,8 +3128,6 @@ Returns a L<ONVIF::Device::Elements::GetSystemUrisResponse|ONVIF::Device::Elemen
 
 =head3 StartFirmwareUpgrade
 
- The value of the Content-Type header in the HTTP POST request shall be "application/octetstream".
-
 Returns a L<ONVIF::Device::Elements::StartFirmwareUpgradeResponse|ONVIF::Device::Elements::StartFirmwareUpgradeResponse> object.
 
  $response = $interface->StartFirmwareUpgrade( {
@@ -3297,8 +3135,6 @@ Returns a L<ONVIF::Device::Elements::StartFirmwareUpgradeResponse|ONVIF::Device:
  );
 
 =head3 StartSystemRestore
-
- The value of the Content-Type header in the HTTP POST request shall be "application/octetstream".
 
 Returns a L<ONVIF::Device::Elements::StartSystemRestoreResponse|ONVIF::Device::Elements::StartSystemRestoreResponse> object.
 

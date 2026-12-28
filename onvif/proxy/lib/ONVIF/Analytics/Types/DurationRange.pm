@@ -67,11 +67,6 @@ ONVIF::Analytics::Types::DurationRange
 Perl data type class for the XML Schema defined complexType
 DurationRange from the namespace http://www.onvif.org/ver10/schema.
 
-Range of duration greater equal Min duration and less equal Max duration.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

@@ -363,9 +363,9 @@ sub sleep
 1;
 __END__
 
-=head1 R2C
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for FOSCAM R2C
+ZoneMinder::Control::FOSCAMR2C - PTZ control for the Foscam R2C
 
 =head1 SYNOPSIS
 

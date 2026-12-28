@@ -33,7 +33,7 @@ require_once('includes/Monitor.php');
 require_once('includes/go2rtc.php');
 
 $why = '';
-$monitor_id = go2rtcStreamMonitorId(isset($_SERVER['HTTP_X_ORIGINAL_URI']) ? $_SERVER['HTTP_X_ORIGINAL_URI'] : null, $why);
+$monitor_id = go2rtcStreamMonitorId($_SERVER['HTTP_X_ORIGINAL_URI'] ?? null, $why);
 if (!$monitor_id) go2rtcAuthDeny($why);
 
 if (!canView('Stream')) go2rtcAuthDeny('no Stream view permission');

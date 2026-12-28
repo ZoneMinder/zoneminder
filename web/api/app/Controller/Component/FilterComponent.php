@@ -227,7 +227,8 @@ class FilterComponent extends Component {
         if (in_array($operator, array('REGEXP', 'NOT REGEXP', 'RLIKE')) and is_string($value)) {
           $this->requireValidRegexp($value);
         }
-        if (($operator == 'LIKE') and (false === strpos($value, '%'))) {
+        // NOT LIKE takes the same wildcards as LIKE, so it excludes what LIKE finds.
+        if (($operator == 'LIKE' or $operator == 'NOT LIKE') and (false === strpos($value, '%'))) {
           $value = '%'.$value.'%';
         } else if ($operator == 'IN') {
           $raw = $value;

@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 AudioClassType from the namespace http://www.onvif.org/ver10/schema.
 
-AudioClassType acceptable values are; gun_shot, scream, glass_breaking, tire_screech 
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::string
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

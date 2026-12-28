@@ -73,6 +73,8 @@ sub prepare_cached { return bless {}, 'MockSTH'; }
 
 package MockSTH;
 sub execute { 1 }
+sub finish { 1 }
+sub fetchrow_array { return (640, 480, 0, 0); } # Width, Height, LastWidth, LastHeight
 sub fetchrow_hashref {
   my %row = (
     Id => 1, Controllable => 1, TrackMotion => 1, TrackDelay => 0,

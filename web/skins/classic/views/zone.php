@@ -107,6 +107,23 @@ if ( !$monitor->Id() or $monitor->Deleted() ) {
   return;
 }
 
+if (!$monitor->ViewWidth() or !$monitor->ViewHeight()) {
+  // On automatic resolution, and the camera has not been seen yet: there is no
+  // picture to draw on. The headers are the error view's, as zone.js needs a zone.
+  xhtmlHeaders('error.php', translate('Zone'));
+  getBodyTopHTML();
+  echo getNavBarHTML();
+?>
+  <div id="page">
+    <div id="content">
+      <p class="warning"><?php echo translate('ZoneNeedsResolution') ?></p>
+    </div>
+  </div>
+<?php
+  xhtmlFooter();
+  return;
+}
+
 $minX = 0;
 $maxX = 100;
 $minY = 0;
@@ -157,7 +174,7 @@ $currentClass = $typeLabels[$zone['Type']]['class'] ?? '';
 
 # Auto-detect pixel coordinates and convert to percentages
 # Coordinates without a decimal point are pixels, as zmc reads them
-$legacyPixels = strpos($zone['Coords'], '.') === false;
+$legacyPixels = !str_contains($zone['Coords'], '.');
 convertPixelPointsToPercent($zone['Points'], $monitor->ViewWidth(), $monitor->ViewHeight(), $legacyPixels);
 # Always store as percentages
 $zone['Units'] = 'Percent';
@@ -211,13 +228,13 @@ if ( count($test_events) and dbFetchAll("SHOW TABLES LIKE 'Events_Tags'") ) {
   $ids = array_map(function($e) { return $e->Id(); }, $test_events);
   $rows = dbFetchAll('SELECT ET.EventId, T.Name FROM Events_Tags AS ET INNER JOIN Tags AS T ON T.Id=ET.TagId
     WHERE ET.EventId IN ('.implode(',', array_fill(0, count($ids), '?')).') ORDER BY T.Name', NULL, $ids);
-  foreach ( ($rows ? $rows : array()) as $row ) $test_tags[$row['EventId']][] = $row['Name'];
+  foreach ( ($rows ?: array()) as $row ) $test_tags[$row['EventId']][] = $row['Name'];
 }
 # What was in each event, so the right one is easy to find: when, how long,
 # its notes (where detection writes what it saw) or cause, and any tags.
 $test_options = array();
 foreach ( $test_events as $test_event ) {
-  $what = trim(preg_replace('/\s+/', ' ', (string)($test_event->Notes() ? $test_event->Notes() : $test_event->Cause())));
+  $what = trim(preg_replace('/\s+/', ' ', (string)($test_event->Notes() ?: $test_event->Cause())));
   if ( mb_strlen($what) > 60 ) $what = mb_substr($what, 0, 59).'…';
   $tags = isset($test_tags[$test_event->Id()]) ? $test_tags[$test_event->Id()] : array();
   $test_options[$test_event->Id()] = $test_event->Id().' - '
@@ -291,7 +308,7 @@ if ( count($other_zones) ) {
   foreach ( $other_zones as $other_zone ) {
     # Percent coordinates are always written with decimals; without any they are pixels
     $otherPoints = coordsToPoints($other_zone['Coords']) ?: array();
-    convertPixelPointsToPercent($otherPoints, $monitor->ViewWidth(), $monitor->ViewHeight(), strpos($other_zone['Coords'], '.') === false);
+    convertPixelPointsToPercent($otherPoints, $monitor->ViewWidth(), $monitor->ViewHeight(), !str_contains($other_zone['Coords'], '.'));
     $other_zone['AreaCoords'] = preg_replace('/\s+/', ',', pointsToCoords($otherPoints));
     $html .= '<polygon id="zonePoly'.$other_zone['Id'].'" points="'. $other_zone['AreaCoords'] .'" class="'. $other_zone['Type'] .'"/>';
   }
@@ -428,7 +445,7 @@ if ( count($other_zones) ) {
 									<th scope="row"><?php echo translate('Preset') ?></th>
 									<td colspan="2">
 <?php echo htmlSelect('presetSelector', $presetNames,
-  ( isset($_REQUEST['presetSelector']) ? $_REQUEST['presetSelector'] : null),
+  ( $_REQUEST['presetSelector'] ?? null),
   array(
     'data-on-change'   => 'applyPreset',
     'id'               => 'presetSelector',

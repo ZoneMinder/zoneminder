@@ -254,7 +254,7 @@ function menuItemEffectiveLink($item) {
   }
   $map = getMenuKeyHrefMap();
   $key = $item->MenuKey();
-  return isset($map[$key]) ? $map[$key] : '?view='.$key;
+  return $map[$key] ?? '?view='.$key;
 }
 
 function renderMenuIcon($icon, $iconType = 'material') {
@@ -289,8 +289,8 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
 
   /* Highlighting the active menu section */
   $isActive = ($view == $viewItemName);
-  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
-    $isLinkActive = function($url) use ($view) {
+  if (str_starts_with($viewItemName, 'customMenu-') || ($view == 'watch' && $viewItemName == 'watch')) {
+    $isLinkActive = function($url) use ($view): bool {
       $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
       if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
       if (isset($parts['path']) && $parts['path'] !== '' && basename($parts['path']) !== 'index.php') return false;
@@ -302,7 +302,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
       }
       return true;
     };
-    if (strpos($viewItemName, 'customMenu-') === 0) {
+    if (str_starts_with($viewItemName, 'customMenu-')) {
       $isActive = $isLinkActive($href);
     } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
       $funcMap = getMenuItemFunctions();
@@ -934,7 +934,7 @@ function getStorageHTML() {
   $result = '';
   if ( !canView('System') ) return $result;
 
-  $func = function($S, $class='') {
+  $func = function($S, $class=''): string {
     if ( $S->disk_usage_percent() > 98 ) {
       $class .= 'text-danger';
     } else if ( $S->disk_usage_percent() > 95 ) {
@@ -990,7 +990,7 @@ function getRamHTML() {
   if (file_exists('/proc') && file_exists('/proc/meminfo')) {
     $contents = file_get_contents('/proc/meminfo');
     preg_match_all('/(\w+):\s+(\d+)\s/', $contents, $matches);
-    $meminfo = array_combine($matches[1], array_map(function($v){return 1024*$v;}, $matches[2]));
+    $meminfo = array_combine($matches[1], array_map(function($v): int|float{return 1024*$v;}, $matches[2]));
     if (!isset($meminfo['MemTotal'])) {
       ZM\Debug(print_r($meminfo, true));
       return '';
@@ -1034,9 +1034,9 @@ function getShmHTML() {
 
   $class = '';
   if ( $shm_percent > 98 ) {
-    $class = 'text-danger';
+    $class = ' text-danger';
   } else if ( $shm_percent > 90 ) {
-    $class = 'text-warning';
+    $class = ' text-warning';
   }
   $result .= ' <li id="getShmHTML" class="nav-item dropdown mx-2' .$class. '" title="' .human_filesize($shm_used). ' of ' .human_filesize($shm_total_space). '">' .ZM_PATH_MAP. ': '.$shm_percent.'%</li>'.PHP_EOL;
   
@@ -1150,7 +1150,7 @@ function getNavBrandHTML() {
 function getConsoleHTML($forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Console';
+  $label = $customLabel ?? 'Console';
   $skipTranslate = $customLabel !== null;
 
   if (count($user->viewableMonitorIds()) or !ZM\Monitor::find_one()) {
@@ -1177,7 +1177,7 @@ function getConsoleHTML($forLeftBar = false, $customLabel = null) {
 function getOptionsHTML($forLeftBar = false, $customLabel = null) {
   global $zmMenu;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : translate('Options');
+  $label = $customLabel ?? translate('Options');
 
   // Sorting order of the "Options" submenu items. If a submenu item is in the DB but is not here, it will be automatically added to the end of the list.
   $categoryDisplayOrder = [
@@ -1284,7 +1284,7 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Log menu item
 function getLogHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Log';
+  $label = $customLabel ?? 'Log';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('System') ) {
@@ -1331,7 +1331,7 @@ function getLogIconHTML() {
 // Returns the html representing the X10 Devices menu item
 function getDevicesHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Devices';
+  $label = $customLabel ?? 'Devices';
   $skipTranslate = $customLabel !== null;
 
   if ( ZM_OPT_X10 && canView('Devices') ) {
@@ -1357,7 +1357,7 @@ function getDevicesHTML($forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Intel GPU status menu item
 function getIntelGpuHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Intel GPU';
+  $label = $customLabel ?? 'Intel GPU';
   $skipTranslate = $customLabel !== null;
 
   // Only show if intel_gpu_top is available and user can view System
@@ -1389,7 +1389,7 @@ function getIntelGpuHTML($forLeftBar = false, $customLabel = null) {
 function getGroupsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Groups') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Groups';
+  $label = $customLabel ?? 'Groups';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'groups' ? ' selected' : '';
@@ -1415,7 +1415,7 @@ function getGroupsHTML($view, $forLeftBar = false, $customLabel = null) {
 function getFilterHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Events') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Filters';
+  $label = $customLabel ?? 'Filters';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'filter' ? ' selected' : '';
@@ -1441,7 +1441,7 @@ function getFilterHTML($view, $forLeftBar = false, $customLabel = null) {
 function getCycleHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Stream') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Cycle';
+  $label = $customLabel ?? 'Cycle';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'cycle' ? ' selected' : '';
@@ -1467,7 +1467,7 @@ function getCycleHTML($view, $forLeftBar = false, $customLabel = null) {
 function getMontageHTML($view, $forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Montage';
+  $label = $customLabel ?? 'Montage';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Stream') and count($user->viewableMonitorIds())) {
@@ -1494,7 +1494,7 @@ function getMontageHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the MontageReview menu item
 function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'MontageReview';
+  $label = $customLabel ?? 'MontageReview';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
@@ -1539,7 +1539,7 @@ function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Montage menu item
 function getSnapshotsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Snapshots';
+  $label = $customLabel ?? 'Snapshots';
   $skipTranslate = $customLabel !== null;
 
   if (defined('ZM_FEATURES_SNAPSHOTS') and ZM_FEATURES_SNAPSHOTS and canView('Snapshots')) {
@@ -1567,7 +1567,7 @@ function getSnapshotsHTML($view, $forLeftBar = false, $customLabel = null) {
 function getEventsHTML($view, $forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Events';
+  $label = $customLabel ?? 'Events';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Events')) {
@@ -1593,7 +1593,7 @@ function getEventsHTML($view, $forLeftBar = false, $customLabel = null) {
 
 function getReportsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Reports';
+  $label = $customLabel ?? 'Reports';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Events')) {
@@ -1620,7 +1620,7 @@ function getReportsHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Audit Events Report menu item
 function getRprtEvntAuditHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'ReportEventAudit';
+  $label = $customLabel ?? 'ReportEventAudit';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
@@ -1647,7 +1647,7 @@ function getRprtEvntAuditHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Audit Events Report menu item
 function getMapHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Map';
+  $label = $customLabel ?? 'Map';
   $skipTranslate = $customLabel !== null;
 
   if (defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION) {
@@ -1818,12 +1818,12 @@ function getStatsTableHTML($eid, $fid, $row='') {
         // Convert to pixel area for percentage calculations since Stats values are pixel counts.
         $pixelArea = $stat['Area'] / 10000.0 * $stat['Width'] * $stat['Height'];
 
-        $pct = function($n) use ($pixelArea) {
+        $pct = function($n) use ($pixelArea): string {
           return $pixelArea > 0 ? sprintf('%d (%d%%)', $n, 100*$n/$pixelArea) : sprintf('%d', $n);
         };
 
         $result .= '<tr>'.PHP_EOL;
-          $result .= '<td class="colZone">' .validHtmlStr(isset($stat['ZoneName']) ? $stat['ZoneName'] : translate('Zone').' '.$stat['ZoneId']). '</td>'.PHP_EOL;
+          $result .= '<td class="colZone">' .validHtmlStr($stat['ZoneName'] ?? translate('Zone').' '.$stat['ZoneId']). '</td>'.PHP_EOL;
           $result .= '<td class="colPixelDiff">' .validHtmlStr($stat['PixelDiff']). '</td>'.PHP_EOL;
           $result .= '<td class="colAlarmPx">' .$pct($stat['AlarmPixels']). '</td>'.PHP_EOL;
           $result .= '<td class="colFilterPx">' .$pct($stat['FilterPixels']).'</td>'.PHP_EOL;
@@ -1877,6 +1877,21 @@ function fixAmps(&$html) {
   $html = preg_replace('/&(?!#[0-9]+;|#x[0-9a-f]+;|[a-z][a-z0-9]*;)/i', '&amp;', $html);
 }
 
+// The Bootstrap Table locale file for the page language (what i18n() puts in data-locale),
+// or '' when the core English strings apply (English, or no vendor file for the language).
+// A bare language falls back the way the table does: "es" is the es-ES file, "zh" zh-CN.
+function bootstrapTableLocaleFile($tag) {
+  $lang = strtolower(strtok($tag, '-'));
+  if ($lang === 'en') return '';
+  $bare = array('es' => 'es-ES', 'zh' => 'zh-CN');
+  foreach (array($tag, $bare[$lang] ?? '') as $try) {
+    if (!preg_match('/^[A-Za-z]+(-[A-Za-z]+)*$/', $try)) continue;
+    $file = 'assets/bootstrap-table/locale/bootstrap-table-'.$try.'.min.js';
+    if (getSkinFile($file)) return $file;
+  }
+  return '';
+}
+
 function xhtmlFooter() {
   global $css;
   global $cspNonce;
@@ -1908,10 +1923,10 @@ function xhtmlFooter() {
     echo output_script_if_exists(array('js/panzoom.js'));
   }
 
-  echo output_script_if_exists(array(
+  echo output_script_if_exists(array_values(array_filter(array(
   'js/tableExport.min.js',
   'assets/bootstrap-table/bootstrap-table.min.js',
-  'assets/bootstrap-table/bootstrap-table-locale-all.min.js',
+  bootstrapTableLocaleFile(i18n()),
   'assets/bootstrap-table/extensions/export/bootstrap-table-export.min.js',
   'assets/bootstrap-table/extensions/page-jump-to/bootstrap-table-page-jump-to.min.js',
   'assets/bootstrap-table/extensions/cookie/bootstrap-table-cookie.js',
@@ -1925,7 +1940,7 @@ function xhtmlFooter() {
   'js/table-helpers.js',
   'js/LevelGraph.js',
   'js/Server.js',
-), true );
+))), true );
 ?>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php
@@ -1933,8 +1948,8 @@ function xhtmlFooter() {
   <script nonce="<?php echo $cspNonce; ?>">
     var $j = jQuery.noConflict();
     var DateTime = luxon.DateTime;
-    // locale-all leaves its last locale (zh-TW) as the default. Restore en-US so
-    // tables whose data-locale has no match (dk, no, se, ...) don't fall back to it.
+    // A locale file leaves its own language as the default. Restore en-US so
+    // tables whose data-locale has no match (ba, ...) don't fall back to it.
     if (jQuery.fn.bootstrapTable) jQuery.extend(jQuery.fn.bootstrapTable.defaults, jQuery.fn.bootstrapTable.locales['en-US']);
 <?php
   $skinJsPhpFile = getSkinFile('js/skin.js.php');

@@ -61,7 +61,7 @@ class Server extends ZM_Object {
     # ZM_SERVER_ID ? ZM_SERVER_ID : 0), and $this->Id() is empty/undef there.
     # Coerce a falsy id to 0 so the lookup matches; a real id passes through.
     # Rows older than a few update intervals are stale (zmstats stopped), so the defaults (-1) stay.
-    $dbStats = dbFetchAll('SELECT * FROM Server_Stats WHERE ServerId=? AND TimeStamp > NOW() - INTERVAL ? SECOND ORDER BY TimeStamp DESC LIMIT 1',NULL, [$this->Id() ? $this->Id() : 0, max(60, 4 * (int)ZM_STATS_UPDATE_INTERVAL)]);
+    $dbStats = dbFetchAll('SELECT * FROM Server_Stats WHERE ServerId=? AND TimeStamp > NOW() - INTERVAL ? SECOND ORDER BY TimeStamp DESC LIMIT 1',NULL, [$this->Id() ?: 0, max(60, 4 * (int)ZM_STATS_UPDATE_INTERVAL)]);
     if (count($dbStats)) {
       $this->TimeUpdateStats = $dbStats[0]['TimeStamp'];
       $this->CpuLoad = $dbStats[0]['CpuLoad'];
@@ -208,7 +208,7 @@ class Server extends ZM_Object {
     $url = $this->Protocol().'://';
     $hostname = $this->Hostname();
     # An IPv6 literal must be bracketed to be followed by a port.
-    if ( strpos($hostname, ':') !== false and $hostname[0] != '[' ) {
+    if ( str_contains($hostname, ':') and $hostname[0] != '[' ) {
       $hostname = '['.$hostname.']';
     }
     $url .= $hostname;

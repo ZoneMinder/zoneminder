@@ -316,7 +316,10 @@ if (!$view) {
 # Add CSP Headers
 $cspNonce = bin2hex(zm_random_bytes(16));
 
-if ( $includeFiles = getSkinIncludes('views/'.$view.'.php', true, true) ) {
+# A file whose name starts with _ is part of a view, which includes it after its own
+# permission checks. It makes none itself, so it is not a view to ask for.
+$includeFiles = (strpos(basename($view), '_') === 0) ? array() : getSkinIncludes('views/'.$view.'.php', true, true);
+if ( $includeFiles ) {
   ob_start();
   CSPHeaders($view, $cspNonce);
   foreach ( $includeFiles as $includeFile ) {

@@ -461,11 +461,12 @@ sub suspendMotionDetection {
     usleep(100000);
     $count -= 1;
   }
-  if (!$count) {
+  my $analysing = ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1);
+  if (!$count and (!defined $analysing or $analysing != ANALYSING_NONE)) {
     ZoneMinder::Logger::Error('Unable to suspend motion detection after 5 seconds.');
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   } else {
-    ZoneMinder::Logger::Debug(1, 'shared_data:analysing='.ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1));
+    ZoneMinder::Logger::Debug(1, 'shared_data:analysing='.$analysing);
   }
 }
 
@@ -482,10 +483,29 @@ sub resumeMotionDetection {
     $count -= 1;
   }
   if (!$count) {
+    my $analysing = ZoneMinder::Memory::zmMemRead($self, 'shared_data:analysing', 1);
+    return 1 if defined $analysing and $analysing != ANALYSING_NONE;
     ZoneMinder::Logger::Error('Unable to resume motion detection after 5 seconds.');
     ZoneMinder::Memory::zmMemInvalidate($self); # Close our file handle to the zmc process we are about to end
   }
   return 1;
+}
+
+# The width and height zmc captures at. Without a typed size zmc takes it from the camera,
+# and this is the last one it saw, or 0 before the first. LastWidth and LastHeight are
+# not in %fields, so that saving a monitor doesn't put an old size back.
+sub CaptureSize {
+  my $self = shift;
+  my @size = @$self{'Width', 'Height'};
+  return ($size[0] and $size[1]) ? @size : @$self{'LastWidth', 'LastHeight'};
+}
+
+# True for a monitor whose camera has to be seen before its size is known. zmc has no
+# shared memory until then.
+sub WaitingForResolution {
+  my $self = shift;
+  my ( $width, $height ) = $self->CaptureSize();
+  return ($$self{Type} eq 'Ffmpeg' and !($width and $height)) ? 1 : 0;
 }
 
 # How long zmwatch lets a capture daemon go without a first image after it set

@@ -148,7 +148,7 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
     # this action's $zone, which has no Points. The form fills it from the
     # Referer its page was loaded with, which can be another site, so only go
     # back to it when it is on this server.
-    $redirect = localRedirectUrl(isset($_REQUEST['REFERER']) ? $_REQUEST['REFERER'] : '', '?view=zones&mid='.$mid);
+    $redirect = localRedirectUrl($_REQUEST['REFERER'] ?? '', '?view=zones&mid='.$mid);
   } // end if action 
 
   if ( $action == 'save_preset' ) {

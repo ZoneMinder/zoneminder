@@ -5,7 +5,7 @@
   global $monitors;
 ?>
 var monIdx = '<?php echo $monIdx; ?>';
-var nextMid = "<?php echo isset($nextMid)?$nextMid:'' ?>";
+var nextMid = "<?php echo $nextMid ?? '' ?>";
 var mode = "<?php echo validJsStr($options['mode']) ?>";
 
 var cycleRefreshTimeout = <?php echo 1000*ZM_WEB_REFRESH_CYCLE ?>;

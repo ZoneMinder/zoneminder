@@ -132,8 +132,26 @@ sub Resume {
   zmMonitorResume($monitor);
 }
 
+# Alarm positions are in pixels of the picture. Width and Height are 0 when zmc takes the
+# size from the camera, which may change it while we run. Returns false if it isn't known.
+sub refreshSize {
+  my $monitor = shift;
+  my $sth = $dbh->prepare_cached('SELECT Width, Height, LastWidth, LastHeight FROM Monitors WHERE Id = ?');
+  if ($sth and $sth->execute($monitor->{Id})) {
+    my ( $width, $height, $last_width, $last_height ) = $sth->fetchrow_array();
+    $sth->finish();
+    ( $width, $height ) = ( $last_width, $last_height ) if !$width or !$height;
+    @$monitor{'Width', 'Height'} = ( $width, $height ) if $width and $height;
+  }
+  return ($monitor->{Width} and $monitor->{Height});
+}
+
 sub Track {
   my $monitor = shift;
+  if ( !refreshSize($monitor) ) {
+    Warning('Not tracking, the resolution of the camera is not known');
+    return;
+  }
   my ( $x, $y ) = @_;
   my ( $detaint_x ) = $x =~ /^(\d+)$/; $x = $detaint_x;
   my ( $detaint_y ) = $y =~ /^(\d+)$/; $y = $detaint_y;

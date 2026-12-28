@@ -67,11 +67,6 @@ ONVIF::Device::Types::PaneLayoutOptions
 Perl data type class for the XML Schema defined complexType
 PaneLayoutOptions from the namespace http://www.onvif.org/ver10/schema.
 
-Description of a pane layout describing a complete display layout.
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

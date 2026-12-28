@@ -45,11 +45,6 @@ WSNotification::Attributes::lang
 Perl data type class for the XML Schema defined attribute
 lang from the namespace http://www.w3.org/XML/1998/namespace.
 
-The union allows for the 'un-declaration' of xml:lang with the empty string. 
-
-
-
-
 This XML element type class has a atomic simpleType as it's base:
 
 

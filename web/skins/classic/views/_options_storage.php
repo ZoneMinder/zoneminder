@@ -61,7 +61,7 @@
       echo human_filesize(max(0, $Storage->disk_total_space() - $Storage->disk_used_space()));
     }
 ?></td>
-                <td class="ColEvents"><?php echo makeLink('?view=events'.$filter->querystring(), $Storage->EventCount().' using '.human_filesize($Storage->event_disk_space() ? $Storage->event_disk_space() : 0) ); ?></td>
+                <td class="ColEvents"><?php echo makeLink('?view=events'.$filter->querystring(), $Storage->EventCount().' using '.human_filesize($Storage->event_disk_space() ?: 0) ); ?></td>
                 <td class="colMark"><input type="checkbox" name="markIds[]" value="<?php echo $Storage->Id() ?>" data-on-click-this="configureDeleteButton"
 <?php
     echo ($Storage->EventCount() or $Storage->SecondaryEventCount() or $Storage->MonitorCount() or $Storage->FilterCount() or !$canEdit) ? ' disabled="disabled"' : '';

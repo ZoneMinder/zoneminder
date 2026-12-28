@@ -22,6 +22,7 @@
 
 #include "zm_image.h"
 #include "zm_pixformat.h"
+#include "zm_vector2.h"
 #include <sys/ioctl.h>
 #include <sys/types.h>
 
@@ -132,6 +133,10 @@ class Camera {
   virtual AVStream      *getAudioStream() { return mAudioStream; };
   int            getVideoStreamId() { return mVideoStreamId; };
   int            getAudioStreamId() { return mAudioStreamId; };
+
+  // The size of the picture the source is sending, which need not be the size of
+  // this camera. 0x0 until primed, and for a type that can't tell.
+  virtual Vector2 SourceSize() const { return {}; }
 
   virtual int PrimeCapture() { return 0; }
   virtual int PreCapture() = 0;

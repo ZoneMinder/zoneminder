@@ -25,7 +25,7 @@ if ( !canEdit('Monitors') ) {
 
 $mids = (isset($_REQUEST['mids']) and is_array($_REQUEST['mids'])) ? array_filter(array_map('validCardinal', $_REQUEST['mids'])) : array();
 $monitors = $mids ? ZM\Monitor::find(array('Id' => $mids)) : array();
-$monitors = array_values(array_filter($monitors, function($m) { return !$m->Deleted() && canEdit('Monitors', $m->Id()); }));
+$monitors = array_values(array_filter($monitors, function($m): bool { return !$m->Deleted() && canEdit('Monitors', $m->Id()); }));
 if ( !count($monitors) ) {
   $view = 'error';
   return;
@@ -78,7 +78,7 @@ echo getNavBarHTML();
       <div class="Monitors">
         <div class="Instructions">
           The following monitors will have these settings updated when you click Save:<br/><br/>
-          <?php echo implode(', ', array_map(function($m){return '<a href="?view=monitor&mid='.validCardinal($m->Id()).'">'.htmlspecialchars($m->Id().' ' .$m->Name()).'</a>';}, $monitors)); ?>
+          <?php echo implode(', ', array_map(function($m): string{return '<a href="?view=monitor&mid='.validCardinal($m->Id()).'">'.htmlspecialchars($m->Id().' ' .$m->Name()).'</a>';}, $monitors)); ?>
         </div>
         <div class="Settings">
 
@@ -89,7 +89,7 @@ echo getNavBarHTML();
 <?php
   echo implode(
     "\n",
-    array_map(function($m){
+    array_map(function($m): string{
       return '<input type="hidden" name="mids[]" value="'.validCardinal($m->Id()).'"/>';
     }, $monitors)
   );

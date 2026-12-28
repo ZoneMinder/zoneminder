@@ -54,7 +54,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::Group - Perl modules for Group objects
+ZoneMinder::Group - Perl module for Group objects
 
 =head1 SYNOPSIS
 
@@ -64,28 +64,7 @@ ZoneMinder::Group - Perl modules for Group objects
 
 =head1 DESCRIPTION
 
-Stub documentation for ZoneMinder, created by h2xs. It looks like the
-author of the extension was negligent enough to leave the stub
-unedited.
-
-Blah blah blah.
-
-=head2 EXPORT
-
-None by default.
-
-
-
-=head1 SEE ALSO
-
-Mention other useful documentation such as the documentation of
-related modules or operating system documentation (such as man pages
-in UNIX), or any relevant external documentation such as RFCs or
-standards.
-
-If you have a mailing list set up for your module, mention it here.
-
-If you have a web site set up for your module, mention it here.
+A row of the Groups table.
 
 =head1 AUTHOR
 

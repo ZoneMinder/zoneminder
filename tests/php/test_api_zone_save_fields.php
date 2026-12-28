@@ -19,8 +19,9 @@ class AppModel {
 require_once __DIR__.'/../../web/api/app/Model/Zone.php';
 
 class StubMonitor {
+  public static $size = array('Width' => 1000, 'Height' => 500);
   public function find($type, $options) {
-    return array('Monitor' => array('Id' => 7, 'Width' => 1000, 'Height' => 500, 'Orientation' => 'ROTATE_0'));
+    return array('Monitor' => self::$size + array('Id' => 7, 'Orientation' => 'ROTATE_0'));
   }
 }
 
@@ -61,6 +62,14 @@ $r = save(array('MonitorId' => 7, 'Name' => 'a', 'Units' => 'Percent', 'Coords' 
 check('Pixel threshold converted to percent', $r['MinAlarmPixels'], 5.0);
 check('Percent threshold left alone', $r['MaxAlarmPixels'], 75);
 check('Converted threshold is capped at 100', $r['MaxBlobPixels'], 100);
+
+// A monitor without a typed size takes it from the camera, and the last one seen counts.
+$thresholds = array('MonitorId' => 7, 'Name' => 'a', 'Units' => 'Percent', 'Coords' => $full, 'MinAlarmPixels' => 25000);
+StubMonitor::$size = array('Width' => 0, 'Height' => 0, 'LastWidth' => 1000, 'LastHeight' => 500);
+check('Pixel threshold measured against the last size seen', save($thresholds)['MinAlarmPixels'], 5.0);
+StubMonitor::$size = array('Width' => 0, 'Height' => 0, 'LastWidth' => 0, 'LastHeight' => 0);
+check('Pixel threshold kept while no size is known', save($thresholds)['MinAlarmPixels'], 25000);
+StubMonitor::$size = array('Width' => 1000, 'Height' => 500);
 
 // Pixel coordinates (no decimal point): zmc reads thresholds as pixel counts.
 $r = save(array('MonitorId' => 7, 'Name' => 'a', 'Units' => 'Pixels', 'Coords' => '0,0 999,0 999,499 0,499', 'MinAlarmPixels' => 25000));

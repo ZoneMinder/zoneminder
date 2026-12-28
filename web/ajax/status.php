@@ -67,8 +67,9 @@ $statusData = array(
       'Host' => true,
       'Port' => true,
       'Path' => true,
-      'Width' => array( 'sql' => 'Monitors.Width' ),
-      'Height' => array( 'sql' => 'Monitors.Height' ),
+      // The size zmc captures at: the last one it saw when none is set
+      'Width' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Width, Monitors.LastWidth)' ),
+      'Height' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Height, Monitors.LastHeight)' ),
       'Palette' => true,
       'Orientation' => true,
       'Brightness' => true,
@@ -108,7 +109,7 @@ $statusData = array(
       'MaxEventId' => array( 'sql' => '(SELECT max(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       'TotalEvents' => array( 'sql' => '(SELECT count(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       // Read from shared memory, as zmu -s does, rather than starting zmu on every poll
-      'Status' => (isset($_REQUEST['id'])?array( 'func' => function() {
+      'Status' => (isset($_REQUEST['id'])?array( 'func' => function(): string {
         $monitor = ZM\Monitor::find_one(['Id'=>validInt($_REQUEST['id'])]);
         $state = $monitor ? $monitor->GetState() : false;
         return ($state === false) ? '' : (string)$state;
@@ -258,13 +259,17 @@ $statusData = array(
   )
 );
 
-// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part, and no ControlDevice.
+// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part or credentials given as URL parameters, and no ControlDevice.
 function statusHideMonitorCredentials(array $row) {
   if (!isset($row['Id']) || editableMonitor($row['Id'])) return $row;
-  foreach (array('Host', 'Path', 'ControlAddress') as $field) {
-    if (isset($row[$field]) && $row[$field] !== '') $row[$field] = ZM\removeUserinfo($row[$field]);
+  // The request may name an element in any case, and the row has the name as requested.
+  foreach ($row as $field=>$value) {
+    if ($value === null or $value === '') continue;
+    $name = strtolower($field);
+    if ($name == 'controldevice') $row[$field] = '';
+    else if (in_array($name, array('host', 'path', 'controladdress')))
+      $row[$field] = ZM\removeUrlCredentials($value);
   }
-  if (isset($row['ControlDevice'])) $row['ControlDevice'] = '';
   return $row;
 }
 
@@ -700,7 +705,7 @@ function getNearEvents() {
     LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
     LEFT JOIN Tags AS T ON T.Id = ET.TagId
     WHERE ';
-    list($where, $values) = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
+    [$where, $values] = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
     $sql .= $where;
     if ($filter->sql()) {
       $sql .= ' AND ('.$filter->sql().')';

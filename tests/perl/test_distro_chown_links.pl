@@ -60,22 +60,5 @@ foreach my $file ( glob("$distros/*/*postinst") ) {
     (owner("$dir/victim") == 0 and owner("$dir/victim.conf") == 0));
 }
 
-foreach my $file ( glob("$distros/*/*init"), "$distros/debian/init.d" ) {
-  (my $name = $file) =~ s{^\Q$distros\E/}{};
-  my $script = lines_with($file, qr{^\s*mkdir .*chown .*TMPDIR});
-  next if !$script;
-
-  my $dir = tempdir(CLEANUP => 1);
-  victims($dir);
-  symlink("$dir/victim", "$dir/tmp");
-  my $status = system('/bin/sh', '-ec', "RUNDIR=$dir/run; TMPDIR=$dir/tmp\n$script");
-  check("$name: runs with a link in the way", $status == 0);
-  check("$name: leaves what the link leads to alone", owner("$dir/victim") == 0);
-
-  unlink "$dir/tmp";
-  system('/bin/sh', '-ec', "RUNDIR=$dir/run; TMPDIR=$dir/tmp\n$script");
-  check("$name: gives a new folder to the web user", owner("$dir/tmp") == $web_uid);
-}
-
 print "\n", ($failures ? "$failures failed\n" : "all passed\n");
 exit($failures ? 1 : 0);

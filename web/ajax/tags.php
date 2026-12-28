@@ -18,7 +18,7 @@ switch ( $_REQUEST['action'] ) {
       $usedTags[$row['TagId']] = true;
       if (visibleMonitor($row['MonitorId'])) $visibleTags[$row['TagId']] = true;
     }
-    $tags = array_values(array_filter($tags, function($tag) use ($usedTags, $visibleTags) {
+    $tags = array_values(array_filter($tags, function(array $tag) use ($usedTags, $visibleTags): bool {
       return !isset($usedTags[$tag['Id']]) or isset($visibleTags[$tag['Id']]);
     }));
 
@@ -41,7 +41,7 @@ switch ( $_REQUEST['action'] ) {
           $used[$tid] = true;
         }
       }
-      $rest = array_values(array_filter($tags, function($tag) use ($used) {
+      $rest = array_values(array_filter($tags, function(array $tag) use ($used): bool {
         return !isset($used[$tag['Id']]);
       }));
       $tags = array_merge($personal, $rest);

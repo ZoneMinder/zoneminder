@@ -21,7 +21,7 @@ Procedure
 
 **Step 1:** Verify the target distro.
 
-- Open the project's `.travis.yml file <https://github.com/ZoneMinder/ZoneMinder/blob/master/.travis.yml#L27>`_ and verify the distro you want to build ZoneMinder for appears in the build matrix. The distros shown in the matrix are those known to build on ZoneMinder. If the distro you desire is in the list then continue to step two. 
+- Check `startpackpack.sh <https://github.com/ZoneMinder/ZoneMinder/blob/master/utils/packpack/startpackpack.sh>`_ for your distro. For Debian and Ubuntu it only knows bionic, focal, hirsute, impish, jammy, noble, buster, bullseye, bookworm and beowulf. If the distro you want is one of these, or is an EL or Fedora release, continue to step two. Some of these are older releases that current ZoneMinder no longer runs on.
 
 - If the desired distro is not in the first list, then open the `packpack project README <https://github.com/packpack/packpack/blob/master/README.md>`_ and check if the desired distro is theoretically supported. If it is, then continue to step 2 with the understanding that you are heading out into uncharted territory. There could be problems. 
 
@@ -65,7 +65,7 @@ A freshly cloned ZoneMinder git repo already points to the most recent commit in
 
 	git checkout <releasename>
 
-Where <releasename> is one of the official ZoneMinder releases shown on the `releases page <https://github.com/ZoneMinder/ZoneMinder/releases>`_, such as 1.30.4.
+Where <releasename> is one of the official ZoneMinder releases shown on the `releases page <https://github.com/ZoneMinder/ZoneMinder/releases>`_, such as 1.38.6.
 
 **Step 5:** Build ZoneMinder
 
@@ -79,11 +79,11 @@ Where <distroname> is the name of the distro you wish to build on, such as fedor
 
 ::
 
-	OS=fedora DIST=25 utils/packpack/startpackpack.sh
+	OS=fedora DIST=44 utils/packpack/startpackpack.sh
 
 ::
 
-	OS=ubuntu DIST=hirsute utils/packpack/startpackpack.sh
+	OS=ubuntu DIST=noble utils/packpack/startpackpack.sh
 
 Once you enter the appropriate command, go get a coffee while a ZoneMinder package is built. When the build finished, you can find the resulting packages under a subfolder called "build".
 
@@ -91,13 +91,13 @@ Note that this will build packages with x86_64 architecture. This build method c
 
 ::
 
-	OS=ubuntu DIST=hirsute ARCH=i386 utils/packpack/startpackpack.sh
+	OS=ubuntu DIST=noble ARCH=i386 utils/packpack/startpackpack.sh
 
 For advanced users who really want to go out into uncharted waters, it is theoretically possible to build arm packages as well, as long as the host architecture is compatible.
 
 ::
 
-	OS=ubuntu DIST=hirsute ARCH=armhf utils/packpack/startpackpack.sh
+	OS=ubuntu DIST=noble ARCH=armhf utils/packpack/startpackpack.sh
 
 Building arm packages in this manner has not been tested by us, however.
 

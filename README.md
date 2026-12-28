@@ -22,15 +22,17 @@ https://github.com/ZoneMinder/ZoneMinder/wiki/Github-Posting-Rules
 This is the recommended method to install ZoneMinder onto your system. ZoneMinder packages are maintained for the following distros:
 
 - Ubuntu via [Isaac Connor's PPA](https://launchpad.net/~iconnor)
-- Debian from their [default repository](https://packages.debian.org/search?searchon=names&keywords=zoneminder) 
-- RHEL/CentOS and clones via [RPM Fusion](http://rpmfusion.org)
+- Debian from their [default repository](https://packages.debian.org/search?searchon=names&keywords=zoneminder) or ZoneMinder's own repository, [zmrepo](https://zmrepo.zoneminder.com/)
+- RHEL and clones (Rocky Linux, AlmaLinux) via [RPM Fusion](http://rpmfusion.org)
 - Fedora via [RPM Fusion](http://rpmfusion.org)
 - OpenSuse via [third party repository](https://wiki.zoneminder.com/Installing_using_ZoneMinder_RPMs_for_SuSE)
 - Mageia from their default repository
 - Arch via the [AUR](https://aur.archlinux.org/packages/zoneminder/)
-- Gentoo via [Portage Overlays](http://gpo.zugaina.org/www-misc/zoneminder)
+- Gentoo via the [oubliette overlay](https://github.com/nabbi/oubliette-overlay/tree/master/www-misc/zoneminder)
 
 If a repository that hosts ZoneMinder packages is not available for your distro, then you are encouraged to build your own package, rather than build from source.  While each distro is different in ways that set it apart from all the others, they are often similar enough to allow you to adapt another distro's package building instructions to your own.
+
+Supported releases are Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04, EL 8, 9 and 10, and Fedora 44 and 45, on 64-bit systems. ZoneMinder requires PHP 8.0 or newer.
 
 ### Run with Docker
 
@@ -74,14 +76,14 @@ Lastly, if you desire to build a development snapshot from the master branch, it
 Please visit our [ReadtheDocs site](https://zoneminder.readthedocs.org/en/stable/installationguide/index.html) for distro specific instructions.
 
 ### Package Maintainers
-Many of the ZoneMinder configuration variable default values are not configurable at build time through autotools or cmake.  A new tool called *zmeditconfigdata.sh* has been added to allow package maintainers to manipulate any variable stored in ConfigData.pm without patching the source. 
+Many of the ZoneMinder configuration variable default values are not configurable at build time through cmake.  A new tool called *zmeditconfigdata.sh* has been added to allow package maintainers to manipulate any variable stored in ConfigData.pm without patching the source. 
 
-For example, let's say I have created a new ZoneMinder package that contains the cambozola javascript file.  However by default cambozola support is turned off.  To fix that, add this to the packaging script:
+For example, let's say your package should not check for new ZoneMinder releases. Add this to the packaging script:
 ```bash
-./utils/zmeditconfigdata.sh ZM_OPT_CAMBOZOLA yes
+./utils/zmeditconfigdata.sh ZM_CHECK_FOR_UPDATES 0
 ```
 
-Note that zmeditconfigdata.sh is intended to be called, from the root build folder, prior to running cmake or configure.
+Note that zmeditconfigdata.sh is intended to be called, from the root build folder, prior to running cmake.
 
 ## Contribution Model and Development
 

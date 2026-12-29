@@ -1145,11 +1145,11 @@ int RemoteCameraHttp::Capture(std::shared_ptr<ZMPacket> &packet) {
       image->Assign(width, height, colours, subpixelorder, buffer.head(), imagesize);
       break;
     case X_RGBZ :
+      // Fills the image and checks its size
       if (!image->Unzip(buffer.extract(content_length), content_length)) {
         Error("Unable to unzip RGB image");
         return -1;
       }
-      image->Assign(width, height, colours, subpixelorder, buffer.head(), imagesize);
       break;
     default :
       Error("Unexpected image format encountered");

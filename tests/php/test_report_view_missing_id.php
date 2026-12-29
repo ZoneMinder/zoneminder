@@ -61,13 +61,13 @@ namespace {
     return array($view, $out);
   }
 
-  list($v, $out) = render(array('id' => '999'));
+  [$v, $out] = render(array('id' => '999'));
   check('an id that matches no report shows the error page', $v, 'error');
   check('an id that matches no report prints no form', strpos($out, 'reportForm'), false);
-  list($v, $out) = render(array('id' => '7'));
+  [$v, $out] = render(array('id' => '7'));
   check('an existing report keeps the view', $v, 'report');
   check('an existing report prints its form', strpos($out, 'reportForm') !== false, true);
-  list($v, $out) = render(array());
+  [$v, $out] = render(array());
   check('no id is a new report and keeps the view', $v, 'report');
   check('a new report prints its form', strpos($out, 'reportForm') !== false, true);
 

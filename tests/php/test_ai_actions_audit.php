@@ -60,7 +60,7 @@ $cases = array(
   array('ai_model.php',   'ai_model',   'newModel',   array('Name' => 'COCO')),
 );
 foreach ($cases as $case) {
-  list($file, $type, $field, $row) = $case;
+  [$file, $type, $field, $row] = $case;
   echo "$file\n";
   $a = run_action($file, 'delete', array('markIds' => array('1', '2')), true);
   check('delete writes one line per row', $a === array("delete $type 1 []", "delete $type 2 []"));

@@ -59,26 +59,26 @@ $cases = array(
   'role'    => array(array('action'=>'delete', 'object'=>'role', 'markRids'=>array('3')), '?view=options&tab=roles', 'Error deleting role 3', 'delete role 3'),
 );
 foreach ($cases as $name => $c) {
-  list($req, $ok, $msg, $audit) = $c;
-  list($err, $redir, $refresh, $audits) = run($req, true);
+  [$req, $ok, $msg, $audit] = $c;
+  [$err, $redir, $refresh, $audits] = run($req, true);
   check("$name delete that works reports nothing", $err, '');
   check("$name delete that works is audited", $audits, array($audit));
   if ($ok == 'refresh') check("$name delete that works refreshes", $refresh, true);
   else check("$name delete that works redirects", $redir, $ok);
 
-  list($err, $redir, $refresh, $audits) = run($req, null);
+  [$err, $redir, $refresh, $audits] = run($req, null);
   check("$name failed delete is reported", strpos($err, $msg) !== false && strpos($err, 'db down') !== false, true);
   check("$name failed delete is not audited", $audits, array());
   check("$name failed delete does not refresh or redirect", array($refresh, $redir), array(false, null));
 }
 
 $req = array('action'=>'resetmenu');
-list($err, $redir, $refresh, $audits) = run($req, true);
+[$err, $redir, $refresh, $audits] = run($req, true);
 check('menu reset that works reports nothing', $err, '');
 check('menu reset that works redirects', $redir, '?view=options&tab=menu');
 check('menu reset runs delete then insert', count($GLOBALS['queries']), 2);
 
-list($err, $redir, $refresh, $audits) = run($req, null);
+[$err, $redir, $refresh, $audits] = run($req, null);
 check('failed menu reset is reported', strpos($err, 'reset menu') !== false && strpos($err, 'db down') !== false, true);
 check('failed menu reset does not redirect', $redir, null);
 check('failed menu delete skips the insert', count($GLOBALS['queries']), 1);

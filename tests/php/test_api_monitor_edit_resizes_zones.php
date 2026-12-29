@@ -138,7 +138,7 @@ function run($oldW, $oldH, $newW, $newH, $zones, $last = array('LastWidth' => 0,
 }
 
 // A pixel zone at 640x480 is half the picture wide; at 1280x960 it must still be.
-list($msg, $saves) = run(640, 480, 1280, 960, array(
+[$msg, $saves] = run(640, 480, 1280, 960, array(
   zone(1, '0,0 320,0 320,240 0,240', 'Pixels', array('Area' => 76800, 'MinAlarmPixels' => 1536, 'MaxAlarmPixels' => 0)),
   zone(2, '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', 'Percent', array('Area' => 2500, 'MinAlarmPixels' => 5)),
 ));
@@ -150,34 +150,34 @@ check('pixel zone threshold becomes a percent of the zone', isset($saves[1]['Min
 check('percent zone is left alone', array_key_exists(2, $saves), false);
 
 // Rotation swaps x and y of a percent zone and leaves its percent thresholds.
-list($msg, $saves) = run(640, 480, 480, 640, array(
+[$msg, $saves] = run(640, 480, 480, 640, array(
   zone(3, '0.00,0.00 50.00,0.00 50.00,20.00 0.00,20.00', 'Percent', array('Area' => 1000, 'MinAlarmPixels' => 5)),
 ));
 check('rotation swaps x and y', isset($saves[3]['Coords']) ? $saves[3]['Coords'] : null, '0.00,0.00 0.00,50.00 20.00,50.00 20.00,0.00');
 check('rotation keeps percent thresholds', isset($saves[3]) && array_key_exists('MinAlarmPixels', $saves[3]), false);
 
 // A non-percent zone with decimals keeps its coordinates and its pixel thresholds follow the area.
-list($msg, $saves) = run(640, 480, 1280, 960, array(
+[$msg, $saves] = run(640, 480, 1280, 960, array(
   zone(4, '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', 'Pixels', array('Area' => 2500, 'MinAlarmPixels' => 100, 'MaxAlarmPixels' => 400)),
 ));
 check('pixel thresholds are rescaled by the area', isset($saves[4]) ? array($saves[4]['MinAlarmPixels'], $saves[4]['MaxAlarmPixels']) : null, array(400, 1600));
 check('coords are not rewritten on a plain resize', isset($saves[4]) && array_key_exists('Coords', $saves[4]), false);
 
 // No size change: nothing to do.
-list($msg, $saves) = run(640, 480, 640, 480, array(zone(5, '0,0 320,0 320,240 0,240', 'Pixels')));
+[$msg, $saves] = run(640, 480, 640, 480, array(zone(5, '0,0 320,0 320,240 0,240', 'Pixels')));
 check('same size touches no zone', $saves, array());
 
 // Automatic resolution, a size of 0: zmc changes the size from now on, and only percentages follow it.
 $pixel = zone(6, '0,0 320,0 320,240 0,240', 'Pixels', array('Area' => 76800, 'MinAlarmPixels' => 1536));
 $mixed = zone(7, '0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', 'Pixels', array('Area' => 2500, 'MinAlarmPixels' => 100));
-list($msg, $saves) = run(640, 480, 0, 0, array($pixel, $mixed));
+[$msg, $saves] = run(640, 480, 0, 0, array($pixel, $mixed));
 check('a pixel zone becomes percent when the size becomes automatic',
   isset($saves[6]) ? array($saves[6]['Coords'], $saves[6]['MinAlarmPixels']) : null, array('0.00,0.00 50.00,0.00 50.00,50.00 0.00,50.00', 2.0));
 check('pixel thresholds are not scaled to nothing', array_key_exists(7, $saves), false);
 $last = array('LastWidth' => 640, 'LastHeight' => 480);
-list($msg, $saves) = run(0, 0, 1280, 960, array($mixed), $last);
+[$msg, $saves] = run(0, 0, 1280, 960, array($mixed), $last);
 check('back to a typed size, they are scaled from the last size seen', isset($saves[7]) ? $saves[7]['MinAlarmPixels'] : null, 400);
-list($msg, $saves) = run(0, 0, 0, 0, array($pixel), $last);
+[$msg, $saves] = run(0, 0, 0, 0, array($pixel), $last);
 check('a size that stays automatic touches no zone', $saves, array());
 
 @unlink($empty);

@@ -73,23 +73,23 @@ namespace {
     return array($error_message, $writes);
   }
 
-  list($err, $writes) = run_save(5, array('Name'=>'Main', 'Path'=>'+++'));
+  [$err, $writes] = run_save(5, array('Name'=>'Main', 'Path'=>'+++'));
   check('edit with Path of only stripped chars is refused', $err !== '', true);
   check('edit with Path of only stripped chars writes nothing', $writes, 0);
 
-  list($err, $writes) = run_save(5, array('Name'=>'Main', 'Path'=>'/'));
+  [$err, $writes] = run_save(5, array('Name'=>'Main', 'Path'=>'/'));
   check('edit with Path "/" is refused', $err !== '', true);
   check('edit with Path "/" writes nothing', $writes, 0);
 
-  list($err, $writes) = run_save(5, array('Name'=>'###', 'Path'=>'/mnt/a'));
+  [$err, $writes] = run_save(5, array('Name'=>'###', 'Path'=>'/mnt/a'));
   check('edit with Name of only stripped chars is refused', $err !== '', true);
   check('edit with Name of only stripped chars writes nothing', $writes, 0);
 
-  list($err, $writes) = run_save(0, array('Name'=>'New', 'Path'=>'+++'));
+  [$err, $writes] = run_save(0, array('Name'=>'New', 'Path'=>'+++'));
   check('new area with Path of only stripped chars is refused', $err !== '', true);
   check('new area with Path of only stripped chars writes nothing', $writes, 0);
 
-  list($err, $writes) = run_save(5, array('Name'=>'Main', 'Path'=>'/mnt/b/'));
+  [$err, $writes] = run_save(5, array('Name'=>'Main', 'Path'=>'/mnt/b/'));
   check('valid edit has no error', $err, '');
   check('valid edit is written', $writes, 1);
 

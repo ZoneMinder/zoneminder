@@ -22,7 +22,7 @@ $config_src = file_get_contents(__DIR__.'/../../web/includes/config.php.in');
 foreach (array(array($config_src, "/^define\('ZM_AUTH_HASH_SECRET_DEFAULT'.*?;$/m"),
                array($auth_src, "/^define\('ZM_AUTH_HASH_SECRET_MIN_LENGTH'.*?;$/m"),
                array($auth_src, '/^function authHashSecretValid\(.*?^}$/ms'),
-               array($auth_src, '/^function authHashSecretFix\(.*?^}$/ms')) as list($src, $pattern)) {
+               array($auth_src, '/^function authHashSecretFix\(.*?^}$/ms')) as [$src, $pattern]) {
   if (!preg_match($pattern, $src, $matches)) {
     echo "FAIL $pattern not found\n";
     exit(1);

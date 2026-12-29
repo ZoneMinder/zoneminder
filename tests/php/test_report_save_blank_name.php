@@ -26,10 +26,10 @@ function attempt($root, $name) {
 $fail = 0;
 function check($n, $ok) { global $fail; echo ($ok ? 'ok' : 'FAIL')." - $n\n"; if (!$ok) $fail++; }
 
-list($saved, $err) = attempt($root, '   ');
+[$saved, $err] = attempt($root, '   ');
 check('blank name is not saved', $saved === null);
 check('blank name gives an error message', $err !== '');
-list($saved, $err) = attempt($root, '  Front door  ');
+[$saved, $err] = attempt($root, '  Front door  ');
 check('padded name is saved trimmed', is_array($saved) && ($saved['Name'] ?? null) === 'Front door');
 system('rm -rf '.escapeshellarg($stub));
 exit($fail ? 1 : 0);

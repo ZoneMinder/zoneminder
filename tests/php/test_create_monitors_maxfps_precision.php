@@ -19,7 +19,7 @@ function parse($sql, $re, $what) {
 }
 
 $update = file_get_contents($root . '/db/zm_update-1.33.13.sql');
-list($op, $os) = parse($update, '/ALTER TABLE `Monitors` MODIFY `MaxFPS`\s+decimal\((\d+),(\d+)\)/i',
+[$op, $os] = parse($update, '/ALTER TABLE `Monitors` MODIFY `MaxFPS`\s+decimal\((\d+),(\d+)\)/i',
   'zm_update-1.33.13.sql does not modify Monitors.MaxFPS');
 
 $create = file_get_contents($root . '/db/zm_create.sql.in');
@@ -27,11 +27,11 @@ if (!preg_match('/CREATE TABLE `Monitors` \((.*?)\) ENGINE=/s', $create, $table)
   echo "FAIL: zm_create.sql.in has no Monitors table\n";
   exit(1);
 }
-list($cp, $cs) = parse($table[1], '/`MaxFPS`\s+decimal\((\d+),(\d+)\)/i',
+[$cp, $cs] = parse($table[1], '/`MaxFPS`\s+decimal\((\d+),(\d+)\)/i',
   'zm_create.sql.in Monitors has no MaxFPS decimal column');
 
 $migration = file_get_contents($root . '/db/zm_update-1.39.58.sql');
-list($mp, $ms) = parse($migration, '/MODIFY `MaxFPS` decimal\((\d+),(\d+)\)/i',
+[$mp, $ms] = parse($migration, '/MODIFY `MaxFPS` decimal\((\d+),(\d+)\)/i',
   'zm_update-1.39.58.sql does not modify Monitors.MaxFPS');
 
 if ($cs < $os || $cp - $cs < $op - $os) {

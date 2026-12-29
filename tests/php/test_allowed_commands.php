@@ -105,7 +105,7 @@ $cases = array(
 
 echo "the rule, in PHP\n";
 foreach ($cases as $case) {
-  list($command, $allowed, $want, $label) = $case;
+  [$command, $allowed, $want, $label] = $case;
   check($label, commandIsAllowed($command, $allowed), $want);
 }
 
@@ -132,7 +132,7 @@ if (trim((string)$loads) !== '1') {
   $cases_for_perl = $cases;
 }
 foreach ($cases_for_perl as $case) {
-  list($command, $allowed, $want, $label) = $case;
+  [$command, $allowed, $want, $label] = $case;
   $script = 'use ZoneMinder::General qw(:all); '.
             'print commandIsAllowed($ARGV[0], $ARGV[1]) ? "1" : "0";';
   $cmd = 'perl -I'.$lib.' -e '.escapeshellarg($script).' '.

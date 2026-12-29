@@ -51,10 +51,10 @@ namespace {
     return array($error_message, $redirect);
   }
 
-  list($err, $redir) = run(true);
+  [$err, $redir] = run(true);
   check('a command that works goes back to the control page', $redir, '?view=control&mid=3');
   check('a command that works reports nothing', $err, '');
-  list($err, $redir) = run(false);
+  [$err, $redir] = run(false);
   check('a failed command is reported', strpos($err, 'Failed to send the control command') !== false, true);
   check('a failed command does not redirect as if it worked', $redir, null);
 

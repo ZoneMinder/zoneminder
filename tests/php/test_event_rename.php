@@ -102,47 +102,47 @@ namespace {
   }
 
   // eventName "0" -> UPDATE runs with "0", success response
-  list($outcome, $q) = run('0');
+  [$outcome, $q] = run('0');
   check('eventName "0" answers success', $outcome, 'response');
   check('eventName "0" runs one UPDATE', count(rename_updates()), 1);
   check('eventName "0" binds "0"',
     rename_updates() ? rename_updates()[0]['params'] : null, array('0', 7));
 
   // 65-character name -> ajaxError, no UPDATE
-  list($outcome, $q) = run(str_repeat('a', 65));
+  [$outcome, $q] = run(str_repeat('a', 65));
   check('65-char name is an error', $outcome, 'error:Event name must be 64 characters or fewer');
   check('65-char name runs no UPDATE', count(rename_updates()), 0);
 
   // exactly 64 characters is allowed
-  list($outcome, $q) = run(str_repeat('a', 64));
+  [$outcome, $q] = run(str_repeat('a', 64));
   check('64-char name answers success', $outcome, 'response');
   check('64-char name runs one UPDATE', count(rename_updates()), 1);
 
   // multibyte 64 characters (256 bytes) is allowed: varchar(64) counts characters
-  list($outcome, $q) = run(str_repeat('é', 64));
+  [$outcome, $q] = run(str_repeat('é', 64));
   check('64 multibyte chars answer success', $outcome, 'response');
   check('64 multibyte chars run one UPDATE', count(rename_updates()), 1);
   // but 65 multibyte characters is not
-  list($outcome, $q) = run(str_repeat('é', 65));
+  [$outcome, $q] = run(str_repeat('é', 65));
   check('65 multibyte chars are an error', $outcome, 'error:Event name must be 64 characters or fewer');
   check('65 multibyte chars run no UPDATE', count(rename_updates()), 0);
 
   // whitespace-only -> ajaxError, no UPDATE
-  list($outcome, $q) = run('   ');
+  [$outcome, $q] = run('   ');
   check('whitespace-only name is an error', $outcome, 'error:No new event name supplied');
   check('whitespace-only name runs no UPDATE', count(rename_updates()), 0);
 
   // empty string -> ajaxError
-  list($outcome, $q) = run('');
+  [$outcome, $q] = run('');
   check('empty name is an error', $outcome, 'error:No new event name supplied');
   check('empty name runs no UPDATE', count(rename_updates()), 0);
 
   // dbQuery returning false -> ajaxError
-  list($outcome, $q) = run('n', false);
+  [$outcome, $q] = run('n', false);
   check('failed UPDATE is an error', $outcome, 'error:Failed to rename event');
 
   // normal name -> UPDATE and success
-  list($outcome, $q) = run('Normal Name');
+  [$outcome, $q] = run('Normal Name');
   check('normal name answers success', $outcome, 'response');
   check('normal name runs one UPDATE', count(rename_updates()), 1);
   check('normal name binds the name',

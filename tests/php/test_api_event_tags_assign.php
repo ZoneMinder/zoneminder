@@ -140,7 +140,7 @@ function inserts() {
 # assign adds rows for every event the user may edit.
 $GLOBALS['links'] = array();
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('assign', 'POST', 5, array(1, 3));
+[$r, $h, $w] = run('assign', 'POST', 5, array(1, 3));
 check('assign: POST succeeds', $r, 'ok');
 check('assign: a row per event', array_keys($GLOBALS['links']), array('5:1', '5:3'));
 check('assign: answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
@@ -152,7 +152,7 @@ check('assign: raises no PHP warning', $w, array());
 
 # A duplicate assign is harmless: INSERT IGNORE leaves one row and does not fail.
 $GLOBALS['queries'] = array();
-list($r) = run('assign', 'POST', 5, array(1));
+[$r] = run('assign', 'POST', 5, array(1));
 check('duplicate assign: POST succeeds', $r, 'ok');
 check('duplicate assign: still one row', array_keys($GLOBALS['links']), array('5:1', '5:3'));
 check('duplicate assign: still uses INSERT IGNORE', inserts(), 1);
@@ -160,34 +160,34 @@ check('duplicate assign: still uses INSERT IGNORE', inserts(), 1);
 # An event on a monitor the user cannot edit is refused before any write.
 $GLOBALS['links'] = array();
 $GLOBALS['queries'] = array();
-list($r) = run('assign', 'POST', 5, array(1, 2));
+[$r] = run('assign', 'POST', 5, array(1, 2));
 check('assign: an event the user cannot edit is refused', $r, 'UnauthorizedException');
 check('assign: refused assign writes nothing', $GLOBALS['queries'], array());
 
 # A missing event is a 404, like the other event actions.
-list($r) = run('assign', 'POST', 5, array(99));
+[$r] = run('assign', 'POST', 5, array(99));
 check('assign: a missing event is a 404', $r, 'NotFoundException');
 
 # A missing tag is a 404.
-list($r) = run('assign', 'POST', 6, array(1));
+[$r] = run('assign', 'POST', 6, array(1));
 check('assign: a missing tag is a 404', $r, 'NotFoundException');
 
 # unassign deletes the rows again.
 $GLOBALS['links'] = array('5:1' => true, '5:3' => true);
-list($r, $h, $w) = run('unassign', 'POST', 5, array(1, 3));
+[$r, $h, $w] = run('unassign', 'POST', 5, array(1, 3));
 check('unassign: POST succeeds', $r, 'ok');
 check('unassign: removes the rows', $GLOBALS['links'], array());
 check('unassign: answers Deleted', isset($h->vars['message']) ? $h->vars['message'] : null, 'Deleted');
 check('unassign: raises no PHP warning', $w, array());
 
 # unassign checks the same per-event permission.
-list($r) = run('unassign', 'POST', 5, array(2));
+[$r] = run('unassign', 'POST', 5, array(2));
 check('unassign: an event the user cannot edit is refused', $r, 'UnauthorizedException');
 
 # Both actions only answer POST.
-list($r) = run('assign', 'GET', 5, array(1));
+[$r] = run('assign', 'GET', 5, array(1));
 check('assign: GET is a BadRequestException', $r, 'BadRequestException');
-list($r) = run('unassign', 'PUT', 5, array(1));
+[$r] = run('unassign', 'PUT', 5, array(1));
 check('unassign: PUT is a BadRequestException', $r, 'BadRequestException');
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

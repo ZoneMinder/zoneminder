@@ -78,30 +78,30 @@ function run_add($data) {
 }
 function linked($h) { return isset($h->Tag->saved['Event']) ? $h->Tag->saved['Event'] : 'none'; }
 
-list($r, $h) = run_add(array('Name' => 'x', 'EventIds' => array(1, 2)));
+[$r, $h] = run_add(array('Name' => 'x', 'EventIds' => array(1, 2)));
 check('a list in EventIds answers Saved', $h->vars['message'], 'Saved');
 check('a list in EventIds links its events', linked($h), array('Event' => array(1, 2)));
 check('the events in the list are checked for view', $h->viewed, array(array(1, 2)));
 
-list($r, $h) = run_add(array('Tag' => array('Name' => 'x', 'EventIds' => array('3', 4))));
+[$r, $h] = run_add(array('Tag' => array('Name' => 'x', 'EventIds' => array('3', 4))));
 check('a list in Tag[EventIds] links its events as numbers', linked($h), array('Event' => array(3, 4)));
 check('EventIds is not saved as a column', isset($h->Tag->saved['Tag']['EventIds']), false);
 
-list($r, $h) = run_add(array('Name' => 'x', 'EventIds' => '1,2'));
+[$r, $h] = run_add(array('Name' => 'x', 'EventIds' => '1,2'));
 check('the string form still links its events', linked($h), array('Event' => array(1, 2)));
 check('the string form is checked for view', $h->viewed, array(array(1, 2)));
 
-list($r, $h) = run_add(array('Name' => 'x', 'EventIds' => array(1, 2), 'Event' => array(5)));
+[$r, $h] = run_add(array('Name' => 'x', 'EventIds' => array(1, 2), 'Event' => array(5)));
 check('an Event list in the request wins over EventIds', linked($h), array('Event' => array(5)));
 
-list($r, $h) = run_add(array('Name' => 'x', 'EventIds' => array()));
+[$r, $h] = run_add(array('Name' => 'x', 'EventIds' => array()));
 check('an empty list adds the tag with no links', linked($h), 'none');
 check('an empty list checks no event', $h->viewed, array());
 
 foreach (array('an empty string' => '', 'no EventIds' => null) as $label => $value) {
   $data = array('Name' => 'x');
   if ($value !== null) $data['EventIds'] = $value;
-  list($r, $h) = run_add($data);
+  [$r, $h] = run_add($data);
   check("$label adds the tag with no links", linked($h), 'none');
   check("$label answers Saved", $h->vars['message'], 'Saved');
 }

@@ -44,18 +44,18 @@ function delUsers($ids, $dbResult) {
   return array($error_message, $redirect, $GLOBALS['loggedOut']);
 }
 
-list($err, $redir, $out) = delUsers(array('5'), true);
+[$err, $redir, $out] = delUsers(array('5'), true);
 check('a delete that works redirects to the users tab', $redir, '?view=options&tab=users');
 check('a delete that works reports nothing', $err, '');
 
-list($err, $redir, $out) = delUsers(array('5'), null);
+[$err, $redir, $out] = delUsers(array('5'), null);
 check('a failed delete is reported', strpos($err, 'Error deleting user') !== false, true);
 check('a failed delete does not redirect', $redir, null);
 
-list($err, $redir, $out) = delUsers(array('1'), true);
+[$err, $redir, $out] = delUsers(array('1'), true);
 check('deleting yourself logs out', $out, true);
 
-list($err, $redir, $out) = delUsers(array('1'), null);
+[$err, $redir, $out] = delUsers(array('1'), null);
 check('a failed self delete does not log out', $out, false);
 check('a failed self delete does not redirect to login', $redir, null);
 

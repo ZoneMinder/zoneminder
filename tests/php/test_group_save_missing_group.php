@@ -99,24 +99,24 @@ namespace {
 
   $posted = array('Name' => 'Front', 'MonitorIds' => array('1', '2'));
 
-  list($msg, $redirect) = run_action($action_file, array('gid' => '9', 'newGroup' => $posted));
+  [$msg, $redirect] = run_action($action_file, array('gid' => '9', 'newGroup' => $posted));
   check('a deleted group is not inserted again', ZM\Rec::$saves, array());
   check('a deleted group changes no membership', count(ZM\Rec::$queries), 0);
   check('a deleted group is not audited', count(ZM\Rec::$audit), 0);
   check('a deleted group does not redirect', $redirect, 'SENTINEL');
   check('a deleted group reports that it is gone', $msg, 'Group not found.<br/>');
 
-  list($msg, $redirect) = run_action($action_file, array('gid' => '3', 'newGroup' => $posted));
+  [$msg, $redirect] = run_action($action_file, array('gid' => '3', 'newGroup' => $posted));
   check('an existing group is updated', ZM\Rec::$saves, array('update 3'));
   check('an existing group reports no error', $msg, '');
   check('an existing group redirects to the groups view', $redirect, '?view=groups');
 
-  list($msg, $redirect) = run_action($action_file, array('newGroup' => $posted));
+  [$msg, $redirect] = run_action($action_file, array('newGroup' => $posted));
   check('a new group is inserted', ZM\Rec::$saves, array('insert'));
   check('a new group is audited as a create', ZM\Rec::$audit, array(array('create', 'group', 42, 'Name: Front')));
   check('a new group reports no error', $msg, '');
 
-  list($msg, $redirect) = run_action($action_file, array('gid' => '0', 'newGroup' => $posted));
+  [$msg, $redirect] = run_action($action_file, array('gid' => '0', 'newGroup' => $posted));
   check('gid 0 is a new group', ZM\Rec::$saves, array('insert'));
 
   echo "\n$passes passed, $failures failed\n";

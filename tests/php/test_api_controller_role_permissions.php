@@ -214,13 +214,13 @@ function run_write($class, $method, $user, $data, $id = null) {
 foreach ($controllers as $class => $info) {
   foreach (array('add' => null, 'edit' => 1, 'delete' => 1) as $method => $id) {
     $data = $info['action_data'];
-    list($result) = run_write($class, $method, $users['role Edit'], $data, $id);
+    [$result] = run_write($class, $method, $users['role Edit'], $data, $id);
     check("$class $method: role Edit is allowed", $result, 'ok');
-    list($result) = run_write($class, $method, make_user(20, array('Monitors' => 'Edit', 'Groups' => 'Edit', 'Snapshots' => 'Edit')), $data, $id);
+    [$result] = run_write($class, $method, make_user(20, array('Monitors' => 'Edit', 'Groups' => 'Edit', 'Snapshots' => 'Edit')), $data, $id);
     check("$class $method: own Edit is allowed", $result, 'ok');
-    list($result) = run_write($class, $method, $users['own None, role None'], $data, $id);
+    [$result] = run_write($class, $method, $users['own None, role None'], $data, $id);
     check("$class $method: role None is refused", $result, 'UnauthorizedException');
-    list($result) = run_write($class, $method, $users['no permission'], $data, $id);
+    [$result] = run_write($class, $method, $users['no permission'], $data, $id);
     check("$class $method: no permission is refused", $result, 'UnauthorizedException');
   }
 }

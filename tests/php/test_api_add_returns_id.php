@@ -102,18 +102,18 @@ foreach (array('Servers' => 'Server', 'Storage' => 'Storage', 'States' => 'State
     function pinRequestId($model, $id) { $model->id = $id; }
     '.$method.' }');
 
-  list($r, $h) = run_add($class, $model, 'POST', true);
+  [$r, $h] = run_add($class, $model, 'POST', true);
   check("$name: POST save answers without an error", $r, 'ok');
   check("$name: POST save answers Saved", isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check("$name: POST save returns the new id", isset($h->vars['id']) ? $h->vars['id'] : null, 42);
   check("$name: POST save serializes message and id", isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'id'));
   check("$name: POST save does not flash an HTML page", $h->flashed, array());
 
-  list($r, $h) = run_add($class, $model, 'POST', false);
+  [$r, $h] = run_add($class, $model, 'POST', false);
   check("$name: failed save answers the errors", isset($h->vars['message']) ? $h->vars['message'] : null, array('Name' => array('required')));
   check("$name: failed save returns a null id", array_key_exists('id', $h->vars) ? $h->vars['id'] : 'missing', null);
 
-  list($r, $h) = run_add($class, $model, 'GET', true);
+  [$r, $h] = run_add($class, $model, 'GET', true);
   check("$name: GET is a BadRequestException", $r, 'BadRequestException');
 }
 

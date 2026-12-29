@@ -94,20 +94,20 @@ foreach (array(
   'null entry' => array(array(null), true),
   'wrapper with a name' => array(array('Tag' => array('a')), true),
 ) as $name => $case) {
-  list($r, $invalid) = run(array('Tag' => $case[0]));
+  [$r, $invalid] = run(array('Tag' => $case[0]));
   check("Tag $name: validation continues", $r, true);
   check("Tag $name: ".($case[1] ? 'refused' : 'accepted'), $invalid, $case[1]);
 }
 
-list($r, $invalid, $queries) = run(array('Event' => array('Name' => 'x')));
+[$r, $invalid, $queries] = run(array('Event' => array('Name' => 'x')));
 check('no Tag: accepted', $invalid, false);
 check('no Tag: no query', $queries, 0);
-list($r, $invalid, $queries) = run(array('Tag' => array()));
+[$r, $invalid, $queries] = run(array('Tag' => array()));
 check('empty list: no query', $queries, 0);
-list($r, $invalid, $queries) = run(array('Tag' => array(1, 1, 2)));
+[$r, $invalid, $queries] = run(array('Tag' => array(1, 1, 2)));
 check('repeated ids: one query', $queries, 1);
 check('repeated ids: accepted', $invalid, false);
-list($r, $invalid) = run(array('Tag' => 'a'));
+[$r, $invalid] = run(array('Tag' => 'a'));
 check('a Tag that is not a list is left to Cake, which ignores it', $invalid, false);
 
 check('no warnings or deprecations', $warnings, 0);

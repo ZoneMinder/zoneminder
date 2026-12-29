@@ -103,7 +103,7 @@ function run($controllable) {
 }
 
 // A controllable new monitor starts its control server, after zmc and before zmtrack.
-list($out, $calls) = run(1);
+[$out, $calls] = run(1);
 check('controllable add answers Saved', isset($out['message']) ? $out['message'] : null, 'Saved');
 check('controllable add starts zmc', in_array('zmc:start', $calls, true), true);
 check('controllable add starts zmcontrol', in_array('ctl:start', $calls, true), true);
@@ -111,7 +111,7 @@ check('controllable add starts zmtrack', in_array('zmtrack:start', $calls, true)
 check('zmcontrol starts after zmc', array_search('ctl:start', $calls, true) > array_search('zmc:start', $calls, true), true);
 
 // A monitor that is not controllable is not given a control server.
-list($out, $calls) = run(0);
+[$out, $calls] = run(0);
 check('plain add starts zmc', in_array('zmc:start', $calls, true), true);
 check('plain add starts no zmcontrol', in_array('ctl:start', $calls, true), false);
 

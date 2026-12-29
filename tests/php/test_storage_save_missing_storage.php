@@ -72,14 +72,14 @@ namespace {
     return array($error_message, $writes);
   }
 
-  list($err, $writes) = run_save(5, array('Name'=>'Main2', 'Path'=>'/mnt/a'));
+  [$err, $writes] = run_save(5, array('Name'=>'Main2', 'Path'=>'/mnt/a'));
   check('editing an existing area updates it', $writes, array('UPDATE'));
   check('editing an existing area has no error', $err, '');
 
-  list($err, $writes) = run_save(0, array('Name'=>'New', 'Path'=>'/mnt/b'));
+  [$err, $writes] = run_save(0, array('Name'=>'New', 'Path'=>'/mnt/b'));
   check('a new area is inserted', $writes, array('INSERT'));
 
-  list($err, $writes) = run_save(7, array('Name'=>'Gone', 'Path'=>'/mnt/c'));
+  [$err, $writes] = run_save(7, array('Name'=>'Gone', 'Path'=>'/mnt/c'));
   check('a deleted area is not inserted again', $writes, array());
   check('a deleted area reports that it is gone', $err, 'Storage area not found<br/>');
 

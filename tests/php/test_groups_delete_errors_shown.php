@@ -60,22 +60,22 @@ namespace {
     return array($error_message, $redirect, $GLOBALS['audit_calls']);
   }
 
-  list($err, $redir, $audit) = run(array(new ZM\Group(5, 'Front <Door>')), false, true);
+  [$err, $redir, $audit] = run(array(new ZM\Group(5, 'Front <Door>')), false, true);
   check('a refused group is named in the error', strpos($err, 'Front &lt;Door&gt;') !== false, true);
   check('a refused group does not redirect', $redir, null);
   check('a refused group is not deleted or audited', $audit, array());
 
-  list($err, $redir, $audit) = run(array(new ZM\Group(5, 'Front')), true, false);
+  [$err, $redir, $audit] = run(array(new ZM\Group(5, 'Front')), true, false);
   check('a failed delete is reported', strpos($err, 'Error deleting group') !== false, true);
   check('a failed delete does not redirect', $redir, null);
   check('a failed delete is not audited', $audit, array());
 
-  list($err, $redir, $audit) = run(array(new ZM\Group(5, 'Front')), true, true);
+  [$err, $redir, $audit] = run(array(new ZM\Group(5, 'Front')), true, true);
   check('a successful delete leaves no error', $err, '');
   check('a successful delete redirects to Groups', $redir, '?view=groups');
   check('a successful delete is audited once', count($audit), 1);
 
-  list($err, $redir, $audit) = run(array(new ZM\Group(5, 'Front'), new ZM\Group(6, 'Back')), false, true);
+  [$err, $redir, $audit] = run(array(new ZM\Group(5, 'Front'), new ZM\Group(6, 'Back')), false, true);
   check('a mixed run keeps the refusal message', strpos($err, 'Front') !== false, true);
   check('a mixed run does not redirect', $redir, null);
 

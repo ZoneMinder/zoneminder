@@ -48,7 +48,7 @@ function restrict($block, $user) {
 }
 
 // No viewable monitor at all
-list($conditions, $values) = restrict($block, new StubUser(array(), array(3, 4)));
+[$conditions, $values] = restrict($block, new StubUser(array(), array(3, 4)));
 $sql = implode(' AND ', $conditions);
 check('no empty IN ()', !preg_match('/\bIN\s*\(\s*\)/i', $sql), $sql);
 check('matches no monitor', (bool)preg_match('/\bM\.Id IN \(0\)/', $sql), $sql);
@@ -56,13 +56,13 @@ check('placeholders and values agree', substr_count($sql, '?') === count($values
   substr_count($sql, '?').' placeholders, '.count($values).' values');
 
 // Some viewable monitors: same SQL and values as before
-list($conditions, $values) = restrict($block, new StubUser(array(1, 2), array(3)));
+[$conditions, $values] = restrict($block, new StubUser(array(1, 2), array(3)));
 $sql = implode(' AND ', $conditions);
 check('viewable monitors listed as placeholders', $sql === 'M.`Deleted`=false AND M.Id IN (?,?)', $sql);
 check('viewable monitor ids bound', $values === array(1, 2), json_encode($values));
 
 // Unrestricted user: nothing added
-list($conditions, $values) = restrict($block, new StubUser(array(1, 2, 3), array()));
+[$conditions, $values] = restrict($block, new StubUser(array(1, 2, 3), array()));
 check('unrestricted user adds no condition', $conditions === array('M.`Deleted`=false') and $values === array(),
   json_encode($conditions));
 

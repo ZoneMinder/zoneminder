@@ -99,7 +99,7 @@ namespace {
     'back reference' => array('admin', 'x$1y\\1z'),
   );
   foreach ($cases as $label => $creds) {
-    list($u, $p) = $creds;
+    [$u, $p] = $creds;
     $params = segment_params(manifest('HlsTestPlain', $u, $p));
     check("plain, $label, two urls", count($params), 2);
     foreach ($params as $i => $q) {

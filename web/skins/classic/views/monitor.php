@@ -1038,15 +1038,13 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-<?php if ($monitor->Type() == 'Ffmpeg') {
-  # Only empties the size fields, and is not saved: no size means automatic
-?>
-            <label class="AutoResolution"><input type="checkbox" name="autoResolution" value="1"<?php echo ($monitor->Width() and $monitor->Height()) ? '' : ' checked="checked"' ?>/> <?php echo translate('AutoResolution') ?></label>
-<?php } ?>
             <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastWidth()) ?>"/>
             <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastHeight()) ?>"/>
 <?php 
-        $resolutions =  
+        // Auto is not saved itself: it empties the size fields, and a monitor with no size
+        // takes it from the camera. Only types whose camera reports its size offer it.
+        $autoResolution = $monitor->Type() == 'Ffmpeg';
+        $resolutions = ($autoResolution ? array('auto'=>translate('AutoResolution')) : array()) +
           array(
             ''=>translate('Custom'),
             '176x120'=>'176x120 QCIF',
@@ -1078,7 +1076,7 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
             '3072x2048'=>'3072x2048 6MP',
             '3840x2160'=>'3840x2160 4K UHD',
           );
-        $selected = '';
+        $selected = $autoResolution ? 'auto' : '';
         if ( $monitor->Width() and $monitor->Height() ) {
           $selected = $monitor->Width().'x'.$monitor->Height();
           if ( ! isset($resolutions[$selected]) ) {

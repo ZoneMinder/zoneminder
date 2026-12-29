@@ -144,8 +144,10 @@ if (!empty($_REQUEST['proxy'])) {
   }
   $fetch_url .= (strpos($connect_ip, ':') !== false ? '['.$connect_ip.']' : $connect_ip);
   if (isset($url_parts['port'])) $fetch_url .= ':'.$url_parts['port'];
-  $fetch_url .= isset($url_parts['path']) ? $url_parts['path'] : '/';
-  if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];
+  // What the request line asks for, which is also what a Digest login signs
+  $request_uri = $url_parts['path'] ?? '/';
+  if (isset($url_parts['query'])) $request_uri .= '?'.$url_parts['query'];
+  $fetch_url .= $request_uri;
 
   // Encoded in the URL, which the first request's Basic login decodes too
   $username = rawurldecode($url_parts['user'] ?? '');
@@ -211,7 +213,7 @@ if (!empty($_REQUEST['proxy'])) {
         $response_opaque    = (isset($parsed['opaque'])) ? $parsed['opaque'] : '';
 
         $authenticate1 = md5($username.':'.$response_realm.':'.$password);
-        $authenticate2 = md5($method.':'.$url);
+        $authenticate2 = md5($method.':'.$request_uri);
 
         $digestData = $authenticate1.':'.$response_nonce;
         if (!empty($parsed['qop'])) {
@@ -220,15 +222,16 @@ if (!empty($_REQUEST['proxy'])) {
         $authenticate_response = md5($digestData.':'.$authenticate2);
 
         $request = sprintf('Authorization: Digest username="%s", realm="%s", nonce="%s", uri="%s", response="%s"',
-          addcslashes($username, '"\\'), $response_realm, $response_nonce, $url, $authenticate_response);
+          addcslashes($username, '"\\'), $response_realm, $response_nonce, $request_uri, $authenticate_response);
         if (!empty($parsed['opaque'])) $request .= ', opaque="'.$parsed['opaque'].'"';
         if (!empty($parsed['qop'])) {
-          $request .= ', qop="'.$parsed['qop'].'"';
-          $request .= ', nc="'.sprintf('%08x', $nc).'"';
+          // RFC 7616 3.4: qop, nc and algorithm are not quoted
+          $request .= ', qop='.$parsed['qop'];
+          $request .= ', nc='.sprintf('%08x', $nc);
           $nc++;
           $request .= ', cnonce="'.$cnonce.'"';
         }
-        $request .= ', algorithm="MD5"';
+        $request .= ', algorithm=MD5';
         ZM\Debug("Retrying with digest authentication for user $username, realm $response_realm");
 
         $request_header = array($request);

@@ -147,8 +147,13 @@ if (!empty($_REQUEST['proxy'])) {
   $fetch_url .= isset($url_parts['path']) ? $url_parts['path'] : '/';
   if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];
 
-  $username = isset($url_parts['user']) ? $url_parts['user'] : '';
-  $password = isset($url_parts['pass']) ? $url_parts['pass'] : '';
+  // Encoded in the URL, which the first request's Basic login decodes too
+  $username = rawurldecode($url_parts['user'] ?? '');
+  $password = rawurldecode($url_parts['pass'] ?? '');
+  if (preg_match('/[\x00-\x1f\x7f]/', $username)) {
+    ZM\Warning('Image proxy refusing control characters in the username');
+    return;
+  }
 
   $method = 'GET';
   // preparing http options:
@@ -215,7 +220,7 @@ if (!empty($_REQUEST['proxy'])) {
         $authenticate_response = md5($digestData.':'.$authenticate2);
 
         $request = sprintf('Authorization: Digest username="%s", realm="%s", nonce="%s", uri="%s", response="%s"',
-          $username, $response_realm, $response_nonce, $url, $authenticate_response);
+          addcslashes($username, '"\\'), $response_realm, $response_nonce, $url, $authenticate_response);
         if (!empty($parsed['opaque'])) $request .= ', opaque="'.$parsed['opaque'].'"';
         if (!empty($parsed['qop'])) {
           $request .= ', qop="'.$parsed['qop'].'"';

@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "zm_catch2.h"
 #include "zm_config.h"
+#include "zm_logger.h"
 #include "zm_monitor.h"
 #include "zm_utils.h"
 
+#include <unistd.h>
+
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <optional>
+#include <sstream>
 
 namespace {
 class ScopedEnv {
@@ -89,6 +94,48 @@ class VkTestMonitor : public Monitor {
   }
 };
 }  // namespace
+
+TEST_CASE("Only selected monitors log why Vulkan was skipped, once per reason", "[Vulkan]") {
+  MotionTestConfig settings;
+  auto selected = std::make_shared<VkTestMonitor>(128, 48, 81);
+  auto other = std::make_shared<VkTestMonitor>(128, 48, 80);
+  selected->Disable();
+  selected->Init();
+  other->Init();
+  other->Disable();
+  Image image(128, 48, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P);
+  std::memset(image.Buffer(), 0, image.Size());
+  Event::StringSet alarms;
+
+  char path[] = "/tmp/zm_vulkan_log_XXXXXX";
+  int fd = mkstemp(path);
+  REQUIRE(fd >= 0);
+  close(fd);
+  logInit("zm_vulkan", Logger::Options(Logger::NOLOG, Logger::NOLOG, Logger::INFO, Logger::NOLOG, ".", path));
+  for (int i = 0; i < 4; ++i) {
+    selected->AnalyseFrame(image, alarms);
+    other->AnalyseFrame(image, alarms);
+  }
+  selected->Init();  // Add a second zone.
+  selected->Skip(image);
+  selected->AnalyseFrame(image, alarms);
+  logTerm();
+
+  std::ifstream in(path);
+  unlink(path);
+  std::stringstream buffer;
+  buffer << in.rdbuf();
+  const auto log = buffer.str();
+  INFO(log);
+  for (const std::string reason : {"requires exactly one zone", "both reference blend rates must be 6%"}) {
+    const auto message = "Skipping Vulkan for monitor 81: " + reason;
+    REQUIRE(log.find(message) != std::string::npos);
+    CHECK(log.find(message) == log.rfind(message));
+  }
+  CHECK(log.find("Skipping Vulkan for monitor 80") == std::string::npos);
+  CHECK_FALSE(selected->Failed());
+  CHECK_FALSE(selected->Gpu());
+}
 
 TEST_CASE("A missing Vulkan driver leaves motion detection on the CPU", "[Vulkan]") {
   MotionTestConfig settings;

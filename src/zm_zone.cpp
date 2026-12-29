@@ -322,22 +322,26 @@ void MotionMask::expand(uint8_t *dst, size_t bytes) const {
 #endif
 }
 
-bool Zone::GetMotionConfig(MotionConfig &cfg) const {
+const char *Zone::PrepareMotionConfig(MotionConfig &cfg) const {
   int w = cfg.width, h = cfg.height;
-  if (type != ACTIVE || check_method != BLOBS || overload_frames || overload_count || filter_box.x_ != 3 ||
-      filter_box.y_ != 3 || min_alarm_pixels != min_filter_pixels || max_alarm_pixels != max_filter_pixels ||
-      pixel_area != w * h || !pg_image || pg_image->Width() != cfg.width || pg_image->Height() != cfg.height)
-    return false;
+  if (type != ACTIVE || check_method != BLOBS) return "requires an active zone using Blobs";
+  if (overload_frames || overload_count) return "zone overload frames must be zero";
+  if (filter_box.x_ != 3 || filter_box.y_ != 3) return "requires a 3x3 zone filter";
+  if (min_alarm_pixels != min_filter_pixels || max_alarm_pixels != max_filter_pixels)
+    return "alarm and filtered pixel limits must match";
+  if (!pg_image || pg_image->Width() != cfg.width || pg_image->Height() != cfg.height)
+    return "zone mask dimensions differ from the monitor";
   const auto &v = polygon.GetVertices();
-  if (v.size() != 4 || v[0] != Vector2(0, 0) || v[1] != Vector2(w - 1, 0) || v[2] != Vector2(w - 1, h - 1) ||
-      v[3] != Vector2(0, h - 1))
-    return false;
+  if (pixel_area != w * h || v.size() != 4 || v[0] != Vector2(0, 0) || v[1] != Vector2(w - 1, 0) ||
+      v[2] != Vector2(w - 1, h - 1) || v[3] != Vector2(0, h - 1))
+    return "requires a full-frame rectangular zone starting at the top left";
   cfg.low = std::max(1, min_alarm_pixels);
   cfg.high = max_alarm_pixels ? max_alarm_pixels : w * h;
   cfg.threshold = std::clamp(min_pixel_threshold, 0, 255);
   cfg.ceiling = std::clamp(max_pixel_threshold, 0, 255);
   if (!cfg.ceiling) cfg.ceiling = 255;
-  return cfg.high >= cfg.low && cfg.high <= cfg.width * cfg.height;
+  if (cfg.high < cfg.low || cfg.high > cfg.width * cfg.height) return "invalid zone pixel limits";
+  return nullptr;
 }
 
 bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {

@@ -2715,6 +2715,9 @@ bool Monitor::Analyse() {
             // Another stream, frame size and set of zones: start the reference
             // image again from the next frame.
             Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
+#ifdef ZM_VULKAN
+            if (use_feed && VulkanSelected()) LogVulkanSkip("analysis uses the secondary stream");
+#endif
             feed_analysis.active = use_feed;
             feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
             feed_analysis.match_noted = false;
@@ -4682,9 +4685,20 @@ void Monitor::closeEvent() {
 } // end bool Monitor::closeEvent()
 
 #ifdef ZM_VULKAN
+bool Monitor::VulkanSelected() const {
+  const char *selected = std::getenv("ZM_VK_MONITOR");
+  return selected && (!std::strcmp(selected, "all") || std::to_string(id) == selected);
+}
+
+void Monitor::LogVulkanSkip(const char *reason) {
+  if (vk_skip_reason == reason) return;
+  vk_skip_reason = reason;
+  Info("Skipping Vulkan for monitor %u: %s. Using CPU motion detection", id, reason);
+}
+
 bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
   if (vk_failed) return false;
-  const char *selected = std::getenv("ZM_VK_MONITOR");
+  const bool selected = VulkanSelected();
   if (!selected && !vk_stream) return false;
   size_t pixels = size_t(width) * height;
   MotionConfig cfg{width, height, 0, 0, 0, 0};
@@ -4695,12 +4709,23 @@ bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
             fmt == AV_PIX_FMT_YUVJ422P || fmt == AV_PIX_FMT_GRAY8) &&
            im.LineSize() == width && im.Size() >= pixels;
   };
-  bool supported = selected && (!std::strcmp(selected, "all") || std::to_string(id) == selected) &&
-                   zmvk::Stream::supportsSize(width, height) && ref_blend_perc == 6 && alarm_ref_blend_perc == 6 &&
-                   config.fast_image_blends && config.cpu_extensions && sse_version >= 20 &&
-                   !config.record_diag_images && !config.record_diag_images_fifo && zones.size() == 1 &&
-                   zones[0].GetMotionConfig(cfg) && compatible(frame) && compatible(ref_image) &&
-                   frame.PixFormat() == ref_image.PixFormat();
+  auto skipReason = [&]() -> const char * {
+    if (zones.size() != 1) return "requires exactly one zone";
+    if (ref_blend_perc != 6 || alarm_ref_blend_perc != 6) return "both reference blend rates must be 6%";
+    if (!config.fast_image_blends || !config.cpu_extensions || sse_version < 20)
+      return "requires fast image blends and SSE2 CPU extensions";
+    if (config.record_diag_images || config.record_diag_images_fifo) return "diagnostic images are enabled";
+    if (!zmvk::Stream::supportsSize(width, height)) return "unsupported frame dimensions";
+    if (!compatible(frame) || !compatible(ref_image)) return "requires a tightly packed 8-bit luma plane";
+    if (frame.PixFormat() != ref_image.PixFormat()) return "frame and reference pixel formats differ";
+    return zones[0].PrepareMotionConfig(cfg);
+  };
+  const char *reason = selected ? skipReason() : nullptr;
+  if (reason)
+    LogVulkanSkip(reason);
+  else
+    vk_skip_reason.clear();
+  const bool supported = selected && !reason;
   try {
     if (vk_stream && (!supported || !vk_stream->matches(cfg))) {
       auto saved = vk_stream->reference();

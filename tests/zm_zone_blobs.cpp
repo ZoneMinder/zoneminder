@@ -259,9 +259,11 @@ TEST_CASE("A packed motion mask preserves blobs across word boundaries", "[Zone]
   EnsureConfig();
   auto monitor = MakeMonitor(1);
   MotionConfig cfg{kWidth, kHeight, 0, 0, 0, 0};
-  CHECK_FALSE(MakeBlobZone(monitor, 1)->GetMotionConfig(cfg));
+  const char *reason = MakeBlobZone(monitor, 1)->PrepareMotionConfig(cfg);
+  REQUIRE(reason != nullptr);
+  CHECK(std::string(reason) == "requires a 3x3 zone filter");
   auto zone = MakeBlobZone(monitor, 1, Vector2(3, 3));
-  REQUIRE(zone->GetMotionConfig(cfg));
+  REQUIRE(zone->PrepareMotionConfig(cfg) == nullptr);
   CHECK(cfg.low == 1);
   CHECK(cfg.high == kWidth * kHeight);
   CHECK(cfg.threshold == 20);

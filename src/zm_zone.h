@@ -285,7 +285,8 @@ class Zone {
   };
 
   bool CheckAlarms(const Image *delta_image, const MotionMask *prepared = nullptr);
-  bool GetMotionConfig(MotionConfig &cfg) const;
+  // Returns the reason the full-frame filter cannot be used, or nullptr on success.
+  const char *PrepareMotionConfig(MotionConfig &cfg) const;
   std::string DumpSettings(bool verbose) const;
 
   static bool ParsePolygonString( const char *polygon_string, Polygon &polygon );

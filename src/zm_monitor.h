@@ -984,6 +984,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 #ifdef ZM_VULKAN
   std::unique_ptr<zmvk::Stream> vk_stream;
   bool vk_failed = false;
+  std::string vk_skip_reason;
+  bool VulkanSelected() const;
+  void LogVulkanSkip(const char *reason);
   bool AdvanceVulkan(const Image &frame, MotionMask *result);
 #endif
   void ResetReference();

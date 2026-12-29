@@ -19,9 +19,9 @@ function walk(dir) {
   });
 }
 
-const minified = walk(web).filter((file) => file.endsWith('.min.js'));
+const minified = walk(web).filter((file) => /\.min\.(js|css)$/.test(file));
 assert.ok(minified.length > 10, 'found the minified files');
-const noSource = minified.filter((file) => !fs.existsSync(file.replace(/\.min\.js$/, '.js')));
+const noSource = minified.filter((file) => !fs.existsSync(file.replace(/\.min\.(js|css)$/, '.$1')));
 assert.deepStrictEqual(noSource.map((file) => path.relative(web, file)), [],
     'minified files without their source');
 

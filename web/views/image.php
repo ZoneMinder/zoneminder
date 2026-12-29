@@ -188,7 +188,11 @@ if (!empty($_REQUEST['proxy'])) {
   if ($fp) {
     $meta_data = stream_get_meta_data($fp);
     ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
-    foreach ($meta_data['wrapper_data'] as $header) {
+    // Log in once, as another login would drop the first one's answer. Only MD5 is done here: of
+    // several Digest challenges take the MD5 one, or one that names no algorithm, else the first.
+    $challenges = preg_grep('/WWW-Authenticate: Digest /i', $meta_data['wrapper_data']);
+    $md5_challenges = preg_grep('/\balgorithm\s*=\s*+(?!"?MD5"?\s*(,|$))/i', $challenges, PREG_GREP_INVERT);
+    foreach (array_slice($md5_challenges ?: $challenges, 0, 1) as $header) {
       preg_match('/WWW-Authenticate: Digest (.*)/i', $header, $matches);
       $nc = 1;
       if (!empty($matches)) {

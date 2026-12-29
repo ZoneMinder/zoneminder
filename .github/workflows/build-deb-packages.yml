@@ -184,7 +184,7 @@ jobs:
           retention-days: 1
       - name: Compute deploy target
         run: |
-          VERSION="${GITHUB_REF_NAME#release-}"
+          VERSION="${GITHUB_REF_NAME%.*}"  # tag X.Y.Z -> series X.Y
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             echo "DEPLOY_TARGET=debian/release-${VERSION}/mini-dinstall/incoming/" >> $GITHUB_ENV
           else
@@ -221,7 +221,7 @@ jobs:
           path: dist
       - name: Compute deploy target
         run: |
-          VERSION="${GITHUB_REF_NAME#release-}"
+          VERSION="${GITHUB_REF_NAME%.*}"  # tag X.Y.Z -> series X.Y
           echo "DEPLOY_TARGET=debian/release-${VERSION}/mini-dinstall/incoming/" >> $GITHUB_ENV
       - name: Publish release to ZMREPO
         uses: easingthemes/ssh-deploy@2cc5b27bf3029d0455dd5e09fe02633904031447 # v6.0.3

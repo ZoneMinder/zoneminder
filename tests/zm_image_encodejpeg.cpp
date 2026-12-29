@@ -77,3 +77,20 @@ TEST_CASE("Image::EncodeJpeg refuses a JPEG larger than its buffer", "[image]") 
     CHECK(std::equal(exact.begin(), exact.end(), big.begin()));
   }
 }
+
+// libjpeg rejects a 0x0 image ("Empty JPEG image") and its error handler
+// longjmps. EncodeJpeg must have set the jump buffer, or the jump lands in a
+// stale frame and zms crashes.
+TEST_CASE("Image::EncodeJpeg returns false for an image libjpeg rejects", "[image]") {
+  if (!config.font_file_location) config.font_file_location = "";
+  Image empty(0, 0, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  std::vector<JOCTET> out(1 << 16);
+  size_t size = 0;
+  CHECK_FALSE(empty.EncodeJpeg(out.data(), out.size(), &size, 95));
+
+  // The encoder is left usable for the next image.
+  std::vector<uint8_t> pixels(64 * 32 * 3, 128);
+  Image image(64, 32, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB, pixels.data());
+  CHECK(image.EncodeJpeg(out.data(), out.size(), &size, 95));
+  CHECK(size > 0);
+}

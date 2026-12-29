@@ -93,7 +93,7 @@ if ($requestAssociatedIds === null or $eventLinksToSave === null or $requestFiel
 
 $classes = array();
 foreach ($controllers as $class => $c) {
-  list($file, $alias, $foreignKey) = $c;
+  [$file, $alias, $foreignKey] = $c;
   $edit = is_file($file) ? extract_method($file, 'edit') : null;
   if ($edit === null) {
     $failures++;
@@ -129,7 +129,7 @@ function outcome($class, $alias, $foreignKey, $data) {
 }
 
 foreach ($classes as $c) {
-  list($class, $alias, $foreignKey) = $c;
+  [$class, $alias, $foreignKey] = $c;
   $label = $alias;
   $refused = array('BadRequestException', null, null, array());
   check("$label: a non-id entry is refused and saves nothing", outcome($class, $alias, $foreignKey, array('Event' => array('not-an-id'))), $refused);

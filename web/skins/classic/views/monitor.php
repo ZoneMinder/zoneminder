@@ -178,6 +178,12 @@ if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
   }
 } # end if apply probe settings
 
+# A size found by a probe, or one from a preset, is only a guess at what the camera sends
+if ($thisNewMonitor and $monitor->Type() == 'Ffmpeg' and (!empty($_REQUEST['preset']) or !empty($_REQUEST['probe']))) {
+  $monitor->Width(0);
+  $monitor->Height(0);
+}
+
 $sourceTypes = array(
     'Local'  => translate('Local'),
     'Remote' => translate('Remote'),
@@ -536,7 +542,7 @@ if (canEdit('Monitors')) {
 <?php if (isset($_REQUEST['dupId']) and canView('Monitors', validCardinal($_REQUEST['dupId']))) { ?>
         <input type="hidden" name="dupId" value="<?php echo validCardinal($_REQUEST['dupId']) ?>"/>
 <?php } ?>
-        <input type="hidden" name="mid" value="<?php echo $monitor->Id() ? $monitor->Id() : $mid ?>"/>
+        <input type="hidden" name="mid" value="<?php echo $monitor->Id() ?: $mid ?>"/>
         <input type="hidden" name="origMethod" value="<?php echo (null !== $monitor->Method())?validHtmlStr($monitor->Method()):'' ?>"/>
         <div class="tab-content" id="pills-tabContent">
 <?php
@@ -1032,8 +1038,13 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
-            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
+<?php if ($monitor->Type() == 'Ffmpeg') {
+  # Only empties the size fields, and is not saved: no size means automatic
+?>
+            <label class="AutoResolution"><input type="checkbox" name="autoResolution" value="1"<?php echo ($monitor->Width() and $monitor->Height()) ? '' : ' checked="checked"' ?>/> <?php echo translate('AutoResolution') ?></label>
+<?php } ?>
+            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastWidth()) ?>"/>
+            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastHeight()) ?>"/>
 <?php 
         $resolutions =  
           array(
@@ -1444,6 +1455,10 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
               <label><?php echo translate('Use Wallclock Timestamps'); echo makeHelpLink('OPTIONS_WALL_CLOCK_TIMESTAMPS') ?></label>
               <input type="checkbox" name="newMonitor[WallClockTimestamps]" value="1"<?php if ( $monitor->WallClockTimestamps() ) { ?> checked="checked"<?php } ?>/>
             </li>
+            <li class="CPUAffinity" title="<?php echo translate('Pin this monitor\'s threads to the CPUs sharing the capture CPU\'s cache. For cache locality on large/NUMA systems; of no benefit, and can cap throughput, on ordinary systems.') ?>">
+              <label><?php echo translate('CPU Affinity') ?></label>
+              <input type="checkbox" name="newMonitor[CPUAffinity]" value="1"<?php echo $monitor->CPUAffinity() ? ' checked="checked"' : '' ?>/>
+            </li>
             <li class="RecordAudio">
               <label><?php echo translate('RecordAudio') ?></label>
 <?php if ( $monitor->Type() == 'Ffmpeg' ) { ?>
@@ -1602,7 +1617,7 @@ echo htmlSelect('newMonitor[DefaultPlayer]', $players, $monitor->DefaultPlayer()
   $defaultRate = $monitor->DefaultRate();
   if (!is_scalar($defaultRate) or !isset($rates[(string)$defaultRate]) or $defaultRate < 0)
     $defaultRate = $monitor->getDefaults()['DefaultRate'];
-  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
+  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate): bool { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
 ?>
             </li>
             <li>
@@ -1631,7 +1646,7 @@ $codecs = array(
 
   $ratio_factor = $monitor->ViewWidth() ? $monitor->ViewHeight() / $monitor->ViewWidth() : 1;
   $options['width'] = ZM_WEB_LIST_THUMB_WIDTH;
-  $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
+  $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ?: ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
   $options['scale'] = $monitor->ViewWidth() ? max(1, (int)round(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth())) : 100;
   $options['mode'] = 'jpeg';
   $options['frames'] = 1;

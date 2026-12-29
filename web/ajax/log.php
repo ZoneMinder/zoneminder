@@ -95,7 +95,7 @@ function createRequest() {
   // forge additional lines in the text log file, and so non-scalar input (e.g.
   // message[]=x) cannot trip a TypeError in logPrint(). A log message is a
   // single line; the Log view stores it as one Message column regardless.
-  $sanitize = function($value) {
+  $sanitize = function($value): ?string {
     return is_scalar($value) ? preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$value) : '';
   };
 
@@ -188,6 +188,9 @@ function logFilter() {
   // Advanced search contains an array of "column name" => "search text" pairs
   // Bootstrap table sends json_ecoded array, which we must decode
   $advsearch = (isset($_REQUEST['filter']) and is_string($_REQUEST['filter'])) ? json_decode($_REQUEST['filter'], JSON_OBJECT_AS_ARRAY) : array();
+  // A filter that was sent but does not decode to a list of columns cannot be read.
+  // Read as "no filter" it would list every row, and Clear Logs would empty the table.
+  if (!is_array($advsearch) and $_REQUEST['filter'] !== '') $invalid = true;
   // json_decode can return null, and count(null) is a fatal error on PHP 8.
   $advsearch = is_array($advsearch) ? $advsearch : array();
   // Search contains a user entered string to search on
@@ -435,7 +438,7 @@ function queryRequest() {
   $order = (isset($_REQUEST['order']) and is_string($_REQUEST['order']) and (strtolower($_REQUEST['order']) == 'asc')) ? 'ASC' : 'DESC';
 
   if ($nameMainQuery !== '' && $nameSubQuery !== '') {
-    array_walk($columnsContext, function(&$value, $key, $nameMainQuery) {
+    array_walk($columnsContext, function(&$value, $key, $nameMainQuery): void {
       $value = $nameMainQuery . '.' . $value;
     }, $nameMainQuery);
   }
@@ -464,9 +467,12 @@ function queryRequest() {
 
   if ($where) $where = ' WHERE '.$where;
 
-  $data['totalNotFiltered'] = dbFetchOne('SELECT count(*) AS Total FROM `' .$table.'`', 'Total');
+  # The embedded panel has no Available total, so it skips counting every log row.
+  $scopedCount = $where && !empty($_REQUEST['embedded']);
+  if (!$scopedCount) $data['totalNotFiltered'] = dbFetchOne('SELECT count(*) AS Total FROM `' .$table.'`', 'Total');
   if ($where) {
     $data['total'] = dbFetchOne('SELECT count(*) AS Total FROM `' .$table.'` '.$where, 'Total', $query['values']);
+    if ($scopedCount) $data['totalNotFiltered'] = $data['total'];
   } else {
     $data['total'] = $data['totalNotFiltered'];
   }

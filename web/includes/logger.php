@@ -6,7 +6,7 @@ require_once('config.php');
 require_once(__DIR__.'/log_redact.php');
 
 class Logger {
-  private static $instance;
+  private static ?self $instance = null;
 
   const DEBUG = 1;
   const INFO = 0;
@@ -17,12 +17,12 @@ class Logger {
   const AUDIT = -5;
   const NOLOG = -6;   // Special artificial level to prevent logging
 
-  private $initialised = false;
+  private bool $initialised = false;
 
   private $id = 'web';
   private $idRoot = 'web';
   private $idArgs = '';
-  private $useErrorLog = true;
+  private bool $useErrorLog = true;
 
   private $level = self::INFO;
   private $termLevel = self::NOLOG;
@@ -52,7 +52,7 @@ class Logger {
     self::AUDIT => 'AUD',
     self::NOLOG => 'OFF',
   );
-  private static $syslogPriorities = array(
+  private static array $syslogPriorities = array(
     self::DEBUG   => LOG_DEBUG,
     self::INFO    => LOG_INFO,
     self::WARNING => LOG_WARNING,
@@ -61,7 +61,7 @@ class Logger {
     self::PANIC   => LOG_ERR,
     self::AUDIT   => LOG_NOTICE,
   );
-  private static $phpErrorLevels = array(
+  private static array $phpErrorLevels = array(
     self::DEBUG   => E_USER_NOTICE,
     self::INFO    => E_USER_NOTICE,
     self::WARNING => E_USER_WARNING,

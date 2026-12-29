@@ -34,8 +34,8 @@
 constexpr Seconds StreamBase::MAX_STREAM_DELAY;
 constexpr Milliseconds StreamBase::MAX_SLEEP;
 
-bool StreamBase::encodeJpeg(const Image &image, unsigned char *buffer, size_t *size) const {
-  return image.EncodeJpeg(buffer, size, quality);
+bool StreamBase::encodeJpeg(const Image &image, unsigned char *buffer, size_t capacity, size_t *size) const {
+  return image.EncodeJpeg(buffer, capacity, size, quality);
 }
 
 StreamBase::~StreamBase() {
@@ -374,8 +374,11 @@ bool StreamBase::sendTextFrame(const char *frame_text) {
   int labelsize = 2;
 
   if (monitor) {
-    width = monitor->Width();
-    height = monitor->Height();
+    // An Auto monitor has no size until its camera has first been seen
+    if (monitor->Width() and monitor->Height()) {
+      width = monitor->Width();
+      height = monitor->Height();
+    }
     colours = monitor->Colours();
     subpixelorder = monitor->SubpixelOrder();
     labelsize = monitor->LabelSize();
@@ -410,7 +413,7 @@ bool StreamBase::sendTextFrame(const char *frame_text) {
     static unsigned char buffer[ZM_MAX_IMAGE_SIZE];
     size_t n_bytes = 0;
 
-    encodeJpeg(image, buffer, &n_bytes);
+    encodeJpeg(image, buffer, sizeof(buffer), &n_bytes);
 
     if (type == STREAM_JPEG || type == STREAM_RAW || type == STREAM_ZIP) {
       if (0 > fputs("--" BOUNDARY "\r\n", stdout)) {

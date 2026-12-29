@@ -50,7 +50,7 @@ class FakeFrame {
   public $updated = false;
   public $validationErrors = array();
   public $Event;
-  private $source;
+  private FakeSource $source;
   function __construct() { $this->Event = new FakeEvent(); $this->source = new FakeSource(); }
   function set($columns) {}
   function validates() {
@@ -107,34 +107,34 @@ function run($action, $method, $save_result, $columns = array('EventId' => 5, 'F
   return array('ok', $h);
 }
 
-list($r, $h) = run('add', 'POST', true);
+[$r, $h] = run('add', 'POST', true);
 check('add: POST save answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('add: POST save serializes message', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message'));
 check('add: POST save does not flash an HTML page', $h->flashed, array());
-list($r, $h) = run('add', 'POST', false);
+[$r, $h] = run('add', 'POST', false);
 check('add: failed save answers the errors', isset($h->vars['message']) ? $h->vars['message'] : null, array('Score' => array('invalid')));
 check('add: failed save serializes message', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message'));
-list($r, $h) = run('add', 'GET', true);
+[$r, $h] = run('add', 'GET', true);
 check('add: GET is a BadRequestException', $r, 'BadRequestException');
 
-list($r, $h) = run('edit', 'PUT', true);
+[$r, $h] = run('edit', 'PUT', true);
 check('edit: PUT save answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('edit: PUT save does not flash an HTML page', $h->flashed, array());
-list($r, $h) = run('edit', 'PUT', false, array('EventId' => 5, 'FrameId' => 3, 'Score' => 10), true);
+[$r, $h] = run('edit', 'PUT', false, array('EventId' => 5, 'FrameId' => 3, 'Score' => 10), true);
 check('edit: failed save answers Error', isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
 check('edit: failed save serializes message', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message'));
 // updateAll() does not validate, so a Type or TimeStamp the column refuses was a 500.
-list($r, $h) = run('edit', 'PUT', true, array('EventId' => 5, 'FrameId' => 3, 'Score' => 'x'), false);
+[$r, $h] = run('edit', 'PUT', true, array('EventId' => 5, 'FrameId' => 3, 'Score' => 'x'), false);
 check('edit: a value that fails validation answers the errors', isset($h->vars['message']) ? $h->vars['message'] : null, array('Score' => array('invalid')));
 check('edit: a value that fails validation is a 400', $h->response->status, 400);
 check('edit: a value that fails validation is not written', $h->Frame->updated, false);
 check('edit: a value that fails validation serializes message', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message'));
-list($r, $h) = run('edit', 'PUT', true);
+[$r, $h] = run('edit', 'PUT', true);
 check('edit: a valid value is written', $h->Frame->updated, true);
 check('edit: a valid value is a 200', $h->response->status, 200);
-list($r, $h) = run('edit', 'PUT', true, array('EventId' => 5, 'FrameId' => 3));
+[$r, $h] = run('edit', 'PUT', true, array('EventId' => 5, 'FrameId' => 3));
 check('edit: PUT with only key fields says nothing was saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'No fields to save');
-list($r, $h) = run('edit', 'GET', true);
+[$r, $h] = run('edit', 'GET', true);
 check('edit: GET is a BadRequestException', $r, 'BadRequestException');
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

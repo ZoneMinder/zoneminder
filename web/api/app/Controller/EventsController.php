@@ -9,8 +9,6 @@ App::uses('AppController', 'Controller');
 class EventsController extends AppController {
 
   /**
-   * Components
-   *
    * @var array
    */
   public $components = array('RequestHandler', 'Scaler', 'Image', 'Paginator');

@@ -41,6 +41,7 @@ package FakeResponse;
 sub new { return bless {}, $_[0]; }
 sub is_success { 1 }
 sub status_line { '200 OK' }
+sub decoded_content { '' }
 
 package FakeUA;
 sub new { return bless {reqs => []}, $_[0]; }

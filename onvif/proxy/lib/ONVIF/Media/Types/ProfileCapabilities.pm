@@ -121,10 +121,6 @@ get_/set_ methods:
 
 =item * MaximumNumberOfProfiles
 
- Maximum number of profiles supported.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::int|SOAP::WSDL::XSD::Typelib::Builtin::int>.
 
 

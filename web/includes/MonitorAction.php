@@ -41,7 +41,7 @@ class MonitorAction extends ZM_Object {
       'AudioPlay'           => 'audioPlay',
       'AudioStop'           => 'audioStop',
     );
-    return isset($commands[$action_type]) ? $commands[$action_type] : null;
+    return $commands[$action_type] ?? null;
   }
 
   // Which action types a given monitor can actually perform, decided by its

@@ -162,6 +162,7 @@ $SLANG = array(
     'AudioMotionVersionNotInstalled' => 'Requires audio motion analyzer version "{AudioMotionVersionRequired}" to be installed~~Download link: https://cdn.jsdelivr.net/npm/audiomotion-analyzer@{AudioMotionVersionRequired}/src/audioMotion-analyzer.js or https://github.com/hvianna/audioMotion-analyzer/releases/tag/{AudioMotionVersionRequired}',
     'AudioMotionVersionWrongVersion' => 'The required analyzer version is "{AudioMotionVersionRequired}", but you have "{AudioMotionVersionInstalled}" installed~~Download link: https://cdn.jsdelivr.net/npm/audiomotion-analyzer@{AudioMotionVersionRequired}/src/audioMotion-analyzer.js or https://github.com/hvianna/audioMotion-analyzer/releases/tag/{AudioMotionVersionRequired}',
     'Auth'                  => 'Authentication',
+    'AutoResolution'        => 'Detect automatically',
     'AutoStopTimeout'       => 'Auto Stop Timeout',
     'AvgBrScore'            => 'Avg.<br/>Score',
     'BackgroundFilter'      => 'Run filter in background',
@@ -380,6 +381,7 @@ $SLANG = array(
     'DefaultCodec'          => 'Default Method For Event View',
     'DefaultView'           => 'Default View',
     'DefaultPasswordChange' => 'This account uses the password admin, which everyone knows. Enter it again and choose a new password to log in.',
+    'RamAfterDetection'     => 'Known once the resolution is detected',
     'RecordingSource'       => 'Recording Source',
     'DeleteAndNext'         => 'Delete &amp; Next',
     'DeleteAndPrev'         => 'Delete &amp; Prev',
@@ -987,6 +989,7 @@ $SLANG = array(
     'ZoneMinMaxBlobs'       => 'Min/Max Blobs',
     'ZoneMinMaxFiltArea'    => 'Min/Max Filtered Area',
     'ZoneMinMaxPixelThres'  => 'Min/Max Pixel Threshold (0-255)',
+    'ZoneNeedsResolution'   => 'Zones can be edited once the camera\'s resolution has been detected',
     'ZoneOverloadFrames'    => 'Overload Frame Ignore Count',
     'ZoneLegendAlarm'     => 'min alarmed',
     'ZoneLegendBlob'      => 'min blob',
@@ -1375,6 +1378,7 @@ Always: every frame will be decoded, live view and thumbnails will be available.
 OnDemand: only do decoding when someone is watching.~~~~
 KeyFrames: Only keyframes will be decoded, so viewing frame rate will be very low, depending on the keyframe interval set in the camera.~~~~
 None: No frames will be decoded, live view and thumbnails will not be available~~~~
+With Analysis Source set to Secondary, motion detection runs on the SourceSecondPath stream and does not need the main stream decoded. Choose On Demand or Keyframes + Ondemand to save the CPU: the main stream is then decoded in full only while someone is watching.~~~~
 '
   ),
   'FUNCTION_RTSP2WEB_ENABLED' => array(

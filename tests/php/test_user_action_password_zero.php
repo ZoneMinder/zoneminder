@@ -57,22 +57,22 @@ namespace {
   }
 
   // An administrator adds a user whose password is "0"
-  list($saved, $error) = run_save(true, 0, array('Username' => 'cam', 'Password' => '0'));
+  [$saved, $error] = run_save(true, 0, array('Username' => 'cam', 'Password' => '0'));
   check('adding a user with password 0 is not refused', strpos($error, 'NewPasswordRequired'), false);
   check('the password is hashed, not dropped', isset($saved['Password']) && password_verify('0', $saved['Password']), true);
 
   // and an empty one still is
-  list($saved, $error) = run_save(true, 0, array('Username' => 'cam', 'Password' => ''));
+  [$saved, $error] = run_save(true, 0, array('Username' => 'cam', 'Password' => ''));
   check('an empty password for a new user is still refused', strpos($error, 'NewPasswordRequired') !== false, true);
 
   // An administrator edits an existing user to password "0"
-  list($saved, $error) = run_save(true, 5, array('Username' => 'cam', 'Password' => '0'));
+  [$saved, $error] = run_save(true, 5, array('Username' => 'cam', 'Password' => '0'));
   check('editing a user to password 0 changes it', isset($saved['Password']) && password_verify('0', $saved['Password']), true);
 
   // A user changes their own password to "0"
-  list($saved, $error) = run_save(false, 7, array('Password' => '0'));
+  [$saved, $error] = run_save(false, 7, array('Password' => '0'));
   check('self edit to password 0 changes it', isset($saved['Password']) && password_verify('0', $saved['Password']), true);
-  list($saved, $error) = run_save(false, 7, array('Password' => ''));
+  [$saved, $error] = run_save(false, 7, array('Password' => ''));
   check('self edit with an empty password changes nothing', $saved, null);
 
   echo $failures ? "\n$failures failed\n" : "\nall passed\n";

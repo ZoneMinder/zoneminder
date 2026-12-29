@@ -48,7 +48,7 @@ function topLevelExecutableStatements($path) {
     }
     if ($depth !== 0) continue;
 
-    list($id, $text, $line) = array($token[0], $token[1], $token[2]);
+    [$id, $text, $line] = array($token[0], $token[1], $token[2]);
 
     if (in_array($id, $controlFlow, true)) {
       $found[] = "$line: $text";

@@ -101,25 +101,25 @@ namespace {
 
   $req = array('gid' => '3', 'newGroup' => array('Name' => 'Front', 'MonitorIds' => array('1', '2', '3')));
 
-  list($msg, $redirect) = run_action($action_file, $req, array());
+  [$msg, $redirect] = run_action($action_file, $req, array());
   check('a good save redirects', $redirect, '?view=groups');
   check('a good save reports nothing', $msg, '');
   check('a good save audits', count(ZM\Rec::$audit), 1);
 
-  list($msg, $redirect) = run_action($action_file, $req, array('INSERT'), 2);
+  [$msg, $redirect] = run_action($action_file, $req, array('INSERT'), 2);
   check('a failed insert does not redirect', $redirect, 'SENTINEL');
   check('a failed insert is reported', $msg !== '', true);
   check('the report names the monitor', strpos($msg, '2') !== false, true);
   check('the report is html escaped', strpos($msg, '&lt;fail&gt;') !== false, true);
   check('a failed insert is not audited as success', count(ZM\Rec::$audit), 0);
 
-  list($msg, $redirect) = run_action($action_file, $req, array('DELETE'));
+  [$msg, $redirect] = run_action($action_file, $req, array('DELETE'));
   check('a failed delete does not redirect', $redirect, 'SENTINEL');
   check('a failed delete is reported', $msg !== '', true);
   check('a failed delete adds no members', count(ZM\Rec::$queries), 1);
   check('a failed delete is not audited as success', count(ZM\Rec::$audit), 0);
 
-  list($msg, $redirect) = run_action($action_file,
+  [$msg, $redirect] = run_action($action_file,
     array('newGroup' => array('Name' => 'Back', 'MonitorIds' => array('4'))), array());
   check('a new group clears membership by its own id',
     ZM\Rec::$queries[0][1] === array(42), true);

@@ -86,7 +86,7 @@ $cases = array(
   'no EventIds' => array(array('Name' => 'x'), $none),
 );
 foreach ($cases as $name => $case) {
-  list($data, $want) = $case;
+  [$data, $want] = $case;
   check("EventIds as $name: answer, ids checked, events saved", run($data), $want);
 }
 

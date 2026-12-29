@@ -45,11 +45,14 @@ link, takes the secondary socket; no transcoding is involved. The socket
 exists only while the monitor has a Second Path, so fall back to the main
 socket when it is missing.
 
-``zmc`` relays the stream as the camera sends it and does nothing else with
-it: no decoding, recording or analysis. It opens the camera stream when the
-first consumer connects and closes it 30 seconds after the last one leaves,
-so an unwatched monitor holds no extra camera session. This differs from
-the main socket in three ways a consumer must allow for:
+``zmc`` relays the stream as the camera sends it and never records it. It
+opens the camera stream when the first consumer connects and closes it 30
+seconds after the last one leaves, so an unwatched monitor holds no extra
+camera session. The exception is a monitor with **Analysis Source** set to
+Secondary: ``zmc`` then decodes the stream for motion detection and keeps it
+open while the monitor is analysing, whether or not a consumer is connected.
+The secondary socket differs from the main socket in three ways a consumer
+must allow for:
 
 - The first consumer waits for the camera to connect, and then for its next
   keyframe before it can show a picture. Its HELLOs arrive when the stream
@@ -72,7 +75,9 @@ group taken from ``ZM_STREAM_SOCKET_GROUP`` (conf.d, defaults to the web
 group). Grant a service access by group membership. Optionally,
 ``ZM_STREAM_SOCKET_ALLOWED_UIDS`` (comma-separated numeric uids) restricts
 connections using kernel-verified peer credentials (``SO_PEERCRED`` on
-Linux, ``getpeereid`` on the BSDs and macOS).
+Linux, ``getpeereid`` on the BSDs and macOS). An entry that is not a numeric
+uid (a user name, for example) is ignored with a warning; if no entry in the
+list is usable, only ZoneMinder's own user may connect.
 
 Per-consumer queue limits are tunable in conf.d:
 ``ZM_STREAM_SOCKET_MAX_CLIENTS`` (default 8),

@@ -119,7 +119,7 @@ namespace {
 
   // A missing event must be refused by each view.
   foreach (array('event', 'video') as $name) {
-    list($view, $thrown) = run_view($root.'/'.$name.'.php', 999);
+    [$view, $thrown] = run_view($root.'/'.$name.'.php', 999);
     if ($thrown !== null) {
       $failures++;
       echo "FAIL - $name.php did not refuse the missing event (threw $thrown)\n";
@@ -131,7 +131,7 @@ namespace {
 
   // An existing event must still get past the guard. It may throw 'STOP' later.
   foreach (array('event', 'video') as $name) {
-    list($view, $thrown) = run_view($root.'/'.$name.'.php', 7);
+    [$view, $thrown] = run_view($root.'/'.$name.'.php', 7);
     check("$name.php keeps the view for an existing event", $view === 'error', false);
   }
 

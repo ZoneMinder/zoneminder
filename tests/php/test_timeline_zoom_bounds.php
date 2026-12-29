@@ -34,15 +34,15 @@ foreach (array(
   array('seven days', '2024-03-04 00:00:00', '2024-03-10 23:59:59', 86400),
   array('four weeks', '2024-03-04 00:00:00', '2024-03-31 23:59:59', 86400),
 ) as $case) {
-  list($name, $min, $max, $unit) = $case;
-  list($lo, $hi, $scale) = layout($min, $max, $scalesSrc);
+  [$name, $min, $max, $unit] = $case;
+  [$lo, $hi, $scale] = layout($min, $max, $scalesSrc);
   $chart = array('graph'=>array('width'=>600),
     'data'=>array('x'=>array('lo'=>$lo, 'hi'=>$hi, 'density'=>($hi-$lo+1)/600)));
   $html = drawXGrid($chart, $scale, 'a', 'b', 'c', 'tlzoom');
   preg_match_all('/data-zoom-min-time="([^"]+)" data-zoom-max-time="([^"]+)"/', $html, $mm, PREG_SET_ORDER);
   $windows = array();
   foreach ($mm as $z) {
-    list($a, $b) = layout($z[1], $z[2], $scalesSrc);
+    [$a, $b] = layout($z[1], $z[2], $scalesSrc);
     $windows[] = array($a, $b);
   }
   $ok = count($windows) > 1;

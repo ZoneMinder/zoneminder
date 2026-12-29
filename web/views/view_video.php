@@ -73,6 +73,12 @@ if ($event_id !== null) {
     ZM\Warning('Event '.$event_id.' access denied');
     die();
   }
+  // Path() is '' when the event's path can't be built (it logs why). Every path
+  // below would then be in the filesystem root, so there is no video to serve.
+  if ($Event->Path() === '') {
+    header('HTTP/1.0 404 Not Found');
+    die();
+  }
   if (!empty($_REQUEST['file']) and is_string($_REQUEST['file'])) {
     $path = $Event->Path().'/'.basename($_REQUEST['file']);
   } else {
@@ -149,7 +155,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
     fclose($fh);
     exit();
   } else if ($range !== false) {
-    list($begin, $end) = $range;
+    [$begin, $end] = $range;
     $partial = true;
     ZM\Debug("Using Range $begin-$end of $size");
   }
@@ -160,7 +166,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
 $length = $end - $begin + 1;
 if ($length < 0) $length = 0;
 
-$path_info = pathinfo($path ? $path : (($Event) ? $Event->DefaultVideo() : ''));
+$path_info = pathinfo($path ?: (($Event) ? $Event->DefaultVideo() : ''));
 header('Content-type: '.videoMimeType($path_info['extension'] ?? ''));
 header('Accept-Ranges: bytes');
 header('Content-Length: '.$length);

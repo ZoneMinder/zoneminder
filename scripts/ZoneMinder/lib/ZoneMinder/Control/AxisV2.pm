@@ -562,7 +562,7 @@ __END__
 
 =head1 NAME
 
-ZoneMinder::Control::Axis - Zoneminder control for Axis Cameras using the V2 API
+ZoneMinder::Control::AxisV2 - ZoneMinder control for Axis Cameras using the V2 API
 
 =head1 SYNOPSIS
 

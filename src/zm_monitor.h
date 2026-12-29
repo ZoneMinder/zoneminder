@@ -42,6 +42,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sys/time.h>
 #include <type_traits>
 #include <vector>
@@ -67,6 +68,7 @@ class MonitorLinkExpression;
 int OpenMonitorMapFile(const char *path, bool create);
 class StreamSocket;
 class SecondaryStream;
+class AnalysisFeed;
 
 #define SIGNAL_CAUSE "Signal"
 #define MOTION_CAUSE "Motion"
@@ -82,6 +84,7 @@ class SecondaryStream;
 class Monitor : public std::enable_shared_from_this<Monitor> {
   friend class MonitorStream;
   friend class MonitorLinkExpression;
+  friend class DecoderThread;
   friend class ONVIF;
 
  public:
@@ -330,8 +333,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
      ** original offset and size (never removing or reordering it, which would
      ** shift every field after it for out-of-tree readers): either give it a
      ** new meaning of the same width, as stream_socket_path above did, or leave
-     ** it reserved like this. Free for a future 64-byte field. */
-    char reserved_path2[64]; /* +744 */
+     ** it reserved like this. The first 8 bytes now hold the size below. */
+    /* Size of the pictures in the image rings, after rotation. A reader lays the
+     * rings out from this, as the Monitors row may have changed since zmc read it. */
+    SharedValue<uint32_t> width;   /* +744 */
+    SharedValue<uint32_t> height;  /* +748 */
+    char reserved_path2[56]; /* +752 */
     char janus_pin[64]; /* +808 */
     /* Analysis image ring: the annotated/analysis image is published into a
      * ring of image_buffer_count slots (reusing the alarm_images SHM region).
@@ -375,6 +382,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   static_assert(offsetof(SharedData, capture_fps) == 24, "capture_fps offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, startup_time) == 120, "startup_time offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, control_state) == 168, "control_state offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, width) == 744, "width offset changed; update Memory.pm and Monitor.php");
+  static_assert(offsetof(SharedData, janus_pin) == 808, "janus_pin offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, audio_level_until) == 880, "audio_level_until offset changed; update Memory.pm and Monitor.php");
   static_assert(offsetof(SharedData, onvif_status) == 884, "onvif_status offset changed; update Memory.pm and Monitor.php");
 
@@ -642,6 +651,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   StreamChannelOption stream_channel;      // Which stream source to use: Restream, CameraDirectPrimary, or CameraDirectSecondary
   bool            Go2RTC_enabled;     // Whether we set the h264/h265 stream up on Go2RTC
   bool            Go2RTC_disable_backchannel;
+  bool            cpu_affinity;       // Pin this monitor's worker threads to the capture CPU's cache set
 
   // Object detection (ObjectDetection* columns and AI_Detection_Settings).
   // Load() may run on another thread than analysis, so it writes ai_config_
@@ -710,6 +720,11 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   int    camera_width;
   int    camera_height;
+  bool   auto_resolution = false;     // No size was typed, so take it from the camera
+  Vector2 pending_size;               // Sent by the camera, to be taken before the next connect()
+  Vector2 refused_size;               // Could not be taken, so capture goes on without it this time
+  Vector2 decoded_size;               // Of the first frame decoded since the camera was primed
+  std::atomic<bool> decoded_size_changed{false};  // Set by the decoder, makes Capture() fail
   unsigned int    width;              // Normally the same as the camera, but not if partly rotated
   unsigned int    height;             // Normally the same as the camera, but not if partly rotated
   bool            v4l_multi_buffer;
@@ -832,7 +847,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   int        first_alarm_count;
   int        last_alarm_count;
   int        pre_alarm_count_ = 0;     // Alarmed frames seen while in PREALARM
-  int64_t    last_section_sec_ = -1;   // Timestamp (s) of the previous packet, for CLOSE_TIME
+  int64_t    event_section_sec_ = -1;  // Timestamp (s) of the packet that opened event, for CLOSE_TIME
   std::string alarm_cause_;  // Cause of the alarm in progress, for events reopened mid-alarm
   bool       last_signal;
   // Capture assumes signal on the first packet after connect() cleared it,
@@ -887,6 +902,33 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // destroyed first; the destructor also stops it explicitly.
   std::unique_ptr<StreamSocket> secondary_stream_socket;
   std::unique_ptr<SecondaryStream> secondary_stream;
+  // Decodes the secondary stream for motion detection when Analysis Source
+  // is Secondary (zmc only). While it delivers frames, motion detection runs
+  // on them and events still record the main stream; otherwise analysis uses
+  // the main stream as before. Created before the capture threads start and
+  // stopped after the relay that feeds it.
+  std::shared_ptr<AnalysisFeed> analysis_feed;
+  // Said once that Analysis Source = Secondary cannot be used as set up
+  bool analysis_source_warned = false;
+  // Analysis-thread state for scoring frames from analysis_feed.
+  struct FeedAnalysis {
+    bool active = false;             // the last video packet was scored from the feed
+    uint64_t last_seq = 0;           // newest feed frame scored
+    SystemTimePoint last_scored_ts;  // its read time, for AnalysisFPSLimit
+    Zone::Dimensions size = {0, 0};  // frame size zones were built for
+    std::vector<Zone> zones;         // the monitor's zones at that size
+    std::vector<uint8_t> privacy_mask;  // width*height bytes, empty if no privacy zones
+    uint64_t zones_version = 0;
+    std::chrono::steady_clock::time_point last_alarm_image_write;
+    // When to say why frames are matched by arrival time, if they still are
+    std::chrono::steady_clock::time_point match_note_at;
+    bool match_noted = false;
+  } feed_analysis;
+  // The Zones rows behind `zones`, kept so the analysis thread can build them
+  // again at the secondary stream's size. Written by ReloadZones().
+  std::mutex zone_specs_mutex;
+  std::vector<Zone::Spec> zone_specs;
+  uint64_t zone_specs_version = 0;
   // Current capture health for the stream socket snapshot: 0 = healthy, else
   // the last fault event code, with its message. Guarded by stream_event_mutex
   // because health events come from the capture thread while state_changed
@@ -926,8 +968,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // How many packets decoder_queue may hold, waiting on the codec, before
   // Decode() gives up on it and flushes.
   static size_t DecoderQueueLimit(int max_keyframe_interval, const AVCodecContext *context);
-  // Set when Decode() flushed a full decoder_queue: nothing goes to the codec
-  // until a keyframe, as it has no reference frames to decode the rest against.
+  // Set when Decode() flushed the codec or passed a packet over: nothing goes to
+  // the codec until a keyframe, as it lacks the frames the rest refer to. HEVC
+  // decoders make up grey ones, and motion detection would score the result.
   bool decoder_needs_keyframe = false;
   // Whether a packet must be held back from the codec while it waits for a
   // keyframe; clears the wait once the keyframe comes.
@@ -1009,14 +1052,41 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   Rgb colour_val; /* RGB32 color */
   int usedsubpixorder;
 
+  // Whether the camera, just primed, sends a size this monitor should take.
+  bool SourceSizeChanged();
+  // Checks, applies and records a size. False if it can't be used.
+  bool TakeCameraSize(const Vector2 &detected);
+  // Sets the camera's size, and the monitor's to that after rotation.
+  void SetCameraSize(const Vector2 &size);
+  // Size of the pictures zmc is writing now. 0x0 if it isn't running.
+  Vector2 PublishedSize() const;
+  // Compares a decoded frame with the first one. For codecs whose size can't be
+  // read from a keyframe's headers, such as MJPEG.
+  void CheckDecodedSize(const Vector2 &size);
+  // Rebuilds the camera if its size isn't the monitor's any more.
+  void RebuildResizedCamera();
+  // Zones stored in pixels, which don't follow a change of size.
+  std::vector<std::string> PixelZoneNames();
+  // Records the size for the web, and for the next start. Tests replace it.
+  virtual void StoreLastSize(const Vector2 &size);
+  // Room for shared memory. Tests replace it.
+  virtual uint64_t ShmBytesAvailable() const;
+
  public:
   explicit Monitor();
 
-  ~Monitor();
+  virtual ~Monitor();
 
   void AddPrivacyBitmask();
 
   void LoadCamera();
+  // On Auto, makes sure the size is known and matches what the camera last sent.
+  // Call it before connect(). Opens the camera only when the size
+  // is unknown. False when it is still unknown, and connect() can't be called.
+  bool ResolveCameraSize();
+  // The camera sends another size than this monitor's. PrimeCapture() and Play()
+  // return -1 for it, and ResolveCameraSize() deals with it.
+  bool ResizePending() const { return pending_size != Vector2(); }
   const std::shared_ptr<Camera> getCamera() { return camera; }
   static int SanitiseImageBufferCount(int count);
   bool connect();
@@ -1109,11 +1179,14 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
       Debug(4, "Not ready because no keyframe interval.");
       return false;
     }
-    if (decoding_image_count > ready_count) {
-      Debug(4, "Ready because decoding_image_count(%d) > ready_count(%d)", decoding_image_count.load(), ready_count);
+    // On the secondary stream the main stream may only be decoded at
+    // keyframes, so count the frames analysis actually gets.
+    int decoded = feed_analysis.active ? FeedFramesDecoded() : decoding_image_count.load();
+    if (decoded > ready_count) {
+      Debug(4, "Ready because decoded(%d) > ready_count(%d)", decoded, ready_count);
       return true;
     }
-    Debug(4, "Not ready because decoding_image_count(%d) <= ready_count(%d)", decoding_image_count.load(), ready_count);
+    Debug(4, "Not ready because decoded(%d) <= ready_count(%d)", decoded, ready_count);
     return false;
   }
   inline bool Active() const {
@@ -1182,6 +1255,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   inline double Longitude() const { return shared_data ? shared_data->longitude : longitude; }
   inline bool RTSPServer() const { return rtsp_server; }
   inline bool RecordAudio() const { return record_audio; }
+  inline bool CPUAffinity() const { return cpu_affinity; }
+  inline bool AutoResolution() const { return auto_resolution; }
   inline bool WallClockTimestamps() const { return wallclock_timestamps; }
 
   /*
@@ -1336,6 +1411,42 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void CheckAction();
 
   unsigned int DetectMotion( const Image &comp_image, Event::StringSet &zoneSet );
+  unsigned int DetectMotion(const Image &comp_image, Event::StringSet &zoneSet, std::vector<Zone> &zone_set);
+
+  // Whether motion detection runs on the secondary stream: Analysis Source is
+  // Secondary and there is a SecondPath the capture daemon relays.
+  static bool AnalysesSecondaryStream(CameraType type, AnalysisSourceOption source,
+                                      const std::string &second_path);
+  // Whether motion detection can use the secondary stream. None: there is no
+  // feed, Analysis Source is Primary, or analysis is off.
+  enum class FeedState { None, Unhealthy, Healthy };
+  FeedState GetFeedState() const;
+  // The mode the decoder works to. With a healthy feed, OnDemand also decodes
+  // keyframes (for snapshot and alarm images and signal checks); with a feed
+  // that is not delivering, the main stream is decoded in full so motion
+  // detection carries on. Pure, for tests.
+  static DecodingOption EffectiveDecoding(DecodingOption configured, FeedState feed);
+  // What, besides the mode, decides whether the decoder has work to do
+  struct DecodeDemand {
+    bool viewers = false;        // someone is watching
+    bool no_image_yet = false;   // nothing has been written to the image buffer
+    bool next_packet = false;    // the decoder asked for the packet after this one
+  };
+  DecodeDemand GetDecodeDemand();
+  // Whether frames still inside the decoder are worth receiving. Pure, for tests.
+  static bool DecoderOutputWanted(DecodingOption mode, const DecodeDemand &demand);
+  // Whether a packet should be sent to the decoder. Pure, for tests.
+  static bool PacketDecodeWanted(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
+  // Whether Decode() sends a packet to the codec in this mode. Passing one over
+  // starts the wait for a keyframe: the packets after it refer to it.
+  bool SendToDecoder(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
+  int FeedFramesDecoded() const;
+  // Scores the feed frame that goes with this main packet. Returns the
+  // motion score, or -1 when no new frame was due.
+  int AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet);
+  void BuildFeedZones(Zone::Dimensions size);
+  void UpdateFeedSettings();
+
   // Runs object detection on the packet when it is due, draws and records the
   // detections, and returns the alarm score they add (0 when none reports).
   // Appends to cause and noteSetMap for reported classes.
@@ -1361,9 +1472,13 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // Frames analysis skips between motion detections so that analysis runs at
   // about analysis_fps_limit when the camera captures at capture_fps. Pure.
   static int AnalysisFrameSkip(double capture_fps, double analysis_fps_limit);
-  // True when the section_length boundary lies between two packet timestamps
-  // (whole seconds). prev_sec < 0 means there is no previous packet. Pure.
+  // True when the section_length boundary lies between two timestamps (whole
+  // seconds). prev_sec < 0 means there is no earlier timestamp. Pure.
   static bool TimeSectionCrossed(int64_t prev_sec, int64_t cur_sec, int64_t section_length_sec);
+  // CLOSE_TIME: a section boundary has passed since the packet that opened the
+  // current event. Stays true until the event is replaced, so a boundary
+  // crossed while the event is shorter than min_section_length still closes it.
+  bool TimeSectionEnded(SystemTimePoint now) const;
   // Cause to record when opening an event. Pure.
   static std::string EventCauseForOpen(const std::string &cause, const std::string &alarm_cause, State state);
   // The reference image must be re-seeded when signal returns whenever analysis is on, whatever the recording mode.
@@ -1390,7 +1505,6 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   Image *ReadShmFrame(unsigned int index);
   void applyOrientation(Image *image);
   bool applyDeinterlacing(std::shared_ptr<ZMPacket> &packet, Image *capture_image);
-  bool Decode();
   bool Poll();
   void DumpImage( Image *dump_image ) const;
   std::string Substitute(const std::string &format, SystemTimePoint ts_time) const;

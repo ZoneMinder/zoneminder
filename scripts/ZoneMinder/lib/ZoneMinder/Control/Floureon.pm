@@ -365,9 +365,9 @@ sub autoStop
 1;
 __END__
 
-=head1 Floureon
+=head1 NAME
 
-ZoneMinder::Database - Perl extension for Floureon 1080P
+ZoneMinder::Control::Floureon - PTZ control for the Floureon 1080P
 
 =head1 SYNOPSIS
 

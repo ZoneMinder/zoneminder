@@ -148,10 +148,6 @@ get_/set_ methods:
 
 =item * PtzSpaces
 
- List of all PTZ spaces active for recording. Note that events are only recorded on position changes and the actual point of recording may not necessarily contain an event of the specified type. 
-
-
-
 This attribute is of type L<ONVIF::Analytics::Types::StringAttrList|ONVIF::Analytics::Types::StringAttrList>.
 
 

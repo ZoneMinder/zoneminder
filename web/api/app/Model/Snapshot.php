@@ -12,8 +12,6 @@ class Snapshot extends AppModel {
   public $serverSetColumns = array('CreatedBy', 'CreatedOn');
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Snapshots';
@@ -26,8 +24,6 @@ class Snapshot extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

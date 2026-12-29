@@ -42,7 +42,7 @@ function render_css($file) {
 foreach (glob($root.'/web/skins/classic/css/*/views/timeline.css.php') as $file) {
   if (!filesize($file) or strpos($file, '/css/base/') !== false) continue;
   $name = basename(dirname(dirname($file)));
-  list($out, $warnings) = render_css($file);
+  [$out, $warnings] = render_css($file);
   check("$name: no warnings", $warnings, array());
   check("$name: chart size is printed", strpos($out, 'width: 800px;') !== false, true);
   check("$name: no empty sizes", strpos($out, ': px;'), false);

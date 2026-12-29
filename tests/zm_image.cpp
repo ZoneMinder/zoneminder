@@ -693,7 +693,7 @@ TEST_CASE("Image::EncodeJpeg raw YUV matches legacy", "[Image]") {
 
     std::vector<JOCTET> outbuf(1 << 20);
     size_t outsize = 0;
-    REQUIRE(img.EncodeJpeg(outbuf.data(), &outsize, quality));
+    REQUIRE(img.EncodeJpeg(outbuf.data(), outbuf.size(), &outsize, quality));
     std::vector<JOCTET> actual(outbuf.begin(), outbuf.begin() + outsize);
 
     std::vector<JOCTET> expected = reference_encode_yuv(img, quality);
@@ -709,7 +709,7 @@ TEST_CASE("Image::EncodeJpeg cached struct no raw leak", "[Image]") {
   Image yuv(32, 24, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P);
   std::vector<JOCTET> buf(1 << 20);
   size_t sz = 0;
-  REQUIRE(yuv.EncodeJpeg(buf.data(), &sz, quality));
+  REQUIRE(yuv.EncodeJpeg(buf.data(), buf.size(), &sz, quality));
 
   Image rgb(32, 24, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
   for (int y = 0; y < 24; ++y)
@@ -722,7 +722,7 @@ TEST_CASE("Image::EncodeJpeg cached struct no raw leak", "[Image]") {
 
   std::vector<JOCTET> outbuf(1 << 20);
   size_t outsize = 0;
-  REQUIRE(rgb.EncodeJpeg(outbuf.data(), &outsize, quality));
+  REQUIRE(rgb.EncodeJpeg(outbuf.data(), outbuf.size(), &outsize, quality));
   std::vector<JOCTET> actual(outbuf.begin(), outbuf.begin() + outsize);
   std::vector<JOCTET> expected = reference_encode_rgb(rgb, quality);
   REQUIRE(actual == expected);
@@ -738,6 +738,58 @@ class JpegCacheProbe : public Image {
 
 // The quality options accept any integer, but a compressor is cached only for
 // each quality 0-100; a quality outside that indexed past the cache arrays.
+// A JPEG larger than the caller's buffer, e.g. zms mode=single at a large
+// scale= (GHSA-6cvg-whpc-m9cp), was copied past the end of the buffer.
+// EncodeJpeg now drops it and returns false.
+TEST_CASE("Image::EncodeJpeg refuses a JPEG larger than its buffer", "[Image]") {
+  bootstrap_image_config();
+  const int quality = 100;
+  const JOCTET fill = 0xA5;
+  const size_t guard = 64 * 1024;
+
+  Image rgb(256, 256, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  Image yuv(256, 256, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P);
+  uint32_t seed = 12345;
+  auto noise = [&seed](uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+      seed = seed * 1103515245 + 12345;
+      p[i] = static_cast<uint8_t>(seed >> 16);
+    }
+  };
+  noise(rgb.Buffer(), rgb.Size());
+  noise(yuv.Buffer(), yuv.Size());
+
+  for (const Image *image : {&rgb, &yuv}) {
+    INFO((image == &rgb ? "RGB24" : "YUV420P"));
+    std::vector<JOCTET> big(4 << 20);
+    size_t full = 0;
+    REQUIRE(image->EncodeJpeg(big.data(), big.size(), &full, quality));
+    REQUIRE(full > 16384);
+
+    // Too small: refused, nothing written past the end, size 0.
+    std::vector<JOCTET> small(16384 + guard, fill);
+    size_t size = 1;
+    CHECK_FALSE(image->EncodeJpeg(small.data(), 16384, &size, quality));
+    CHECK(size == 0);
+    CHECK(std::all_of(small.begin() + 16384, small.end(), [fill](JOCTET b) { return b == fill; }));
+
+    // One byte short of the full JPEG, which ends in the last partial block.
+    std::vector<JOCTET> almost(full - 1 + guard, fill);
+    size = 1;
+    CHECK_FALSE(image->EncodeJpeg(almost.data(), full - 1, &size, quality));
+    CHECK(size == 0);
+    CHECK(std::all_of(almost.begin() + (full - 1), almost.end(), [fill](JOCTET b) { return b == fill; }));
+
+    // Exactly the right size still encodes, and the same bytes as before: the
+    // cached compressor is fine after a refused encode.
+    std::vector<JOCTET> exact(full);
+    size = 0;
+    REQUIRE(image->EncodeJpeg(exact.data(), exact.size(), &size, quality));
+    CHECK(size == full);
+    CHECK(std::equal(exact.begin(), exact.end(), big.begin()));
+  }
+}
+
 TEST_CASE("Image::WriteJpeg and EncodeJpeg clamp an out of range quality", "[Image]") {
   Image::Deinitialise();  // empties the caches
   bootstrap_image_config();
@@ -755,14 +807,14 @@ TEST_CASE("Image::WriteJpeg and EncodeJpeg clamp an out of range quality", "[Ima
   config.jpeg_file_quality = 101;
   config.jpeg_stream_quality = 101;
   CHECK(image.WriteJpeg(path));
-  CHECK(image.EncodeJpeg(buf.data(), &size));
+  CHECK(image.EncodeJpeg(buf.data(), buf.size(), &size));
   CHECK(JpegCacheProbe::WriteCached(100));
   CHECK(JpegCacheProbe::EncodeCached(100));
   config.jpeg_file_quality = file_quality;
   config.jpeg_stream_quality = stream_quality;
 
   CHECK(image.WriteJpeg(path, -1));
-  CHECK(image.EncodeJpeg(buf.data(), &size, -1));
+  CHECK(image.EncodeJpeg(buf.data(), buf.size(), &size, -1));
   CHECK(JpegCacheProbe::WriteCached(0));
   CHECK(JpegCacheProbe::EncodeCached(0));
   unlink(path);

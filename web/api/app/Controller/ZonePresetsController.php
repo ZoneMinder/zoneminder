@@ -9,8 +9,6 @@ App::uses('AppController', 'Controller');
 class ZonePresetsController extends AppController {
 
   /**
-   * Components
-   *
    * @var array
    */
   public $components = array('RequestHandler');

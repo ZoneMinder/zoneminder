@@ -9,8 +9,6 @@ App::uses('AppController', 'Controller');
 class MonitorsController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
   public $components = array('Paginator', 'RequestHandler');
@@ -339,11 +337,14 @@ class MonitorsController extends AppController {
   // rotated, rescale the pixel thresholds of a zone that is not in percent, and turn a legacy
   // pixel zone (integer coordinates, which zmc reads as pixels of the old size) into percent.
   private function resizeZones($id, $old, $new) {
-    $oldW = intval($old['Width']);
-    $oldH = intval($old['Height']);
+    // An old size of 0 was automatic, so the picture was the last size zmc saw. A new size of 0
+    // is automatic from now on: zmc changes it, and only percentages follow that.
+    $auto = (!intval($old['Width']) or !intval($old['Height']));
+    $oldW = intval($old[$auto ? 'LastWidth' : 'Width']);
+    $oldH = intval($old[$auto ? 'LastHeight' : 'Height']);
     $newW = intval($new['Width']);
     $newH = intval($new['Height']);
-    if (($oldW == $newW and $oldH == $newH) or $oldW <= 0 or $oldH <= 0 or $newW <= 0 or $newH <= 0) return;
+    if (($old['Width'] == $newW and $old['Height'] == $newH) or $oldW <= 0 or $oldH <= 0) return;
     require_once __DIR__ .'/../../../includes/functions.php';
     require_once __DIR__ .'/../../../includes/Zone.php';
 
@@ -365,7 +366,7 @@ class MonitorsController extends AppController {
         convertZoneThresholdsToPercent($row, getPolyArea($points) / 10000.0 * $oldA, true);
         foreach ($fields as $field) $changes[$field] = $row[$field];
         $changes['Units'] = 'Percent';
-      } else if (!$rotated and $row['Units'] != 'Percent') {
+      } else if (!$rotated and $newA > 0 and $row['Units'] != 'Percent') {
         foreach ($fields as $field) {
           if ($row[$field] === null) continue;
           $changes[$field] = intval(round(($row[$field]*$newA)/$oldA));

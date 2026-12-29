@@ -40,7 +40,9 @@ namespace {
     exit(1);
   }
 
-  $src_pos = strpos($src, '$hlsSrc = $Server->PathToIndex()');
+  // Anchored on the call, not the variable holding the Server, so renaming it
+  // does not hide the block.
+  $src_pos = strpos($src, "->PathToIndex() . '?view=view_hls");
   $start = $src_pos === false ? false : strpos($src, 'if (ZM_OPT_USE_AUTH) {', $src_pos);
   if ($start === false) {
     echo "FAIL auth relay block not found in $path\n";

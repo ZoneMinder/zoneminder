@@ -19,6 +19,7 @@
  * @license       https://www.opensource.org/licenses/mit-license.php MIT License
  */
 App::uses('Controller', 'Controller');
+require_once __DIR__ .'/../../../includes/log_redact.php';
 App::uses('CrudControllerTrait', 'Crud.Lib');
 
 /**
@@ -186,7 +187,6 @@ class AppController extends Controller {
     global $user;
     if (!is_array($row) or empty($row['Url'])) return $row;
     if (!$user or $user->canEdit('System')) return $row;
-    require_once __DIR__ .'/../../../includes/log_redact.php';
     $row['Url'] = ZM\removeUserinfo($row['Url']);
     return $row;
   }
@@ -221,15 +221,15 @@ class AppController extends Controller {
   # Camera credentials are for users who can edit the monitor.
   protected function hideCredentials($row, $zm_monitor) {
     if ($zm_monitor->canEdit()) return $row;
-    if (!function_exists('ZM\\removeUserinfo')) require_once __DIR__ .'/../../../includes/log_redact.php';
     foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
       if (isset($row[$field])) $row[$field] = '';
     }
     foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {
       if (empty($row[$field])) continue;
-      # removeUserinfo() knows passwords with a raw /, ? or #; the second pass
+      # removeUrlCredentials() takes user:password@ (a password may hold a raw /, ? or #)
+      # and credentials given as parameters (?user=..&pwd=..); the second pass
       # takes a user name without a password and no scheme.
-      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUserinfo($row[$field]));
+      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUrlCredentials($row[$field]));
     }
     return $row;
   }
@@ -251,6 +251,17 @@ class AppController extends Controller {
       $data = is_array($data[$alias]) ? $data[$alias] : array();
     }
     return isset($data[$field]) ? $data[$field] : null;
+  }
+
+  # Whether the request data has the field at all, a null value included, read the same
+  # way as requestField(). save() stores a null it is given, so a check that only looks at
+  # requestField() treats {"ParentId":null} as no change while save() clears the column.
+  protected function requestHasField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) {
+      $data = is_array($data[$alias]) ? $data[$alias] : array();
+    }
+    return is_array($data) and array_key_exists($field, $data);
   }
 
   # The password sent with the request, from pass or password in the query or the body.

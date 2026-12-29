@@ -14,8 +14,6 @@ class Event extends AppModel {
   public $serverSetColumns = array('StateId');
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Events';
@@ -28,8 +26,6 @@ class Event extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

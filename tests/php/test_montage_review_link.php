@@ -88,11 +88,11 @@ $payloads = array(
 );
 
 foreach (array(false => 'top navbar', true => 'left sidebar') as $forLeftBar => $where) {
-  foreach ($payloads as $name => list($min, $max)) {
+  foreach ($payloads as $name => [$min, $max]) {
     echo "$where: $name\n";
     setTerms($min, $max);
     $html = getMontageReviewHTML('console', (bool)$forLeftBar);
-    list($links, $tags) = parseFragment($html);
+    [$links, $tags] = parseFragment($html);
     check('one link', count($links), 1);
     sort($tags);
     $want = array('a', 'body', 'html', 'i', 'li', 'span', 'ul');

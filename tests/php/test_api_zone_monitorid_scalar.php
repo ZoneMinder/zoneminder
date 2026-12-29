@@ -16,7 +16,13 @@ if (!preg_match('/^  private function requestMonitorId\(\) \{.*?^  \}\n/ms', $sr
   echo "FAIL - cannot extract requestMonitorId()\n";
   exit(1);
 }
-eval('class Harness { public $request; '.$m[0].' public function call() { return $this->requestMonitorId(); } }');
+// requestMonitorId() reads the body through AppController::requestField().
+$app = file_get_contents($root.'/web/api/app/Controller/AppController.php');
+if (!preg_match('/^  protected function requestField\(.*?^  \}\n/ms', $app, $rf)) {
+  echo "FAIL - cannot extract requestField()\n";
+  exit(1);
+}
+eval('class Harness { public $request; '.$rf[0].' '.$m[0].' public function call() { return $this->requestMonitorId(); } }');
 
 $failures = 0;
 function check($name, $got, $want) {

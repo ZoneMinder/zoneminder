@@ -35,7 +35,7 @@ function configOptionMinimum($name) {
     'ZM_WATCH_CHECK_INTERVAL' => 1,
     'ZM_WATCH_MAX_DELAY' => 1,
   );
-  return isset($minimums[$name]) ? $minimums[$name] : null;
+  return $minimums[$name] ?? null;
 }
 
 function configSelectChoices($choices, $current) {

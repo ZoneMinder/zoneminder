@@ -107,18 +107,6 @@ class User extends ZM_Object {
     return array_values($this->Group_Permissions);
   }
 
-  public function Group_Permission($group_id) {
-    if (!$this->Group_Permissions) $this->Group_Permissions();
-
-    if (!isset($this->Group_Permissions[$group_id])) {
-      $gp = $this->Group_Permissions[$group_id] = new Group_Permission();
-      $gp->UserId($this->Id());
-      $gp->GroupId($this->Id());
-    }
-
-    return $this->Group_Permissions[$group_id];
-  }
-
   public function Monitor_Permissions($new=-1) {
     if ($new != -1) $this->Monitor_Permissions = $new;
     if (!$this->Monitor_Permissions) {

@@ -122,7 +122,7 @@ namespace {
 
   // A rejected update must not touch membership, audit or redirect.
   $error = 'SQLSTATE[22001]: Data too long for column <Name>';
-  list($msg, $redirect) = run_action($action_file,
+  [$msg, $redirect] = run_action($action_file,
     array('gid' => '3', 'newGroup' => array('Name' => str_repeat('x', 80), 'MonitorIds' => array('1', '2'))),
     false, $error, array(3 => null));
   $q = $membership();
@@ -134,7 +134,7 @@ namespace {
   check('the error is html escaped', strpos($msg, '&lt;Name&gt;') !== false, true);
 
   // A rejected create must not audit a null id or add monitors either.
-  list($msg, $redirect) = run_action($action_file,
+  [$msg, $redirect] = run_action($action_file,
     array('newGroup' => array('Name' => str_repeat('x', 80), 'MonitorIds' => array('1'))),
     false, 'Data truncated for column Name');
   check('a rejected create runs no Groups_Monitors query', count($membership()), 0);
@@ -143,7 +143,7 @@ namespace {
   check('a rejected create explains why', strpos($msg, 'Data truncated') !== false, true);
 
   // A successful update still replaces membership and redirects.
-  list($msg, $redirect) = run_action($action_file,
+  [$msg, $redirect] = run_action($action_file,
     array('gid' => '3', 'newGroup' => array('Name' => 'Front', 'MonitorIds' => array('1', '2'))),
     true, '', array(3 => null));
   $q = $membership();
@@ -157,7 +157,7 @@ namespace {
   check('a saved update reports no error', $msg, '');
 
   // And a successful create adds monitors and audits the new id.
-  list($msg, $redirect) = run_action($action_file,
+  [$msg, $redirect] = run_action($action_file,
     array('newGroup' => array('Name' => 'Back', 'MonitorIds' => array('4'))),
     true);
   $q = $membership();

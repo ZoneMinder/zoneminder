@@ -124,7 +124,7 @@ check('an unrestricted user may replace the list', linksSaved(array(1, 2), array
 
 // The controllers use them that way.
 foreach (array('Groups' => array('Group', 'MonitorIds', 'Monitor'), 'Snapshots' => array('Snapshot', 'EventIds', 'Event'), 'Tags' => array('Tag', 'EventIds', 'Event')) as $name => $a) {
-  list($alias, $field, $assoc) = $a;
+  [$alias, $field, $assoc] = $a;
   $c = file_get_contents("$controllers/{$name}Controller.php");
   // The ids come from requestField() (flat or nested), then are copied to the association.
   $copy = preg_match("/\\\$this->request->data\\['$assoc'\\] = explode\\(',', \\\$\\w+\\);/", $c, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : false;

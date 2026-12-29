@@ -64,7 +64,7 @@ namespace {
     $GLOBALS['errors'] = array();
     $GLOBALS['php_errors'] = array();
     $_REQUEST = array('offset' => array('x'), 'limit' => array('y'));
-    list($offset, $limit) = run_validation($code);
+    [$offset, $limit] = run_validation($code);
     $problems = array();
     if (!empty($GLOBALS['php_errors'])) {
       $problems[] = 'php errors: ' . implode('; ', $GLOBALS['php_errors']);
@@ -88,7 +88,7 @@ namespace {
     $GLOBALS['errors'] = array();
     $GLOBALS['php_errors'] = array();
     $_REQUEST = array('offset' => '5', 'limit' => '20');
-    list($offset, $limit) = run_validation($code);
+    [$offset, $limit] = run_validation($code);
     $problems = array();
     if ($offset != 5) $problems[] = "\$offset is ".var_export($offset, true);
     if ($limit != 20) $problems[] = "\$limit is ".var_export($limit, true);
@@ -109,7 +109,7 @@ namespace {
     $GLOBALS['errors'] = array();
     $GLOBALS['php_errors'] = array();
     $_REQUEST = array('offset' => 'abc', 'limit' => '-1');
-    list($offset, $limit) = run_validation($code);
+    [$offset, $limit] = run_validation($code);
     $problems = array();
     if ($offset != 0) $problems[] = "\$offset is ".var_export($offset, true);
     if ($limit != 0) $problems[] = "\$limit is ".var_export($limit, true);

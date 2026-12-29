@@ -238,11 +238,11 @@ if (!isset($_REQUEST['step']) || ($_REQUEST['step'] == '1')) {
         <p><label for="interface"><?php echo translate('Interface') ?></label>
 <?php
   $interfaces = get_networks();
-  $default_interface = isset($interfaces['default']) ? $interfaces['default'] : '';
+  $default_interface = $interfaces['default'] ?? '';
   unset($interfaces['default']);
 
   echo htmlSelect('interface', $interfaces,
-    (isset($_REQUEST['interface']) ? $_REQUEST['interface'] : $default_interface),
+    ($_REQUEST['interface'] ?? $default_interface),
     array('id'=>'interface', 'data-on-change-this'=>'changeInterface', 'class'=>'chosen') );
 ?>
         </p>

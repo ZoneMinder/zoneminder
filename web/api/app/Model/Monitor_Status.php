@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class Monitor_Status extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Monitor_Status';
@@ -23,8 +21,6 @@ class Monitor_Status extends AppModel {
 	public $primaryKey = 'MonitorId';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Status';

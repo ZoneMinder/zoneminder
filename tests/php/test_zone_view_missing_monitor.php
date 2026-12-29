@@ -19,8 +19,8 @@ namespace ZM {
     }
     public function Id() { return $this->id; }
     public function Deleted() { return in_array($this->id, self::$deletedIds); }
-    public function ViewWidth() { return 640; }
-    public function ViewHeight() { return 480; }
+    public function ViewWidth() { return $this->id == 9 ? 0 : 640; }
+    public function ViewHeight() { return $this->id == 9 ? 0 : 480; }
     public function Name() { return 'Cam'; }
   }
   class Event {
@@ -65,6 +65,11 @@ namespace {
     @rmdir($stubDir);
   });
 
+  function xhtmlHeaders($file, $title) { $GLOBALS['headers'] = basename($file); }
+  function getBodyTopHTML() {}
+  function getNavBarHTML() { return ''; }
+  function xhtmlFooter() {}
+
   function run_view($mid) {
     $_REQUEST = array('mid' => $mid, 'zid' => '0');
     $view = 'zone';
@@ -81,6 +86,16 @@ namespace {
   check('an existing monitor does not show the error view', run_view('7'), 'zone');
 
   check('a deleted monitor shows the error view', run_view('8'), 'error');
+
+  // A monitor on automatic resolution has no size until its camera has been seen
+  // (issue #14). There is no picture to draw a zone on, and no zone script to run.
+  ZM\Monitor::$known[9] = true;
+  ob_start();
+  $view = run_view('9');
+  $html = ob_get_clean();
+  check('a monitor with no size keeps the zone view', $view, 'zone');
+  check('and says why there is no editor', strpos($html, 'ZoneNeedsResolution') !== false, true);
+  check('and does not load the editor', array($GLOBALS['headers'] ?? '', strpos($html, '<form') !== false), array('error.php', false));
 
   echo "\n$passed passed, $failed failed\n";
   exit($failed ? 1 : 0);

@@ -343,7 +343,7 @@ class StreamBase {
   }
   int streamQuality() const { return quality; }
   // Every JPEG a stream sends is encoded here, at the stream's quality.
-  bool encodeJpeg(const Image &image, unsigned char *buffer, size_t *size) const;
+  bool encodeJpeg(const Image &image, unsigned char *buffer, size_t capacity, size_t *size) const;
   void setStreamQueue(int p_connkey) {
     connkey = p_connkey;
   }

@@ -64,9 +64,9 @@ define( 'STRF_TL_AXIS_LABEL_MINUTE', 'H:i' );
 define( 'STRF_TL_AXIS_LABEL_10SECOND', 's' );
 define( 'STRF_TL_AXIS_LABEL_SECOND', 's' );
 
-$mouseover = isset($_REQUEST['mouseover']) ? $_REQUEST['mouseover'] : true;
+$mouseover = $_REQUEST['mouseover'] ?? true;
 
-$mode = isset($_REQUEST['mode']) ? $_REQUEST['mode'] : 'overlay';
+$mode = $_REQUEST['mode'] ?? 'overlay';
 
 $minEventWidth = 3;
 $maxEventWidth = 6;
@@ -237,10 +237,8 @@ if (!isset($minTime) || !isset($maxTime)) {
   // Dynamically determine range
   $row = dbFetchOne($rangeSql);
   if ( $row ) {
-    if ( !isset($minTime) )
-      $minTime = $row['MinTime'];
-    if ( !isset($maxTime) )
-      $maxTime = $row['MaxTime'];
+    $minTime ??= $row['MinTime'];
+    $maxTime ??= $row['MaxTime'];
   }
 
   if ( empty($minTime) )
@@ -629,7 +627,7 @@ function drawXGrid( $chart, $scale, $labelClass, $tickClass, $gridClass, $zoomCl
   $labelCount = 0;
   $lastTick = 0;
   unset( $lastLabel );
-  $labelCheck = isset($scale['labelCheck']) ? $scale['labelCheck'] : $scale['label'];
+  $labelCheck = $scale['labelCheck'] ?? $scale['label'];
   echo '<div id="xScale">';
   for ( $i = 0; $i < $chart['graph']['width']; $i++ ) {
     $x = round(100*(($i)/$chart['graph']['width']), 1);
@@ -839,7 +837,7 @@ foreach ( array_keys($monEventSlots) as $monitorId ) {
   echo "<div class=\"event monitorColour{$slot['event']['MonitorId']}\"
             style=\"left:{$left}%; width: {$width}%;\"
   data-event-id=\"{$slot['event']['Id']}\" data-frame-id=\"".getSlotFrame($slot)."\"".
-  ( isset($slot['units']) ? ' data-slot-targets="'.implode(',', array_map(function($u) { return (int)$u[0].':'.(int)$u[1]; }, $slot['units'])).'"' : '' ).
+  ( isset($slot['units']) ? ' data-slot-targets="'.implode(',', array_map(function(array $u): string { return (int)$u[0].':'.(int)$u[1]; }, $slot['units'])).'"' : '' ).
   ( $mouseover ? ' data-on-mouseover-this="previewEvent" data-on-click-this="showEvent"' : ' data-on-click-this="previewEvent"').
   '></div>';
       unset( $slot );

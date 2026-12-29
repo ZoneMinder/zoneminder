@@ -92,22 +92,22 @@ function run_edit($system, $uid, $id, $data) {
   return array('ok', $h);
 }
 
-list($r, $h) = run_edit('Edit', 1, 5, array('User' => array('Name' => 'cam', 'Password' => '0')));
+[$r, $h] = run_edit('Edit', 1, 5, array('User' => array('Name' => 'cam', 'Password' => '0')));
 check('admin edit returns Saved', array($r, $h->vars['message']), array('ok', 'Saved'));
 check('admin edit keeps Password "0" for the model', $h->User->saved['User']['Password'] ?? null, '0');
 
-list($r, $h) = run_edit('Edit', 1, 5, array('User' => array('Name' => 'cam', 'Password' => '')));
+[$r, $h] = run_edit('Edit', 1, 5, array('User' => array('Name' => 'cam', 'Password' => '')));
 check('admin edit drops an empty Password', array_key_exists('Password', $h->User->saved['User']), false);
 
-list($r, $h) = run_edit('Edit', 1, 5, array('Password' => '0'));
+[$r, $h] = run_edit('Edit', 1, 5, array('Password' => '0'));
 check('bare admin edit keeps Password "0"', $h->User->saved['Password'] ?? null, '0');
 
-list($r, $h) = run_edit('View', 5, 5, array('User' => array('Password' => '0', 'HomeView' => 'console')));
+[$r, $h] = run_edit('View', 5, 5, array('User' => array('Password' => '0', 'HomeView' => 'console')));
 check('self edit returns Saved', array($r, $h->vars['message']), array('ok', 'Saved'));
 check('self edit keeps Password "0" for the model', $h->User->saved['User']['Password'] ?? null, '0');
 check('self edit keeps the other allowed field', $h->User->saved['User']['HomeView'], 'console');
 
-list($r, $h) = run_edit('View', 5, 5, array('User' => array('Password' => '', 'HomeView' => 'console')));
+[$r, $h] = run_edit('View', 5, 5, array('User' => array('Password' => '', 'HomeView' => 'console')));
 check('self edit drops an empty Password', array_key_exists('Password', $h->User->saved['User']), false);
 
 echo "\n$passes passed, $failures failed\n";

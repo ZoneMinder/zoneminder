@@ -20,6 +20,11 @@ DEALLOCATE PREPARE stmt;
 -- to percentages of zone area, matching the coordinate percentage migration
 -- done in zm_update-1.39.2.sql.
 --
+-- zm_update-1.39.2.sql now does this itself, together with the coordinates. What
+-- is left here is for databases that had 1.39.2 before it did, and still hold a
+-- pixel count. A limit of 100 or less in those can't be told from a percentage,
+-- so it is left as it is.
+--
 -- The Zones.Area column is often 0 (never populated, or not used by the C++
 -- daemon which calculates polygon area at runtime from coordinates).  So we
 -- compute the polygon area directly from the percentage coordinates using the
@@ -130,24 +135,25 @@ BEGIN
     SET v_pixel_area = v_pct_area * v_mon_width * v_mon_height / 10000.0;
 
     IF v_pixel_area > 0 THEN
-      -- Convert each threshold: only if > 100 (still a pixel count)
+      -- Convert each threshold: only if > 100 (still a pixel count). 0 means no
+      -- limit, so don't round down to it.
       IF v_min_alarm IS NOT NULL AND v_min_alarm > 100 THEN
-        SET v_min_alarm = LEAST(ROUND(v_min_alarm * 100.0 / v_pixel_area, 2), 100);
+        SET v_min_alarm = GREATEST(LEAST(ROUND(v_min_alarm * 100.0 / v_pixel_area, 2), 100), 0.01);
       END IF;
       IF v_max_alarm IS NOT NULL AND v_max_alarm > 100 THEN
-        SET v_max_alarm = LEAST(ROUND(v_max_alarm * 100.0 / v_pixel_area, 2), 100);
+        SET v_max_alarm = GREATEST(LEAST(ROUND(v_max_alarm * 100.0 / v_pixel_area, 2), 100), 0.01);
       END IF;
       IF v_min_filter IS NOT NULL AND v_min_filter > 100 THEN
-        SET v_min_filter = LEAST(ROUND(v_min_filter * 100.0 / v_pixel_area, 2), 100);
+        SET v_min_filter = GREATEST(LEAST(ROUND(v_min_filter * 100.0 / v_pixel_area, 2), 100), 0.01);
       END IF;
       IF v_max_filter IS NOT NULL AND v_max_filter > 100 THEN
-        SET v_max_filter = LEAST(ROUND(v_max_filter * 100.0 / v_pixel_area, 2), 100);
+        SET v_max_filter = GREATEST(LEAST(ROUND(v_max_filter * 100.0 / v_pixel_area, 2), 100), 0.01);
       END IF;
       IF v_min_blob IS NOT NULL AND v_min_blob > 100 THEN
-        SET v_min_blob = LEAST(ROUND(v_min_blob * 100.0 / v_pixel_area, 2), 100);
+        SET v_min_blob = GREATEST(LEAST(ROUND(v_min_blob * 100.0 / v_pixel_area, 2), 100), 0.01);
       END IF;
       IF v_max_blob IS NOT NULL AND v_max_blob > 100 THEN
-        SET v_max_blob = LEAST(ROUND(v_max_blob * 100.0 / v_pixel_area, 2), 100);
+        SET v_max_blob = GREATEST(LEAST(ROUND(v_max_blob * 100.0 / v_pixel_area, 2), 100), 0.01);
       END IF;
 
       UPDATE Zones SET

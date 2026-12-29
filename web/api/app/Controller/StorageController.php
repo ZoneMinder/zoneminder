@@ -9,8 +9,6 @@ App::uses('AppController', 'Controller');
 class StorageController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
   public $components = array('Paginator', 'RequestHandler');

@@ -63,7 +63,7 @@ $cases = array(
   array('editable entry', 0, 0),
 );
 foreach ($cases as $case) {
-  list($name, $sys, $ro) = $case;
+  [$name, $sys, $ro] = $case;
   $h = new Harness($sys, $ro);
   $threw = null;
   try { $h->delete(1); } catch (Throwable $e) { $threw = $e; }

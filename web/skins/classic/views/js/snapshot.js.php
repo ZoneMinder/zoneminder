@@ -1,7 +1,15 @@
 <?php
   global $snapshot;
 ?>
-var snapshot = <?php echo json_encode($snapshot); ?>;
+<?php
+  # Only what snapshot.js uses. The whole object carried its loaded Events, and
+  # each event its Storage row, whose Url can hold the s3fs key and secret.
+  $snapshotData = array(
+    'Id' => $snapshot->Id(),
+    'EventIds' => array_map(function($event) { return $event->Id(); }, $snapshot->Events()),
+  );
+?>
+var snapshot = <?php echo json_encode($snapshotData); ?>;
 
 var eventDataStrings = {
     Id: '<?php echo translate('EventId') ?>',

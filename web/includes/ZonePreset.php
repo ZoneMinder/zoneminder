@@ -90,7 +90,7 @@ class ZonePreset extends ZM_Object {
 
   public function CheckMethodIndex() {
     $method = $this->CheckMethod();
-    return isset(self::CHECK_METHOD_INDEXES[$method]) ? self::CHECK_METHOD_INDEXES[$method] : 2;
+    return self::CHECK_METHOD_INDEXES[$method] ?? 2;
   }
 
   public function toArray() {

@@ -68,7 +68,7 @@ foreach ($renderers as $file) {
   if (!is_readable($file)) { echo "MISSING: $file\n"; $status = 1; continue; }
   $findings = array();
   foreach (statements($file) as $stmt) {
-    list($line, $text) = $stmt;
+    [$line, $text] = $stmt;
     if (!preg_match('/_COOKIE|_REQUEST/', $text)) continue;
     if (!preg_match($GLOBALS['is_filter_cookie'], $text)) continue;
     $checked++;
@@ -85,7 +85,7 @@ foreach ($callers as $file) {
   if (!is_readable($file)) { echo "MISSING: $file\n"; $status = 1; continue; }
   $findings = array();
   foreach (statements($file) as $stmt) {
-    list($line, $text) = $stmt;
+    [$line, $text] = $stmt;
     if (strpos($text, '_COOKIE') === false) continue;
     if (!preg_match($is_filter_cookie, $text)) continue;
     $checked++;

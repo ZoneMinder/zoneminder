@@ -25,10 +25,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 SimpleTopicExpression from the namespace http://docs.oasis-open.org/wsn/t-1.
 
-The pattern allows strings matching the following EBNF: RootTopic ::= QName 
-
-
-
 This clase is derived from 
    SOAP::WSDL::XSD::Typelib::Builtin::QName
 . SOAP::WSDL's schema implementation does not validate data, so you can use it exactly

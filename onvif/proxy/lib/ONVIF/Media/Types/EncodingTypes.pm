@@ -30,10 +30,6 @@ __END__
 Perl data type class for the XML Schema defined simpleType
 EncodingTypes from the namespace http://www.onvif.org/ver10/media/wsdl.
 
-Indication which encodings are supported for this video source. The list may contain one or more enumeration values of tt:VideoEncoding.
-
-
-
 This clase is derived from
     SOAP::WSDL::XSD::Typelib::Builtin::string
 .

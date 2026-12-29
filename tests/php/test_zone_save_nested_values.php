@@ -137,14 +137,14 @@ namespace {
   $base = array('Name' => 'Door', 'Type' => 'Active', 'Coords' => '10,10 50,10 50,50');
 
   echo "zone values\n";
-  list($o, $sql) = saveZone($base + array('MinAlarmPixels' => '5', 'MaxAlarmPixels' => '', 'MinBlobPixels' => '0', 'OverloadFrames' => '3'));
+  [$o, $sql] = saveZone($base + array('MinAlarmPixels' => '5', 'MaxAlarmPixels' => '', 'MinBlobPixels' => '0', 'OverloadFrames' => '3'));
   check('text, empty and "0" are saved', $o, 'saved');
   check('threshold 5 is kept', strpos($sql, "`MinAlarmPixels` = '5'") !== false, true);
   check('"0" is kept', strpos($sql, "`MinBlobPixels` = '0'") !== false, true);
   check('frames 3 is kept', strpos($sql, 'OverloadFrames = 3') !== false, true);
-  list($o, $sql) = saveZone($base);
+  [$o, $sql] = saveZone($base);
   check('a zone with no thresholds sent is saved', $o, 'saved');
-  list($o, $sql) = saveZone($base + array('Points' => array(array('x' => 1, 'y' => 2))));
+  [$o, $sql] = saveZone($base + array('Points' => array(array('x' => 1, 'y' => 2))));
   check('a Points list is still dropped and the zone saved', array($o, strpos($sql, 'Points') === false), array('saved', true));
 
   echo "a list is refused\n";

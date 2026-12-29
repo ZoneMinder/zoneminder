@@ -91,7 +91,7 @@ DetectStatus HttpDetector::Detect(ZMPacket &packet, std::vector<Detection> &out)
   const size_t jpeg_capacity = static_cast<size_t>(image.Width()) * image.Height() * 3 + 65536;
   if (jpeg_buffer_.size() < jpeg_capacity) jpeg_buffer_.resize(jpeg_capacity);
   size_t jpeg_size = 0;
-  if (!image.EncodeJpeg(reinterpret_cast<JOCTET *>(jpeg_buffer_.data()), &jpeg_size) or !jpeg_size) {
+  if (!image.EncodeJpeg(reinterpret_cast<JOCTET *>(jpeg_buffer_.data()), jpeg_buffer_.size(), &jpeg_size) or !jpeg_size) {
     Warning("Object detection http backend: could not encode the frame for monitor %u", config_.monitor_id);
     return DetectStatus::Pending;
   }

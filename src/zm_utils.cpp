@@ -29,9 +29,12 @@
 #include <cstring>
 #include <fcntl.h> /* Definition of AT_* constants */
 #include <unistd.h>
+#include <fstream>
+#include <mutex>
 #include <regex>
 #include <sstream>
 #include <sys/stat.h>
+#include <sched.h>
 
 #if defined(__arm__)
 #include <sys/auxv.h>
@@ -39,6 +42,169 @@
 
 unsigned int sse_version = 0;
 unsigned int neonversion = 0;
+int our_cpu = -1;
+
+// Parse a Linux cpu list such as "0-3,8,10-11" into CPU indices. Ill-formed
+// tokens are skipped rather than aborting the whole list. Kept free of any
+// platform API so it is unit testable everywhere.
+std::vector<int> parse_cpu_list(const std::string &list) {
+  std::vector<int> cpus;
+  std::stringstream ss(list);
+  std::string token;
+  while (std::getline(ss, token, ',')) {
+    const size_t begin = token.find_first_not_of(" \t\r\n");
+    if (begin == std::string::npos) continue;
+    const size_t end = token.find_last_not_of(" \t\r\n");
+    token = token.substr(begin, end - begin + 1);
+
+    const size_t dash = token.find('-');
+    try {
+      if (dash == std::string::npos) {
+        cpus.push_back(std::stoi(token));
+      } else {
+        const int lo = std::stoi(token.substr(0, dash));
+        const int hi = std::stoi(token.substr(dash + 1));
+        for (int c = lo; c <= hi; c++) cpus.push_back(c);
+      }
+    } catch (const std::exception &) {
+      // Skip a token that is not a number or range.
+    }
+  }
+  return cpus;
+}
+
+std::vector<int> cpu_set_for_pinning(const std::vector<int> &shared_set) {
+  if (shared_set.size() > 1) return shared_set;
+  return {};
+}
+
+std::vector<int> capture_pin_cpus(const std::vector<int> &cache_cpus,
+                                  const std::vector<int> &allowed_cpus) {
+  std::vector<int> result;
+  for (int c : cache_cpus) {
+    bool allowed = false;
+    for (int a : allowed_cpus) if (a == c) { allowed = true; break; }
+    if (allowed) result.push_back(c);
+  }
+  // Fewer than two usable CPUs leaves no shared set worth exploiting (and pinning
+  // to one core would only serialize the threads), so report a no-op.
+  if (result.size() < 2) return {};
+  return result;
+}
+
+// sched_getcpu, cpu_set_t and pthread_setaffinity_np are GNU extensions. On
+// other platforms the threads are simply left wherever the scheduler puts them.
+#if defined(__linux__)
+int RecordCaptureCpu() {
+  our_cpu = sched_getcpu();
+  if (our_cpu < 0) {
+    // sched_getcpu can fail (old kernels, restricted environments); leave CPU
+    // affinity disabled rather than pinning to a bogus CPU number.
+    Debug(1, "sched_getcpu failed; CPU affinity disabled");
+    our_cpu = -1;
+  } else {
+    Debug(1, "Our CPU is %d", our_cpu);
+  }
+  return our_cpu;
+}
+
+namespace {
+std::string read_first_line(const std::string &path) {
+  std::ifstream f(path);
+  std::string line;
+  if (f.is_open()) std::getline(f, line);
+  return line;
+}
+
+// The CPUs that share the capture CPU's last-level cache: pinning to this set
+// keeps a monitor's threads cache-local without capping them on one core. The
+// highest cache index for a CPU is its last level (usually L3, which on current
+// CPUs is shared within a CCX / NUMA node). Returns empty (do not pin) when
+// that cache is private to a single core, since there is no shared cache to
+// exploit and pinning would only serialize the threads onto one core.
+std::vector<int> capture_cpu_set_list() {
+  if (our_cpu < 0) return {};
+  // our_cpu is set once at startup and never changes afterwards, but this runs
+  // on hot paths (the Event constructor pins the event thread), so compute the
+  // cache-set CPU list once per capture CPU and reuse it instead of re-reading
+  // the sysfs cache files on every call.
+  static std::mutex cache_mutex;
+  static int cached_cpu = -1;
+  static std::vector<int> cached_set;
+  std::lock_guard<std::mutex> lock(cache_mutex);
+  if (cached_cpu == our_cpu) return cached_set;
+
+  std::string shared;
+  for (int index = 0; index < 16; index++) {
+    const std::string v = read_first_line(stringtf(
+        "/sys/devices/system/cpu/cpu%d/cache/index%d/shared_cpu_list", our_cpu, index));
+    // Keep the highest readable level (usually L3). Don't stop at the first
+    // unreadable index: a transiently missing intermediate entry would otherwise
+    // cut the scan short and pin to a narrower set than the real last-level cache.
+    if (!v.empty()) shared = v;
+  }
+  cached_set = cpu_set_for_pinning(parse_cpu_list(shared));
+  cached_cpu = our_cpu;
+  return cached_set;
+}
+
+bool pin_to_capture_cpu_set(pthread_t handle) {
+  if (our_cpu < 0) return false;  // unknown capture CPU: do nothing, quietly
+
+  // The thread's current affinity bounds where we may pin it, so pinning never
+  // widens an administrator's restriction (taskset, systemd CPUAffinity=) onto
+  // CPUs reserved for other workloads. If the query fails -- a fixed-size
+  // cpu_set_t can return EINVAL on systems with more than CPU_SETSIZE CPUs -- we
+  // cannot know the current mask, so leave the thread where it is rather than
+  // risk widening it.
+  cpu_set_t current;
+  CPU_ZERO(&current);
+  if (pthread_getaffinity_np(handle, sizeof(current), &current) != 0) {
+    Debug(1, "pthread_getaffinity_np failed; leaving thread affinity unchanged");
+    return false;
+  }
+  std::vector<int> allowed;
+  for (int c = 0; c < CPU_SETSIZE; c++) if (CPU_ISSET(c, &current)) allowed.push_back(c);
+
+  const std::vector<int> cpus = capture_pin_cpus(capture_cpu_set_list(), allowed);
+  if (cpus.size() < 2) return false;  // nothing shared left worth pinning to
+
+  cpu_set_t cpuset;
+  CPU_ZERO(&cpuset);
+  for (int c : cpus) if (c >= 0 && c < CPU_SETSIZE) CPU_SET(c, &cpuset);
+
+  const int rc = pthread_setaffinity_np(handle, sizeof(cpu_set_t), &cpuset);
+  if (rc != 0) {
+    Error("Error calling pthread_setaffinity_np: %d", rc);
+    return false;
+  }
+  Debug(1, "Pinned thread to %zu CPUs sharing CPU %d's last-level cache",
+        cpus.size(), our_cpu);
+  return true;
+}
+}  // namespace
+
+bool PinToCaptureCpuSet(std::thread &thread) {
+  return pin_to_capture_cpu_set(thread.native_handle());
+}
+
+bool PinSelfToCaptureCpuSet() {
+  return pin_to_capture_cpu_set(pthread_self());
+}
+#else
+int RecordCaptureCpu() {
+  return our_cpu;
+}
+
+bool PinToCaptureCpuSet(std::thread &) {
+  Debug(1, "Thread cpu affinity is not supported on this platform");
+  return false;
+}
+
+bool PinSelfToCaptureCpuSet() {
+  return false;
+}
+#endif
 
 std::string Utf8Sanitize(const std::string &str) {
   std::string out;

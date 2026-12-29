@@ -460,13 +460,16 @@ class Monitor extends ZM_Object {
         $source .= ':'.$this->{'Port'};
       }
     } else if ($this->{'Type'} == 'Ffmpeg' || $this->{'Type'} == 'Libvlc' || $this->{'Type'} == 'WebSite') {
-      $url_parts = parse_url($this->{'Path'});
+      # The credentials go before the URL is taken apart: a password may hold a # or a ?,
+      # and some cameras take them in the path: /user=admin&password=..
+      $path = removeUrlCredentials($this->{'Path'});
+      $url_parts = parse_url($path);
       if (ZM_WEB_FILTER_SOURCE == 'Hostname') {
         # Filter out everything but the hostname
         if (isset($url_parts['host'])) {
           $source = $url_parts['host'];
         } else {
-          $source = $this->{'Path'};
+          $source = $path;
         }
       } else if (ZM_WEB_FILTER_SOURCE == 'NoCredentials') {
         # Filter out sensitive and common items

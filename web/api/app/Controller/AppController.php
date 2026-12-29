@@ -19,6 +19,7 @@
  * @license       https://www.opensource.org/licenses/mit-license.php MIT License
  */
 App::uses('Controller', 'Controller');
+require_once __DIR__ .'/../../../includes/log_redact.php';
 App::uses('CrudControllerTrait', 'Crud.Lib');
 
 /**
@@ -160,4 +161,28 @@ class AppController extends Controller {
     } # end if ZM_OPT_AUTH
     // make sure populated user object has APIs enabled
   } # end function beforeFilter()
+
+  # Monitor columns that hold, or can hold, camera credentials.
+  protected function monitorCredentialColumns() {
+    return array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress', 'ControlDevice');
+  }
+
+  # A Monitor row as this user may have it: camera credentials are for users who can
+  # edit the monitor. There is no $user when authentication is off.
+  protected function hideCredentials($row) {
+    global $user;
+    if (!is_array($row) or !$user) return $row;
+    if (!empty($row['Id']) and canEdit('Monitors', $row['Id'])) return $row;
+    foreach (array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'ControlDevice') as $field) {
+      if (isset($row[$field])) $row[$field] = '';
+    }
+    foreach (array('Host', 'Path', 'SecondPath', 'ONVIF_URL', 'ControlAddress') as $field) {
+      if (empty($row[$field])) continue;
+      # removeUrlCredentials() takes user:password@ (a password may hold a raw /, ? or #)
+      # and credentials given as parameters (?user=..&pwd=..); the second pass
+      # takes a user name without a password and no scheme.
+      $row[$field] = preg_replace('#^([a-z][a-z0-9+.-]*://)?[^/?\#]*@#i', '$1', ZM\removeUrlCredentials($row[$field]));
+    }
+    return $row;
+  }
 }

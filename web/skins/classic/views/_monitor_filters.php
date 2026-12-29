@@ -20,6 +20,13 @@
 
 require_once('includes/Monitor.php');
 
+// The Source filter matches what the Source column shows, or the Path. The Path may
+// hold credentials (user:password@, user=, pwd=), so their values are not matched.
+function monitorMatchesSource($monitor, $regexp) {
+  $Monitor = new ZM\Monitor($monitor);
+  return preg_match($regexp, $Monitor->Source()) || preg_match($regexp, ZM\removeUrlCredentials($Monitor->Path()));
+}
+
 zm_session_start();
 foreach ( array('GroupId','Function','ServerId','StorageId','Status','MonitorId','MonitorName','Source') as $var ) {
   if ( isset($_REQUEST[$var]) ) {
@@ -222,7 +229,6 @@ $html .= '</span>
     }
 
     if ( isset($_SESSION['Source']) ) {
-      $Monitor = new ZM\Monitor($monitors[$i]);
       ini_set('track_errors', 'on');
       $php_errormsg = '';
       $regexp = $_SESSION['Source'];
@@ -231,11 +237,7 @@ $html .= '</span>
       if ( $php_errormsg ) {
         $regexp = '/'.preg_quote($regexp,'/').'/i';
       }
-      if ( !preg_match($regexp, $Monitor->Source()) ) {
-        if ( !preg_match($regexp, $Monitor->Path()) ) {
-          continue;
-        }
-      }
+      if ( !monitorMatchesSource($monitors[$i], $regexp) ) continue;
     }
 
     $monitors_dropdown[$monitors[$i]['Id']] = $monitors[$i]['Id'].' '.$monitors[$i]['Name'];

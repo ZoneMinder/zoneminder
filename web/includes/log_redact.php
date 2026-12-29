@@ -37,23 +37,55 @@ function logFingerprint($value) {
 // redactQueryString(), so the auth relay (auth=, token=, pass=) is not logged
 // but the other parameters still are.
 function urlForLog($url) {
-  $url = (string)$url;
+  // The userinfo goes first: a password with a raw ? in it would be split there
+  $url = removeUserinfo($url);
   $query_at = strpos($url, '?');
   $query = '';
   if ($query_at !== false) {
     $query = redactQueryString(substr($url, $query_at));
     $url = substr($url, 0, $query_at);
   }
-  return removeUserinfo($url).$query;
+  return $url.$query;
 }
 
 // $value without the user:password@ of a URL (scheme://user:pw@host/...) or
 // of a host spec such as a ControlAddress (user:pw@host:port). Up to the last
 // @ before the path: older installs have camera passwords with a raw @ in
 // them, which cameras and ffmpeg accept.
+//
+// A password can also hold a raw /, ? or # (S3 secrets often hold a /). That
+// is assumed when there is no @ before the first of them and user:... is not
+// host:port, and the userinfo then runs to the following @.
 function removeUserinfo($value) {
-  $value = preg_replace('#^([a-z][a-z0-9+.-]*://)[^/?\#\s]*@#i', '$1', (string)$value);
+  $value = preg_replace('#^([a-z][a-z0-9+.-]*://)[^/?\#\s:@\[\]]*:(?!\d{1,5}[/?\#])[^/?\#\s@]*[/?\#][^\s@]*@(?:[^\s/?\#]*@)?(?=[a-z0-9\[])#i', '$1', (string)$value);
+  $value = preg_replace('#^([a-z][a-z0-9+.-]*://)[^/?\#\s]*@#i', '$1', $value);
+  $value = preg_replace('#^[^\s/?\#:@\[\]]+:(?!//)(?!\d{1,5}[/?\#])[^/?\#\s@]+[/?\#][^\s@]*@(?:[^\s/?\#]*@)?(?=[a-z0-9\[])#i', '', $value);
   return preg_replace('#^[^\s/:@]+:[^\s/?\#]*@(?=[a-z0-9\[])#i', '', $value);
+}
+
+// $value (a camera URL or a host spec) for a user who may not have the camera's
+// credentials: removeUserinfo(), then the value of every name=value pair whose
+// name reads as a user name, password, key or token is emptied. Cameras take
+// those in the query string (snapshot.cgi?user=admin&pwd=secret) and some in
+// the path (rtsp://host/user=admin&password=secret&channel=1&stream=0.sdp).
+// The names stay, and so do the other parameters (channel=1&subtype=0). Names match
+// by substring, so keyframe= is emptied too, as are u= and p=. A value runs over a '#', a space,
+// and a ';' that no name= follows: a password may hold any of them.
+function removeUrlCredentials($value) {
+  return preg_replace(
+    '#(?:^|(?<=[/?&;]))((?:[^=/?&;\#\s]*(?:pass|pwd|psw|secret|user|usr|login|account|auth|token|key|cred)[^=/?&;\#\s]*)|u|p|pw|sid)=(?:[^&;]|;(?![^=&?\#;]+=))*#i',
+    '$1=', removeUserinfo($value));
+}
+
+// An option value for someone who may not change the options: an option that holds
+// a URL (ZM_UPDATE_CHECK_PROXY, ZM_OPT_GEOLOCATION_TILE_PROVIDER, ...) may carry
+// credentials, as user:password@ or as parameters, and only those who can edit System
+// need them. A host may come without a scheme (user:password@host:port).
+// Parameters are only emptied after a scheme or a user:password@. Other values are
+// returned as they are.
+function configValueWithoutCredentials($value) {
+  if (is_string($value) and preg_match('#^(?:[a-z][a-z0-9+.-]*://|[^\s/:@]+:[^\s@]*@[a-z0-9\[])#i', $value)) return removeUrlCredentials($value);
+  return $value;
 }
 
 // Why the last PHP call failed (error_get_last()), for a log line, without the

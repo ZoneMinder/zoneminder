@@ -9,8 +9,6 @@ require_once __DIR__ .'/../../../includes/Monitor.php';
 class ZonesController extends AppController {
 
   /**
-   * Components
-   *      
    * @var array
    */     
   public $components = array('RequestHandler');

@@ -8,8 +8,6 @@ App::uses('AppController', 'Controller');
 class UserPreferenceController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('RequestHandler');

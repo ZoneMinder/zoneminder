@@ -9,8 +9,6 @@ require_once __DIR__ .'/../../../includes/Event.php';
 class EventDataController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('RequestHandler');

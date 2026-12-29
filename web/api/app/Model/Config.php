@@ -7,8 +7,6 @@ App::uses('AppModel', 'Model');
 class Config extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Config';
@@ -21,8 +19,6 @@ class Config extends AppModel {
 	public $primaryKey = 'Name';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Value';

@@ -314,6 +314,19 @@ sub loadMonitor {
   }
 }
 
+# The modules scale map and click positions by Width and Height. Those are 0 when zmc
+# takes the size from the camera, which may change it while the control server runs, so
+# put the size in use there. The monitor is not saved from here.
+sub refreshMonitorSize {
+  my $self = shift;
+  my $monitor = $self->{Monitor} or return;
+  my $row = ZoneMinder::Database::zmDbFetchOne('SELECT Width, Height, LastWidth, LastHeight FROM Monitors WHERE Id=?', $monitor->{Id})
+    or return;
+  my @size = @$row{'Width', 'Height'};
+  @size = @$row{'LastWidth', 'LastHeight'} if !$size[0] or !$size[1];
+  @$monitor{'Width', 'Height'} = @size if $size[0] and $size[1];
+}
+
 sub getParam {
   my $self = shift;
   my $params = shift;

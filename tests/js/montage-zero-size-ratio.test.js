@@ -123,6 +123,14 @@ test('640x0 monitor with "real" ratio leaves both heights unset', () => {
   assertHeightUnset(stream.parentNode.style, 'parentNode style.height');
 });
 
+test('a monitor without a size gets a landscape box for a chosen ratio', () => {
+  for (const [width, height] of [[0, 0], [NaN, NaN], [640, 0], [0, 480]]) {
+    const stream = run(width, height, '4:3');
+    assertHeight(stream.style, '300px', `${width}x${height} stream style.height`);
+    assertHeight(stream.parentNode.style, '300px', `${width}x${height} parentNode style.height`);
+  }
+});
+
 test('640x480 monitor with "real" ratio gets 300px in both heights', () => {
   const stream = run(640, 480, 'real');
   assertHeight(stream.style, '300px', 'stream style.height');

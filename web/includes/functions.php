@@ -114,7 +114,7 @@ function videoMimeType($format) {
     'wmv'  => 'video/x-ms-wmv',
   );
   $format = strtolower((string)$format);
-  return isset($types[$format]) ? $types[$format] : 'video/'.$format;
+  return $types[$format] ?? 'video/'.$format;
 }
 
 function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
@@ -135,10 +135,10 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
     case 'video/mp4' :
       global $rates, $cspNonce;
       $playbackRates = implode(',',
-        array_map(function($r){return $r/100;},
+        array_map(function(int|string $r){return $r/100;},
           array_filter(
             array_keys($rates),
-            function($r){return $r >= 0 ? true : false;}
+            function(int|string $r): bool{return $r >= 0 ? true : false;}
           )));
       
       return '<video id="videoobj" class="video-js"
@@ -152,17 +152,13 @@ function getVideoStreamHTML($id, $src, $width, $height, $format, $title='') {
               console.error("videojs is not loaded");
               return;
             }
-            var player = videojs("videoobj", {
+            videojs("videoobj", {
               controls: true,
               autoplay: true,
               preload: "auto",
               fluid: true,
               responsive: true,
               playbackRates: [' . $playbackRates . ']
-            });
-            player.zoomrotate({
-              zoom: 1,
-              rotate: 0
             });
           });
         </script>';
@@ -459,7 +455,7 @@ function buildSelect($name, $contents, $behaviours=false) {
     }
     for ( $i = 0; $i < count($matches[1]); $i++ ) {
       $idx = $matches[1][$i];
-      $value = isset($value[$idx])?$value[$idx]:false;
+      $value = $value[$idx] ?? false;
     }
   } else {
     if ( isset($GLOBALS[$name]) )
@@ -758,7 +754,7 @@ function daemonStatus($daemon, $args=false) {
   if ( $args ) {
     $string .= ' '.(is_array($args) ? join(' ', $args) : $args);
   }
-  return ( strpos($daemon_status, "'$string' running") !== false );
+  return ( str_contains($daemon_status, "'$string' running") );
 }
 
 function zmcStatus($monitor) {
@@ -1022,7 +1018,7 @@ function addFilterTerm($filter, $position, $term=false) {
 
   if ( $term && $position == 0 )
     unset($term['cnj']);
-  array_splice($filter['Query']['terms'], $position, 0, array($term ? $term : array()));
+  array_splice($filter['Query']['terms'], $position, 0, array($term ?: array()));
 
   return $filter;
 }
@@ -1107,7 +1103,7 @@ function getPagination($pages, $page, $maxShortcuts, $query, $querySep='&amp;') 
 // parseSort() rewrites these legacy names in $_REQUEST, so compare against the new ones.
 function currentSortField($field) {
   $legacy = array('StartTime'=>'StartDateTime', 'DateTime'=>'StartDateTime', 'EndTime'=>'EndDateTime');
-  return isset($legacy[$field]) ? $legacy[$field] : $field;
+  return $legacy[$field] ?? $field;
 }
 
 function sortHeader($field, $querySep='&amp;', $extra='') {
@@ -1229,7 +1225,7 @@ function getcpus() {
 // fieldset tag, neither of which will work with strict XHTML Basic.
 function sidField() {
   if ( SID ) {
-    list($sessname, $sessid) = explode('=', SID);
+    [$sessname, $sessid] = explode('=', SID);
 ?>
     <input type="hidden" name="<?php echo $sessname ?>" value="<?php echo $sessid ?>"/>
 <?php
@@ -1278,7 +1274,7 @@ function linesIntersect($line1, $line2) {
   $orientation = function($p, $q, $r) {
     return ($q['x'] - $p['x']) * ($r['y'] - $p['y']) - ($q['y'] - $p['y']) * ($r['x'] - $p['x']);
   };
-  $within = function($p, $q, $r) {
+  $within = function($p, $q, $r): bool {
     return min($p['x'], $q['x']) <= $r['x'] && $r['x'] <= max($p['x'], $q['x']) &&
       min($p['y'], $q['y']) <= $r['y'] && $r['y'] <= max($p['y'], $q['y']);
   };
@@ -1485,7 +1481,7 @@ function langLocale($lang) {
     'no_nb' => 'nb_NO',
     'se_se' => 'sv_SE',
   );
-  return isset($locales[$lang]) ? $locales[$lang] : $lang;
+  return $locales[$lang] ?? $lang;
 }
 
 function getLanguages() {
@@ -1498,7 +1494,7 @@ function getLanguages() {
     $langs[$lang] = $getNameLanguage ? mb_ucfirst(Locale::getDisplayName($locale, $locale) ?: $lang) : translate($lang);
   }
   // big5_big5 shares the locale of zh_tw: tell the two apart by the code.
-  foreach ( array_keys(array_filter(array_count_values($langs), function($n) { return $n > 1; })) as $name ) {
+  foreach ( array_keys(array_filter(array_count_values($langs), function($n): bool { return $n > 1; })) as $name ) {
     foreach ( array_keys($langs, $name, true) as $lang ) {
       if ( langLocale($lang) !== $lang ) $langs[$lang] .= ' ('.$lang.')';
     }
@@ -1620,10 +1616,15 @@ function logState() {
       ZM\Logger::WARNING => array( ZM_LOG_ALERT_WAR_COUNT, ZM_LOG_ALARM_WAR_COUNT ),
       );
 
-  # This is an expensive request, as it has to hit every row of the Logs Table
+  # Counting stops at the larger threshold for each level, as more rows cannot change the state.
   # Level >= PANIC excludes AUDIT and below, which are not error conditions
-  $sql = 'SELECT Level, COUNT(Level) AS LevelCount FROM Logs WHERE Level < '.ZM\Logger::INFO.' AND Level >= '.ZM\Logger::PANIC.' AND TimeKey > unix_timestamp(now() - interval '.ZM_LOG_CHECK_PERIOD.' second) GROUP BY Level ORDER BY Level ASC';
-  $counts = dbFetchAll($sql);
+  $selects = array();
+  foreach ( array(ZM\Logger::PANIC => ZM\Logger::FATAL, ZM\Logger::FATAL => ZM\Logger::FATAL, ZM\Logger::ERROR => ZM\Logger::ERROR, ZM\Logger::WARNING => ZM\Logger::WARNING) as $level => $group ) {
+    $limit = (int)max($levelCounts[$group]);
+    if ( $limit < 1 ) continue;
+    $selects[] = '(SELECT '.(int)$level.' AS Level, COUNT(*) AS LevelCount FROM (SELECT 1 FROM Logs WHERE Level = '.(int)$level.' AND TimeKey > unix_timestamp(now() - interval '.ZM_LOG_CHECK_PERIOD.' second) LIMIT '.$limit.') AS capped)';
+  }
+  $counts = $selects ? dbFetchAll(implode(' UNION ALL ', $selects)) : array();
   if ( $counts ) {
     foreach ( $counts as $count ) {
       if ( $count['Level'] <= ZM\Logger::PANIC )
@@ -1883,13 +1884,13 @@ function cache_bust($file) {
   $ext = strtolower($parts['extension'] ?? '');
   if (($ext === 'js' || $ext === 'css') && is_file($srcPath)) {
     $content = @file_get_contents($srcPath);
-    if ($content !== false && strpos($content, 'sourceMappingURL=') !== false) {
+    if ($content !== false && str_contains($content, 'sourceMappingURL=')) {
       $pattern = '/[ \t]*\/(?:\*[#@]\s*sourceMappingURL=\s*([^\s*]+)\s*\*\/|\/[#@]\s*sourceMappingURL=\s*(\S+)[^\r\n]*(?:\r?\n)?)/m';
       $webRoot = realpath(ZM_PATH_WEB);
       $webPrefix = $webRoot !== false ? rtrim($webRoot, '/').'/' : false;
-      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix) {
+      $stripped = preg_replace_callback($pattern, function($matches) use ($srcPath, $webPrefix): string {
         $mapRef = trim($matches[1] !== '' ? $matches[1] : ($matches[2] ?? ''));
-        if ($mapRef === '' || strpos($mapRef, 'data:') === 0) {
+        if ($mapRef === '' || str_starts_with($mapRef, 'data:')) {
           return $matches[0];
         }
         $mapClean = strtok($mapRef, '?#');
@@ -1900,7 +1901,7 @@ function cache_bust($file) {
           $mapBase !== '' &&
           $mapSrcPath !== false &&
           $webPrefix !== false &&
-          strpos($mapSrcPath, $webPrefix) === 0 &&
+          str_starts_with($mapSrcPath, $webPrefix) &&
           is_file($mapSrcPath)
         ) {
           $mapDstPath = ZM_DIR_CACHE.'/'.$mapBase;
@@ -2174,12 +2175,12 @@ function unparse_url($parsed_url, $substitutions = array() ) {
     }
   }
   $scheme   = isset($parsed_url['scheme']) ? $parsed_url['scheme'] . '://' : '';
-  $host     = isset($parsed_url['host']) ? $parsed_url['host'] : '';
+  $host     = $parsed_url['host'] ?? '';
   $port     = isset($parsed_url['port']) ? ':' . $parsed_url['port'] : '';
-  $user     = isset($parsed_url['user']) ? $parsed_url['user'] : '';
+  $user     = $parsed_url['user'] ?? '';
   $pass     = isset($parsed_url['pass']) ? ':' . $parsed_url['pass']  : '';
   $pass     = ($user || $pass) ? $pass.'@' : '';
-  $path     = isset($parsed_url['path']) ? $parsed_url['path'] : '';
+  $path     = $parsed_url['path'] ?? '';
   $query    = isset($parsed_url['query']) ? '?' . $parsed_url['query'] : '';
   $fragment = isset($parsed_url['fragment']) ? '#' . $parsed_url['fragment'] : '';
   return $scheme.$user.$pass.$host.$port.$path.$query.$fragment;
@@ -2282,7 +2283,7 @@ function getAffectedIds( $name ) {
 		$id = is_scalar($id) ? validCardinal($id) : '';
 	}
 	unset($id);
-	return array_values(array_filter($ids, function($id) { return $id !== ''; }));
+	return array_values(array_filter($ids, function($id): bool { return $id !== ''; }));
 }
 
 function format_duration($time, $separator=':') {
@@ -2295,7 +2296,7 @@ function scalar_values_differ($old, $new) {
   }
   if (is_bool($old)) $old = (int)$old;
   if (is_bool($new)) $new = (int)$new;
-  return (string)($old === null ? '' : $old) !== (string)($new === null ? '' : $new);
+  return (string)($old ?? '') !== (string)($new ?? '');
 }
 
 function array_recursive_diff($aArray1, $aArray2) {
@@ -2373,7 +2374,7 @@ function html_radio($name, $values, $selected=null, $options=array(), $attrs=arr
       $html .= $options['container'][0];
     }
     $attributes = array_map(
-          function($attr, $value){return $attr.'="'.$value.'"';},
+          function($attr, $value): string{return $attr.'="'.$value.'"';},
           array_keys($attrs),
           array_values($attrs)
         );
@@ -2386,7 +2387,7 @@ function html_radio($name, $values, $selected=null, $options=array(), $attrs=arr
         %3$s</label></div>
         ', $name, $value, $label, ($value==$selected?' checked="checked"':''),
         $attributes_string,
-        (isset($options['id']) ? $options['id'] : ''),
+        ($options['id'] ?? ''),
         ( ( (!isset($options['inline'])) or $options['inline'] ) ? '-inline' : '')
       );
     if ( isset($options['container']) ) {
@@ -2760,9 +2761,10 @@ function dnsmasqConfText($config) {
     'hostsdir', 'dhcp-hostsfile', 'dhcp-optsfile', 'dhcp-hostsdir', 'dhcp-optsdir', 'dhcp-leasefile',
     'user', 'group', 'pid-file', 'log-facility', 'tftp-root',
   ];
-  $unsafe = function($text) { return preg_match('/[\r\n\0]/', (string)$text); };
+  $unsafe = function($text): int|false { return preg_match('/[\r\n\0]/', (string)$text); };
   foreach ($config as $name=>$value) {
-    if (!preg_match('/^[a-z0-9-]+$/', (string)$name) or in_array($name, $denied)) return false;
+    # D: without it $ also matches before a final newline, and "dhcp-script\n" is not in $denied.
+    if (!preg_match('/^[a-z0-9-]+$/D', (string)$name) or in_array($name, $denied)) return false;
     if (is_array($value)) {
       foreach ($value as $k=>$v) {
         if ($unsafe($k) or (is_array($v) ? true : $unsafe($v))) return false;
@@ -2807,9 +2809,7 @@ function dnsmasqConfText($config) {
 }
 
 function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {
-  if ($skinsPath === null) {
-    $skinsPath = defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
-  }
+  $skinsPath ??= defined('ZM_PATH_WEB') ? ZM_PATH_WEB . '/skins' : 'skins';
   $map = array();
 
   if (!is_dir($skinsPath)) {

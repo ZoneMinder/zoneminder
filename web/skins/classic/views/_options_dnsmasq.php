@@ -58,7 +58,7 @@ if (defined('ZM_PATH_DNSMASQ_CONF') and file_exists(ZM_PATH_DNSMASQ_CONF)) {
 foreach ($dnsmasq_config as $name=>$value) {
   if ($name == 'interface') {
     $interfaces = get_networks();
-    $default_interface = isset($interfaces['default']) ? $interfaces['default'] : '';
+    $default_interface = $interfaces['default'] ?? '';
     unset($interfaces['default']);
     $selected_interface = !empty($dnsmasq_config['interface']) ? $dnsmasq_config['interface'] : $default_interface;
     # Keep a saved interface the network list does not offer, such as lo, selectable.
@@ -122,16 +122,12 @@ function process_dnsmasq_configfile($configFile) {
 
         if ($name == 'dhcp-option') {
           # these can be arrays
-          if (!isset($our_configvals[$name])) {
-            $our_configvals[$name] = [];
-          }
+          $our_configvals[$name] ??= [];
           $option = explode(',', $value, 2);
-          $our_configvals[$name][$option[0]] = isset($option[1]) ? $option[1] : '';
+          $our_configvals[$name][$option[0]] = $option[1] ?? '';
         } else if ($name == 'dhcp-host') {
           # Reservations as this page writes them: dhcp-host=<mac>,<ip>
-          if (!isset($our_configvals[$name])) {
-            $our_configvals[$name] = [];
-          }
+          $our_configvals[$name] ??= [];
           if (preg_match('/^([0-9a-f]{2}(?::[0-9a-f]{2}){5}),(\d{1,3}(?:\.\d{1,3}){3})$/i', $value, $host)) {
             $our_configvals[$name][strtolower($host[1])] = $host[2];
           }
@@ -233,7 +229,7 @@ foreach (ZM\Monitor::find(['Type'=>'Ffmpeg', 'Deleted'=>0]) as $monitor) {
   }
 }
 $leases = read_leasefile('/var/lib/misc/dnsmasq.leases');
-echo dnsmasq_host_rows($leases, isset($dnsmasq_config['dhcp-host']) ? $dnsmasq_config['dhcp-host'] : [], $monitors_by_ip, $dateTimeFormatter);
+echo dnsmasq_host_rows($leases, $dnsmasq_config['dhcp-host'] ?? [], $monitors_by_ip, $dateTimeFormatter);
 ?>
   </tbody>
 </table>

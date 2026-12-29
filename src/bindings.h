@@ -486,11 +486,6 @@ typedef std::string wsnt__AbsoluteOrRelativeTimeType;
 
 /// @brief "http://docs.oasis-open.org/wsn/t-1":ConcreteTopicExpression is a simpleType restriction of type xs:token.
 ///
-/// <PRE><BLOCKQUOTE>
-///   The pattern allows strings matching the following EBNF:
-///   ConcreteTopicPath ::= RootTopic ChildTopic* RootTopic ::= QName ChildTopic ::= '/' (QName | NCName)
-/// </BLOCKQUOTE></PRE>
-///
 /// Content pattern is "(([\\i-[:]][\\c-[:]]*:)?[\\i-[:]][\\c-[:]]*)(/([\\i-[:]][\\c-[:]]*:)?[\\i-[:]][\\c-[:]]*)*".
 typedef xsd__token wstop__ConcreteTopicExpression "(([\\i-[:]][\\c-[:]]*:)?[\\i-[:]][\\c-[:]]*)(/([\\i-[:]][\\c-[:]]*:)?[\\i-[:]][\\c-[:]]*)*";
 
@@ -527,52 +522,20 @@ class tev__Capabilities {
 ///       wsdl2h maps xsd:any to xsd__anyType, use typemap.dat to remap.
 /// Size of the array of XML or DOM nodes is 0..unbounded.
   std::vector<xsd__anyType           > __any                         0;	///< Store any element content in DOM soap_dom_element node.
-/// <PRE><BLOCKQUOTE>
-///   Indicates that the WS Subscription policy is supported.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "WSSubscriptionPolicySupport" of type xs:boolean.
   @ bool*                                WSSubscriptionPolicySupport    0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   Indicates that the WS Pull Point is supported.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "WSPullPointSupport" of type xs:boolean.
   @ bool*                                WSPullPointSupport             0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   Indicates that the WS Pausable Subscription Manager Interface is supported.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "WSPausableSubscriptionManagerInterfaceSupport" of type xs:boolean.
   @ bool*                                WSPausableSubscriptionManagerInterfaceSupport 0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   Maximum number of supported notification producers as defined by WS-BaseNotification.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "MaxNotificationProducers" of type xs:int.
   @ int*                                 MaxNotificationProducers       0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   Maximum supported number of notification pull points.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "MaxPullPoints" of type xs:int.
   @ int*                                 MaxPullPoints                  0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   Indication if the device supports persistent notification storage.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "PersistentNotificationStorage" of type xs:boolean.
   @ bool*                                PersistentNotificationStorage  0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   A space separated list of supported event broker protocols as defined by the tev:EventBrokerProtocol datatype.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "EventBrokerProtocols" of type xs:string.
   @ std::string*                         EventBrokerProtocols           0;	///< Optional attribute.
-/// <PRE><BLOCKQUOTE>
-///   Maximum number of event broker configurations that can be added to the device.
-/// </BLOCKQUOTE></PRE>
-///
 /// Attribute "MaxEventBrokers" of type xs:int.
   @ int*                                 MaxEventBrokers                0;	///< Optional attribute.
 /// <anyAttribute namespace="##any">.
@@ -600,58 +563,22 @@ class tev__Capabilities {
 /// - int tev__EventBrokerConfig::soap_type() returns SOAP_TYPE_tev__EventBrokerConfig or derived type identifier
 class tev__EventBrokerConfig {
  public:
-/// <PRE><BLOCKQUOTE>
-///   Event broker address in the format "scheme://host:port[/resource]". The supported schemes shall be returned by the EventBrokerProtocols capability. The resource part of the URL is only valid when using websocket. The Address must be unique.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Address" of type xs:anyURI.
   xsd__anyURI                          Address                        1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Prefix that will be prepended to all topics before they are published. This is used to make published topics unique for each device. TopicPrefix is not allowed to be empty.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "TopicPrefix" of type xs:string.
   std::string                          TopicPrefix                    1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   User name for the event broker.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "UserName" of type xs:string.
   std::string*                         UserName                       0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Password for the event broker. Password shall not be included when returned with GetEventBrokers.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Password" of type xs:string.
   std::string*                         Password                       0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Optional certificate ID in the key store pointing to a client certificate to be used for authenticating the device at the message broker.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "CertificateID" of type xs:token.
   xsd__token*                          CertificateID                  0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Concrete Topic Expression to select specific topics to publish.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "PublishFilter" of type "http://docs.oasis-open.org/wsn/b-2":FilterType.
   wsnt__FilterType*                    PublishFilter                  0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Quality of service level to use when publishing. This defines the guarantee of delivery for a specific message: 0 = At most once, 1 = At least once, 2 = Exactly once.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "QoS" of type xs:int.
   int*                                 QoS                            0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Current connection status (see tev:ConnectionStatus for possible values).
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Status" of type xs:string.
   std::string*                         Status                         0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   The ID of the certification path validation policy used to validate the broker certificate. In case encryption is used but no validation policy is specified, the device shall not validate the broker certificate.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "CertPathValidationPolicyID" of type xs:string.
   std::string*                         CertPathValidationPolicyID     0;	///< Optional element.
 /// <any namespace="##any" minOccurs="0" maxOccurs="unbounded">
@@ -708,10 +635,6 @@ class _tev__GetServiceCapabilities {
 /// - int _tev__GetServiceCapabilitiesResponse::soap_type() returns SOAP_TYPE__tev__GetServiceCapabilitiesResponse or derived type identifier
 class _tev__GetServiceCapabilitiesResponse {
  public:
-/// <PRE><BLOCKQUOTE>
-///   The capabilities for the event service is returned in the Capabilities element.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Capabilities" of type "http://www.onvif.org/ver10/events/wsdl":Capabilities.
   tev__Capabilities*                   Capabilities                   1;	///< Required element.
 /// Pointer to soap context that manages this instance.
@@ -734,22 +657,10 @@ class _tev__GetServiceCapabilitiesResponse {
 /// - int _tev__CreatePullPointSubscription::soap_type() returns SOAP_TYPE__tev__CreatePullPointSubscription or derived type identifier
 class _tev__CreatePullPointSubscription {
  public:
-/// <PRE><BLOCKQUOTE>
-///   Optional XPATH expression to select specific topics.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Filter" of type "http://docs.oasis-open.org/wsn/b-2":FilterType.
   wsnt__FilterType*                    Filter                         0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Initial termination time.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "InitialTerminationTime" of type "http://docs.oasis-open.org/wsn/b-2":AbsoluteOrRelativeTimeType.
   wsnt__AbsoluteOrRelativeTimeType*    InitialTerminationTime         0;	///< Optional element.
-/// <PRE><BLOCKQUOTE>
-///   Refer to <a href="http://docs.oasis-open.org/wsn/wsn-ws_base_notification-1.3-spec-os.htm">Web Services Base Notification 1.3 (WS-BaseNotification)</a>.
-/// </BLOCKQUOTE></PRE>
-///
 /// @note class _tev__CreatePullPointSubscription_SubscriptionPolicy operations:
 /// - _tev__CreatePullPointSubscription_SubscriptionPolicy* soap_new__tev__CreatePullPointSubscription_SubscriptionPolicy(soap*) allocate and default initialize
 /// - _tev__CreatePullPointSubscription_SubscriptionPolicy* soap_new__tev__CreatePullPointSubscription_SubscriptionPolicy(soap*, int num) allocate and default initialize an array
@@ -800,22 +711,10 @@ class _tev__CreatePullPointSubscription {
 /// - int _tev__CreatePullPointSubscriptionResponse::soap_type() returns SOAP_TYPE__tev__CreatePullPointSubscriptionResponse or derived type identifier
 class _tev__CreatePullPointSubscriptionResponse {
  public:
-/// <PRE><BLOCKQUOTE>
-///   Endpoint reference of the subscription to be used for pulling the messages.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "SubscriptionReference" of type "http://www.w3.org/2005/08/addressing":EndpointReferenceType.
   wsa5__EndpointReferenceType          SubscriptionReference          1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Current time of the server for synchronization purposes.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element reference "http://www.onvif.org/ver10/events/wsdl:"CurrentTime.
   time_t                               wsnt__CurrentTime              1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Date time when the PullPoint will be shut down without further pull requests.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element reference "http://www.onvif.org/ver10/events/wsdl:"TerminationTime.
   time_t                               wsnt__TerminationTime          1;	///< Required element.
 /// <any namespace="##other" minOccurs="0" maxOccurs="unbounded">
@@ -846,16 +745,8 @@ class _tev__CreatePullPointSubscriptionResponse {
 /// - int _tev__PullMessages::soap_type() returns SOAP_TYPE__tev__PullMessages or derived type identifier
 class _tev__PullMessages {
  public:
-/// <PRE><BLOCKQUOTE>
-///   Maximum time to block until this method returns.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Timeout" of type xs:duration.
   xsd__duration                        Timeout                        1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Upper limit for the number of messages to return at once. A server implementation may decide to return less messages.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "MessageLimit" of type xs:int.
   int                                  MessageLimit                   1;	///< Required element.
 /// <any namespace="##other" minOccurs="0" maxOccurs="unbounded">
@@ -886,22 +777,10 @@ class _tev__PullMessages {
 /// - int _tev__PullMessagesResponse::soap_type() returns SOAP_TYPE__tev__PullMessagesResponse or derived type identifier
 class _tev__PullMessagesResponse {
  public:
-/// <PRE><BLOCKQUOTE>
-///   The date and time when the messages have been delivered by the web server to the client.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "CurrentTime" of type xs:dateTime.
   time_t                               CurrentTime                    1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Date time when the PullPoint will be shut down without further pull requests.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "TerminationTime" of type xs:dateTime.
   time_t                               TerminationTime                1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   List of messages. This list shall be empty in case of a timeout.
-/// </BLOCKQUOTE></PRE>
-///
 /// Vector of wsnt__NotificationMessageHolderType* element refs of length 0..unbounded.
   std::vector<wsnt__NotificationMessageHolderType*> wsnt__NotificationMessage      0;	///< Multiple elements.
 /// Pointer to soap context that manages this instance.
@@ -924,16 +803,8 @@ class _tev__PullMessagesResponse {
 /// - int _tev__PullMessagesFaultResponse::soap_type() returns SOAP_TYPE__tev__PullMessagesFaultResponse or derived type identifier
 class _tev__PullMessagesFaultResponse {
  public:
-/// <PRE><BLOCKQUOTE>
-///   Maximum timeout supported by the device.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "MaxTimeout" of type xs:duration.
   xsd__duration                        MaxTimeout                     1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Maximum message limit supported by the device.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "MaxMessageLimit" of type xs:int.
   int                                  MaxMessageLimit                1;	///< Required element.
 /// <any namespace="##other" minOccurs="0" maxOccurs="unbounded">
@@ -964,16 +835,8 @@ class _tev__PullMessagesFaultResponse {
 /// - int _tev__Seek::soap_type() returns SOAP_TYPE__tev__Seek or derived type identifier
 class _tev__Seek {
  public:
-/// <PRE><BLOCKQUOTE>
-///   The date and time to match against stored messages.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "UtcTime" of type xs:dateTime.
   time_t                               UtcTime                        1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Reverse the pull direction of PullMessages.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element "Reverse" of type xs:boolean.
   bool*                                Reverse                        0;	///< Optional element.
 /// <any namespace="##other" minOccurs="0" maxOccurs="unbounded">
@@ -1084,58 +947,18 @@ class _tev__GetEventProperties {
 /// - int _tev__GetEventPropertiesResponse::soap_type() returns SOAP_TYPE__tev__GetEventPropertiesResponse or derived type identifier
 class _tev__GetEventPropertiesResponse {
  public:
-/// <PRE><BLOCKQUOTE>
-///   List of topic namespaces supported.
-/// </BLOCKQUOTE></PRE>
-///
 /// Vector of xsd__anyURI of length 1..unbounded.
   std::vector<xsd__anyURI            > TopicNamespaceLocation         1;	///< Multiple elements.
-/// <PRE><BLOCKQUOTE>
-///   True when topicset is fixed for all times.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element reference "http://www.onvif.org/ver10/events/wsdl:"FixedTopicSet.
   bool                                 wsnt__FixedTopicSet            1 = true;	///< Required element with default value="true".
-/// <PRE><BLOCKQUOTE>
-///   Set of topics supported.
-/// </BLOCKQUOTE></PRE>
-///
 /// Element reference "http://www.onvif.org/ver10/events/wsdl:"TopicSet.
   wstop__TopicSetType*                 wstop__TopicSet                1;	///< Required element.
-/// <PRE><BLOCKQUOTE>
-///   Defines the XPath expression syntax supported for matching topic expressions. <br/>
-///   The following TopicExpressionDialects are mandatory for an ONVIF compliant device :
-///   <ul type="disc">
-///   <li>http://docs.oasis-open.org/wsn/t-1/TopicExpression/Concrete</li>
-///   <li>http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet.</li>
-///   </ul>
-/// </BLOCKQUOTE></PRE>
-///
 /// Vector of xsd__anyURI element refs of length 1..unbounded.
   std::vector<xsd__anyURI            > wsnt__TopicExpressionDialect   1;	///< Multiple elements.
-/// <PRE><BLOCKQUOTE>
-///   Defines the XPath function set supported for message content filtering.<br/> The following MessageContentFilterDialects should be returned if a device supports the message content filtering:
-///   <ul type="disc">
-///   <li>http://www.onvif.org/ver10/tev/messageContentFilter/ItemFilter.</li>
-///   </ul>
-///   A device that does not support any MessageContentFilterDialect returns a single empty url.
-/// </BLOCKQUOTE></PRE>
-///
 /// Vector of xsd__anyURI of length 1..unbounded.
   std::vector<xsd__anyURI            > MessageContentFilterDialect    1;	///< Multiple elements.
-/// <PRE><BLOCKQUOTE>
-///   Optional ProducerPropertiesDialects. Refer to <a href="http://docs.oasis-open.org/wsn/wsn-ws_base_notification-1.3-spec-os.htm">Web Services Base Notification 1.3 (WS-BaseNotification)</a> for advanced filtering.
-/// </BLOCKQUOTE></PRE>
-///
 /// Vector of xsd__anyURI of length 0..unbounded.
   std::vector<xsd__anyURI            > ProducerPropertiesFilterDialect 0;	///< Multiple elements.
-/// <PRE><BLOCKQUOTE>
-///   The Message Content Description Language allows referencing
-///   of vendor-specific types. In order to ease the integration of such types into a client application,
-///   the GetEventPropertiesResponse shall list all URI locations to schema files whose types are
-///   used in the description of notifications, with MessageContentSchemaLocation elements.<br/> This list shall at least contain the URI of the ONVIF schema file.
-/// </BLOCKQUOTE></PRE>
-///
 /// Vector of xsd__anyURI of length 1..unbounded.
   std::vector<xsd__anyURI            > MessageContentSchemaLocation   1;	///< Multiple elements.
 /// <any namespace="##other" minOccurs="0" maxOccurs="unbounded">
@@ -5190,17 +5013,6 @@ mutable struct SOAP_ENV__Detail {
 
 
 /** Operation "__tev__PullMessages" of service binding "PullPointSubscriptionBinding".
-				This method pulls one or more messages from a PullPoint.
-				The device shall provide the following PullMessages
-command for all SubscriptionManager
-				endpoints returned by the CreatePullPointSubscription
-command. This method shall not wait until
-				the requested number of messages is available but
-return as soon as at least one message is available.<br/>
-				The command shall at least support a Timeout of
-one minute. In case a device supports retrieval of less messages
-				than requested it shall return these without generating
-a fault.
 
   - SOAP document/literal style messaging
 
@@ -5273,20 +5085,6 @@ int __tev__PullMessages(
 
 
 /** Operation "__tev__Seek" of service binding "PullPointSubscriptionBinding".
-				This method readjusts the pull pointer into the
-past.
-				A device supporting persistent notification storage
-shall provide the
-				following Seek command for all SubscriptionManager
-endpoints returned by
-				the CreatePullPointSubscription command. The optional
-Reverse argument can
-				be used to reverse the pull direction of the PullMessages
-command.<br/>
-				The UtcTime argument will be matched against the
-UtcTime attribute on a
-				NotificationMessage.
-
 
   - SOAP document/literal style messaging
 
@@ -5354,22 +5152,6 @@ int __tev__Seek(
 
 
 /** Operation "__tev__SetSynchronizationPoint" of service binding "PullPointSubscriptionBinding".
-Properties inform a client about property creation, changes and
-				deletion in a uniform way. When a client wants to
-synchronize its properties with the
-				properties of the device, it can request a synchronization
-point which repeats the current
-				status of all properties to which a client has subscribed.
-The PropertyOperation of all
-				produced notifications is set to Initialized.
-The Synchronization Point is
-				requested directly from the SubscriptionManager
-which was returned in either the
-				SubscriptionResponse or in the CreatePullPointSubscriptionResponse.
-The property update is
-				transmitted via the notification transportation
-of the notification interface. This method is mandatory.
-
 
   - SOAP document/literal style messaging
 
@@ -5437,11 +5219,6 @@ int __tev__SetSynchronizationPoint(
 
 
 /** Operation "__tev__Unsubscribe" of service binding "PullPointSubscriptionBinding".
-The device shall provide the following Unsubscribe command for all SubscriptionManager
-endpoints returned by the CreatePullPointSubscription command.<br/>
-				This command shall terminate the lifetime of a pull
-point.
-
 
   - SOAP document/literal style messaging
 
@@ -5515,8 +5292,6 @@ int __tev__Unsubscribe(
 
 
 /** Operation "__tev__GetServiceCapabilities" of service binding "PullPointSubscriptionBinding".
-Returns the capabilities of the event service. The result is returned in a typed
-answer.
 
   - SOAP document/literal style messaging
 
@@ -5584,13 +5359,6 @@ int __tev__GetServiceCapabilities(
 
 
 /** Operation "__tev__CreatePullPointSubscription" of service binding "PullPointSubscriptionBinding".
-This method returns a PullPointSubscription that can be polled using PullMessages.
-
-				This message contains the same elements as the SubscriptionRequest
-of the WS-BaseNotification without the ConsumerReference.<br/>
-				If no Filter is specified the pullpoint notifies
-all occurring events to the client.<br/>
-				This method is mandatory.
 
   - SOAP document/literal style messaging
 
@@ -5694,14 +5462,6 @@ int __tev__CreatePullPointSubscription(
 
 
 /** Operation "__tev__GetEventProperties" of service binding "PullPointSubscriptionBinding".
-The WS-BaseNotification specification defines a set of OPTIONAL WS-ResouceProperties.
-				This specification does not require the implementation
-of the WS-ResourceProperty interface.
-				Instead, the subsequent direct interface shall be
-implemented by an ONVIF compliant device
-				in order to provide information about the FilterDialects,
-Schema files and topics supported by
-				the device.
 
   - SOAP document/literal style messaging
 
@@ -5769,10 +5529,6 @@ int __tev__GetEventProperties(
 
 
 /** Operation "__tev__AddEventBroker" of service binding "PullPointSubscriptionBinding".
-The AddEventBroker command allows an ONVIF client to add an event broker configuration
-to device to enable ONVIF events to be transferred to an event broker. If an existing
-event broker configuration already exists with the same Address, the existing configuration
-shall be modified.
 
   - SOAP document/literal style messaging
 
@@ -5840,8 +5596,6 @@ int __tev__AddEventBroker(
 
 
 /** Operation "__tev__DeleteEventBroker" of service binding "PullPointSubscriptionBinding".
-The DeleteEventBroker allows an ONVIF client to delete an event broker configuration
-from an ONVIF device.
 
   - SOAP document/literal style messaging
 
@@ -5909,8 +5663,6 @@ int __tev__DeleteEventBroker(
 
 
 /** Operation "__tev__GetEventBrokers" of service binding "PullPointSubscriptionBinding".
-The GetEventBrokers command lets a client retrieve event broker configurations from
-the device.
 
   - SOAP document/literal style messaging
 
@@ -6313,8 +6065,6 @@ int __tev__GetCurrentMessage(
 
 /** Operation "__tev__Notify" of service binding "PullPointSubscriptionBinding".
 
-  - One-way service request message
-
   - SOAP document/literal style messaging
 
   - Default SOAP action or REST location path:
@@ -6521,8 +6271,6 @@ int __tev__DestroyPullPoint(
 
 
 /** Operation "__tev__Notify_" of service binding "PullPointSubscriptionBinding".
-
-  - One-way service request message
 
   - SOAP document/literal style messaging
 

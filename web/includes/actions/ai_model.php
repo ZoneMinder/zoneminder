@@ -63,6 +63,9 @@ if ($action == 'save') {
     }
     if ($result) {
       $refreshParent = true;
+      ZM\AuditAction((!empty($_REQUEST['id']) ? 'update' : 'create'), 'ai_model',
+        validCardinal(!empty($_REQUEST['id']) ? $_REQUEST['id'] : dbInsertId()),
+        'Changed: '.implode(', ', array_keys($changes)));
     } else {
       $error_message .= 'Error saving model: '.validHtmlStr(dbLastError()).'<br/>';
     }
@@ -79,6 +82,8 @@ if ($action == 'save') {
     foreach ($_REQUEST['markIds'] as $Id) {
       if (!dbQuery('DELETE FROM AI_Models WHERE Id=?', array($Id))) {
         $error_message .= 'Error deleting model: '.validHtmlStr(dbLastError()).'<br/>';
+      } else {
+        ZM\AuditAction('delete', 'ai_model', validCardinal($Id), '');
       }
     }
     if (!$error_message) $refreshParent = true;

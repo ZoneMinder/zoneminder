@@ -16,8 +16,10 @@ function check($label, $cond) {
 
 eval('namespace ZM {
   function Warning($m) {} function Error($m) {} function Info($m) {} function Debug($m) {}
+  function AuditAction($action, $type, $id, $details) {}
 }');
 function canEdit($area) { return true; }
+function dbInsertId() { return 7; }
 function getFormChanges($old, $new, &$types) { return array("Name='COCO'"); }
 // ai_class.php asks for the next free index and for a class already using an index
 // (false when there is none); anything else is a row lookup.

@@ -191,8 +191,11 @@ class Zone extends AppModel {
       if (is_string($coords) and strpos($coords, '.') !== false and $area > 0) {
         $monitorId = isset($data['MonitorId']) ? $data['MonitorId'] : ($this->id ? $this->field('MonitorId') : null);
         $monitor = $monitorId ? $this->Monitor->find('first', array('conditions' => array('Id' => $monitorId))) : null;
-        if ($monitor and !empty($monitor['Monitor']['Width']) and !empty($monitor['Monitor']['Height'])) {
-          $pixels = $area / 10000.0 * $monitor['Monitor']['Width'] * $monitor['Monitor']['Height'];
+        $row = $monitor ? $monitor['Monitor'] : array();
+        // Without a typed size the picture is the last one zmc saw
+        $size = (empty($row['Width']) or empty($row['Height'])) ? array('LastWidth', 'LastHeight') : array('Width', 'Height');
+        if (!empty($row[$size[0]]) and !empty($row[$size[1]])) {
+          $pixels = $area / 10000.0 * $row[$size[0]] * $row[$size[1]];
           foreach ($pixelCounts as $field) {
             $data[$field] = min(100, round(floatval($data[$field]) / $pixels * 100, 2));
           }

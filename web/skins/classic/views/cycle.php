@@ -75,14 +75,10 @@ foreach( $displayMonitors as &$row ) {
   if ( isset($_REQUEST['mid']) && ($row['Id'] == $_REQUEST['mid']) )
     $monIdx = count($monitors);
 
-   if ( !isset($widths[$row['Width'].'px']) ) {
-    $widths[$row['Width'].'px'] = $row['Width'].'px';
-  }
-  if ( ! isset($heights[$row['Height'].'px']) ) {
-    $heights[$row['Height'].'px'] = $row['Height'].'px';
-  }
-
-  $monitors[] = new ZM\Monitor($row);
+  $monitors[] = $cycleMonitor = new ZM\Monitor($row);
+  # No size until the camera has been seen
+  if ($width = $cycleMonitor->CaptureWidth()) $widths[$width.'px'] = $width.'px';
+  if ($height = $cycleMonitor->CaptureHeight()) $heights[$height.'px'] = $height.'px';
   unset($row);
 } # end foreach Monitor
 
@@ -96,7 +92,7 @@ if ( !$monitor ) {
 
 zm_session_start();
 
-$sanitizeScale = function($scale) use ($scales) {
+$sanitizeScale = function($scale) use ($scales): string {
   if ( is_array($scale) ) {
     return '0';
   }

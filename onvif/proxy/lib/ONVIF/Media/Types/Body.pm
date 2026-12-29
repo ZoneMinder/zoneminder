@@ -57,11 +57,6 @@ ONVIF::Media::Types::Body
 Perl data type class for the XML Schema defined complexType
 Body from the namespace http://schemas.xmlsoap.org/soap/envelope/.
 
-Prose in the spec does not specify that attributes are allowed on the Body element 
-
-
-
-
 =head2 PROPERTIES
 
 The following properties may be accessed using get_PROPERTY / set_PROPERTY

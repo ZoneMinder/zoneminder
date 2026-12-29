@@ -214,6 +214,45 @@ tests.push(test('DOM wrapper exposing only querySelector resolves <video> withou
   assert.ok(dispatchedEvent && dispatchedEvent.detail.status === 'success', 'expected tracksReceived success event');
 }));
 
+tests.push(test('MonitorStream-like object in an unlisted view invokes volumeControlsHandler("enable") when an audio track arrives', async () => {
+  const {sandbox, elements} = loadSkin();
+  elements.set('volumeControls', makeElement('volumeControls'));
+  elements.get('volumeControls').classList.add('disabled');
+  elements.set('volumeSlider', makeElement('volumeSlider'));
+
+  const volumeActions = [];
+  const audioTrack = {kind: 'audio'};
+  const videoTrack = {kind: 'video'};
+  const stream = {
+    active: true,
+    getAudioTracks: () => [audioTrack],
+    getVideoTracks: () => [videoTrack],
+    getTracks: () => [audioTrack, videoTrack],
+  };
+  const video = {captureStream: async () => stream};
+
+  const feed = {
+    id: 'liveStream19',
+    playbackSessionId: 1,
+    started: true,
+    activePlayer: 'zms',
+    getElement: () => video,
+    volumeControlsHandler(action) {
+      volumeActions.push(action);
+    },
+    dispatchEvent() {},
+  };
+
+  sandbox.monitors = [feed];
+  sandbox.currentView = 'workspace_custom_view';
+  sandbox.videoFeedStream = feed;
+
+  await vm.runInContext('getTracksFromStream(videoFeedStream)', sandbox);
+
+  assert.strictEqual(feed.audioPossible, true, 'expected audioPossible to be true when audio track arrives');
+  assert.deepStrictEqual(volumeActions, ['enable'], 'expected volumeControlsHandler("enable") to be called');
+  assert.strictEqual(elements.get('volumeControls').classList.contains('disabled'), false, 'expected disabled class to be removed from #volumeControls');
+}));
 Promise.all(tests).then(() => {
   console.log('');
   console.log(passed + ' passed, ' + failed + ' failed');

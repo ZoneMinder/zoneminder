@@ -102,7 +102,7 @@ if ($dir = opendir($event_path)) {
 // recording, then <Id>-video.<codec>.<ext>, kept in DefaultVideo). Deleting the
 // recording needs Events edit; a generated video can be made again from it, so
 // anyone who may generate one (Events view) may delete one.
-$canDeleteVideo = function($file) use ($event) {
+$canDeleteVideo = function($file) use ($event): bool {
   if (canEdit('Events')) return true;
   $name = basename($file);
   $isRecording = ($event->DefaultVideo() && $name == $event->DefaultVideo())
@@ -114,7 +114,7 @@ $canDeleteVideo = function($file) use ($event) {
 // A link names a file by its position in the list and by its name. The list changes when a
 // video is made or removed, so a position alone can reach a different file than the one
 // the link was drawn for.
-$namesFile = function($file, $key, $source) {
+$namesFile = function($file, $key, $source): bool {
   return !isset($source[$key]) || (is_scalar($source[$key]) && basename($file) === (string)$source[$key]);
 };
 
@@ -278,12 +278,12 @@ if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['show
           // Only the options zmvideo.pl writes; the event name in front can hold any word
           if ( preg_match('/^r(\d+(?:_\d+)?)$/', $option, $temp_matches) ) {
             $fileRate = (int)round(100 * (float)preg_replace('/_/', '.', $temp_matches[1]));
-            $rateText = isset($rates[$fileRate])?$rates[$fileRate]:($fileRate."x");
+            $rateText = $rates[$fileRate] ?? ($fileRate."x");
           } elseif ( preg_match('/^[FR](\d+(?:_\d+)?)$/', $option, $temp_matches) ) {
             $rateText = preg_replace('/_/', '.', $temp_matches[1]).'fps';
           } else if ( preg_match('/^s(\d+(?:_\d+)?)$/', $option, $temp_matches) ) {
             $fileScale = (int)round(100 * (float)preg_replace('/_/', '.', $temp_matches[1]));
-            $scaleText = isset($videoScales[$fileScale])?$videoScales[$fileScale]:($fileScale.'x');
+            $scaleText = $videoScales[$fileScale] ?? ($fileScale.'x');
           } elseif ( preg_match('/^S(\d+x\d+)$/', $option, $temp_matches) ) {
             $scaleText = $temp_matches[1];
           }
@@ -318,5 +318,4 @@ if (isset($_REQUEST['showIndex']) and isset($videoFiles[validInt($_REQUEST['show
   </div>
   <link href="skins/<?php echo $skin ?>/js/video-js.css" rel="stylesheet">
   <script src="skins/<?php echo $skin ?>/js/video.min.js"></script>
-  <script src="./js/videojs.zoomrotate.js"></script>
 <?php xhtmlFooter() ?>

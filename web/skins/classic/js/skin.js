@@ -3480,6 +3480,10 @@ function monitorsSetScale(id=null) {
 
   function _setScale(currentMonitor) {
     const id = currentMonitor.id;
+    if (!(currentMonitor.width > 0 && currentMonitor.height > 0)) {
+      console.log("Size of monitor is not known yet, not scaling ", id);
+      return;
+    }
     const panZoomScale = (panZoomEnabled && typeof zmPanZoom !== 'undefined') ? zmPanZoom.panZoom[id].getScale() : 1;
     let resize = false;
     let width = 'auto';
@@ -3737,12 +3741,10 @@ async function getTracksFromStream(videoFeedStream) {
   // Without captureStream (Safari) the tracks cannot be seen, so there may be audio
   videoFeedStream.audioPossible = !!(videoFeedStream.audioTrack || streamCaptureNotSupported);
   console.debug(`videoTrack for ID=${mid}:`, videoFeedStream.videoTrack);
-  if (currentView == 'watch' || currentView == 'montage') {
-    (videoFeedStream.audioTrack || streamCaptureNotSupported) ? videoFeedStream.volumeControlsHandler('enable') : videoFeedStream.volumeControlsHandler('disable');
-    if (currentView == 'montage') updateMontageGlobalVolumeControls();
-  } else if (currentView == 'event') {
-
+  if (typeof videoFeedStream.volumeControlsHandler === 'function') {
+    videoFeedStream.volumeControlsHandler(videoFeedStream.audioPossible ? 'enable' : 'disable');
   }
+  updateMontageGlobalVolumeControls();
 
   if (videoFeedStream.started === false) {
     console.debug(`RACE [${playbackSessionId}] activePlayer: "${videoFeedStream.activePlayer || "not defined"}" skip tracksReceived because stream for monitor ID=${mid} stopped`);

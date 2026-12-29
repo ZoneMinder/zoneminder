@@ -91,8 +91,10 @@ check('the rule carries a message',
 echo "\nAI action files\n";
 eval('namespace ZM {
   function Warning($m) {} function Error($m) {} function Info($m) {} function Debug($m) {}
+  function AuditAction($action, $type, $id, $details) {}
 }');
 function canEdit($area) { return true; }
+function dbInsertId() { return 7; }
 function validCardinal($v) { return is_scalar($v) ? (int)$v : 0; }
 function daemonCheck() { return false; }
 function translate($key) { return $GLOBALS['lang'][$key] ?? $key; }

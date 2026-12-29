@@ -61,7 +61,7 @@ if ($action == 'settings') {
   // zmu prints the four values it set; it prints nothing when it refuses (it
   // checks the user's own permissions) or fails. Store only what it reported.
   if (preg_match('/^(-?\d+) (-?\d+) (-?\d+) (-?\d+)$/', trim((string)$zmuOutput), $values)) {
-    list(, $brightness, $contrast, $hue, $colour) = $values;
+    [, $brightness, $contrast, $hue, $colour] = $values;
     dbQuery(
       'UPDATE Monitors SET Brightness = ?, Contrast = ?, Hue = ?, Colour = ? WHERE Id = ?',
       array($brightness, $contrast, $hue, $colour, $mid));

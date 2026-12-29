@@ -76,6 +76,9 @@ if ($action == 'save') {
     }
     if ($result) {
       $refreshParent = true;
+      ZM\AuditAction((!empty($_REQUEST['id']) ? 'update' : 'create'), 'ai_dataset',
+        validCardinal(!empty($_REQUEST['id']) ? $_REQUEST['id'] : dbInsertId()),
+        'Changed: '.implode(', ', array_keys($changes)));
     } else {
       $error_message .= 'Error saving dataset: '.validHtmlStr(dbLastError()).'<br/>';
     }
@@ -92,6 +95,8 @@ if ($action == 'save') {
     foreach ($_REQUEST['markIds'] as $Id) {
       if (!dbQuery('DELETE FROM AI_Datasets WHERE Id=?', array($Id))) {
         $error_message .= 'Error deleting dataset: '.validHtmlStr(dbLastError()).'<br/>';
+      } else {
+        ZM\AuditAction('delete', 'ai_dataset', validCardinal($Id), '');
       }
     }
     if (!$error_message) $refreshParent = true;

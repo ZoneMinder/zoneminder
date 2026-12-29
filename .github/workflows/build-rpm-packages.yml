@@ -225,6 +225,22 @@ jobs:
           SCRIPT_BEFORE: mkdir -p rpm/release-1.36/${{ matrix.family }}/${{ matrix.releasever }}/x86_64/
           SCRIPT_BEFORE_REQUIRED: "true"
 
+      - name: Update ZMREPO metadata
+        # rsync only copies the packages; dnf can't see them until the repo
+        # metadata is rebuilt. The script survives this job being cancelled
+        # and clears what an interrupted earlier run left behind.
+        env:
+          ZMREPO_SSH_KEY: ${{ secrets.ZMREPO_SSH_KEY }}
+          ZMREPO_DEST: ${{ secrets.ZMREPO_SSH_USER }}@${{ secrets.ZMREPO_HOST }}
+          ZMREPO_DIR: rpm/release-1.36/${{ matrix.family }}/${{ matrix.releasever }}/x86_64/
+        run: |
+          set -eu
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ZMREPO_SSH_KEY" > "$key"
+          ssh -i "$key" -o StrictHostKeyChecking=no \
+            "$ZMREPO_DEST" "bash -s -- $ZMREPO_DIR" < utils/zmrepo_createrepo.sh
+
   release:
     name: Create GitHub Release (on tag)
     needs: build-rpm

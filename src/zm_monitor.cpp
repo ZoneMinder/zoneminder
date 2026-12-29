@@ -4711,7 +4711,9 @@ bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
   };
   auto skipReason = [&]() -> const char * {
     if (zones.size() != 1) return "requires exactly one zone";
-    if (ref_blend_perc != 6 || alarm_ref_blend_perc != 6) return "both reference blend rates must be 6%";
+    // sse2_fastblend rounds integer rates from 5 through 9 to the shader's 6.25%.
+    if (ref_blend_perc < 5 || ref_blend_perc > 9 || alarm_ref_blend_perc < 5 || alarm_ref_blend_perc > 9)
+      return "both reference blend rates must be between 5% and 9%";
     if (!config.fast_image_blends || !config.cpu_extensions || sse_version < 20)
       return "requires fast image blends and SSE2 CPU extensions";
     if (config.record_diag_images || config.record_diag_images_fifo) return "diagnostic images are enabled";

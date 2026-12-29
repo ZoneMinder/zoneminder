@@ -87,7 +87,10 @@ class VkTestMonitor : public Monitor {
   void Skip(const Image &image) { BlendReference(image); }
   void Reset() { ResetReference(); }
   bool Failed() const { return vk_failed; }
-  void Disable() { alarm_ref_blend_perc = 12; }
+  void BlendRates(int normal, int alarm) {
+    ref_blend_perc = normal;
+    alarm_ref_blend_perc = alarm;
+  }
   bool Gpu() const { return bool(vk_stream); }
   std::vector<uint8_t> Ref() {
     if (vk_stream) return vk_stream->reference();
@@ -100,10 +103,10 @@ TEST_CASE("Only selected monitors log why Vulkan was skipped, once per reason", 
   MotionTestConfig settings;
   auto selected = std::make_shared<VkTestMonitor>(128, 48, 81);
   auto other = std::make_shared<VkTestMonitor>(128, 48, 80);
-  selected->Disable();
+  selected->BlendRates(6, 10);
   selected->Init();
   other->Init();
-  other->Disable();
+  other->BlendRates(6, 10);
   Image image(128, 48, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P);
   std::memset(image.Buffer(), 0, image.Size());
   Event::StringSet alarms;
@@ -129,7 +132,7 @@ TEST_CASE("Only selected monitors log why Vulkan was skipped, once per reason", 
   buffer << in.rdbuf();
   const auto log = buffer.str();
   INFO(log);
-  for (const std::string reason : {"requires exactly one zone", "both reference blend rates must be 6%"}) {
+  for (const std::string reason : {"requires exactly one zone", "both reference blend rates must be between 5% and 9%"}) {
     const auto message = "Skipping Vulkan for monitor 81: " + reason;
     REQUIRE(log.find(message) != std::string::npos);
     CHECK(log.find(message) == log.rfind(message));
@@ -168,6 +171,8 @@ TEST_CASE("Vulkan luma analysis matches CPU and hands reference back", "[Vulkan]
     cpu->Init();
     gpu->Init();
     Image img(w, h, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P);
+    cpu->BlendRates(5, 9);
+    gpu->BlendRates(5, 9);
     unsigned positive = 0;
     for (int t = 0; t < 16; ++t) {
       CAPTURE(w, h, t);
@@ -197,8 +202,8 @@ TEST_CASE("Vulkan luma analysis matches CPU and hands reference back", "[Vulkan]
         CHECK_FALSE(gpu->Gpu());
       }
       if (t == 14) {
-        cpu->Disable();
-        gpu->Disable();
+        cpu->BlendRates(6, 10);
+        gpu->BlendRates(6, 10);
       }
       Event::StringSet a, b;
       unsigned expected = cpu->AnalyseFrame(img, a);

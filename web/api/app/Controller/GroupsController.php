@@ -33,16 +33,21 @@ class GroupsController extends AppController {
     }
   }
 
-  # Drop monitors the user may not view from each group's Monitor list.
+  # Drop monitors the user may not view from each group's Monitor list, and the camera
+  # credentials of those the user may view but not edit.
   private function filterGroupMonitors($groups) {
     $condition = $this->viewableMonitorCondition('Monitor.Id');
-    if (!count($condition)) return $groups;
-    $allowed = $condition['Monitor.Id'];
+    $allowed = count($condition) ? $condition['Monitor.Id'] : null;
     foreach ($groups as &$group) {
       if (!isset($group['Monitor'])) continue;
-      $group['Monitor'] = array_values(array_filter($group['Monitor'], function($m) use ($allowed) {
-        return in_array($m['Id'], $allowed);
-      }));
+      if ($allowed !== null) {
+        $group['Monitor'] = array_values(array_filter($group['Monitor'], function($m) use ($allowed) {
+          return in_array($m['Id'], $allowed);
+        }));
+      }
+      foreach ($group['Monitor'] as $key => $m) {
+        $group['Monitor'][$key] = $this->hideRowCredentials($m);
+      }
     }
     return $groups;
   }

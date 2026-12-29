@@ -279,10 +279,24 @@ check('moveRelDownLeft',  rel('moveRelDownLeft', \%steps),  '-0.2500,-0.0500');
 check('moveRelDownRight', rel('moveRelDownRight', \%steps), '0.2500,-0.0500');
 check('zmtrack pseudo map options', rel('moveRelRight', {panstep => 9, panspeed => 55}), '0.0900,0');
 check('no step moves 10%', rel('moveRelLeft', {}), '-0.1000,0');
-check('a step of 0 does not move that axis', rel('moveRelUp', {tiltstep => 0}), 'nothing sent');
-check('a diagonal with tilt step 0 only pans', rel('moveRelDownRight', {panstep => 9, tiltstep => 0}), '0.0900,0');
+check('a step of 0 does not move that axis', rel('moveRelUp', {tiltstep => 0}, MaxPanStep => 10), 'nothing sent');
+check('a diagonal with tilt step 0 only pans', rel('moveRelDownRight', {panstep => 9, tiltstep => 0}, MaxPanStep => 10), '0.0900,0');
 check('a step over 100 is capped', rel('moveRelRight', {panstep => 400}), '1.0000,0');
 check('a non-numeric step moves 10%', rel('moveRelDown', {tiltstep => '1"/><x'}), '0,-0.1000');
+
+# The step the Watch view and zmtrack.pl send comes from the control's Min and
+# Max Step: always 0 with the shipped ONVIF Camera (0) and ONVIF (empty) rows.
+for my $kind (['0', 0], ['empty', undef]) {
+  my ($label, $v) = @$kind;
+  my %shipped = map { $_ => $v } qw(MinPanStep MaxPanStep MinTiltStep MaxTiltStep);
+  check("no step set ($label): a step of 0 is the default 10%", rel('moveRelUp', {tiltstep => 0}, %shipped), '0,0.1000');
+  check("no step set ($label): a diagonal moves both axes", rel('moveRelDownLeft', {panstep => 0, tiltstep => 0}, %shipped), '-0.1000,-0.1000');
+  check("no step set ($label): a step given by hand is used", rel('moveRelRight', {panstep => 25}, %shipped), '0.2500,0');
+  check("only Pan Step set (Tilt Step $label): a diagonal only pans",
+    rel('moveRelDownRight', {panstep => 9, tiltstep => 0}, %shipped, MinPanStep => 1, MaxPanStep => 20), '0.0900,0');
+}
+check('Min Step 0 with a Max: a step of 0 does not move that axis',
+  rel('moveRelUp', {tiltstep => 0}, MinPanStep => 0, MaxPanStep => 10, MinTiltStep => 0, MaxTiltStep => 10), 'nothing sent');
 
 @sent = ();
 control(sense => {Pan => 1, Tilt => 1})->moveRelRight({panstep => 10});

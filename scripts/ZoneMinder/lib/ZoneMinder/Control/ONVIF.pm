@@ -41,7 +41,9 @@
 #   Min/Max Pan Step, Min/Max Tilt Step : size of a relative move
 #                     (moveRel<Dir>), percent of the position range; the
 #                     Watch view and zmtrack.pl pick a step between the two,
-#                     and a step of 0 leaves that axis still
+#                     and a step of 0 leaves that axis still; all four empty
+#                     or 0 (the shipped rows) is not set: the camera moves by
+#                     the default step
 #   Min/Max Pan Range, Min/Max Tilt Range : keep relative moves and the
 #                     Up/Down arrows inside that part of the travel, percent
 #                     (-100 fully left/down); read when zmcontrol starts;
@@ -1161,14 +1163,26 @@ sub _senseNudge {
 # by zmtrack.pl (Track Motion) on one without Can Move Map.  The pan and tilt
 # steps are percent of the position range (-100 to 100), so a step of 10 moves
 # a twentieth of the way across.  Without a step the camera moves by 10; a
-# step of 0 leaves that axis where it is.  The speed options are not sent.
+# step of 0 leaves that axis where it is.  A control with no step set at all
+# (_stepsUnset) can only give 0, so there a 0 is no step either.  The speed
+# options are not sent.
 # Min/Max Pan Range and Min/Max Tilt Range: see the top of this file.
 use constant REL_DEFAULT_STEP => 10;
+
+# Whether Min and Max Pan Step and Tilt Step are all empty or 0, as the
+# shipped ONVIF Camera and ONVIF rows hold them.  One axis at 0 is a setting
+# (track by panning only), and so is a Min equal to a Max above 0 (always that
+# step), so those are left alone.
+sub _stepsUnset {
+  my $self = shift;
+  return !grep { $$self{$_} } qw(MinPanStep MaxPanStep MinTiltStep MaxTiltStep);
+}
 
 sub _relStep {
   my ($self, $params, $name) = @_;
   my $step = $self->getParam($params, $name, REL_DEFAULT_STEP);
-  $step = REL_DEFAULT_STEP if !defined($step) or $step !~ /^\d+(?:\.\d+)?$/;
+  $step = REL_DEFAULT_STEP if !defined($step) or $step !~ /^\d+(?:\.\d+)?$/
+    or ($step == 0 and $self->_stepsUnset());
   $step = 100 if $step > 100;
   return $step / 100;
 }

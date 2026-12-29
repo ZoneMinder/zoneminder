@@ -26,6 +26,9 @@ if ( ! canEdit('Monitors') ) {
 
 if ( $action == 'save' ) {
   global $error_message;
+  // An Id in the form would pick the monitor that save() writes, past the
+  // permission check on each mid. refs GHSA-3hqq-jpvj-5m86
+  unset($_REQUEST['newMonitor']['Id']);
   foreach ( $_REQUEST['mids'] as $mid ) {
     $mid = ValidInt($mid);
     if ( ! canEdit('Monitors', $mid) ) {

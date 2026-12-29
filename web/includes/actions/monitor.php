@@ -34,6 +34,9 @@ if ($action == 'save') {
       ZM\Warning('You do not have permission to edit this monitor');
       return;
     }
+    // The monitor being edited is mid, which was checked above. An Id in the form
+    // would save it over another monitor. refs GHSA-3hqq-jpvj-5m86
+    unset($_REQUEST['newMonitor']['Id']);
     if (ZM_OPT_X10) {
       $x10Monitor = dbFetchOne('SELECT * FROM TriggersX10 WHERE MonitorId=?', NULL, array($mid));
       if (!$x10Monitor) $x10Monitor = array();

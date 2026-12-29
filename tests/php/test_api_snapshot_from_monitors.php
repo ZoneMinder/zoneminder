@@ -247,7 +247,7 @@ namespace {
   // (1) MonitorIds creates a snapshot the way the web action does: a snapshot row,
   // an alarm on each monitor, links to the recorded events, then archive.
   reset_state(new FakeUser(), array(1, 2), array(1, 2), array(1, 2), array(1 => 101, 2 => 102));
-  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => array('1', '2'))));
+  [$result, $h] = run_add(array('Snapshot' => array('MonitorIds' => array('1', '2'))));
   check('MonitorIds: request succeeds', $result, 'ok');
   check('MonitorIds: answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check('MonitorIds: answers the new snapshot id', isset($h->vars['id']) ? $h->vars['id'] : null, 1);
@@ -267,7 +267,7 @@ namespace {
   // (2) A monitor the user may not view is not triggered, and nothing is created
   // when no monitor is left.
   reset_state(new FakeUser(), array(1), array(1), array(1, 2), array(1 => 101, 2 => 102));
-  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => array('2'))));
+  [$result, $h] = run_add(array('Snapshot' => array('MonitorIds' => array('2'))));
   check('unviewable monitor: no snapshot row', $GLOBALS['snapshot_saves'], array());
   check('unviewable monitor: not triggered', $GLOBALS['done'], array());
   check('unviewable monitor: no id', isset($h->vars['id']) ? $h->vars['id'] : null, null);
@@ -276,17 +276,17 @@ namespace {
 
   // The other ways the helper refuses to create a snapshot answer 400 as well.
   reset_state(new FakeUser(), array(1), array(1), array(1), array(1 => 101));
-  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => '')));
+  [$result, $h] = run_add(array('Snapshot' => array('MonitorIds' => '')));
   check('empty MonitorIds: answers Error', isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
   check('empty MonitorIds: answers 400', $h->response->code, 400);
   reset_state(new FakeUser(), array(1), array(1), array(1), array(1 => 101));
-  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => 'abc')));
+  [$result, $h] = run_add(array('Snapshot' => array('MonitorIds' => 'abc')));
   check('invalid MonitorIds: answers 400', $h->response->code, 400);
   check('invalid MonitorIds: no snapshot row', $GLOBALS['snapshot_saves'], array());
 
   // A monitor the user may view but not edit is skipped, the editable one is used.
   reset_state(new FakeUser(), array(1, 2), array(1), array(1, 2), array(1 => 101, 2 => 102));
-  list($result, $h) = run_add(array('Snapshot' => array('MonitorIds' => array('2', '1'))));
+  [$result, $h] = run_add(array('Snapshot' => array('MonitorIds' => array('2', '1'))));
   check('view-only monitor: not triggered', has('TriggerOn 2'), false);
   check('view-only monitor: editable monitor triggered', has('TriggerOn 1'), true);
   check('view-only monitor: only the editable event is linked', isset($GLOBALS['links'][1]) ? $GLOBALS['links'][1] : null, array(101));
@@ -294,7 +294,7 @@ namespace {
   // (3) The existing EventIds form still links events through the model and returns
   // its id; it must not trigger monitors.
   reset_state(new FakeUser(), array(), array(), array(), array());
-  list($result, $h) = run_add(array('Snapshot' => array('EventIds' => '1')));
+  [$result, $h] = run_add(array('Snapshot' => array('EventIds' => '1')));
   check('EventIds: request succeeds', $result, 'ok');
   check('EventIds: answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check('EventIds: answers the model id', isset($h->vars['id']) ? $h->vars['id'] : null, 77);
@@ -304,7 +304,7 @@ namespace {
 
   // The bare Event list form still works too.
   reset_state(new FakeUser(), array(), array(), array(), array());
-  list($result, $h) = run_add(array('Event' => array('2')));
+  [$result, $h] = run_add(array('Event' => array('2')));
   check('Event list: request succeeds', $result, 'ok');
   check('Event list: answers the model id', isset($h->vars['id']) ? $h->vars['id'] : null, 77);
   check('Event list: links the event', isset($GLOBALS['save_associated_data']['Event']) ? $GLOBALS['save_associated_data']['Event'] : null, array('Event' => array(2)));

@@ -168,7 +168,7 @@ foreach (array(
   array('CameraModels', 'CameraModel', 'ManufacturerId', 'CameraModel.ManufacturerId', '3'),
   array('EncoderTemplates', 'EncoderTemplate', 'Encoder', 'Encoder', 'libx264'),
 ) as $t) {
-  list($controller, $alias, $field) = array($t[0], $t[1], $t[2]);
+  [$controller, $alias, $field] = array($t[0], $t[1], $t[2]);
   $m = new StubModel($alias, 'Id', array('Id', 'Name', 'ManufacturerId', 'Encoder'));
   $m->Manufacturer = new StubModel('Manufacturer', 'Id', array('Id', 'Name'));
   $c = make($controller, $alias, $m, array(), array($field => $t[4]), 'GET');

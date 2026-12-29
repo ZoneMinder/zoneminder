@@ -34,7 +34,7 @@ preg_match_all("/SELECT COUNT\(\*\) AS (\w+) FROM (\w+) WHERE ([^']+)'/", $src, 
 check('found the count queries', count($queries) >= 2);
 
 foreach ($queries as $q) {
-  list(, $alias, $table, $where) = $q;
+  [, $alias, $table, $where] = $q;
   $columns = table_columns($schema, $table);
   check("$table table found in the schema", count($columns) > 0);
   preg_match_all('/(\w+)\s*=\s*\?/', $where, $used);

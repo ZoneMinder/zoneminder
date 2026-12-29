@@ -82,16 +82,16 @@ namespace {
   }
 
   echo "run state names\n";
-  list($queries, $error) = runStateAction(array('newState'=>'   '));
+  [$queries, $error] = runStateAction(array('newState'=>'   '));
   check('a whitespace-only run state is not saved', $queries, array());
   check('a whitespace-only run state is reported', $error !== '', true);
-  list($queries, $error) = runStateAction(array('newState'=>'  night  '));
+  [$queries, $error] = runStateAction(array('newState'=>'  night  '));
   check('a run state name is trimmed before save', $queries[0][1][0] ?? null, 'night');
   check('a padded run state name saves with no error', $error, '');
-  list($queries, $error) = runStateAction(array('newState'=>'  stop  '));
+  [$queries, $error] = runStateAction(array('newState'=>'  stop  '));
   check('a padded reserved run state is not saved', $queries, array());
   check('a padded reserved run state is reported', $error !== '', true);
-  list($queries, $error) = runStateAction(array('runState'=>'  night  '));
+  [$queries, $error] = runStateAction(array('runState'=>'  night  '));
   check('a selected run state name is trimmed before save', $queries[0][1][0] ?? null, 'night');
 
   $monitor_src = file_get_contents($root.'/web/includes/actions/monitor.php');
@@ -113,19 +113,19 @@ namespace {
   }
 
   echo "\nnew Manufacturer and Model names\n";
-  list($m, $error) = runMonitorBlock($monitor_block,
+  [$m, $error] = runMonitorBlock($monitor_block,
     array('ManufacturerId'=>'', 'Manufacturer'=>'   ', 'ModelId'=>'', 'Model'=>''));
   check('a whitespace-only Manufacturer is not looked up', ZM\Manufacturer::$lookups, array());
   check('a whitespace-only Manufacturer is not saved', ZM\Manufacturer::$saved, array());
   check('a whitespace-only Manufacturer reports no error', $error, '');
 
-  list($m, $error) = runMonitorBlock($monitor_block,
+  [$m, $error] = runMonitorBlock($monitor_block,
     array('ManufacturerId'=>'', 'Manufacturer'=>'  Acme  ', 'ModelId'=>'', 'Model'=>''));
   check('a Manufacturer is looked up trimmed', ZM\Manufacturer::$lookups[0]['Name'] ?? null, 'Acme');
   check('a Manufacturer is saved trimmed', ZM\Manufacturer::$saved[0]['Name'] ?? null, 'Acme');
   check('the new Manufacturer id is used', $m['ManufacturerId'], 71);
 
-  list($m, $error) = runMonitorBlock($monitor_block,
+  [$m, $error] = runMonitorBlock($monitor_block,
     array('ManufacturerId'=>'71', 'Manufacturer'=>'', 'ModelId'=>'', 'Model'=>'  X100  '));
   check('a Model is looked up trimmed', ZM\Model::$lookups[0]['Name'] ?? null, 'X100');
   check('a Model is saved trimmed', ZM\Model::$saved[0]['Name'] ?? null, 'X100');
@@ -185,13 +185,13 @@ namespace {
 
   echo "\nTag names\n";
   Model::$tags = array(1 => 'dog', 2 => 'Cat');
-  list($accepted, $trimmed) = tagNameResult('  Dog  ', false);
+  [$accepted, $trimmed] = tagNameResult('  Dog  ', false);
   check('a padded new tag name is trimmed before save', $trimmed, 'Dog');
   check('a padded tag name does not get past the duplicate check', $accepted, false);
-  list($accepted, $trimmed) = tagNameResult('  bird  ', false);
+  [$accepted, $trimmed] = tagNameResult('  bird  ', false);
   check('an unused padded tag name is trimmed', $trimmed, 'bird');
   check('an unused padded tag name is accepted', $accepted, true);
-  list($accepted, $trimmed) = tagNameResult('   ', false);
+  [$accepted, $trimmed] = tagNameResult('   ', false);
   check('a whitespace-only tag name is refused', $accepted, false);
 
   echo "\n".($failures ? "$failures failed\n" : "all passed\n");

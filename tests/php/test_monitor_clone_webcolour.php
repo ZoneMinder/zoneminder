@@ -4,7 +4,7 @@
 // Run: php tests/php/test_monitor_clone_webcolour.php <repo root>
 namespace ZM {
   class Monitor {
-    private $d = ['Id'=>3, 'Name'=>'Front', 'WebColour'=>'#112233'];
+    private array $d = ['Id'=>3, 'Name'=>'Front', 'WebColour'=>'#112233'];
     function __construct($id = 0) {}
     function __call($f, $a) { if ($a) $this->d[$f] = $a[0]; return $this->d[$f] ?? null; }
     function GroupIds() { return []; }

@@ -124,8 +124,6 @@ class User extends AppModel {
     }  # end function beforeSave
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Users';
@@ -138,8 +136,6 @@ class User extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Username';

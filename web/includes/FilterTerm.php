@@ -40,7 +40,7 @@ class FilterTerm {
   public $cbr;
   public $cookie;
   public $placeholder;
-  private $unparsable_date = false;
+  private bool $unparsable_date = false;
   public $collate;
   public $multiple;
   public $chosen;

@@ -7,8 +7,6 @@ App::uses('AppModel', 'Model');
 class State extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'States';
@@ -21,8 +19,6 @@ class State extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

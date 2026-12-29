@@ -29,7 +29,7 @@ $cases = array(
   array('EncoderTemplate', 'EncoderTemplates', 'Params'),
 );
 foreach ($cases as $case) {
-  list($class, $table, $field) = $case;
+  [$class, $table, $field] = $case;
   $model = new $class();
   preg_match('/CREATE TABLE `'.$table.'` \((.*?)\n\)/s', $schema, $m);
   $column = preg_match('/^\s*`'.$field.'`[^\n]*$/m', $m[1], $col) ? $col[0] : '';

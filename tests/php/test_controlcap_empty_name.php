@@ -45,11 +45,11 @@ namespace {
     return array(ZM\Control::$saved, $error_message, $redirect);
   }
 
-  list($saved, $err, $redir) = run('Pelco D');
+  [$saved, $err, $redir] = run('Pelco D');
   check('a named control is saved', $saved, 1);
   check('a named control goes back to the list', $redir, '?view=options&tab=control');
   foreach (array('', '   ') as $blank) {
-    list($saved, $err, $redir) = run($blank);
+    [$saved, $err, $redir] = run($blank);
     check('blank name "'.$blank.'" is not saved', $saved, 0);
     check('blank name "'.$blank.'" reports an error', $err !== '', true);
     check('blank name "'.$blank.'" does not redirect', $redir, null);

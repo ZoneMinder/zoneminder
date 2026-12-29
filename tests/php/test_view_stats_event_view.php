@@ -32,7 +32,7 @@ namespace {
 
   $failed = false;
 
-  list($view, $output) = run(5);
+  [$view, $output] = run(5);
   if ($view === 'stats' && strpos($output, 'STATS-5') !== false) {
     echo "ok - eid 5 allowed\n";
   } else {
@@ -40,7 +40,7 @@ namespace {
     $failed = true;
   }
 
-  list($view, $output) = run(6);
+  [$view, $output] = run(6);
   if ($view === 'error' && strpos($output, 'STATS-6') === false) {
     echo "ok - eid 6 denied\n";
   } else {

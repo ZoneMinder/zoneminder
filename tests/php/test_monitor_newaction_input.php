@@ -268,7 +268,7 @@ namespace {
   }
 
   // 1. ScheduleRaw posted as an array: fall back to frequency + time.
-  list($thrown, $err) = run_action(array(array(
+  [$thrown, $err] = run_action(array(array(
     'TargetMonitorId' => '2', 'TriggerOn' => 'Schedule', 'ActionType' => 'LightOn',
     'ScheduleRaw' => array('x'), 'ScheduleFrequency' => 'daily',
     'ScheduleTime' => '08:00',
@@ -279,7 +279,7 @@ namespace {
     ZM\Rec::$actionInserts[0]['Schedule'] ?? null, '0 8 * * *');
 
   // 2. TriggerOn must be one of the known triggers.
-  list($thrown, $err) = run_action(array(array(
+  [$thrown, $err] = run_action(array(array(
     'TargetMonitorId' => '2', 'TriggerOn' => 'Bogus', 'ActionType' => 'LightOn',
   )));
   check('2 a bogus trigger does not throw', $thrown, null);
@@ -287,7 +287,7 @@ namespace {
   check('2 a bogus trigger reports an error', $err !== '', true);
 
   // 3. ActionType must be one of the known action types.
-  list($thrown, $err) = run_action(array(array(
+  [$thrown, $err] = run_action(array(array(
     'TargetMonitorId' => '2', 'TriggerOn' => 'EventStart', 'ActionType' => 'Bogus',
   )));
   check('3 a bogus action type does not throw', $thrown, null);
@@ -295,19 +295,19 @@ namespace {
   check('3 a bogus action type reports an error', $err !== '', true);
 
   // 4. TriggerOn posted as an array.
-  list($thrown, $err) = run_action(array(array(
+  [$thrown, $err] = run_action(array(array(
     'TargetMonitorId' => '2', 'TriggerOn' => array('x'),
   )));
   check('4 an array TriggerOn does not throw', $thrown, null);
   check('4 an array TriggerOn saves nothing', saved_count(), 0);
 
   // 5. The row itself is a plain string, not an array.
-  list($thrown, $err) = run_action(array('x'));
+  [$thrown, $err] = run_action(array('x'));
   check('5 a string row does not throw', $thrown, null);
   check('5 a string row saves nothing', saved_count(), 0);
 
   // 6. The happy path.
-  list($thrown, $err) = run_action(array(array(
+  [$thrown, $err] = run_action(array(array(
     'TargetMonitorId' => '2', 'TriggerOn' => 'EventStart', 'ActionType' => 'AudioPlay',
   )));
   check('6 a valid row does not throw', $thrown, null);
@@ -316,7 +316,7 @@ namespace {
   check('6 the saved action type is kept', ZM\Rec::$actionInserts[0]['ActionType'] ?? null, 'AudioPlay');
 
   // 7. AudioFile posted as an array on an otherwise valid row.
-  list($thrown, $err) = run_action(array(array(
+  [$thrown, $err] = run_action(array(array(
     'TargetMonitorId' => '2', 'TriggerOn' => 'EventStart', 'ActionType' => 'AudioPlay',
     'AudioFile' => array('9'),
   )));

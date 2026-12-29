@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class Server extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Servers';
@@ -23,8 +21,6 @@ class Server extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

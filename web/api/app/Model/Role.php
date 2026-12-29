@@ -21,8 +21,6 @@ class Role extends AppModel {
     );
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
   public $useTable = 'User_Roles';
@@ -35,8 +33,6 @@ class Role extends AppModel {
   public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
   public $displayField = 'Name';

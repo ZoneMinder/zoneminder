@@ -114,13 +114,13 @@ namespace {
     return array($error_message, $warnings);
   }
 
-  list($error, $warnings) = saveZone(9);
+  [$error, $warnings] = saveZone(9);
   check('saving a zone that is not found writes nothing', ZM\Rec::$queries, array());
   check('saving a zone that is not found is not audited', ZM\Rec::$audits, array());
   check('saving a zone that is not found reports an error', $error !== '', true);
   check('saving a zone that is not found raises no PHP warning', $warnings, array());
 
-  list($error, $warnings) = saveZone(5);
+  [$error, $warnings] = saveZone(5);
   check('saving an existing zone updates it', count(ZM\Rec::$queries), 1);
   check('saving an existing zone reports no error', $error, '');
 

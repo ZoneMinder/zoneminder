@@ -76,7 +76,7 @@ $cases = array(
 );
 
 foreach ($cases as $case) {
-  list($file, $key, $tab, $required) = $case;
+  [$file, $key, $tab, $required] = $case;
   $redirect_to = '?view=options&tab='.$tab;
   echo "$file\n";
 

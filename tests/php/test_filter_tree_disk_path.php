@@ -110,12 +110,12 @@ function tree_for($attr) {
 
 $GLOBALS['disk_percent_path'] = $GLOBALS['disk_blocks_path'] = null;
 
-list($tree, $error) = tree_for('DiskPercent');
+[$tree, $error] = tree_for('DiskPercent');
 check('DiskPercent term does not throw', $error, null);
 check('DiskPercent is read from the storage Path', $GLOBALS['disk_percent_path'], '/tmp/zm-fake-storage-area');
 check('DiskPercent tree keeps the area figure', find_attr($tree, 'DiskPercent'), 42);
 
-list($tree, $error) = tree_for('DiskBlocks');
+[$tree, $error] = tree_for('DiskBlocks');
 check('DiskBlocks term does not throw', $error, null);
 check('DiskBlocks is read from the storage Path', $GLOBALS['disk_blocks_path'], '/tmp/zm-fake-storage-area');
 check('DiskBlocks tree keeps the area figure', find_attr($tree, 'DiskBlocks'), 12345);

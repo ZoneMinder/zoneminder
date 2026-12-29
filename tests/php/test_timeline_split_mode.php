@@ -53,7 +53,7 @@ function render_css($file) {
   restore_error_handler();
   return array($out, $warnings);
 }
-list($css, $warnings) = render_css($root.'/web/skins/classic/css/base/views/timeline.css.php');
+[$css, $warnings] = render_css($root.'/web/skins/classic/css/base/views/timeline.css.php');
 $undefined = array_values(array_filter($warnings, function($w) { return strpos($w, 'char') !== false; }));
 check('the stylesheet reads no undefined $char', $undefined, array());
 check('no row is printed as "top: px"', strpos($css, 'top: px;'), false);

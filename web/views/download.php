@@ -21,14 +21,14 @@
 require_once('includes/download_functions.php');
 
 class downloadingGeneratedEventFile {
-    private $filenamePath;
+    private ?string $filenamePath = null;
     private $exportDir;
     private $exportRoot;
     private $filename;
     public $handle = NULL;
     public $fileType;
-    private $mimetype;
-    private $fileExt;
+    private ?string $mimetype = null;
+    private ?string $fileExt = null;
     private $connkey;
 
     public function __construct() {

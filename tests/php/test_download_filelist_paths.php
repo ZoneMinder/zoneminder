@@ -140,7 +140,7 @@ SH
   }
 
   foreach (['zip', 'tar'] as $format) {
-    list($r, $archive) = run($format);
+    [$r, $archive] = run($format);
     check("$format download succeeds (".var_export($r, true).')', is_string($r) and strpos($r, '?view=download') === 0);
     $list = is_file("$root/list.txt") ? file("$root/list.txt", FILE_IGNORE_NEW_LINES) : null;
     check("$format FileList.txt was captured", is_array($list));

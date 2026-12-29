@@ -102,18 +102,18 @@ function run($method, $mode) {
 
 $once = array('DefaultVideo' => array('DefaultVideo must be a filename without a path'));
 foreach (array('add', 'edit') as $method) {
-  list($res, $h) = run($method, 'invalid');
+  [$res, $h] = run($method, 'invalid');
   check("$method with a failed validation runs", $res, 'ok');
   check("$method with a failed validation answers 400", $h->response->status, 400);
   check("$method with a failed validation does not validate again", $h->Event->revalidated, 0);
   check("$method with a failed validation lists each message once", $h->vars['message'], $once);
 
-  list($res, $h) = run($method, 'plain');
+  [$res, $h] = run($method, 'plain');
   check("$method with a failed save and no message runs", $res, 'ok');
   check("$method with a failed save and no message answers 400", $h->response->status, 400);
   check("$method with a failed save and no message answers Error", $h->vars['message'], 'Error');
 
-  list($res, $h) = run($method, 'valid');
+  [$res, $h] = run($method, 'valid');
   check("$method with a good save runs", $res, 'ok');
   check("$method with a good save answers 200", $h->response->status, 200);
   check("$method with a good save answers Saved", $h->vars['message'], 'Saved');

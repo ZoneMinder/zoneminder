@@ -87,7 +87,7 @@ function run_add($method, $save_result) {
   return array('ok', $h, $warnings);
 }
 
-list($r, $h, $w) = run_add('POST', true);
+[$r, $h, $w] = run_add('POST', true);
 check('POST save answers ok', $r, 'ok');
 check('POST save answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('POST save returns the new id', array_key_exists('id', $h->vars) ? $h->vars['id'] : 'missing', 17);
@@ -95,13 +95,13 @@ check('POST save serializes message and id', isset($h->vars['_serialize']) ? $h-
 check('POST save answers 200', $h->response->status, 200);
 check('POST save raises no PHP warning', $w, array());
 
-list($r, $h, $w) = run_add('POST', false);
+[$r, $h, $w] = run_add('POST', false);
 check('rejected save answers 400', $h->response->status, 400);
 check('rejected save returns no id', array_key_exists('id', $h->vars) ? $h->vars['id'] : 'missing', null);
 check('rejected save reports the errors', isset($h->vars['message']) ? $h->vars['message'] : null, array('Name' => array('A role name is required')));
 check('rejected save serializes message and id', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'id'));
 
-list($r, $h, $w) = run_add('GET', true);
+[$r, $h, $w] = run_add('GET', true);
 check('GET is a BadRequestException', $r, 'BadRequestException');
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

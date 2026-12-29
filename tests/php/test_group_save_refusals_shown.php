@@ -72,18 +72,18 @@ namespace {
     return array($error_message, $redirect, $view);
   }
 
-  list($err, $redir, $v) = run(true, true, true);
+  [$err, $redir, $v] = run(true, true, true);
   check('a save that works redirects to Groups', $redir, '?view=groups');
 
-  list($err, $redir, $v) = run(false, true, true);
+  [$err, $redir, $v] = run(false, true, true);
   check('an invalid parent is reported', $err !== '', true);
   check('an invalid parent shows the Groups page', array($redir, $v), array(null, 'groups'));
 
-  list($err, $redir, $v) = run(true, false, true);
+  [$err, $redir, $v] = run(true, false, true);
   check('a refused monitor move is reported', $err !== '', true);
   check('a refused monitor move shows the Groups page', array($redir, $v), array(null, 'groups'));
 
-  list($err, $redir, $v) = run(true, true, false);
+  [$err, $redir, $v] = run(true, true, false);
   check('a failed save is reported', strpos($err, 'Data too long') !== false, true);
   check('a failed save shows the Groups page', array($redir, $v), array(null, 'groups'));
 

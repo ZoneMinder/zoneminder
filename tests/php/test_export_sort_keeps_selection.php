@@ -71,7 +71,7 @@ $restricted = new StubUser(array(1, 2), array(3));
 $none = new StubUser(array(), array(3));
 
 // Selection of two events, then the Name header
-list($sql, $values, $link) = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5', '9')), $all);
+[$sql, $values, $link] = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5', '9')), $all);
 check('eids: selected events only', strpos($sql, 'E.Id IN (?,?)') !== false, true);
 check('eids: bound ids', $values, array('5', '9'));
 check('eids: honours the sort', (bool)preg_match('/ ORDER BY E\.StartDateTime desc$/', $sql), true);
@@ -79,33 +79,33 @@ check('eids: header link keeps the selection', strpos($link, 'eids%5B%5D=5&amp;e
 check('eids: header link sorts by Name', strpos($link, 'sort_field=Name') !== false, true);
 
 // Clicking the header: the request now has the sort
-list($sql, $values, $link) = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5', '9'), 'sort_field'=>'Name', 'sort_asc'=>'1'), $all);
+[$sql, $values, $link] = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5', '9'), 'sort_field'=>'Name', 'sort_asc'=>'1'), $all);
 check('eids sorted by Name', (bool)preg_match('/ ORDER BY E\.Name asc$/', $sql), true);
 check('eids sorted: second click toggles', strpos($link, 'sort_asc=&amp;') !== false, true);
 
 // Single event keeps working
-list($sql, $values, $link) = run($block, $headerCode, array('view'=>'export', 'eid'=>'7'), $all);
+[$sql, $values, $link] = run($block, $headerCode, array('view'=>'export', 'eid'=>'7'), $all);
 check('eid: one event', array(strpos($sql, 'E.Id=?') !== false, $values), array(true, array('7')));
 check('eid: header link keeps the event', strpos($link, 'eid=7') !== false, true);
 
 // Filter selection survives, without its own sort overriding the header's
-list($sql, $values, $link) = run($block, $headerCode, array('view'=>'export', 'filter'=>array('Query'=>array('sort_field'=>'Id', 'sort_asc'=>'0'))), $all, ' Name = 1');
+[$sql, $values, $link] = run($block, $headerCode, array('view'=>'export', 'filter'=>array('Query'=>array('sort_field'=>'Id', 'sort_asc'=>'0'))), $all, ' Name = 1');
 check('filter: header link keeps the terms', strpos($link, 'filter%5Bterms%5D%5B0%5D%5Battr%5D=Name') !== false, true);
 check('filter: header link drops the filter sort', strpos($link, 'filter%5BQuery%5D%5Bsort_field%5D') === false, true);
 check('filter: where is wrapped', strpos($sql, 'WHERE M.Deleted = false AND ( Name = 1)') !== false, true);
 
 // WHERE assembly
-list($sql) = run($block, $headerCode, array('view'=>'export'), $all);
+[$sql] = run($block, $headerCode, array('view'=>'export'), $all);
 check('no restriction: everything but deleted monitors', strpos($sql, 'WHERE M.Deleted = false ORDER BY') !== false, true);
-list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $restricted, ' Name = 1');
+[$sql] = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $restricted, ' Name = 1');
 check('restricted + filter: restriction in the join, filter in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE M.Deleted = false AND ( Name = 1) ORDER BY') !== false, true);
-list($sql) = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5')), $restricted);
+[$sql] = run($block, $headerCode, array('view'=>'export', 'eids'=>array('5')), $restricted);
 check('restricted + eids: restriction in the join, eids in the WHERE', strpos($sql, 'E.MonitorId AND M.Id IN (1,2)) WHERE E.Id IN (?)') !== false, true);
 // Events picked by id are exported even when their monitor was deleted later (a snapshot's Export)
 check('eids: no deleted monitor check', strpos($sql, 'M.Deleted') === false, true);
-list($sql) = run($block, $headerCode, array('view'=>'export'), $none);
+[$sql] = run($block, $headerCode, array('view'=>'export'), $none);
 check('no viewable monitor matches nothing', strpos($sql, 'M.Id IN (0)') !== false and !preg_match('/IN\s*\(\s*\)/', $sql), true);
-list($sql) = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $all, '');
+[$sql] = run($block, $headerCode, array('view'=>'export', 'filter'=>array()), $all, '');
 check('filter without terms is not an empty WHERE', strpos($sql, 'WHERE M.Deleted = false ORDER BY') !== false, true);
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

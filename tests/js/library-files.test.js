@@ -19,9 +19,9 @@ function walk(dir) {
   });
 }
 
-const minified = walk(web).filter((file) => file.endsWith('.min.js'));
+const minified = walk(web).filter((file) => /\.min\.(js|css)$/.test(file));
 assert.ok(minified.length > 10, 'found the minified files');
-const noSource = minified.filter((file) => !fs.existsSync(file.replace(/\.min\.js$/, '.js')));
+const noSource = minified.filter((file) => !fs.existsSync(file.replace(/\.min\.(js|css)$/, '.$1')));
 assert.deepStrictEqual(noSource.map((file) => path.relative(web, file)), [],
     'minified files without their source');
 
@@ -37,6 +37,23 @@ const provided = modules('provide');
 assert.deepStrictEqual([...modules('require')].filter((name) => !provided.has(name)), [],
     'fontfaceobserver modules without their source');
 
+// gridstack-all.js is compiled from TypeScript. Its source map holds a copy of
+// each file it was built from, so check ours against those. Some have CRLF line
+// endings upstream, which git turns into LF here.
+const gridstack = path.join(skin, 'assets/gridstack-12.3.3');
+const map = JSON.parse(fs.readFileSync(path.join(gridstack, 'dist/gridstack-all.js.map'), 'utf8'));
+const lf = (text) => text.replace(/\r\n/g, '\n');
+const typescript = map.sources.flatMap((source, i) => {
+  const name = source.match(/\/(src\/[^/]+\.ts)$/);
+  return name ? [{name: name[1], text: map.sourcesContent[i]}] : [];
+});
+assert.ok(typescript.length > 10, 'found the GridStack source in its map');
+const wrong = typescript.filter(({name, text}) => {
+  const file = path.join(gridstack, name);
+  return !fs.existsSync(file) || lf(fs.readFileSync(file, 'utf8')) !== lf(text);
+});
+assert.deepStrictEqual(wrong.map(({name}) => name), [], 'GridStack source that is missing or changed');
+
 const php = fs.readFileSync(path.join(skin, 'includes/functions.php'), 'utf8');
 const loaded = [...php.matchAll(/'\/?((?:assets|js)\/[^'$]+\.(?:js|css))'/g)].map((m) => m[1]);
 assert.ok(loaded.includes('assets/bootstrap-table/bootstrap-table.min.js'), 'found the list of scripts');
@@ -45,5 +62,25 @@ const optional = ['assets/audioMotion-analyzer/src/audioMotion-analyzer.js'];
 const missing = loaded.filter((file) => !optional.includes(file) &&
   !fs.existsSync(path.join(skin, file)) && !fs.existsSync(path.join(web, file)));
 assert.deepStrictEqual(missing, [], 'files the skin loads that do not exist');
+
+// The two video pages load video.js themselves.
+for (const view of ['event.php', 'video.php']) {
+  const source = fs.readFileSync(path.join(skin, 'views', view), 'utf8');
+  const files = [...source.matchAll(/skins\/<\?php echo \$skin \?>\/(js\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(files.includes('js/video.min.js'), `found the files ${view} loads`);
+  assert.deepStrictEqual(files.filter((file) => !fs.existsSync(path.join(skin, file))), [],
+      `files ${view} loads that do not exist`);
+}
+
+// A minified style sheet without .min in its name looks like source, so the
+// check above misses it.
+const compiled = ['skins/classic/assets/pro-sidebar-template/dist/main.css']; // built from ../src
+const unnamed = walk(web).filter((file) => {
+  if (!file.endsWith('.css') || file.endsWith('.min.css')) return false;
+  const css = fs.readFileSync(file, 'utf8');
+  return css.length / css.split('\n').length > 500;
+}).map((file) => path.relative(web, file).split(path.sep).join('/'));
+assert.deepStrictEqual(unnamed.filter((file) => !compiled.includes(file)), [],
+    'minified style sheets without .min in their name');
 
 console.log(`ok - ${minified.length} minified files have a source, ${new Set(loaded).size} loaded files exist`);

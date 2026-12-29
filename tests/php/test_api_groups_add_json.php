@@ -95,19 +95,19 @@ function run_add($method, $save_result, $data = array()) {
   return array('ok', $h);
 }
 
-list($r, $h) = run_add('POST', true, array('Group' => array('Name' => 'Front')));
+[$r, $h] = run_add('POST', true, array('Group' => array('Name' => 'Front')));
 check('POST save answers ok', $r, 'ok');
 check('POST save answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('POST save returns the new id', isset($h->vars['id']) ? $h->vars['id'] : null, 31);
 check('POST save serializes message and id', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'id'));
 check('POST save does not flash a redirect', $h->flashed, array());
 
-list($r, $h) = run_add('POST', false, array('Group' => array('Name' => 'Front')));
+[$r, $h] = run_add('POST', false, array('Group' => array('Name' => 'Front')));
 check('rejected save answers ok', $r, 'ok');
 check('rejected save returns no id', array_key_exists('id', $h->vars) ? $h->vars['id'] : 'missing', null);
 check('rejected save serializes message and id', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'id'));
 
-list($r, $h) = run_add('GET', true);
+[$r, $h] = run_add('GET', true);
 check('GET is a BadRequestException', $r, 'BadRequestException');
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

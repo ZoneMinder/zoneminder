@@ -27,29 +27,29 @@ $col = 'E.EndDateTime';
 
 // A NULL sort value is the smallest: every non-NULL row is after it, nothing is before it
 // except NULL rows with a lower Id.
-list($w, $v) = nearEventWhere($col, '>', '>', null, 7);
+[$w, $v] = nearEventWhere($col, '>', '>', null, 7);
 check('NULL value, after: any non-NULL row or a NULL row with a higher Id', $w, '(E.EndDateTime IS NOT NULL OR (E.EndDateTime <=> ? AND E.Id > ?))');
 check('NULL value, after: binds NULL and the Id', $v, [null, 7]);
-list($w, $v) = nearEventWhere($col, '<', '<', null, 7);
+[$w, $v] = nearEventWhere($col, '<', '<', null, 7);
 check('NULL value, before: only NULL rows with a lower Id', $w, '(0 OR (E.EndDateTime <=> ? AND E.Id < ?))');
 check('NULL value, before: binds NULL and the Id', $v, [null, 7]);
 
 // A non-NULL value has the NULL rows before it.
 $t = '2026-01-01 10:00:00';
-list($w, $v) = nearEventWhere($col, '>', '>', $t, 7);
+[$w, $v] = nearEventWhere($col, '>', '>', $t, 7);
 check('value, after: larger values or a tie with a higher Id', $w, '(E.EndDateTime > ? OR (E.EndDateTime <=> ? AND E.Id > ?))');
 check('value, after: binds value, value, Id', $v, [$t, $t, 7]);
-list($w, $v) = nearEventWhere($col, '<', '<', $t, 7);
+[$w, $v] = nearEventWhere($col, '<', '<', $t, 7);
 check('value, before: smaller values and NULL rows count as before', $w, '((E.EndDateTime < ? OR E.EndDateTime IS NULL) OR (E.EndDateTime <=> ? AND E.Id < ?))');
 check('value, before: binds value, value, Id', $v, [$t, $t, 7]);
 
 // Sorting by Id needs no tuple.
-list($w, $v) = nearEventWhere('E.Id', '>', '>', 7, 7);
+[$w, $v] = nearEventWhere('E.Id', '>', '>', 7, 7);
 check('Id sort compares the Id alone', [$w, $v], ['E.Id > ?', [7]]);
 
 // The placeholders and bind values must line up.
 foreach ([[null, '>'], [null, '<'], [$t, '>'], [$t, '<']] as [$value, $cmp]) {
-  list($w, $v) = nearEventWhere($col, $cmp, $cmp, $value, 7);
+  [$w, $v] = nearEventWhere($col, $cmp, $cmp, $value, 7);
   check('placeholder count matches values ('.var_export($value, true)." $cmp)", substr_count($w, '?'), count($v));
 }
 

@@ -11,8 +11,6 @@ App::uses('AppModel', 'Model');
 class Control extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Controls';
@@ -25,8 +23,6 @@ class Control extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

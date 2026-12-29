@@ -11,8 +11,6 @@ class Zone extends AppModel {
   public $serverSetColumns = array('NumCoords', 'Area');
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Zones';
@@ -25,8 +23,6 @@ class Zone extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

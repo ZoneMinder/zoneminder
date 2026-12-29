@@ -118,30 +118,30 @@ function run($action, $method, $save_result = true) {
 }
 
 # A GET must be refused, not answered with a 200 and a body built from an unset variable.
-list($r, $h, $w) = run('add', 'GET');
+[$r, $h, $w] = run('add', 'GET');
 check('add: GET is a BadRequestException', $r, 'BadRequestException');
 check('add: GET raises no PHP warning', $w, array());
 check('add: GET sets no response body', $h->vars, array());
 
-list($r, $h, $w) = run('edit', 'GET');
+[$r, $h, $w] = run('edit', 'GET');
 check('edit: GET is a MethodNotAllowedException', $r, 'MethodNotAllowedException');
 check('edit: GET raises no PHP warning', $w, array());
 check('edit: GET sets no response body', $h->vars, array());
 
 # A successful POST still saves and answers JSON via _serialize.
-list($r, $h, $w) = run('add', 'POST');
+[$r, $h, $w] = run('add', 'POST');
 check('add: POST saves', $r, 'ok');
 check('add: POST answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('add: POST serializes message and id', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'id'));
 check('add: POST saves the submitted data', $h->EventData->saved, array('EventData' => array('EventId' => 1, 'MonitorId' => 1)));
 
-list($r, $h, $w) = run('edit', 'PUT');
+[$r, $h, $w] = run('edit', 'PUT');
 check('edit: PUT saves', $r, 'ok');
 check('edit: PUT answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('edit: PUT serializes message and event_data', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'event_data'));
 check('edit: PUT returns the row', isset($h->vars['event_data']) ? $h->vars['event_data'] : null, array('EventData' => array('Id' => 5, 'EventId' => 1, 'MonitorId' => 1)));
 
-list($r, $h, $w) = run('edit', 'POST', false);
+[$r, $h, $w] = run('edit', 'POST', false);
 check('edit: failed POST answers the errors', isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
 check('edit: failed POST still serializes', isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'event_data'));
 

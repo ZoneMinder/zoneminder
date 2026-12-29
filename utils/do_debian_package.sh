@@ -181,7 +181,17 @@ else
 
       # Number of commits since the version file was last changed
       numcommits=$(git rev-list ${versionhash}..HEAD --count)
-      SNAPSHOT="`date +%Y%m%d.`$(git rev-list ${versionhash}..HEAD --count)"
+      SNAPSHOT="`date +%Y%m%d.`${numcommits}"
+
+      # date+numcommits is not unique per build: every build of the same tip on
+      # the same day produces the same string, and the repo then holds one
+      # version whose content changed underneath it. A client that read Packages
+      # before a republish and fetched the .deb after it gets a hash mismatch.
+      # GITHUB_RUN_ID is unique and never reused, and appending a component
+      # keeps the version strictly greater than the ones already published.
+      if [ -n "$GITHUB_RUN_ID" ]; then
+        SNAPSHOT="${SNAPSHOT}.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT:-1}"
+      fi
     fi;
   fi;
 fi;
@@ -302,12 +312,19 @@ EOF
 
   # Leave the .orig so that we don't pollute it when building deps
   cd ..
-  if [ $TYPE == "binary" ]; then
+  if [ $TYPE == "binary" -o $TYPE == "binary-arch" ]; then
 	  # Auto-install all ZoneMinder's dependencies using the Debian control file
 	  sudo apt-get install devscripts equivs
 	  sudo mk-build-deps -ir $DIRECTORY/debian/control
 	  echo "Status: $?"
-	  DEBUILD=debuild
+	  # binary-arch builds no source and no Architecture: all packages. Used on
+	  # secondary architectures so that those are only built and uploaded once,
+	  # by the amd64 builders.
+	  if [ $TYPE == "binary-arch" ]; then
+		  DEBUILD="debuild -B"
+	  else
+		  DEBUILD=debuild
+	  fi;
   else
 	  if [ $TYPE == "local" ]; then
 		  # Auto-install all ZoneMinder's dependencies using the Debian control file
@@ -338,7 +355,7 @@ EOF
 
   cd ../
 
-  if [ $TYPE == "binary" ]; then
+  if [ $TYPE == "binary" -o $TYPE == "binary-arch" ]; then
     if [ "$INTERACTIVE" != "no" ]; then
       read -p "Not doing dput since it's a binary release. Do you want to install it? (y/N)"
       if [[ $REPLY == [yY] ]]; then

@@ -81,6 +81,7 @@ class AnalysisFeed;
 class Monitor : public std::enable_shared_from_this<Monitor> {
   friend class MonitorStream;
   friend class MonitorLinkExpression;
+  friend class DecoderThread;
   friend class ONVIF;
 
  public:
@@ -1458,7 +1459,6 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   Image *ReadShmFrame(unsigned int index);
   void applyOrientation(Image *image);
   bool applyDeinterlacing(std::shared_ptr<ZMPacket> &packet, Image *capture_image);
-  bool Decode();
   bool Poll();
   void DumpImage( Image *dump_image ) const;
   std::string Substitute(const std::string &format, SystemTimePoint ts_time) const;

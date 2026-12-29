@@ -74,6 +74,18 @@ function streamServerUrl($url) {
   return canEdit('System') ? $url : ZM\configValueWithoutCredentials($url);
 }
 
+// The columns the console table offers for sorting. The row holds every monitor column,
+// and sorting by a hidden one (Pass, Path) would show its value through the row order,
+// so any other name gets the default order.
+function consoleSortColumn($sort) {
+  $columns = array(
+    'Id', 'Name', 'Manufacturer', 'Model', 'Function', 'Server', 'Source', 'Storage',
+    'TotalEvents', 'HourEvents', 'DayEvents', 'WeekEvents', 'MonthEvents', 'ArchivedEvents',
+    'ZoneCount', 'Sequence'
+  );
+  return in_array($sort, $columns, true) ? $sort : 'Sequence';
+}
+
 function queryRequest() {
   global $user, $Servers;
   require_once('includes/Monitor.php');
@@ -109,7 +121,7 @@ function queryRequest() {
   $search = isset($_REQUEST['search']) ? $_REQUEST['search'] : '';
   
   // Get sort parameters
-  $sort = isset($_REQUEST['sort']) ? $_REQUEST['sort'] : 'Sequence';
+  $sort = consoleSortColumn(isset($_REQUEST['sort']) ? $_REQUEST['sort'] : 'Sequence');
   $order = isset($_REQUEST['order']) ? strtoupper($_REQUEST['order']) : 'ASC';
   
   // Build monitor query with filters from request parameters (stateless)

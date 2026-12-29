@@ -542,7 +542,7 @@ if (canEdit('Monitors')) {
 <?php if (isset($_REQUEST['dupId']) and canView('Monitors', validCardinal($_REQUEST['dupId']))) { ?>
         <input type="hidden" name="dupId" value="<?php echo validCardinal($_REQUEST['dupId']) ?>"/>
 <?php } ?>
-        <input type="hidden" name="mid" value="<?php echo $monitor->Id() ? $monitor->Id() : $mid ?>"/>
+        <input type="hidden" name="mid" value="<?php echo $monitor->Id() ?: $mid ?>"/>
         <input type="hidden" name="origMethod" value="<?php echo (null !== $monitor->Method())?validHtmlStr($monitor->Method()):'' ?>"/>
         <div class="tab-content" id="pills-tabContent">
 <?php
@@ -1617,7 +1617,7 @@ $codecs = array(
 
   $ratio_factor = $monitor->ViewWidth() ? $monitor->ViewHeight() / $monitor->ViewWidth() : 1;
   $options['width'] = ZM_WEB_LIST_THUMB_WIDTH;
-  $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
+  $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ?: ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
   $options['scale'] = $monitor->ViewWidth() ? max(1, (int)round(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth())) : 100;
   $options['mode'] = 'jpeg';
   $options['frames'] = 1;

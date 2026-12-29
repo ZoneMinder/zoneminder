@@ -105,7 +105,7 @@ foreach ($headers as $h) {
   foreach (array(0, 1, 999, 1000, 1048576) as $sz) {
     $r = parseHttpRange($h, $sz);
     if (!is_array($r)) continue;   // false and null are not ranges
-    list($b, $e) = $r;
+    [$b, $e] = $r;
     if (($b < 0) or ($e < $b) or ($e > $sz - 1)) {
       $bad[] = "$h against $sz gave [$b, $e]";
     }

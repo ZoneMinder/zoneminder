@@ -49,7 +49,7 @@ foreach ($blocks as $block) {
   $decls = array();
   foreach (explode(';', $block[2]) as $decl) {
     if (strpos($decl, ':') === false) continue;
-    list($prop, $value) = explode(':', $decl, 2);
+    [$prop, $value] = explode(':', $decl, 2);
     $decls[trim($prop)] = trim($value);
   }
   foreach (explode(',', $block[1]) as $selector) {

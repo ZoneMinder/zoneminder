@@ -59,10 +59,10 @@ function run($m) {
   return array($r, $h);
 }
 
-list($r, $h) = run('GET');
+[$r, $h] = run('GET');
 check('GET edit is refused with a 405', $r, 'MethodNotAllowedException');
 check('GET edit answers no body', $h->vars, array());
-list($r, $h) = run('PUT');
+[$r, $h] = run('PUT');
 check('PUT edit saves', $h->Snapshot->saved, 1);
 check('PUT edit answers Saved', $h->vars['message'] ?? null, 'Saved');
 

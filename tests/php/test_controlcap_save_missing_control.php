@@ -14,7 +14,7 @@ namespace ZM {
     $GLOBALS['audits'][] = array($a, $t, $id);
   }
   class Control {
-    private $id = null;
+    private ?int $id = null;
     // Control 4 is the only one that exists; any other id fails to load, as ZM_Object does.
     function __construct($id = null) { if ($id and (int)$id === 4) $this->id = 4; }
     function save($v) {
@@ -61,18 +61,18 @@ namespace {
     return array($GLOBALS['saves'], $error_message, $redirect);
   }
 
-  list($saves, $err, $redir) = run(array('cid' => '9'));
+  [$saves, $err, $redir] = run(array('cid' => '9'));
   check('a deleted capability is not inserted again', $saves, array());
   check('a deleted capability is not audited', $GLOBALS['audits'], array());
   check('a deleted capability reports that it is gone', $err, 'Control capability not found.</br>');
   check('a deleted capability does not redirect', $redir, null);
 
-  list($saves, $err, $redir) = run(array('cid' => '4'));
+  [$saves, $err, $redir] = run(array('cid' => '4'));
   check('an existing capability is updated', $saves, array('update 4'));
   check('an existing capability reports no error', $err, '');
   check('an existing capability goes back to the list', $redir, '?view=options&tab=control');
 
-  list($saves, $err, $redir) = run(array());
+  [$saves, $err, $redir] = run(array());
   check('a new capability is inserted', $saves, array('insert'));
   check('a new capability is audited as a create', $GLOBALS['audits'], array(array('create', 'control', 60)) );
   check('a new capability reports no error', $err, '');

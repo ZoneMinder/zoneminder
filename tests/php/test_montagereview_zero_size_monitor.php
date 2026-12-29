@@ -24,7 +24,7 @@ namespace {
   function validHtmlStr($s) { return (string)$s; }
 
   class StubMonitor {
-    private $f;
+    private array $f;
     public function __construct($id, $width, $height) {
       $this->f = array('Id'=>$id, 'Width'=>$width, 'Height'=>$height, 'Name'=>'m'.$id);
     }

@@ -56,9 +56,9 @@ function run($deleteResult) {
   return array('ok', $h);
 }
 
-list($r, $h) = run(true);
+[$r, $h] = run(true);
 check('a delete that works answers the message', array($r, $h->vars['message'] ?? null), array('ok', 'The user has been deleted.'));
-list($r, $h) = run(false);
+[$r, $h] = run(false);
 check('a failed delete is an InternalErrorException, not a 200', $r, 'InternalErrorException');
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

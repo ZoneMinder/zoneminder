@@ -2,7 +2,8 @@ name: CI Perl Tests
 
 # Runs tests/perl and scripts/ZoneMinder/t. cmake is only configured, not
 # built: that is the step that generates ZoneMinder::Base, ::Config,
-# ::ConfigData and ::Memory from their .pm.in templates.
+# ::ConfigData and ::Memory from their .pm.in templates. No database server is
+# running; test_zone_limits_upgrade.pl starts a private one from the server binary.
 
 on:
   push:
@@ -36,7 +37,7 @@ jobs:
             build-essential cmake pkg-config \
             libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
             libswresample-dev libswscale-dev \
-            default-libmysqlclient-dev \
+            default-libmysqlclient-dev default-mysql-client-core default-mysql-server-core \
             libbz2-dev libcurl4-openssl-dev libjpeg-dev libturbojpeg0-dev \
             libpcre2-dev libpolkit-gobject-1-dev libssl-dev zlib1g-dev \
             libv4l-dev libvncserver-dev \

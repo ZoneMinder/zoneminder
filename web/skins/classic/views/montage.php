@@ -333,7 +333,7 @@ echo htmlSelect('changeRate', $maxfps_options, $options['maxfps'], array('id'=>'
 ?>
           </span>
 <?php
-      if ((defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) && strpos(strtolower($whatDisplaySelected), 'onlyvideo') !== 0) {
+      if ((defined('AUDIO_MOTION_ENABLED') && AUDIO_MOTION_ENABLED) && !str_starts_with(strtolower($whatDisplaySelected), 'onlyvideo')) {
         $htmlAudioControlPanel = '
           <span id="audioControlPanel" class="audio-control-panel">
             <div id="volumeControls" class="disabled volume">
@@ -393,6 +393,7 @@ foreach ($monitors as $monitor) {
   $monitor_options['scale'] = 50; # ensure defined value, but not 100 because this is montage... we assume at least 2 streams
 
   if ($monitor->Type() == 'WebSite') {
+    // A viewer keeps the URL's parameters: the browser loads this page and may need them.
     echo getWebSiteUrl(
       'liveStream'.$monitor->Id(),
       $monitor->canEdit() ? $monitor->Path() : ZM\removeUserinfo($monitor->Path()),

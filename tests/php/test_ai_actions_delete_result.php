@@ -70,7 +70,7 @@ $cases = array(
   array('ai_model.php',   '?view=options&tab=ai_models'),
 );
 foreach ($cases as $case) {
-  list($file, $want_redirect) = $case;
+  [$file, $want_redirect] = $case;
   echo "$file\n";
   echo "  db failure:\n";
   $s = run_action($file, 'delete', array('markIds' => array(1, 2)), false);

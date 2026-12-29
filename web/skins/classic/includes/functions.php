@@ -67,17 +67,37 @@ if (defined('ZM_WEB_FAVICON')) {
 ';
 }
 
-echo output_link_if_exists(array('fonts/material-icons.woff2'), false, $param = ['global', 'preload', '  as="font" type="font/woff2" crossorigin']);
-//echo output_link_if_exists(array('fonts/material-icons.woff'), false, $param = ['global', 'preload', '  as="font" type="font/woff" crossorigin']);
+// The login page is often the first one fetched, maybe over a slow link. It uses a few icons, which
+// come from material-icons-login.woff2 (2K) instead of the two full fonts (205K), and it leaves out
+// the scripts and styles of widgets it doesn't use. It prefetches those for the next page.
+// When the login page, or its left navbar, uses another icon, make the font again with fonttools. Add the
+// icon's name to --text, and its glyph, which is uni followed by the icon's codepoint, to --glyphs:
+//   pyftsubset material-icons.woff2 --no-layout-closure --layout-features=rlig --flavor=woff2 \
+//    --text="account_circle article chat chevron_left description error face_5 forum settings thumb_up
+//      videocam visibility visibility_off" \
+//    --glyphs=uniE853,uniEF42,uniE0B7,uniE5CB,uniE873,uniE000,uniF8DD,uniE0BF,uniE8B8,uniE8DC,uniE04B,uniE8F4,uniE8F5 \
+//    --output-file=material-icons-login.woff2
+$login = ($basename == 'login');
+// A family of its own, since loading a family loads every face of it
+$iconFamily = $login ? 'Material Icons Login' : 'Material Icons';
+if (!$login) {
+  echo output_link_if_exists(array('fonts/material-icons.woff2'), false, $param = ['global', 'preload', '  as="font" type="font/woff2" crossorigin']);
+}
 echo output_link_if_exists(array('css/base/material-icons.css'), false);
-echo output_link_if_exists(array('fonts/fontawesome-webfont.woff2?v=4.7.0'), false, $param = ['global', 'preload font', '  as="font" type="font/woff2" crossorigin']);
+if ($login) {
+  echo '<style>@font-face {font-family: "'.$iconFamily.'"; font-style: normal; font-weight: 400; font-display: block;
+    src: url("fonts/material-icons-login.woff2") format("woff2");}
+  .material-icons {font-family: "'.$iconFamily.'";}</style>'.PHP_EOL;
+} else {
+  echo output_link_if_exists(array('fonts/fontawesome-webfont.woff2?v=4.7.0'), false, $param = ['global', 'preload font', '  as="font" type="font/woff2" crossorigin']);
+}
 echo output_script_if_exists(array(
   'js/fontfaceobserver.standalone.js',
 ));
 
 ?>
   <script nonce="<?php echo $cspNonce; ?>">
-    const fontMaterialIcons = new FontFaceObserver("Material Icons", {weight: 400});
+    const fontMaterialIcons = new FontFaceObserver("<?php echo $iconFamily ?>", {weight: 400});
     fontMaterialIcons.load(null, 30000).then(function() {
       //console.log("Material Icons is loaded");
       var _style_ = document.createElement('style');
@@ -91,21 +111,25 @@ echo output_script_if_exists(array(
 
 echo output_cache_busted_stylesheet_links(array(
   'css/reset.css',
-  'css/font-awesome.min.css',
   'css/bootstrap.min.css',
 ));
 
+// Styles of icons and widgets that the login page only prefetches
+$rel = $login ? 'prefetch' : 'stylesheet';
+echo output_link_if_exists(array('css/font-awesome.min.css'), true, ['global', $rel, 'type="text/css"']);
 ?>
-  <link rel="stylesheet" href="skins/classic/js/jquery-ui-1.13.2/jquery-ui.theme.min.css" type="text/css"/>
+  <link rel="<?php echo $rel ?>" href="skins/classic/js/jquery-ui-1.13.2/jquery-ui.theme.min.css" type="text/css"/>
   <?php #Chosen can't be cache-busted because it loads sprites by relative path ?>
-  <link rel="stylesheet" href="skins/classic/js/chosen/chosen.min.css" type="text/css"/>
+  <link rel="<?php echo $rel ?>" href="skins/classic/js/chosen/chosen.min.css" type="text/css"/>
 <?php
-  echo output_link_if_exists(array('js/noUiSlider-15.8.1/dist/nouislider.min.css'), true, $param = ['global', 'stylesheet', 'type="text/css"']);
+  echo output_link_if_exists(array('js/noUiSlider-15.8.1/dist/nouislider.min.css'), true, $param = ['global', $rel, 'type="text/css"']);
   echo output_link_if_exists(array(
     'js/dateTimePicker/jquery-ui-timepicker-addon.css',
     'js/jquery-ui-1.13.2/jquery-ui.structure.min.css',
     'assets/bootstrap-table/bootstrap-table.min.css',
     'assets/bootstrap-table/extensions/page-jump-to/bootstrap-table-page-jump-to.min.css',
+  ), true, [false, $rel, ' type="text/css"']);
+  echo output_link_if_exists(array(
     'css/base/skin.css',
     'css/base/views/'.$basename.'.css',
   ), true);
@@ -254,7 +278,7 @@ function menuItemEffectiveLink($item) {
   }
   $map = getMenuKeyHrefMap();
   $key = $item->MenuKey();
-  return isset($map[$key]) ? $map[$key] : '?view='.$key;
+  return $map[$key] ?? '?view='.$key;
 }
 
 function renderMenuIcon($icon, $iconType = 'material') {
@@ -289,7 +313,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
 
   /* Highlighting the active menu section */
   $isActive = ($view == $viewItemName);
-  if (strpos($viewItemName, 'customMenu-') === 0 || ($view == 'watch' && $viewItemName == 'watch')) {
+  if (str_starts_with($viewItemName, 'customMenu-') || ($view == 'watch' && $viewItemName == 'watch')) {
     $isLinkActive = function($url) use ($view): bool {
       $parts = parse_url(html_entity_decode((string)$url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
       if (!$parts || isset($parts['host']) || !isset($parts['query'])) return false;
@@ -302,7 +326,7 @@ function buildMenuItem($viewItemName, $id, $itemName, $href, $icon, $classNameFo
       }
       return true;
     };
-    if (strpos($viewItemName, 'customMenu-') === 0) {
+    if (str_starts_with($viewItemName, 'customMenu-')) {
       $isActive = $isLinkActive($href);
     } else if (!isset($_REQUEST['cycle']) || $_REQUEST['cycle'] !== 'true') {
       $funcMap = getMenuItemFunctions();
@@ -645,7 +669,8 @@ function output_link_if_exists($files, $cache_bust=true, $param=false) {
   return implode(PHP_EOL, $html);
 }
 
-function output_script($files, $cache_bust=true, $must_exist=true) {
+// With $prefetch, the browser only fetches the files when it is idle, for a later page
+function output_script($files, $cache_bust=true, $must_exist=true, $prefetch=false) {
   $html = array();
   if (!is_array($files)) $files = [$files];
   foreach ( $files as $file ) {
@@ -655,7 +680,7 @@ function output_script($files, $cache_bust=true, $must_exist=true) {
       }
     if ($found) {
       $src = $cache_bust ? cache_bust($found) : $found;
-      $html[] = '<script src="' . $src . '"></script>';
+      $html[] = $prefetch ? '<link rel="prefetch" href="'.$src.'"/>' : '<script src="' . $src . '"></script>';
     } else if ($must_exist) {
       ZM\Error("Script $file not found");
     }
@@ -664,8 +689,8 @@ function output_script($files, $cache_bust=true, $must_exist=true) {
   return implode(PHP_EOL, $html);
 }
 
-function output_script_if_exists($files, $cache_bust=true) {
-  return output_script($files, $cache_bust, false);
+function output_script_if_exists($files, $cache_bust=true, $prefetch=false) {
+  return output_script($files, $cache_bust, false, $prefetch);
 }
 
 function output_cache_busted_stylesheet_links($files) {
@@ -1150,7 +1175,7 @@ function getNavBrandHTML() {
 function getConsoleHTML($forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Console';
+  $label = $customLabel ?? 'Console';
   $skipTranslate = $customLabel !== null;
 
   if (count($user->viewableMonitorIds()) or !ZM\Monitor::find_one()) {
@@ -1177,7 +1202,7 @@ function getConsoleHTML($forLeftBar = false, $customLabel = null) {
 function getOptionsHTML($forLeftBar = false, $customLabel = null) {
   global $zmMenu;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : translate('Options');
+  $label = $customLabel ?? translate('Options');
 
   // Sorting order of the "Options" submenu items. If a submenu item is in the DB but is not here, it will be automatically added to the end of the list.
   $categoryDisplayOrder = [
@@ -1284,7 +1309,7 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Log menu item
 function getLogHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Log';
+  $label = $customLabel ?? 'Log';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('System') ) {
@@ -1331,7 +1356,7 @@ function getLogIconHTML() {
 // Returns the html representing the X10 Devices menu item
 function getDevicesHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Devices';
+  $label = $customLabel ?? 'Devices';
   $skipTranslate = $customLabel !== null;
 
   if ( ZM_OPT_X10 && canView('Devices') ) {
@@ -1357,7 +1382,7 @@ function getDevicesHTML($forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Intel GPU status menu item
 function getIntelGpuHTML($forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Intel GPU';
+  $label = $customLabel ?? 'Intel GPU';
   $skipTranslate = $customLabel !== null;
 
   // Only show if intel_gpu_top is available and user can view System
@@ -1389,7 +1414,7 @@ function getIntelGpuHTML($forLeftBar = false, $customLabel = null) {
 function getGroupsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Groups') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Groups';
+  $label = $customLabel ?? 'Groups';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'groups' ? ' selected' : '';
@@ -1415,7 +1440,7 @@ function getGroupsHTML($view, $forLeftBar = false, $customLabel = null) {
 function getFilterHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Events') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Filters';
+  $label = $customLabel ?? 'Filters';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'filter' ? ' selected' : '';
@@ -1441,7 +1466,7 @@ function getFilterHTML($view, $forLeftBar = false, $customLabel = null) {
 function getCycleHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
   if ( !canView('Stream') ) return $result;
-  $label = $customLabel !== null ? $customLabel : 'Cycle';
+  $label = $customLabel ?? 'Cycle';
   $skipTranslate = $customLabel !== null;
 
   $class = $view == 'cycle' ? ' selected' : '';
@@ -1467,7 +1492,7 @@ function getCycleHTML($view, $forLeftBar = false, $customLabel = null) {
 function getMontageHTML($view, $forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Montage';
+  $label = $customLabel ?? 'Montage';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Stream') and count($user->viewableMonitorIds())) {
@@ -1494,7 +1519,7 @@ function getMontageHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the MontageReview menu item
 function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'MontageReview';
+  $label = $customLabel ?? 'MontageReview';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
@@ -1539,7 +1564,7 @@ function getMontageReviewHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Montage menu item
 function getSnapshotsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Snapshots';
+  $label = $customLabel ?? 'Snapshots';
   $skipTranslate = $customLabel !== null;
 
   if (defined('ZM_FEATURES_SNAPSHOTS') and ZM_FEATURES_SNAPSHOTS and canView('Snapshots')) {
@@ -1567,7 +1592,7 @@ function getSnapshotsHTML($view, $forLeftBar = false, $customLabel = null) {
 function getEventsHTML($view, $forLeftBar = false, $customLabel = null) {
   global $user;
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Events';
+  $label = $customLabel ?? 'Events';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Events')) {
@@ -1593,7 +1618,7 @@ function getEventsHTML($view, $forLeftBar = false, $customLabel = null) {
 
 function getReportsHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Reports';
+  $label = $customLabel ?? 'Reports';
   $skipTranslate = $customLabel !== null;
 
   if (canView('Events')) {
@@ -1620,7 +1645,7 @@ function getReportsHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Audit Events Report menu item
 function getRprtEvntAuditHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'ReportEventAudit';
+  $label = $customLabel ?? 'ReportEventAudit';
   $skipTranslate = $customLabel !== null;
 
   if ( canView('Events') ) {
@@ -1647,7 +1672,7 @@ function getRprtEvntAuditHTML($view, $forLeftBar = false, $customLabel = null) {
 // Returns the html representing the Audit Events Report menu item
 function getMapHTML($view, $forLeftBar = false, $customLabel = null) {
   $result = '';
-  $label = $customLabel !== null ? $customLabel : 'Map';
+  $label = $customLabel ?? 'Map';
   $skipTranslate = $customLabel !== null;
 
   if (defined('ZM_OPT_USE_GEOLOCATION') and ZM_OPT_USE_GEOLOCATION) {
@@ -1823,7 +1848,7 @@ function getStatsTableHTML($eid, $fid, $row='') {
         };
 
         $result .= '<tr>'.PHP_EOL;
-          $result .= '<td class="colZone">' .validHtmlStr(isset($stat['ZoneName']) ? $stat['ZoneName'] : translate('Zone').' '.$stat['ZoneId']). '</td>'.PHP_EOL;
+          $result .= '<td class="colZone">' .validHtmlStr($stat['ZoneName'] ?? translate('Zone').' '.$stat['ZoneId']). '</td>'.PHP_EOL;
           $result .= '<td class="colPixelDiff">' .validHtmlStr($stat['PixelDiff']). '</td>'.PHP_EOL;
           $result .= '<td class="colAlarmPx">' .$pct($stat['AlarmPixels']). '</td>'.PHP_EOL;
           $result .= '<td class="colFilterPx">' .$pct($stat['FilterPixels']).'</td>'.PHP_EOL;
@@ -1884,7 +1909,7 @@ function bootstrapTableLocaleFile($tag) {
   $lang = strtolower(strtok($tag, '-'));
   if ($lang === 'en') return '';
   $bare = array('es' => 'es-ES', 'zh' => 'zh-CN');
-  foreach (array($tag, isset($bare[$lang]) ? $bare[$lang] : '') as $try) {
+  foreach (array($tag, $bare[$lang] ?? '') as $try) {
     if (!preg_match('/^[A-Za-z]+(-[A-Za-z]+)*$/', $try)) continue;
     $file = 'assets/bootstrap-table/locale/bootstrap-table-'.$try.'.min.js';
     if (getSkinFile($file)) return $file;
@@ -1905,7 +1930,7 @@ function xhtmlFooter() {
   }
 ?>
   <script src="<?php echo cache_bust('skins/'.$skin.'/js/jquery.min.js'); ?>"></script>
-  <script src="skins/<?php echo $skin; ?>/js/jquery-ui-1.13.2/jquery-ui.min.js"></script>
+<?php echo output_script_if_exists(array('js/jquery-ui-1.13.2/jquery-ui.min.js'), false, $basename == 'login') ?>
   <script src="<?php echo cache_bust('js/ajaxQueue.js') ?>"></script>
   <script src="skins/<?php echo $skin; ?>/js/bootstrap-4.5.0.min.js"></script>
 <?php 
@@ -1936,11 +1961,14 @@ function xhtmlFooter() {
   'js/chosen/chosen.jquery.js',
   'js/noUiSlider-15.8.1/dist/nouislider.min.js',
   'js/dateTimePicker/jquery-ui-timepicker-addon.js',
-  'js/auth-helpers.js',
   'js/table-helpers.js',
   'js/LevelGraph.js',
-  'js/Server.js',
-))), true );
+))), true, $basename == 'login');
+  echo output_script_if_exists(array('js/auth-helpers.js', 'js/Server.js'));
+  if ($basename == 'login') {
+    echo output_link_if_exists(array('fonts/material-icons.woff2', 'fonts/fontawesome-webfont.woff2?v=4.7.0'), false,
+      ['global', 'prefetch', 'as="font" type="font/woff2" crossorigin']);
+  }
 ?>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php
@@ -1989,7 +2017,7 @@ class ZM_Menu {
   // per-browser state kept in a cookie rather than stored configuration, and
   // 'web' holds the display settings that are stored, so labelling either one
   // after its key tells the user the wrong thing.
-  private static $categoryLabels = [
+  private static array $categoryLabels = [
     'version' => 'Versions',
     'display' => 'ThisSession',
     'web'     => 'Display',

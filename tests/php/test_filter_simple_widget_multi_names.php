@@ -119,7 +119,7 @@ $multi = array(
 );
 
 foreach ($multi as $attr => $val) {
-  list($html, $rendered) = render_term($attr, $val);
+  [$html, $rendered] = render_term($attr, $val);
   $select = $rendered ? $rendered[count($rendered) - 1] : null;
   check($attr.' renders a select', $select === null, false);
   check($attr.' select is multiple', $select['multiple'], true);
@@ -134,12 +134,12 @@ foreach ($multi as $attr => $val) {
 
 // Single-valued terms must keep the plain [val] name: montage review looks the
 // DateTime value element up by that exact name.
-list($html, $rendered) = render_term('DateTime', '2024-01-02 03:04:05');
+[$html, $rendered] = render_term('DateTime', '2024-01-02 03:04:05');
 check('DateTime still renders a text input named [val]',
   strpos($html, 'name="filter[Query][terms][0][val]"') !== false, true);
 check('DateTime is not renamed to [val][]', strpos($html, '[val][]'), false);
 
-list($html, $rendered) = render_term('Archived', '0');
+[$html, $rendered] = render_term('Archived', '0');
 $select = $rendered[count($rendered) - 1];
 check('Archived select is not multiple', $select['multiple'], false);
 check('Archived name ends in [val]', substr($select['name'], -5), '[val]');

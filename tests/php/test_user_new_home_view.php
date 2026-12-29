@@ -44,7 +44,7 @@ function inserted_home_view(array $posted) {
   $GLOBALS['queries'] = array();
   $dbUser = new User();
   $dbUser->save($dbUser->changes($posted));
-  list($sql, $values) = $GLOBALS['queries'][0];
+  [$sql, $values] = $GLOBALS['queries'][0];
   preg_match('/^INSERT INTO `Users` \((.*?)\) VALUES/', $sql, $m);
   $columns = array_map(function($c) { return trim($c, ' `'); }, explode(',', $m[1]));
   return $values[array_search('HomeView', $columns)];

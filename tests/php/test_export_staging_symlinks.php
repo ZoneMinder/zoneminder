@@ -9,7 +9,7 @@ namespace ZM {
   function Fatal($message) { throw new \RuntimeException($message); }
 
   class Event {
-    private $pathCalls = 0;
+    private int $pathCalls = 0;
     public function __construct(private $id) {}
     public function Id() { return $this->id; }
     public function canView() { return true; }

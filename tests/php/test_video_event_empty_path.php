@@ -82,7 +82,7 @@ namespace {
     'no file' => array(array(), ''),
     'file=passwd' => array(array('file' => 'passwd'), ''),
     'mode=mp4' => array(array(), 'mp4'),
-  ) as $label => list($request, $mode)) {
+  ) as $label => [$request, $mode]) {
     $got = \ProbeView\view(new FakeEvent('', 'index.mp4'), $request, $mode);
     check("view_video, empty path, $label: refused", $got === 'stopped' || $got === 'error' || $got === '', true);
     check("view_video, empty path, $label: no path in /", ($got !== '' && dirname($got) === '/') || root_lookups(), false);

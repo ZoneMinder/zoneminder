@@ -7,8 +7,6 @@ App::uses('AppModel', 'Model');
 class RoleMonitorPermission extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
   public $useTable = 'Role_Monitors_Permissions';

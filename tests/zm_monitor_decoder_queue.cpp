@@ -17,6 +17,7 @@
 
 #include "zm_catch2.h"
 
+#include "zm_decoder_thread.h"
 #include "zm_ffmpeg_decoder.h"
 #include "zm_monitor.h"
 
@@ -132,10 +133,11 @@ class DecodingMonitor : public Monitor {
 
   void SetDecoding(DecodingOption option) { decoding = option; }
   // Runs Decode() until it is done with packet `index`. The packets after it
-  // stay queued, so Decode() never waits for one.
+  // stay queued, so Decode() never waits for one. The decode loop lives in
+  // DecoderThread; drive it directly without starting its background thread.
   void DecodeThrough(size_t index) {
     for (int i = 0; i < 1000 and !packets[index]->decoded; i++) {
-      Decode();
+      decoder_thread_.Decode();
       // Decode() puts a packet here once the codec has taken it, and takes it
       // out in a later call.
       for (const auto &lock : decoder_queue) sent.insert(lock.packet_->image_index);
@@ -152,6 +154,8 @@ class DecodingMonitor : public Monitor {
   timeval timestamps_[kSlots] = {};
   AVFormatContext *input_ = nullptr;
   FFmpeg_Decoder decoder_;
+  // No background thread: DecodeThrough() calls Decode() itself.
+  DecoderThread decoder_thread_{this, false};
 };
 
 }  // namespace

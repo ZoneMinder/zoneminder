@@ -33,7 +33,7 @@ namespace ZM {
   class Zone { const BUILT_IN_PRESETS = array(); }
 
   class Snapshot {
-    private $f = array('Id' => 5, 'CreatedBy' => 2, 'Name' => 'Original');
+    private array $f = array('Id' => 5, 'CreatedBy' => 2, 'Name' => 'Original');
     public function __construct($id = null) {}
     public function Id() { return $this->f['Id']; }
     public function CreatedBy() { return $this->f['CreatedBy']; }
@@ -162,36 +162,36 @@ namespace {
   $stateRequest = array('runState' => str_repeat('x', 65));
 
   echo "snapshot save\n";
-  list($error, $redirect) = runAction("$actionsDir/snapshot.php", 'save', $snapshotRequest, true);
+  [$error, $redirect] = runAction("$actionsDir/snapshot.php", 'save', $snapshotRequest, true);
   check('failed save reports the error', $error !== '', true);
   check('failed save does not audit', ZM\Rec::$audits, array());
   check('failed save does not redirect', $redirect, null);
 
-  list($error, $redirect) = runAction("$actionsDir/snapshot.php", 'save', $snapshotRequest, false);
+  [$error, $redirect] = runAction("$actionsDir/snapshot.php", 'save', $snapshotRequest, false);
   check('successful save reports no error', $error, '');
   check('successful save audits', ZM\Rec::$audits, array('update snapshot 5'));
   check('successful save redirects', $redirect, '?view=snapshots');
 
   echo "zone save\n";
-  list($error, $redirect) = runAction("$actionsDir/zone.php", 'zone', $zoneRequest, true);
+  [$error, $redirect] = runAction("$actionsDir/zone.php", 'zone', $zoneRequest, true);
   check('failed query reports the error', $error !== '', true);
   check('failed query does not audit', ZM\Rec::$audits, array());
   check('failed query does not reload zmc', ZM\Rec::$reloads, array());
   check('failed query does not redirect', $redirect, null);
 
-  list($error, $redirect) = runAction("$actionsDir/zone.php", 'zone', $zoneRequest, false);
+  [$error, $redirect] = runAction("$actionsDir/zone.php", 'zone', $zoneRequest, false);
   check('successful query reports no error', $error, '');
   check('successful query audits', ZM\Rec::$audits, array('update zone 7'));
   check('successful query reloads zmc', ZM\Rec::$reloads, array('reload'));
   check('successful query redirects', $redirect, '?view=zones&mid=5');
 
   echo "state save\n";
-  list($error, $redirect) = runAction("$actionsDir/state.php", 'save', $stateRequest, true);
+  [$error, $redirect] = runAction("$actionsDir/state.php", 'save', $stateRequest, true);
   check('failed query reports the error', $error !== '', true);
   check('failed query does not audit', ZM\Rec::$audits, array());
   check('failed query does not redirect', $redirect, null);
 
-  list($error, $redirect) = runAction("$actionsDir/state.php", 'save', $stateRequest, false);
+  [$error, $redirect] = runAction("$actionsDir/state.php", 'save', $stateRequest, false);
   check('successful query reports no error', $error, '');
   check('successful query audits', ZM\Rec::$audits, array('save state 0'));
   check('successful query redirects', $redirect, '?view=console');

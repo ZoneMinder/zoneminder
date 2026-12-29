@@ -9,8 +9,6 @@ require_once __DIR__ . '/../../../includes/SnapshotCreate.php';
  */
 class SnapshotsController extends AppController {
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('Paginator', 'RequestHandler');

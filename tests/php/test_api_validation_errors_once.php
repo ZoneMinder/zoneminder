@@ -112,7 +112,7 @@ $bodies = array('Roles' => array('Name' => 'x'), 'Users' => array('Username' => 
   'Groups' => array('Name' => 'x'), 'Monitors' => array('Name' => 'x'));
 
 foreach ($plan as $name => $p) {
-  list($alias, $methods) = $p;
+  [$alias, $methods] = $p;
   $code = '';
   foreach ($methods as $m) {
     $src = source_of("$dir/{$name}Controller.php", $m);
@@ -143,25 +143,25 @@ function run($name, $method, $mode) {
 }
 
 foreach ($runs as $r) {
-  list($name, $method) = $r;
+  [$name, $method] = $r;
   if (!class_exists($name.'Harness')) continue;
   $what = "$name $method";
   $printed = ($name == 'Zones' || $name == 'Monitors') && $method == 'edit';
 
-  list($res, $h, $model) = run($name, $method, 'invalid');
+  [$res, $h, $model] = run($name, $method, 'invalid');
   check("$what with a failed validation runs", $res, 'ok');
   check("$what with a failed validation answers 400", $h->response->status, 400);
   check("$what with a failed validation does not validate again", $model->revalidated, 0);
   $msg = $h->vars['message'];
   check("$what with a failed validation lists each message once", $msg, $printed ? 'Error '.print_r($once, true) : $once);
 
-  list($res, $h, $model) = run($name, $method, 'plain');
+  [$res, $h, $model] = run($name, $method, 'plain');
   check("$what with a failed save and no message runs", $res, 'ok');
   check("$what with a failed save and no message answers 400", $h->response->status, 400);
   $plain = $printed ? 'Error '.print_r(array(), true) : ($name == 'Zones' ? 'Error: ' : 'Error');
   check("$what with a failed save and no message answers its generic text", $h->vars['message'], $plain);
 
-  list($res, $h, $model) = run($name, $method, 'valid');
+  [$res, $h, $model] = run($name, $method, 'valid');
   check("$what with a good save runs", $res, 'ok');
   check("$what with a good save answers 200", $h->response->status, 200);
   check("$what with a good save does not validate again", $model->revalidated, 0);

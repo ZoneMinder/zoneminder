@@ -71,8 +71,8 @@ function run_block($block, $user, array $vars = array()) {
 }
 
 class StubUser {
-  private $viewable;
-  private $unviewable;
+  private array $viewable;
+  private array $unviewable;
   public function __construct(array $viewable, array $unviewable) {
     $this->viewable = $viewable;
     $this->unviewable = $unviewable;

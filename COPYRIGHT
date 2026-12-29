@@ -219,7 +219,7 @@ License: Expat
 Files:
     web/skins/classic/js/bootstrap.*
     web/skins/classic/js/bootstrap-4*
-    web/css/bootstrap.min.css
+    web/css/bootstrap.*
 Copyright:
     2011-2015 Twitter, Inc.
     2011-2020 The Bootstrap Authors
@@ -484,7 +484,7 @@ Comment:
 
 Files:
     web/skins/classic/js/video.*
-    web/skins/classic/js/video-js.css
+    web/skins/classic/js/video-js.*
 Copyright:
     Brightcove, Inc.
 License: Apache-2.0
@@ -500,7 +500,7 @@ Comment:
  http://fontawesome.io/license
 
 Files:
-    web/css/font-awesome.min.css
+    web/css/font-awesome.*
 Copyright:
     2012-2016 Dave Gandy
 License: Expat

@@ -41,7 +41,7 @@ namespace {
 
   $fail = 0;
 
-  list($reached, $output) = run(5);
+  [$reached, $output] = run(5);
   if ($reached === true) {
     echo "ok - mid 5 reaches getZmuCommand\n";
   } else {
@@ -49,7 +49,7 @@ namespace {
     $fail = 1;
   }
 
-  list($reached, $output) = run(6);
+  [$reached, $output] = run(6);
   if ($reached === false) {
     echo "ok - mid 6 does not reach getZmuCommand\n";
   } else {

@@ -314,7 +314,7 @@ if (is_numeric($displayInterval) and $displayInterval >= 0)
 $minTimeSecs = $maxTimeSecs = 0;
 if (isset($minTime) && isset($maxTime)) {
   if ($minTime >= $maxTime) {
-    if (!isset($error_message)) $error_message = '';
+    $error_message ??= '';
     $error_message .= 'Invalid minTime and maxTime specified.<br/>';
     if ($minTime > $maxTime) {
       $temp = $minTime;

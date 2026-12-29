@@ -115,8 +115,10 @@ class Event extends ZM_Object {
   public function Length(){
     $duration = 0;
     if ( !isset($this->{'Length'}) || (float)$this->{'Length'} <= 0 ) {
-      $files = glob($this->Path().'{/incomplete.*,/'.$this->{'Id'}.'-video.*}', GLOB_NOSORT | GLOB_BRACE);
-      if (count($files) > 0) {
+      // Two globs because PHP before 8.5 has no GLOB_BRACE on musl (Alpine)
+      $files = glob($this->Path().'/incomplete.*', GLOB_NOSORT);
+      if (!$files) $files = glob($this->Path().'/'.$this->{'Id'}.'-video.*', GLOB_NOSORT);
+      if ($files) {
         $duration = $this->GetFileDuration($files[0]);
       } else {
         //TODO: IgorA100 Something needs to be done, but what exactly?
@@ -145,9 +147,7 @@ class Event extends ZM_Object {
   }
 
   public function Time() {
-    if ( ! isset($this->{'Time'}) ) {
-      $this->{'Time'} = $this->StartDateTimeSecs();
-    }
+    $this->{'Time'} ??= $this->StartDateTimeSecs();
     return $this->{'Time'};
   }
 
@@ -216,9 +216,9 @@ class Event extends ZM_Object {
     $storagePath = rtrim($storagePath, '/');
     $path = dirname(rtrim($eventPath, '/'));
     while ( true ) {
-      if ( strpos($path.'/', $storagePath.'/') !== 0 ) break;
+      if ( !str_starts_with($path.'/', $storagePath.'/') ) break;
       $relative = substr($path, strlen($storagePath) + 1);
-      if ( strpos($relative, '/') === false ) break;
+      if ( !str_contains($relative, '/') ) break;
       $entries = @scandir($path);
       if ( $entries === false ) {
         Warning("Unable to read $path while pruning empty event directories");
@@ -634,7 +634,7 @@ class Event extends ZM_Object {
           Error("Can't read '$imagePath' to create thumbnail '$thumbPath'");
           $thumbPath = $thumbFile = $imagePath;
         } else {
-          list($imageWidth, $imageHeight) = $size;
+          [$imageWidth, $imageHeight] = $size;
           $thumbWidth = max(1, (int)round($imageWidth * $fraction));
           $thumbHeight = max(1, (int)round($imageHeight * $fraction));
 
@@ -867,9 +867,7 @@ class Event extends ZM_Object {
   }
 
   public function Event_Tags() {
-    if (!isset($this->Event_Tags)) {
-      $this->Event_Tags = $this->Id() ? Event_Tag::find(['EventId'=>$this->Id()]) : [];
-    }
+    $this->Event_Tags ??= $this->Id() ? Event_Tag::find(['EventId'=>$this->Id()]) : [];
     return $this->Event_Tags;
   }
 
@@ -945,7 +943,7 @@ class Event extends ZM_Object {
       $command = array_merge(
         [ZM_PATH_FFMPEG, '-y', '-r', $frame_rate],
         preg_split('/\s+/', ZM_FFMPEG_INPUT_OPTIONS, -1, PREG_SPLIT_NO_EMPTY),
-        ['-i', $event_path.'/'.( $this->DefaultVideo() ? $this->DefaultVideo() : '%0'.ZM_EVENT_IMAGE_DIGITS .'d-capture.jpg' )]
+        ['-i', $event_path.'/'.( $this->DefaultVideo() ?: '%0'.ZM_EVENT_IMAGE_DIGITS .'d-capture.jpg' )]
       );
       foreach (explode(',', $transforms) as $t) {
         if ($t !== '') array_push($command, '-vf', $t);

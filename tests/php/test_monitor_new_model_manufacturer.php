@@ -47,11 +47,11 @@ $existing = new ZM\Model();
 $existing->Id = 5; $existing->Name = 'X100'; $existing->ManufacturerId = 1;
 ZM\Model::$rows[] = $existing;
 
-list($m, $err) = run_block($block, array('ManufacturerId'=>'2', 'Manufacturer'=>'', 'ModelId'=>'', 'Model'=>'X100'));
+[$m, $err] = run_block($block, array('ManufacturerId'=>'2', 'Manufacturer'=>'', 'ModelId'=>'', 'Model'=>'X100'));
 check('same model name under another manufacturer is not reused', $m['ModelId'] != 5, true);
 check('new model is created for the chosen manufacturer', ZM\Model::find_one(array('Name'=>'X100', 'ManufacturerId'=>'2')) !== null, true);
 
-list($m, $err) = run_block($block, array('ManufacturerId'=>'1', 'Manufacturer'=>'', 'ModelId'=>'', 'Model'=>'X100'));
+[$m, $err] = run_block($block, array('ManufacturerId'=>'1', 'Manufacturer'=>'', 'ModelId'=>'', 'Model'=>'X100'));
 check('model under the same manufacturer is reused', $m['ModelId'], 5);
 
 exit($failures ? 1 : 0);

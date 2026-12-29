@@ -8,8 +8,6 @@ App::uses('AppController', 'Controller');
 class ConfigsController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('RequestHandler');
@@ -61,6 +59,14 @@ class ConfigsController extends AppController {
   private function redactSecret($config, $name = null) {
     if ($this->isSecretConfig($config, $name)) {
       $config['Value'] = '';
+    } else if (isset($config['Value'])) {
+      // A URL option (ZM_GO2RTC_PATH) may carry credentials for zmc. System=View may
+      // read the options, but the credentials are for those who can change them, as
+      // on the Options page.
+      global $user;
+      if ($user and !$user->canEdit('System')) {
+        $config['Value'] = ZM\configValueWithoutCredentials($config['Value']);
+      }
     }
     return $config;
   }
@@ -108,10 +114,11 @@ class ConfigsController extends AppController {
     // ZM_AUTH_HASH_SECRET one character at a time. When the filter tests Value,
     // drop the secret rows so their presence reveals nothing; a filter on any
     // other column is unaffected. refs GHSA-8g63-hqg8-82cv
+    // The same goes for a row whose Value this user gets without its credentials.
     if ($filters_value) {
       $visible = array();
       foreach ($configs as $c) {
-        if (!$this->isSecretConfig($c['Config'])) $visible[] = $c;
+        if (!$this->isSecretConfig($c['Config']) and $this->redactSecret($c['Config']) === $c['Config']) $visible[] = $c;
       }
       $configs = $visible;
     }

@@ -49,7 +49,7 @@ namespace {
     echo ($ok ? 'ok - ' : 'FAIL - ').$label."\n";
   }
 
-  list($offset, $limit, $errors, $php_errors) = run_case($block, array(
+  [$offset, $limit, $errors, $php_errors] = run_case($block, array(
     'offset' => array('x'),
     'limit' => array('y'),
   ));
@@ -63,14 +63,14 @@ namespace {
   }
   check('array error messages do not contain "Array"', !$has_array);
 
-  list($offset, $limit, $errors, $php_errors) = run_case($block, array(
+  [$offset, $limit, $errors, $php_errors] = run_case($block, array(
     'offset' => '5',
     'limit' => '20',
   ));
   check('numeric strings are accepted as offset and limit', $offset === 5 and $limit === 20);
   check('valid offset/limit logs no errors', count($errors) === 0);
 
-  list($offset, $limit, $errors, $php_errors) = run_case($block, array(
+  [$offset, $limit, $errors, $php_errors] = run_case($block, array(
     'offset' => 'abc',
     'limit' => '-1',
   ));

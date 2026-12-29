@@ -54,11 +54,9 @@ class EncoderTemplates {
     $rows = dbFetchAll('SELECT Id, Encoder, Name, Description, Params FROM EncoderTemplates ORDER BY Encoder, Name');
     foreach ($rows as $row) {
       $enc = $row['Encoder'];
-      if (!isset($byEncoder[$enc])) {
-        // Unknown encoder (e.g. user added a row for an encoder not in
-        // VALID_KEYS). No valid_keys -> lint says nothing about it.
-        $byEncoder[$enc] = ['valid_keys' => [], 'templates' => []];
-      }
+      // Unknown encoder (e.g. user added a row for an encoder not in
+      // VALID_KEYS). No valid_keys -> lint says nothing about it.
+      $byEncoder[$enc] ??= ['valid_keys' => [], 'templates' => []];
       $byEncoder[$enc]['templates'][] = [
         'id'          => (int)$row['Id'],
         'name'        => $row['Name'],

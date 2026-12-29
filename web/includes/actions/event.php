@@ -40,7 +40,7 @@ if ( $event->Id() and $event->canEdit() ) {
       ZM\AuditAction('rename', 'event', $_REQUEST['eid'], 'Name: '.$_REQUEST['eventName']);
     }
   } else if ( $action == 'eventdetail' ) {
-    $newEvent = isset($_REQUEST['newEvent']) ? $_REQUEST['newEvent'] : array();
+    $newEvent = $_REQUEST['newEvent'] ?? array();
     if ( !is_array($newEvent) or (isset($newEvent['Cause']) and !is_scalar($newEvent['Cause']))
       or (isset($newEvent['Notes']) and !is_scalar($newEvent['Notes'])) ) {
       $failMessage = 'Error updating event '.$_REQUEST['eid'].': the cause and notes must be text<br/>';

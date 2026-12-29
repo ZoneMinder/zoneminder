@@ -7,7 +7,7 @@
 // Run: php tests/php/test_monitor_clone_rtspstreamname.php <repo root>
 namespace ZM {
   class Monitor {
-    private $d = ['Id'=>3, 'Name'=>'Front', 'WebColour'=>'#112233', 'RTSPStreamName'=>'front'];
+    private array $d = ['Id'=>3, 'Name'=>'Front', 'WebColour'=>'#112233', 'RTSPStreamName'=>'front'];
     function __construct($id = 0) {}
     function __call($f, $a) { if ($a) $this->d[$f] = $a[0]; return $this->d[$f] ?? null; }
     function GroupIds() { return []; }

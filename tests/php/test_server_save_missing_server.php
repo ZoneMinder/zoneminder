@@ -62,20 +62,20 @@ namespace {
     return array($error_message, $redirect, $refreshParent);
   }
 
-  list($err, $redir, $refresh) = run(array('id' => '9'));
+  [$err, $redir, $refresh] = run(array('id' => '9'));
   check('a deleted server runs no query', $GLOBALS['queries'], array());
   check('a deleted server is not audited', $GLOBALS['audits'], array());
   check('a deleted server reports that it is gone', $err, 'Server not found<br/>');
   check('a deleted server does not redirect', $redir, null);
   check('a deleted server does not refresh the parent', $refresh, false);
 
-  list($err, $redir, $refresh) = run(array('id' => '7'));
+  [$err, $redir, $refresh] = run(array('id' => '7'));
   check('an existing server is updated', count($GLOBALS['queries']), 1);
   check('an existing server is audited as an update', $GLOBALS['audits'], array(array('update', 'server', '7')));
   check('an existing server reports no error', $err, '');
   check('an existing server goes back to the list', $redir, '?view=options&tab=servers');
 
-  list($err, $redir, $refresh) = run(array());
+  [$err, $redir, $refresh] = run(array());
   check('a new server is inserted', count($GLOBALS['queries']), 1);
   check('a new server is audited as a create', $GLOBALS['audits'], array(array('create', 'server', 55)));
   check('a new server reports no error', $err, '');

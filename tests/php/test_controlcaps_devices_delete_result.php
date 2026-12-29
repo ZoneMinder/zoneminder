@@ -56,7 +56,7 @@ $cases = array(
   array('controlcaps.php', 'markCids', array(3, 4)),
 );
 foreach ($cases as $case) {
-  list($file, $key, $ids) = $case;
+  [$file, $key, $ids] = $case;
   echo "$file\n";
   echo "  db failure:\n";
   $s = run_action($file, 'delete', array($key => $ids), 'fail');

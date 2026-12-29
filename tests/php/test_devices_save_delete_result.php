@@ -58,16 +58,16 @@ function del($dbResult) {
 }
 
 $new = array('newDevice' => array('Name' => 'Porch', 'KeyString' => 'A1'), 'did' => '');
-list($err, $redir, $v) = save($new, true);
+[$err, $redir, $v] = save($new, true);
 check('a save that works redirects to the list', $redir, '?view=devices');
 check('a save that works reports nothing', $err, '');
 
-list($err, $redir, $v) = save($new, null);
+[$err, $redir, $v] = save($new, null);
 check('a failed save is reported', strpos($err, 'Error saving device') !== false, true);
 check('a failed save does not redirect', $redir, null);
 check('a failed save shows the Devices view', $v, 'devices');
 
-list($err, $redir, $v, $warnings) = save(array('newDevice' => array('Name' => 'Porch')), true);
+[$err, $redir, $v, $warnings] = save(array('newDevice' => array('Name' => 'Porch')), true);
 check('a save without KeyString is refused', strpos($err, 'KeyString') !== false, true);
 check('a save without KeyString runs no query', count($GLOBALS['queries']), 0);
 check('a save without KeyString raises no PHP warnings', $warnings, array());

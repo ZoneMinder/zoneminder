@@ -50,7 +50,7 @@ foreach (array(
     array('cnj'=>'and', 'attr'=>'CurrentTime', 'op'=>'>=', 'val'=>'08:00')),
     'MonitorId CurrentTime', '2024-03-04 00:00:00', ''),
 ) as $case) {
-  list($name, $terms, $wantAttrs, $wantMin, $wantMax) = $case;
+  [$name, $terms, $wantAttrs, $wantMin, $wantMax] = $case;
   $filter = new ZM\Filter();
   $filter->Query(array('terms'=>$terms));
   $tree = $filter->tree();

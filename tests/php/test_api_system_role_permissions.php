@@ -59,7 +59,7 @@ foreach (glob($root.'/web/api/app/Controller/*.php') as $file) {
     if (strpos($m[2], "'System'") === false) continue;
     $count++;
     foreach ($users as $label => $pair) {
-      list($user, $level) = $pair;
+      [$user, $level] = $pair;
       $id = 99;
       $permission = 'Edit';
       $value = eval('return (bool)('.$m[2].');');

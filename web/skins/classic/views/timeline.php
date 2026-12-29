@@ -64,9 +64,9 @@ define( 'STRF_TL_AXIS_LABEL_MINUTE', 'H:i' );
 define( 'STRF_TL_AXIS_LABEL_10SECOND', 's' );
 define( 'STRF_TL_AXIS_LABEL_SECOND', 's' );
 
-$mouseover = isset($_REQUEST['mouseover']) ? $_REQUEST['mouseover'] : true;
+$mouseover = $_REQUEST['mouseover'] ?? true;
 
-$mode = isset($_REQUEST['mode']) ? $_REQUEST['mode'] : 'overlay';
+$mode = $_REQUEST['mode'] ?? 'overlay';
 
 $minEventWidth = 3;
 $maxEventWidth = 6;
@@ -237,10 +237,8 @@ if (!isset($minTime) || !isset($maxTime)) {
   // Dynamically determine range
   $row = dbFetchOne($rangeSql);
   if ( $row ) {
-    if ( !isset($minTime) )
-      $minTime = $row['MinTime'];
-    if ( !isset($maxTime) )
-      $maxTime = $row['MaxTime'];
+    $minTime ??= $row['MinTime'];
+    $maxTime ??= $row['MaxTime'];
   }
 
   if ( empty($minTime) )
@@ -629,7 +627,7 @@ function drawXGrid( $chart, $scale, $labelClass, $tickClass, $gridClass, $zoomCl
   $labelCount = 0;
   $lastTick = 0;
   unset( $lastLabel );
-  $labelCheck = isset($scale['labelCheck']) ? $scale['labelCheck'] : $scale['label'];
+  $labelCheck = $scale['labelCheck'] ?? $scale['label'];
   echo '<div id="xScale">';
   for ( $i = 0; $i < $chart['graph']['width']; $i++ ) {
     $x = round(100*(($i)/$chart['graph']['width']), 1);

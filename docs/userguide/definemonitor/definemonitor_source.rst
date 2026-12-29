@@ -23,7 +23,7 @@ Common Source Parameters
 - **Capturing**
 
     - **None**: The ZoneMinder Capture daemon (zmc) is disabled. Event recording is not possible.
-    - **On Demand**: The ZoneMinder Capture daemon (zmc) is enabled but will wait for a viewer to start the stream capture. Viewer is defined as either a live view, thumbnail or RTSP server connection.
+    - **On Demand**: The ZoneMinder Capture daemon (zmc) is enabled but will wait for a viewer to start the stream capture. Viewer is defined as either a live view, thumbnail or RTSP server connection. An alarm on a linked monitor also starts capture. A trigger sent through ``zmtrigger.pl`` does not, so use **Always** for a monitor that records on triggers.
     - **Always**: This is the normal mode of operation.  A ZoneMinder Capture daemon (zmc) will run and constantly capture video.
 
 - **Decoding**

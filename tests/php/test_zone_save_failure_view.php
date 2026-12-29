@@ -138,7 +138,7 @@ namespace {
 
   foreach (array('update zone' => 7, 'new zone' => 0) as $label => $zid) {
     echo "failed save, $label\n";
-    list($redirect, $problem, $viewName, $message, $points) = saveThenView($root, $zid);
+    [$redirect, $problem, $viewName, $message, $points] = saveThenView($root, $zid);
     check('no redirect', $redirect, null);
     check('view sets up without an error', $problem, '');
     check('view is not replaced by the error view', $viewName, 'zone');

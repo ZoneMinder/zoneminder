@@ -194,7 +194,7 @@ echo "round trip\n";
 $bad = array();
 foreach (array_keys(cronFrequencies()) as $freq) {
   foreach (array(array(0, 0), array(8, 0), array(19, 30), array(23, 59)) as $t) {
-    list($h, $m) = $t;
+    [$h, $m] = $t;
     $spec = cronFromParts($freq, $h, $m);
     if ($spec === null) { $bad[] = "$freq $h:$m did not build"; continue; }
     if (!cronScheduleIsValid($spec)) { $bad[] = "$freq $h:$m built invalid '$spec'"; continue; }

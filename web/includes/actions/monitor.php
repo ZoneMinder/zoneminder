@@ -33,6 +33,9 @@ if ($action == 'save') {
       ZM\Warning('You do not have permission to edit this monitor');
       return;
     }
+    // The monitor being edited is mid, which was checked above. An Id in the form
+    // would save it over another monitor. refs GHSA-3hqq-jpvj-5m86
+    unset($_REQUEST['newMonitor']['Id']);
     if (ZM_OPT_X10) {
       $x10Monitor = dbFetchOne('SELECT * FROM TriggersX10 WHERE MonitorId=?', NULL, array($mid));
       if (!$x10Monitor) $x10Monitor = array();
@@ -105,6 +108,15 @@ if ($action == 'save') {
   if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
     $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
     ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
+
+  // newMonitor[Id] picks a free Id, or that of a deleted monitor, for a new
+  // monitor. The Id of a live one took the update path below and overwrote it
+  // with only the Create permission. refs GHSA-3hqq-jpvj-5m86
+  if (empty($_REQUEST['mid']) and $mid and $monitor->Id() and !$monitor->Deleted()) {
+    $error_message .= 'A monitor with Id '.validInt($mid).' already exists.<br/>';
+    ZM\Warning('Refused to create monitor '.$mid.': a monitor with that Id exists');
     return;
   }
 

@@ -901,8 +901,7 @@ bool EventStream::sendFrame(Microseconds delta_us) {
         return false;
       }
     }
-    vid_stream->EncodeFrame(send_image->Buffer(),
-                            send_image->Size(),
+    vid_stream->EncodeImage(*send_image,
                             config.mpeg_timed_frames,
                             delta_us.count() * 1000);
   } else {

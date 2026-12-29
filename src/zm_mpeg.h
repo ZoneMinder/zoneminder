@@ -23,6 +23,9 @@
 #include "zm_ffmpeg.h"
 #include <pthread.h>
 #include <array>
+#include <vector>
+
+class Image;
 
 class VideoStream {
  protected:
@@ -56,6 +59,7 @@ class VideoStream {
   // copied into. 0 until OpenStream has allocated it.
   int frame_size;
   bool frame_size_warned;
+  std::vector<uint8_t> packed_frame;
 
   pthread_t streaming_thread;
   bool do_streaming;
@@ -86,6 +90,8 @@ class VideoStream {
   const char *MimeType() const;
   bool OpenStream();
   double EncodeFrame( const uint8_t *buffer, int buffer_size, bool add_timestamp=false, unsigned int timestamp=0 );
+  // The rows of an Image can be padded. EncodeFrame takes them packed.
+  double EncodeImage( const Image &image, bool add_timestamp=false, unsigned int timestamp=0 );
 };
 
 #endif // ZM_MPEG_H

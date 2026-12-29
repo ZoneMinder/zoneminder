@@ -19,6 +19,7 @@
 
 #include "zm_mpeg.h"
 
+#include "zm_image.h"
 #include "zm_logger.h"
 #include "zm_rgb.h"
 #include "zm_time.h"
@@ -474,6 +475,20 @@ double VideoStream::EncodeFrame( const uint8_t *buffer, int buffer_size, bool _a
   return _timestamp;
 }
 
+// The encoder's buffers hold packed rows. An Image that owns its buffer pads its
+// rows to 32 bytes, so at 720 pixels of RGB24 a frame of the right size is still larger than they are.
+double VideoStream::EncodeImage( const Image &image, bool _add_timestamp, unsigned int _timestamp ) {
+  const size_t row_size = static_cast<size_t>(image.Width()) * image.Colours();
+  const size_t rows = image.Height();
+  if (image.LineSize() <= row_size)
+    return EncodeFrame(image.Buffer(), row_size * rows, _add_timestamp, _timestamp);
+
+  packed_frame.resize(row_size * rows);
+  for (size_t y = 0; y < rows; y++)
+    memcpy(&packed_frame[y * row_size], image.Buffer(0, y), row_size);
+  return EncodeFrame(packed_frame.data(), packed_frame.size(), _add_timestamp, _timestamp);
+}
+
 double VideoStream::ActuallyEncodeFrame( const uint8_t *buffer, int buffer_size, bool add_timestamp, unsigned int timestamp ) {
   if (!FrameFits(buffer_size))
     return 0;
@@ -481,11 +496,10 @@ double VideoStream::ActuallyEncodeFrame( const uint8_t *buffer, int buffer_size,
   if ( codec_context->pix_fmt != pf ) {
     static struct SwsContext *img_convert_ctx = nullptr;
     memcpy( tmp_opicture->data[0], buffer, buffer_size );
-    if ( !img_convert_ctx ) {
-      img_convert_ctx = sws_getCachedContext( nullptr, codec_context->width, codec_context->height, pf, codec_context->width, codec_context->height, codec_context->pix_fmt, SWS_BICUBIC, nullptr, nullptr, nullptr );
-      if ( !img_convert_ctx )
-        Panic( "Unable to initialise image scaling context" );
-    }
+    // Asked for each time: a stream of another size or format needs its own.
+    img_convert_ctx = sws_getCachedContext( img_convert_ctx, codec_context->width, codec_context->height, pf, codec_context->width, codec_context->height, codec_context->pix_fmt, SWS_BICUBIC, nullptr, nullptr, nullptr );
+    if ( !img_convert_ctx )
+      Panic( "Unable to initialise image scaling context" );
     sws_scale( img_convert_ctx, tmp_opicture->data, tmp_opicture->linesize, 0, codec_context->height, opicture->data, opicture->linesize );
   } else {
     memcpy( opicture->data[0], buffer, buffer_size );

@@ -20,7 +20,7 @@ $shipped = '...Change me to something unique...';
 if (isset($argv[1])) {
   $src = file_get_contents(__DIR__.'/../../web/includes/auth.php');
   $part = "<?php\n";
-  foreach (array('requestString', 'authHashSecretIsSet', 'getAuthUser') as $f) {
+  foreach (array('requestString', 'authHashSecretIsSet', 'authHashKey', 'getAuthUser') as $f) {
     if (preg_match('/^function '.$f.'\(.*?^}/ms', $src, $m)) $part .= $m[0]."\n";
   }
   $file = tempnam(sys_get_temp_dir(), 'zm_auth_');
@@ -38,7 +38,10 @@ if (isset($argv[1])) {
   include $file;
   unlink($file);
   $t = localtime();
-  $user = getAuthUser(md5(ZM_AUTH_HASH_SECRET.$row['Username'].$row['Password'].$t[2].$t[3].$t[4].$t[5]));
+  // The text auth.php hashes: from its own function if it has one.
+  $text = function_exists('authHashKey') ? authHashKey($row['Username'], $row['Password'], '', time())
+    : ZM_AUTH_HASH_SECRET.$row['Username'].$row['Password'].$t[2].$t[3].$t[4].$t[5];
+  $user = getAuthUser(md5($text));
   echo 'user='.($user ? $user['Username'] : 'none');
   exit(0);
 }

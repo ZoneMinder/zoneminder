@@ -2080,8 +2080,9 @@ function getStreamHTML($monitor, $options = array()) {
   //Warning("width: " . $options['width'] . ' height: ' . $options['height']. ' scale: ' . $options['scale'] );
 
   if ( $monitor->Type() == 'WebSite' ) {
+    // A viewer keeps the URL's parameters: the browser loads this page and may need them.
     return getWebSiteUrl(
-      'liveStream'.$monitor->Id(), $monitor->Path(),
+      'liveStream'.$monitor->Id(), $monitor->canEdit() ? $monitor->Path() : ZM\removeUserinfo($monitor->Path()),
       ( isset($options['width']) ? $options['width'] : NULL ),
       ( isset($options['height']) ? $options['height'] : NULL ),
       $monitor->Name()

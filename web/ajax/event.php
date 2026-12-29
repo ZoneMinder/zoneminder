@@ -5,6 +5,13 @@ if ( empty($_REQUEST['id']) && empty($_REQUEST['eids']) ) {
   ajaxError('No event id(s) supplied');
 }
 
+// The ids to export, from eids or id. An array would be taken by ZM\Event as a
+// loaded row and skip the database, so anything that is not a plain id is dropped.
+$requestedEventIds = function() {
+  $ids = !empty($_REQUEST['eids']) ? (array)$_REQUEST['eids'] : array($_REQUEST['id']);
+  return array_values(array_filter(array_map('validCardinal', $ids)));
+};
+
 if ( canView('Events') or canView('Snapshots') ) {
   switch ( $_REQUEST['action'] ) {
   case 'video' :
@@ -86,7 +93,7 @@ if ( canView('Events') or canView('Snapshots') ) {
 
     session_write_close();
 
-    $exportIds = !empty($_REQUEST['eids']) ? $_REQUEST['eids'] : $_REQUEST['id'];
+    $exportIds = $requestedEventIds();
     if ($exportFile = exportEvents(
       $exportIds,
       preg_replace('/[^\w\-.]/', '', isset($_REQUEST['connkey']) ? $_REQUEST['connkey'] : ''),
@@ -110,7 +117,7 @@ if ( canView('Events') or canView('Snapshots') ) {
     $exportVideo = 1;
     $exportFormat = $_REQUEST['exportFormat'];
     $exportStructure = 'flat';
-    $exportIds = !empty($_REQUEST['eids'])?$_REQUEST['eids']:$_REQUEST['id'];
+    $exportIds = $requestedEventIds();
     if ( $exportFile = exportEvents(
       $exportIds,
       preg_replace('/[^\w\-.]/', '', isset($_REQUEST['connkey']) ? $_REQUEST['connkey'] : ''),

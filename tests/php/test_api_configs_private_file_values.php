@@ -33,6 +33,9 @@ class AppController {
   public function __construct() { $this->Config = new StubConfigModel(); }
   public function set($vars) { $this->out = $vars; }
 }
+// ConfigsController calls ZM\configValueWithoutCredentials(), which the app loads
+// with the logger.
+require_once(__DIR__.'/../../web/includes/log_redact.php');
 require_once(__DIR__.'/../../web/api/app/Controller/ConfigsController.php');
 
 $failures = 0;

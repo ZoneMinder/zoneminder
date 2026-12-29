@@ -5,6 +5,10 @@
 // Renders the real views/options.php with the web bootstrap stubbed, so it runs
 // from a source checkout: php tests/php/test_options_private_values.php
 
+// options.php calls ZM\configValueWithoutCredentials(), which the app loads with
+// the logger.
+require_once(__DIR__.'/../../web/includes/log_redact.php');
+
 $failures = 0;
 $passes = 0;
 function check($name, $cond) {

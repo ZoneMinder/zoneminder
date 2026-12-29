@@ -37,6 +37,14 @@ class ConfigsController extends AppController {
     $name = isset($config['Name']) ? $config['Name'] : '';
     if (!empty($config['Private']) or in_array($name, $secret_names, true)) {
       $config['Value'] = '';
+    } else if (isset($config['Value'])) {
+      // A URL option (ZM_UPDATE_CHECK_PROXY) may carry credentials. System=View may
+      // read the options, but the credentials are for those who can change them, as
+      // on the Options page.
+      global $user;
+      if ($user and ($user['System'] != 'Edit')) {
+        $config['Value'] = ZM\configValueWithoutCredentials($config['Value']);
+      }
     }
     return $config;
   }

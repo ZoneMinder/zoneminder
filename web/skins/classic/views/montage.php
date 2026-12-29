@@ -263,9 +263,10 @@ foreach ( $monitors as $monitor ) {
   #ZM\Warning('Options: ' . print_r($monitor_options,true));
 
   if ( $monitor->Type() == 'WebSite' ) {
+    // A viewer keeps the URL's parameters: the browser loads this page and may need them.
     echo getWebSiteUrl(
       'liveStream'.$monitor->Id(),
-      $monitor->Path(),
+      $monitor->canEdit() ? $monitor->Path() : ZM\removeUserinfo($monitor->Path()),
       (isset($options['width']) ? $options['width'] : reScale($monitor->ViewWidth(), $scale).'px' ),
       (isset($options['height']) ? $options['height'] : reScale($monitor->ViewHeight(), $scale).'px' ),
       $monitor->Name()

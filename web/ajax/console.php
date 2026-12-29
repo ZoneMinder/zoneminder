@@ -119,6 +119,18 @@ function monitorMatchesSearch($monitor, $search) {
   return stripos($Monitor->Source(), $search) !== false || stripos(pathWithoutQuery($Monitor->Path()), $search) !== false;
 }
 
+// The columns the console table offers for sorting. The row holds every monitor column,
+// and sorting by a hidden one (Pass, Path) would show its value through the row order,
+// so any other name gets the default order.
+function consoleSortColumn($sort) {
+  $columns = array(
+    'Id', 'Name', 'Manufacturer', 'Model', 'Function', 'Server', 'Source', 'Storage',
+    'TotalEvents', 'HourEvents', 'DayEvents', 'WeekEvents', 'MonthEvents', 'ArchivedEvents',
+    'ZoneCount', 'Sequence'
+  );
+  return in_array($sort, $columns, true) ? $sort : 'Sequence';
+}
+
 // Source, Server, Storage and Function are display values, not row columns.
 function monitorSortValue($monitor, $sort, $ServersById, $StorageById) {
   switch ($sort) {
@@ -188,7 +200,7 @@ function queryRequest() {
   $search = (isset($_REQUEST['search']) and is_string($_REQUEST['search'])) ? $_REQUEST['search'] : '';
   
   // Get sort parameters
-  $sort = (isset($_REQUEST['sort']) and is_string($_REQUEST['sort'])) ? $_REQUEST['sort'] : 'Sequence';
+  $sort = consoleSortColumn($_REQUEST['sort'] ?? 'Sequence');
   $order = (isset($_REQUEST['order']) and is_string($_REQUEST['order'])) ? strtoupper($_REQUEST['order']) : 'ASC';
   
   // Build monitor query with filters from request parameters, falling back to cookies

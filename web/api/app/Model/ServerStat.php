@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class ServerStat extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Server_Stats';
@@ -23,8 +21,6 @@ class ServerStat extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'TimeStamp';

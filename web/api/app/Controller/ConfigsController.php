@@ -8,8 +8,6 @@ App::uses('AppController', 'Controller');
 class ConfigsController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('RequestHandler');

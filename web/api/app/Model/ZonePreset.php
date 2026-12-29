@@ -7,8 +7,6 @@ App::uses('AppModel', 'Model');
 class ZonePreset extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'ZonePresets';
@@ -21,8 +19,6 @@ class ZonePreset extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

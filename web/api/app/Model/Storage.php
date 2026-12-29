@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class Storage extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Storage';
@@ -23,8 +21,6 @@ class Storage extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

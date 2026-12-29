@@ -8,8 +8,6 @@ App::uses('AppController', 'Controller');
  */
 class TagsController extends AppController {
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('Paginator', 'RequestHandler');

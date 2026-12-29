@@ -8,8 +8,6 @@ App::uses('AppModel', 'Model');
 class EventData extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Event_Data';

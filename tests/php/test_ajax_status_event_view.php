@@ -83,6 +83,12 @@ namespace {
       !isset($r['response']) and empty($r['reads']), $r);
     $r = $run('event_mixed');
     $check('event: id=5-7 is refused', $refused($r, 'Event not found'), $r);
+    // The query cleans the id with strip_tags() first, which drops '<5': 75 was checked and 7 was read.
+    foreach (array('event', 'frames') as $entity) {
+      $r = $run($entity.'_tag');
+      $check($entity.': id=7<5 reads the event that was checked',
+        !isset($r['error']) and isset($r['reads']) and array_unique($r['reads']) === array(75), $r);
+    }
 
     exit($failures ? 1 : 0);
   }
@@ -114,6 +120,7 @@ namespace {
     5 => array('Id' => '5', 'MonitorId' => '1', 'StorageId' => '0', 'Name' => 'Event 5', 'Notes' => 'front door', 'StartDateTime' => '2026-11-15 02:00:00', 'EndDateTime' => '2026-11-15 02:01:00', 'DefaultVideo' => ''),
     7 => array('Id' => '7', 'MonitorId' => '2', 'StorageId' => '0', 'Name' => 'Event 7', 'Notes' => 'back door', 'StartDateTime' => '2026-11-15 02:14:00', 'EndDateTime' => '2026-11-15 02:15:00', 'DefaultVideo' => ''),
     10 => array('Id' => '10', 'MonitorId' => '2', 'StorageId' => '0', 'Name' => 'Event 10', 'Notes' => 'back door', 'StartDateTime' => '2026-11-15 03:14:00', 'EndDateTime' => '2026-11-15 03:15:00', 'DefaultVideo' => ''),
+    75 => array('Id' => '75', 'MonitorId' => '1', 'StorageId' => '0', 'Name' => 'Event 75', 'Notes' => 'front door', 'StartDateTime' => '2026-11-15 05:00:00', 'EndDateTime' => '2026-11-15 05:01:00', 'DefaultVideo' => ''),
     11 => array('Id' => '11', 'MonitorId' => '1', 'StorageId' => '0', 'Name' => 'Event 11', 'Notes' => 'front door', 'StartDateTime' => '2026-11-15 04:00:00', 'EndDateTime' => '2026-11-15 04:01:00', 'DefaultVideo' => ''),
   );
   $GLOBALS['reads'] = array();
@@ -192,6 +199,8 @@ namespace {
     $_REQUEST['id'] = array('Id' => '7', 'MonitorId' => '1');
   } else if ($kind === 'mixed') {
     $_REQUEST['id'] = '5-7';
+  } else if ($kind === 'tag') {
+    $_REQUEST['id'] = '7<5';
   } else if ($kind === 'list') {
     $_REQUEST['id'] = array('7', '3');
   } else if ($entity === 'frameimage') {

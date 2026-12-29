@@ -273,6 +273,14 @@ function collectData() {
       ajaxError('Insufficient permissions for event '.$requestedEvent->Id());
       return;
     }
+    # The code below reads the id from the request again and may clean it another
+    # way, so give it the id of the event that was checked.
+    if (is_array($_REQUEST[$entitySpec['eventParam']])) {
+      $_REQUEST[$entitySpec['eventParam']] = array_values($_REQUEST[$entitySpec['eventParam']]);
+      $_REQUEST[$entitySpec['eventParam']][0] = strval($requestedEvent->Id());
+    } else {
+      $_REQUEST[$entitySpec['eventParam']] = strval($requestedEvent->Id());
+    }
   }
 
   if ( !empty($entitySpec['func']) ) {

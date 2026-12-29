@@ -78,4 +78,20 @@ TEST_CASE("Go2RTCManager: a registered stream whose URL has an & is found again"
   REQUIRE(server.Count("PUT", "/api/streams?name=7&") == 1);
 }
 
+TEST_CASE("Go2RTCManager: special characters in ZM_GO2RTC_PATH password reach the server", "[Go2RTC]") {
+  FakeHttpServer server([](const FakeHttpServer::Request &) {
+    return std::string("{}");
+  });
+  g_endpoint = "http://user:p@ss:w#rd%1@" + server.Url() + "/api";
+  config.go2rtc_path = g_endpoint.c_str();
+
+  Go2RTCMonitor monitor;
+  monitor.Create();
+  int check_result = monitor.Check();
+  monitor.Destroy();
+
+  REQUIRE(check_result == 0);
+  REQUIRE(server.Count("GET", "/api/streams?src=7") == 1);
+}
+
 #endif  // HAVE_LIBCURL

@@ -63,6 +63,14 @@ Monitor::Go2RTCManager::Go2RTCManager(Monitor *parent_)
             url_for_log(Go2RTC_endpoint).c_str());
   }
 
+  // Strip embedded credentials from the endpoint so libcurl receives raw
+  // CURLOPT_USERNAME/CURLOPT_PASSWORD instead of failing to parse special
+  // characters (@, :, #, %, etc.) in the URL authority.
+  std::string clean_endpoint;
+  if (split_url_authentication(Go2RTC_endpoint, clean_endpoint, Go2RTC_username, Go2RTC_password)) {
+    Go2RTC_endpoint = std::move(clean_endpoint);
+  }
+
   // ZoneMinder's RTSP server only runs when ZM_MIN_RTSP_PORT is set, so without it
   // there is no restream to point go2rtc at; use the camera's own stream instead.
   Use_RTSP_Restream = parent->RTSPServer() && config.min_rtsp_port;
@@ -184,51 +192,13 @@ int Monitor::Go2RTCManager::check_Go2RTC() {
     return 1;
   }
 
-  CURL *curl = curl_easy_init();
-  if (!curl) {
-    Error("Go2RTC: Failed to init curl in check_Go2RTC");
-    return -1;
-  }
-  zm_curl_set_timeouts(curl);
-
   // Assemble our actual request
   std::string endpoint = Go2RTC_endpoint + "/streams?src=" + std::to_string(parent->id);
-  std::string response;
-
   Debug(2, "Go2RTC: Checking endpoint: %s", url_for_log(endpoint).c_str());
 
-  curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-  if (ssl_verification_failed) {
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
-  } else {
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1);
-  }
-  CURLcode res = curl_easy_perform(curl);
-
-  // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("Go2RTC: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
-    ssl_verification_failed = true;
-    response.clear();
-    curl_easy_reset(curl);
-    zm_curl_set_timeouts(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
-    res = curl_easy_perform(curl);
-  }
-  curl_easy_cleanup(curl);
-
-  response = remove_newlines(response);
+  std::pair<CURLcode, std::string> result = perform_request(endpoint);
+  CURLcode res = result.first;
+  std::string response = remove_newlines(result.second);
   if (res != CURLE_OK) {
     Warning("Go2RTC: Check failed - attempted %s and got %s", url_for_log(endpoint).c_str(), curl_easy_strerror(res));
     return -1;
@@ -403,56 +373,16 @@ int Monitor::Go2RTCManager::remove_from_Go2RTC() {
 
 int Monitor::Go2RTCManager::delete_stream(const std::string &name) {
   std::string endpoint = Go2RTC_endpoint + "/streams?src=" + name;
-  std::string response;
-
   Debug(2, "Go2RTC: DELETE request to: %s", url_for_log(endpoint).c_str());
 
-  CURL *curl = curl_easy_init();
-  if (!curl) {
-    Error("Go2RTC: Failed to init curl in remove_from_Go2RTC");
-    return -1;
-  }
-  zm_curl_set_timeouts(curl);
-  curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
-  curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-  if (ssl_verification_failed) {
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
-  } else {
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1);
-  }
-
-  CURLcode res = curl_easy_perform(curl);
-
-  // If SSL verification failed, retry without verification and remember for future calls
-  if (!ssl_verification_failed &&
-      (res == CURLE_SSL_CACERT || res == CURLE_SSL_PEER_CERTIFICATE || res == CURLE_SSL_CACERT_BADFILE ||
-       res == CURLE_SSL_CERTPROBLEM || res == CURLE_PEER_FAILED_VERIFICATION)) {
-    Warning("Go2RTC: SSL certificate verification failed for %s (%s), retrying without verification",
-            url_for_log(endpoint).c_str(), curl_easy_strerror(res));
-    ssl_verification_failed = true;
-    response.clear();
-    curl_easy_reset(curl);
-    zm_curl_set_timeouts(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
-    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "DELETE");
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
-    res = curl_easy_perform(curl);
-  }
-  
+  std::pair<CURLcode, std::string> result = perform_request(endpoint, "DELETE");
+  CURLcode res = result.first;
   if (res != CURLE_OK) {
     Warning("Go2RTC: Delete failed - attempted %s got %s", url_for_log(endpoint).c_str(), curl_easy_strerror(res));
   } else {
-    Debug(1, "Go2RTC: Successfully removed stream, response: %s", response.c_str());
+    Debug(1, "Go2RTC: Successfully removed stream, response: %s", result.second.c_str());
   }
 
-  curl_easy_cleanup(curl);
   return 0;
 }
 
@@ -473,7 +403,10 @@ size_t Monitor::Go2RTCManager::WriteCallback(void *contents, size_t size, size_t
   return size * nmemb;
 }
 
-std::pair<CURLcode, std::string> Monitor::Go2RTCManager::CURL_PUT(const std::string &endpoint, const std::string &data) const {
+std::pair<CURLcode, std::string> Monitor::Go2RTCManager::perform_request(
+    const std::string &endpoint,
+    const char *method,
+    const std::string *data) const {
   std::string response;
 
   CURL *curl = curl_easy_init();
@@ -481,22 +414,27 @@ std::pair<CURLcode, std::string> Monitor::Go2RTCManager::CURL_PUT(const std::str
     Error("Go2RTC: Failed to init curl");
     return std::make_pair(CURLE_FAILED_INIT, response);
   }
-  zm_curl_set_timeouts(curl);
-  // The endpoint's src= and the payload carry the stream URL, with the camera's
-  // credentials or the restream auth hash: log only the stream name part.
-  Debug(1, "Go2RTC Sending %zu bytes to %s", data.size(), endpoint.substr(0, endpoint.find("&src=")).c_str());
-  curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
-  curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT"); /* !!! */
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, data.c_str());
-  if (ssl_verification_failed) {
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
-  } else {
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1);
-  }
+
+  auto configure = [&](bool verify_ssl) {
+    zm_curl_set_timeouts(curl);
+    curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
+    if (!Go2RTC_username.empty() || !Go2RTC_password.empty()) {
+      curl_easy_setopt(curl, CURLOPT_USERNAME, Go2RTC_username.c_str());
+      curl_easy_setopt(curl, CURLOPT_PASSWORD, Go2RTC_password.c_str());
+    }
+    if (method != nullptr) {
+      curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
+    }
+    if (data != nullptr) {
+      curl_easy_setopt(curl, CURLOPT_POSTFIELDS, data->c_str());
+    }
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verify_ssl ? 2 : 0);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verify_ssl ? 1 : 0);
+  };
+
+  configure(!ssl_verification_failed);
   CURLcode res = curl_easy_perform(curl);
 
   // If SSL verification failed, retry without verification and remember for future calls
@@ -508,25 +446,25 @@ std::pair<CURLcode, std::string> Monitor::Go2RTCManager::CURL_PUT(const std::str
     ssl_verification_failed = true;
     response.clear();
     curl_easy_reset(curl);
-    zm_curl_set_timeouts(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
-    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, data.c_str());
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0);
+    configure(false);
     res = curl_easy_perform(curl);
   }
-  
-  curl_easy_cleanup(curl);
 
-  if (res != CURLE_OK) {
-    Error("Go2RTC Failed to curl_easy_perform adding rtsp stream %s", curl_easy_strerror(res));
-  } else {
-    Debug(1, "Go2RTC Added stream response: %s", response.c_str());
-  }
+  curl_easy_cleanup(curl);
   return std::make_pair(res, response);
+}
+
+std::pair<CURLcode, std::string> Monitor::Go2RTCManager::CURL_PUT(const std::string &endpoint, const std::string &data) const {
+  // The endpoint's src= and the payload carry the stream URL, with the camera's
+  // credentials or the restream auth hash: log only the stream name part.
+  Debug(1, "Go2RTC Sending %zu bytes to %s", data.size(), endpoint.substr(0, endpoint.find("&src=")).c_str());
+  std::pair<CURLcode, std::string> result = perform_request(endpoint, "PUT", &data);
+  if (result.first != CURLE_OK) {
+    Error("Go2RTC Failed to curl_easy_perform adding rtsp stream %s", curl_easy_strerror(result.first));
+  } else {
+    Debug(1, "Go2RTC Added stream response: %s", result.second.c_str());
+  }
+  return result;
 }
 
 #endif  // HAVE_LIBCURL

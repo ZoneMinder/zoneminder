@@ -948,6 +948,30 @@ std::string remove_authentication(const std::string &url) {
   return url.substr(0, start) + url.substr(at_at + 1);
 }
 
+bool split_url_authentication(const std::string &url, std::string &clean_url,
+                              std::string &user, std::string &pass) {
+  std::size_t at_at = userinfo_end(url);
+  if (at_at == std::string::npos) {
+    clean_url = url;
+    user.clear();
+    pass.clear();
+    return false;
+  }
+  std::size_t scheme_at = url.find("://");
+  std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
+  const std::string userinfo = url.substr(start, at_at - start);
+  std::size_t colon_at = userinfo.find(':');
+  if (colon_at == std::string::npos) {
+    user = userinfo;
+    pass.clear();
+  } else {
+    user = userinfo.substr(0, colon_at);
+    pass = userinfo.substr(colon_at + 1);
+  }
+  clean_url = url.substr(0, start) + url.substr(at_at + 1);
+  return true;
+}
+
 std::string url_for_log(const std::string &url) {
   // The userinfo goes first: a password with a raw '?' in it would be split there
   const std::string bare = remove_authentication(url);

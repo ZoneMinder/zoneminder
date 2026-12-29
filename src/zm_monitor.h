@@ -549,11 +549,17 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
       };
       static size_t WriteCallback(void *contents, size_t size, size_t nmemb, void *userp);
       static size_t ReadCallback(char *ptr, size_t size, size_t nmemb, void *data);
+      std::pair<CURLcode, std::string> perform_request(
+          const std::string &endpoint,
+          const char *method = nullptr,
+          const std::string *data = nullptr) const;
       std::pair<CURLcode, std::string>  CURL_PUT(const std::string &endpoint, const std::string &data) const;
       bool Go2RTC_Healthy;
       bool Use_RTSP_Restream;
       mutable bool ssl_verification_failed = false;
       std::string Go2RTC_endpoint;
+      std::string Go2RTC_username;
+      std::string Go2RTC_password;
       std::string rtsp_restream_path;
       std::string rtsp_restream_base_path;  // Path without auth parameter
       std::string rtsp_username;

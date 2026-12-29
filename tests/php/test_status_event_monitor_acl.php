@@ -5,6 +5,8 @@
 // refuse an event whose monitor the user cannot view.
 //
 // event 5 is on a monitor the user can view; event 6 is on one the user cannot.
+// Event 65 is viewable too: 6<5 is checked as 65 (validInt) but validJsStr strips
+// the "tag" and the query used to read event 6. refs GHSA-269x-6q95-gqp5
 // status.php declares functions, so each scenario runs in a child php process.
 //
 // Run as: php tests/php/test_status_event_monitor_acl.php
@@ -14,9 +16,9 @@ namespace ZM {
   function Error($m) {}
   class Event {
     // Like MySQL, a numeric-prefixed string such as '6-1' matches event 6.
-    public function __construct($id) { $this->id = in_array((int)$id, array(5, 6)) ? (int)$id : null; }
+    public function __construct($id) { $this->id = in_array((int)$id, array(5, 6, 65)) ? (int)$id : null; }
     public function Id() { return $this->id; }
-    public function canView() { return $this->id == 5; }
+    public function canView() { return $this->id == 5 or $this->id == 65; }
   }
 }
 
@@ -36,6 +38,11 @@ namespace {
       'frames_missing' => 'Event not found',
       'event_mixed' => 'Insufficient permissions',
       'frames_mixed' => 'Insufficient permissions',
+      'event_tag' => 'reads 65',
+      'frames_tag' => 'reads 65',
+      'frame_tag' => 'reads 65',
+      'nearframe_tag' => 'reads 65',
+      'frameimage_tag' => 'reads 65',
     );
     $failures = 0;
     foreach ($cases as $case => $expect) {
@@ -68,15 +75,23 @@ namespace {
   function validJsStr($v) { return (is_null($v) or is_array($v)) ? '' : strip_tags(addslashes($v)); }
   function validInt($v) { return is_array($v) ? '' : preg_replace('/[^\-\d]/', '', $v); }
   function validCardinal($v) { return is_scalar($v) ? preg_replace('/\D/', '', $v) : ''; }
-  function dbFetchOne($sql, $col = null, $params = array()) { return array(); }
-  function dbFetchAll($sql, $col = null, $params = array()) { return array(); }
+  // Record every bound value, so a case can show which event the handler read.
+  function dbFetchOne($sql, $col = null, $params = array()) { $GLOBALS['bound'][] = $params; return array(); }
+  function dbFetchAll($sql, $col = null, $params = array()) { $GLOBALS['bound'][] = $params; return array(); }
   function ajaxResponse($data = array()) { $GLOBALS['response'] = $data; throw new StopRequest('ok'); }
   function ajaxError($m) { $GLOBALS['ajax_error'] = $m; throw new StopRequest($m); }
 
   $case = $argv[2];
-  $entity = preg_replace('/_(hidden|visible|noid|missing|mixed)$/', '', $case);
+  $entity = preg_replace('/_(hidden|visible|noid|missing|mixed|tag)$/', '', $case);
   $_REQUEST = array('entity' => $entity);
-  if ($case === 'frame_hidden') {
+  if ($case === 'frameimage_tag') {
+    $_REQUEST['eid'] = '6<5';
+    $_REQUEST['fid'] = '3';
+  } else if ($case === 'frame_tag' or $case === 'nearframe_tag') {
+    $_REQUEST['id'] = array('6<5', '3');
+  } else if (substr($case, -4) === '_tag') {
+    $_REQUEST['id'] = '6<5';
+  } else if ($case === 'frame_hidden') {
     $_REQUEST['id'] = array('6', '3');
   } else if ($case === 'frame_visible') {
     $_REQUEST['id'] = array('5', '3');
@@ -102,7 +117,16 @@ namespace {
     $thrown = $e->getMessage();
   }
 
-  if (isset($GLOBALS['ajax_error'])) {
+  if (substr($case, -4) === '_tag') {
+    // The first value bound for the event id, as the query sees it.
+    $read = array();
+    foreach (isset($GLOBALS['bound']) ? $GLOBALS['bound'] : array() as $params) {
+      $v = reset($params);
+      if ($v !== false) $read[] = (string)$v;
+    }
+    echo (isset($GLOBALS['ajax_error']) ? $GLOBALS['ajax_error'].' ' : '')
+      .'reads '.(count($read) ? implode(',', array_unique($read)) : 'nothing')."\n";
+  } else if (isset($GLOBALS['ajax_error'])) {
     echo $GLOBALS['ajax_error']."\n";
   } else if ($thrown !== '') {
     echo $thrown."\n";

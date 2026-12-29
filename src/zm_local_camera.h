@@ -126,8 +126,9 @@ class LocalCamera : public Camera {
   int Colour( int p_colour=-1 ) override;
   int Contrast( int p_contrast=-1 ) override;
 
-  // The device's size, which a monitor with no size takes when it primes
-  Vector2 SourceSize() const override { return {width, height}; }
+  // Once primed, the size the driver set, which need not be the one asked for. A monitor
+  // that leaves its size to the camera takes this one.
+  Vector2 SourceSize() const override;
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

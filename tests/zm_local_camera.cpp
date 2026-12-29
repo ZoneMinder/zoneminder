@@ -523,4 +523,26 @@ TEST_CASE("LocalCamera: a camera with no size takes the device's", "[local_camer
   LocalCamera::channel_count = 0;
 }
 
+// A monitor that detects its size starts from the last one seen. When the device
+// can't do that size any more, the camera reports the one the driver gave, so the
+// monitor takes it rather than reconnecting at the old size for ever.
+TEST_CASE("LocalCamera: a camera reports the size the driver set, not the one it asked for", "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+  g_fake.fmt_width = 128;
+  auto camera = MakeLocalCamera(&monitor, 0, 64, 48);
+
+  REQUIRE(camera->PrimeCapture() == 1);
+  REQUIRE(!g_fake.requested_widths.empty());
+  CHECK(g_fake.requested_widths.front() == 64);
+  CHECK(camera->SourceSize() == Vector2(128, 48));
+
+  camera->Close();
+  camera.reset();
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}
+
 #endif

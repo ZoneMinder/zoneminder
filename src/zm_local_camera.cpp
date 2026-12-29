@@ -1412,6 +1412,15 @@ int LocalCamera::Contrast(int p_contrast) {
   return Control(V4L2_CID_CONTRAST, p_contrast);
 }
 
+Vector2 LocalCamera::SourceSize() const {
+  // A monitor that detects its size starts from the last one seen, and asks the driver
+  // for it again. If the driver can't give it, report what it gave instead, so that the
+  // monitor follows the device rather than asking for the old size on every reconnect.
+  if (primed and v4l2_data.fmt.fmt.pix.width and v4l2_data.fmt.fmt.pix.height)
+    return {static_cast<int>(v4l2_data.fmt.fmt.pix.width), static_cast<int>(v4l2_data.fmt.fmt.pix.height)};
+  return {static_cast<int>(width), static_cast<int>(height)};
+}
+
 int LocalCamera::PrimeCapture() {
   getVideoStream();
 

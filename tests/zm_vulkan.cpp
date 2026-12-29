@@ -55,6 +55,7 @@ class VkTestMonitor : public Monitor {
  public:
   VkTestMonitor(unsigned w, unsigned h, unsigned number) {
     id = number;
+    LoadVulkanSelection();
     width = w;
     height = h;
     colours = 1;
@@ -107,6 +108,7 @@ TEST_CASE("Only selected monitors log why Vulkan was skipped, once per reason", 
   std::memset(image.Buffer(), 0, image.Size());
   Event::StringSet alarms;
 
+  ScopedEnv changed("ZM_VK_MONITOR", "80");
   char path[] = "/tmp/zm_vulkan_log_XXXXXX";
   int fd = mkstemp(path);
   REQUIRE(fd >= 0);

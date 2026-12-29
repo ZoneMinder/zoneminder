@@ -45,17 +45,16 @@
 #include "zm_libvnc_camera.h"
 #endif  // HAVE_LIBVNC
 
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/un.h>
-
 #include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <string>
 #include <utility>
 
@@ -383,6 +382,9 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   int col = 0;
 
   id = atoi(dbrow[col]);
+#ifdef ZM_VULKAN
+  LoadVulkanSelection();
+#endif
   col++;
   name = dbrow[col];
   col++;
@@ -2716,7 +2718,7 @@ bool Monitor::Analyse() {
             // image again from the next frame.
             Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
 #ifdef ZM_VULKAN
-            if (use_feed && VulkanSelected()) LogVulkanSkip("analysis uses the secondary stream");
+            if (use_feed && vk_selected) LogVulkanSkip("analysis uses the secondary stream");
 #endif
             feed_analysis.active = use_feed;
             feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
@@ -4685,9 +4687,9 @@ void Monitor::closeEvent() {
 } // end bool Monitor::closeEvent()
 
 #ifdef ZM_VULKAN
-bool Monitor::VulkanSelected() const {
+void Monitor::LoadVulkanSelection() {
   const char *selected = std::getenv("ZM_VK_MONITOR");
-  return selected && (!std::strcmp(selected, "all") || std::to_string(id) == selected);
+  vk_selected = selected && (!std::strcmp(selected, "all") || std::to_string(id) == selected);
 }
 
 void Monitor::LogVulkanSkip(const char *reason) {
@@ -4697,9 +4699,7 @@ void Monitor::LogVulkanSkip(const char *reason) {
 }
 
 bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
-  if (vk_failed) return false;
-  const bool selected = VulkanSelected();
-  if (!selected && !vk_stream) return false;
+  if (vk_failed || (!vk_selected && !vk_stream)) return false;
   size_t pixels = size_t(width) * height;
   MotionConfig cfg{width, height, 0, 0, 0, 0};
   auto compatible = [&](const Image &im) {
@@ -4720,12 +4720,12 @@ bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
     if (frame.PixFormat() != ref_image.PixFormat()) return "frame and reference pixel formats differ";
     return zones[0].PrepareMotionConfig(cfg);
   };
-  const char *reason = selected ? skipReason() : nullptr;
+  const char *reason = vk_selected ? skipReason() : nullptr;
   if (reason)
     LogVulkanSkip(reason);
   else
     vk_skip_reason.clear();
-  const bool supported = selected && !reason;
+  const bool supported = vk_selected && !reason;
   try {
     if (vk_stream && (!supported || !vk_stream->matches(cfg))) {
       auto saved = vk_stream->reference();
@@ -4927,7 +4927,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
 
   // This is a small and innocent hack to prevent scores of 0 being returned in alarm state
   return score ? score : alarm;
-}  // end DetectMotion
+} // end DetectMotion
 
 bool Monitor::AnalysesSecondaryStream(CameraType type, AnalysisSourceOption source,
                                       const std::string &second_path) {

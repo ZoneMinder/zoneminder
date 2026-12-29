@@ -1182,6 +1182,11 @@ Zone::Dimensions Zone::MonitorDimensions(const std::shared_ptr<Monitor> &monitor
   return {monitor->Width(), monitor->Height()};
 }
 
+Zone::Dimensions Zone::FrameDimensions(const std::shared_ptr<Monitor> &monitor, ZoneType type) {
+  if (type == PRIVACY) return {monitor->Width(), monitor->Height()};
+  return {monitor->MotionWidth(), monitor->MotionHeight()};
+}
+
 // One row in kLoadColumns order, as Load fetches it. Appends the zone to zones;
 // false when the polygon cannot be parsed and the row is skipped.
 bool Zone::LoadRow(const std::shared_ptr<Monitor> &monitor, const char *const *dbrow,

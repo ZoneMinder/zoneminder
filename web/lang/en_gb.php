@@ -494,6 +494,7 @@ $SLANG = array(
     'Free'                  => 'Free',
     'FrameRate'             => 'Frame Rate',
     'MotionFrameSkip'       => 'Motion Frame Skip',
+    'MotionFrameWidth'      => 'Motion Frame Width',
     'GenerateVideo'         => 'Generate Video',
     'GeneratingVideo'       => 'Generating Video',
     'Generate QR Code'      => 'Generate QR Code',
@@ -1513,6 +1514,9 @@ Less important and Not important: those messages are logged at a lower severity,
   ),
   'ZM_TELEMETRY_LAST_UPLOAD' => array(
     'Help' => 'The time of the last telemetry upload, as a Unix timestamp. It is set by ZoneMinder after each upload and cannot be edited.'
+  ),
+  'MOTION_FRAME_WIDTH' => array(
+    'Help' => 'Width of the frame motion detection runs on. Each frame is scaled down to this width before it is compared with the reference image, and the height follows the camera\'s aspect ratio. Motion detection rarely needs full resolution, and on a high resolution camera a smaller frame makes it much cheaper: 1280 on a 3840x2160 camera checks a ninth of the pixels. Zones, thresholds and the alarm statistics are adjusted to match, and stay as you drew them. 0 uses the full capture resolution.'
   ),
 
 //    'LANG_DEFAULT' => array(

@@ -339,6 +339,10 @@ class Zone {
   static std::vector<Zone> Build(const std::shared_ptr<Monitor> &monitor,
                                  const std::vector<Spec> &zone_specs, Dimensions size);
   static Dimensions MonitorDimensions(const std::shared_ptr<Monitor> &monitor);
+  // The frame a zone of this type is checked on: the capture for a privacy
+  // zone, which masks the capture itself, otherwise the monitor's motion frame
+  // (the capture unless MotionFrameWidth scales it down).
+  static Dimensions FrameDimensions(const std::shared_ptr<Monitor> &monitor, ZoneType type);
   inline Dimensions Size() const { return {width_, height_}; }
   // Stats measured on frames of size `from`, restated for frames of size `to`:
   // pixel counts by the area ratio, positions by each side. Scores, blob

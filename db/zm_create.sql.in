@@ -755,6 +755,7 @@ CREATE TABLE `Monitors` (
   `EventCloseMode`  enum('system','time', 'duration', 'idle', 'alarm') NOT NULL DEFAULT 'system',
   `MinSectionLength` int(10) unsigned NOT NULL default '10',
   `MotionFrameSkip` smallint(5) unsigned NOT NULL default '0',
+  `MotionFrameWidth` smallint(5) unsigned NOT NULL default '0',
   `AnalysisFPSLimit` decimal(5,2) default NULL,
   `AnalysisUpdateDelay` smallint(5) unsigned NOT NULL default '0',
   `MaxFPS` decimal(6,3) default NULL,

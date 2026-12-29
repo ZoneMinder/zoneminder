@@ -47,6 +47,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <climits>
 #include <cstring>
 #include <filesystem>
@@ -102,7 +103,7 @@ std::string load_monitor_sql =
   "`ImageBufferCount`, `MaxImageBufferCount`, `WarmupCount`, `PreEventCount`, "
   "`PostEventCount`, `StreamReplayBuffer`, `AlarmFrameCount`, "
   "`SectionLength`, `SectionLengthWarn`, `MinSectionLength`, `EventCloseMode`+0, "
-  "`MotionFrameSkip`, "
+  "`MotionFrameSkip`, `MotionFrameWidth`, "
   "`FPSReportInterval`, `RefBlendPerc`, `AlarmRefBlendPerc`, `TrackMotion`, `Exif`, "
   "`Latitude`, `Longitude`, "
   "`RTSPServer`, `RTSPStreamName`, `SOAP_wsa_compl`, `ONVIF_Alarm_Text`,"
@@ -261,6 +262,7 @@ Monitor::Monitor() :
   startstop_on_section_length(false),
   adaptive_skip(false),
   motion_frame_skip(0),
+  motion_frame_width(0),
   analysis_fps_limit(0),
   analysis_update_delay(0),
   capture_delay(0),
@@ -712,6 +714,8 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   }
 
   motion_frame_skip = atoi(dbrow[col]);
+  col++;
+  motion_frame_width = dbrow[col] ? atoi(dbrow[col]) : 0;
   col++;
   packetqueue.setPreEventVideoPackets(PreEventWalkBack());
 
@@ -2610,16 +2614,16 @@ bool Monitor::Analyse() {
             }
           }
           if (ReacquireNeedsRefReset(shared_data->analysing)) {
-            if  (analysis_image == ANALYSISIMAGE_YCHANNEL) {
-              Image *y_image = packet->get_y_image();
-              if (y_image) {
-                Debug(1, "assigning refimage from y-channel");
-                ref_image.Assign(*y_image);
-              }
-            } else if (packet->image) {
-              Debug(1, "assigning refimage from packet->image");
-              ref_image.Assign(*(packet->image));
-            }  // end if y-image or full image
+            // Re-seed the reference at the motion frame size, scaled down when
+            // MotionFrameWidth asks for it, so it matches what DetectMotion reads.
+            const Image *source = (analysis_image == ANALYSISIMAGE_YCHANNEL)
+                ? packet->get_y_image() : packet->image;
+            const Image *motion = source ? MotionImage(*source) : nullptr;
+            if (motion) {
+              Debug(1, "assigning refimage from %s",
+                    analysis_image == ANALYSISIMAGE_YCHANNEL ? "y-channel" : "packet->image");
+              ref_image.Assign(*motion);
+            }
           }  // end if doing analysing
         }
         SetState(IDLE);
@@ -2746,37 +2750,50 @@ bool Monitor::Analyse() {
                 score += motion_score;
               }
             } else if (packet->image) {
-              // decoder may not have been able to provide an image
+              // Motion detection, the reference and the blend all run on the
+              // motion frame: the y-channel or colour image, scaled down when
+              // MotionFrameWidth asks for a smaller one. Handing the scaled image
+              // to DetectMotion also lets an optional GPU motion path run at the
+              // reduced size. The decoder may not have provided an image.
+              const Image *source = (analysis_image == ANALYSISIMAGE_YCHANNEL)
+                  ? packet->get_y_image() : packet->image;
+              const Image *motion = source ? MotionImage(*source) : nullptr;
+
+              // A reload or a changed MotionFrameWidth can leave the reference at
+              // the old size; drop it so it is re-seeded at the new one.
+              if (motion and ref_image.Buffer()
+                  and (ref_image.Width() != motion->Width() or ref_image.Height() != motion->Height())) {
+                Debug(1, "Motion frame is now %ux%u, dropping the %ux%u reference",
+                      motion->Width(), motion->Height(), ref_image.Width(), ref_image.Height());
+                ref_image.DumpImgBuffer();
+              }
+
               if (!ref_image.Buffer()) {
                 Debug(1, "Assigning instead of Detecting");
-
-                if (analysis_image == ANALYSISIMAGE_YCHANNEL) {
-                  // If not decoding, y_image can be null
-                  Image *y_image = packet->get_y_image();
-                  if (y_image) ref_image.Assign(*y_image);
-                } else if (packet->image) {
-                  ref_image.Assign(*(packet->image));
-                } else {
-                  Debug(1, "No image to ref yet");
-                }
+                if (motion) ref_image.Assign(*motion);
+                else Debug(1, "No image to ref yet");
                 WriteAlarmImage(*(packet->image));
               } else {
                 // didn't assign, do motion detection maybe and blending definitely
                 if (!(analysis_image_count % (motion_frame_skip+1))) {
                   motion_score = 0;
                   // Get new score.
-                  if (analysis_image == ANALYSISIMAGE_YCHANNEL) {
-                    Image *y_image = packet->get_y_image();
-                    Debug(1, "Detecting motion on image %d, y_image %p", packet->image_index, y_image);
-                    if (y_image) {
-                      motion_score += DetectMotion(*y_image, zoneSet);
-                    } else {
-                      // y_image unavailable (e.g., LocalCamera without in_frame) - skip motion detection
-                      Debug(1, "y_image unavailable, skipping motion detection");
+                  if (motion) {
+                    Debug(1, "Detecting motion on image %d at %ux%u",
+                          packet->image_index, motion->Width(), motion->Height());
+                    motion_score += DetectMotion(*motion, zoneSet);
+
+                    // DetectMotion measured on the motion frame, so the alarm
+                    // centre PTZ tracking follows is in those coordinates; bring
+                    // it back to the capture, as the feed path does.
+                    if (shared_data and shared_data->alarm_x >= 0
+                        and (motion->Width() != width or motion->Height() != height)
+                        and motion->Width() and motion->Height()) {
+                      shared_data->alarm_x = shared_data->alarm_x * static_cast<int>(width) / static_cast<int>(motion->Width());
+                      shared_data->alarm_y = shared_data->alarm_y * static_cast<int>(height) / static_cast<int>(motion->Height());
                     }
                   } else {
-                    Debug(1, "Detecting motion on image %d, image %p", packet->image_index, packet->image);
-                    motion_score += DetectMotion(*(packet->image), zoneSet);
+                    Debug(1, "no motion image available, skipping motion detection");
                   }
 
                   // Instead of showing a greyscale image, let's use the full colour
@@ -2789,11 +2806,15 @@ bool Monitor::Analyse() {
                     packet->analysis_image = new Image(*(packet->image));
 
                   // lets construct alarm cause. It will contain cause + names of zones alarmed
+                  // Stats, the alarm cause and the overlaid highlight are kept in
+                  // the monitor's own coordinates, as the web pages and motion
+                  // tracking expect. When motion ran on a smaller frame the zone
+                  // measured there, so scale each back, as the feed path does.
+                  const Zone::Dimensions capture = {width, height};
                   packet->zone_stats.reserve(zones.size());
                   int zone_index = 0;
                   for (const Zone &zone : zones) {
-                    const ZoneStats &stats = zone.GetStats();
-                    packet->zone_stats.push_back(stats);
+                    packet->zone_stats.push_back(Zone::ScaleStats(zone.GetStats(), zone.Size(), capture));
                     if (zone.Alarmed()) {
                       if (!packet->alarm_cause.empty()) packet->alarm_cause += ",";
                       packet->alarm_cause += zone.Label();
@@ -2803,8 +2824,19 @@ bool Monitor::Analyse() {
                       // so this loop is reachable with no analysis_image at all.
                       // Overlaying then dereferences null. Nothing consumes an
                       // analysis image for a zero-score frame anyway.
-                      if (packet->analysis_image and zone.AlarmImage())
-                        packet->analysis_image->Overlay(*(zone.AlarmImage()));
+                      if (packet->analysis_image and zone.AlarmImage()) {
+                        const Image *highlight = zone.AlarmImage();
+                        if (highlight->Width() == packet->analysis_image->Width()
+                            and highlight->Height() == packet->analysis_image->Height()) {
+                          packet->analysis_image->Overlay(*highlight);
+                        } else {
+                          // The highlight was drawn on the smaller motion frame;
+                          // scale it up to lay it over the full-size image.
+                          Image scaled(*highlight);
+                          scaled.Scale(packet->analysis_image->Width(), packet->analysis_image->Height());
+                          packet->analysis_image->Overlay(scaled);
+                        }
+                      }
                     }
                     Debug(4, "Setting score for zone %d to %d", zone_index, zone.Score());
                     zone_scores[zone_index] = zone.Score();
@@ -2833,23 +2865,13 @@ bool Monitor::Analyse() {
                   WriteAlarmImage(*(packet->analysis_image ? packet->analysis_image : packet->image));
                 }
 
-                if (analysis_image == ANALYSISIMAGE_YCHANNEL) {
-                  Debug(1, "Blending from y-channel");
-                  Image *y_image = packet->get_y_image();
-                  if (y_image) {
-                    ref_image.Blend(*y_image, ( state==ALARM ? alarm_ref_blend_perc : ref_blend_perc ));
-                  } else {
-                    Debug(1, "y_image unavailable, skipping blend");
-                  }
-                } else if (packet->image) {
-                  Debug(1, "Blending full colour image because analysis_image = %d, in_frame=%p and format %d != %d, %d",
-                        analysis_image, packet->in_frame.get(),
-                        (packet->in_frame ? packet->in_frame->format : -1),
-                        AV_PIX_FMT_YUV420P,
-                        AV_PIX_FMT_YUVJ420P
-                       );
-                  ref_image.Blend(*(packet->image), ( state==ALARM ? alarm_ref_blend_perc : ref_blend_perc ));
-                  Debug(1, "Done Blending");
+                // Blend the reference at the motion frame size too, so it
+                // stays aligned with the delta DetectMotion computed.
+                if (motion) {
+                  Debug(1, "Blending %s at %ux%u",
+                        analysis_image == ANALYSISIMAGE_YCHANNEL ? "y-channel" : "full colour image",
+                        motion->Width(), motion->Height());
+                  ref_image.Blend(*motion, ( state==ALARM ? alarm_ref_blend_perc : ref_blend_perc ));
                 } else {
                   Debug(1, "Not able to blend");
                 }
@@ -3222,7 +3244,13 @@ void Monitor::Reload() {
 void Monitor::ReloadZones() {
   Debug(3, "Reloading zones for monitor %s have %zu", name.c_str(), zones.size());
   std::vector<Zone::Spec> loaded_zone_specs = Zone::LoadSpecs(shared_from_this());
-  zones = Zone::Build(shared_from_this(), loaded_zone_specs, Zone::MonitorDimensions(shared_from_this()));
+  // Motion zones are built for the monitor's motion frame, which is the capture
+  // unless MotionFrameWidth scales it down; a privacy zone masks the capture
+  // itself and stays at the capture size.
+  zones.clear();
+  zones.reserve(loaded_zone_specs.size());
+  for (const Zone::Spec &spec : loaded_zone_specs)
+    Zone::Build(shared_from_this(), spec, Zone::FrameDimensions(shared_from_this(), spec.type), zones);
   {
     // The analysis thread builds its zones at the secondary stream's size from these
     std::lock_guard<std::mutex> lock(zone_specs_mutex);
@@ -3342,6 +3370,33 @@ std::string Monitor::RtspUrlFromRemote(
     url += path;
   }
   return url;
+}
+
+std::pair<unsigned int, unsigned int> Monitor::MotionFrameSize(
+    unsigned int motion_frame_width, unsigned int width, unsigned int height) {
+  if (!motion_frame_width or motion_frame_width >= width or !width)
+    return {width, height};
+  // Even sizes, so a scaled YUV420P frame keeps whole chroma samples.
+  const unsigned int motion_width = std::max(2u, motion_frame_width & ~1u);
+  const unsigned int motion_height = std::max(2u, static_cast<unsigned int>(
+      std::lround(static_cast<double>(height) * motion_width / width)) & ~1u);
+  return {motion_width, motion_height};
+}
+
+unsigned int Monitor::MotionWidth() const {
+  return MotionFrameSize(motion_frame_width, width, height).first;
+}
+
+unsigned int Monitor::MotionHeight() const {
+  return MotionFrameSize(motion_frame_width, width, height).second;
+}
+
+const Image *Monitor::MotionImage(const Image &image) {
+  const unsigned int motion_width = MotionWidth();
+  const unsigned int motion_height = MotionHeight();
+  if (image.Width() == motion_width and image.Height() == motion_height) return &image;
+  if (!motion_image.ScaleFrom(image, motion_width, motion_height)) return nullptr;
+  return &motion_image;
 }
 
 const char *Monitor::ActionCommandName(const std::string &action_type) {

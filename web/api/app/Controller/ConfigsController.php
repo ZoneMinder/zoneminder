@@ -61,8 +61,14 @@ class ConfigsController extends AppController {
     global $configvals;
     $this->Config->recursive = 0;
     $configs = $this->Config->find('all');
+    // An option set in zm.conf or conf.d is listed again from the file, without its
+    // flags, so take Private from its row.
+    $private = array();
+    foreach ( $configs as $row ) {
+      if ( !empty($row['Config']['Private']) ) $private[$row['Config']['Name']] = true;
+    }
     foreach ( $configvals as $k=>$v ) {
-      $configs[] = array( 'Config'=>array('Name'=>$k, 'Value'=>$v ) );
+      $configs[] = array( 'Config'=>array('Name'=>$k, 'Value'=>isset($private[$k]) ? '' : $v ) );
     }
     foreach ($configs as &$config) {
       $config['Config'] = $this->redactSecret($config['Config']);

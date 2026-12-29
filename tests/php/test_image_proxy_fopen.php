@@ -9,6 +9,9 @@
 // The first connection was also still open during the second, so a camera that
 // still counts it can refuse the retry.
 //
+// The URL carries the username and password percent-encoded. The Digest login hashed
+// them that way, so a password such as p@ss! was refused.
+//
 // The proxy refuses loopback addresses, so a local stand-in camera can't be used:
 // the proxy block is run on its own in a namespace whose fopen() plays the camera.
 //
@@ -63,13 +66,13 @@ namespace ProxyTest {
   }
 
   // Runs the proxy block against a camera that gives these answers in turn.
-  function proxy($block, $answers) {
+  function proxy($block, $answers, $url = 'http://admin:secret@192.168.1.20/snap.jpg') {
     Camera::$answers = $answers;
     Camera::$requests = Camera::$warnings = array();
     Camera::$fp = null;
     Camera::$max_open = 0;
     Camera::$text = '';
-    $_REQUEST = array('proxy' => 'http://admin:secret@192.168.1.20/snap.jpg');
+    $_REQUEST = array('proxy' => $url);
     \ob_start();
     try {
       eval('namespace ProxyTest; '.$block);
@@ -132,6 +135,29 @@ namespace ProxyTest {
   check('accepted Digest retry: one connection at a time', $r['max_open'], 1);
   check('accepted Digest retry: no connection left open', $r['left_open'], false);
   check('no warnings', $r['warnings'], array());
+
+  // A field of the Authorization header sent with a connection, without its quotes
+  function sent($connection, $field) {
+    $re = '/^Authorization: Digest .*?\b'.$field.'=(?:"((?:[^"\\\\]|\\\\.)*)"|([^,\s]*))/m';
+    if (!\preg_match($re, Camera::$requests[$connection] ?? '', $m)) return null;
+    return isset($m[2]) ? $m[2] : \preg_replace('/\\\\(.)/', '$1', $m[1]);
+  }
+
+  // The response a camera computes from the login it got
+  function expected($user, $password) {
+    return \md5(\md5($user.':cam:'.$password).':abc:00000001:'.sent(1, 'cnonce').':auth:'.\md5('GET:'.sent(1, 'uri')));
+  }
+
+  foreach (array(array('admin', 'p@ss! w'), array('admin', "p\u{e4}ss"), array('admin', '50%25off'), array('admin', 'a+b'),
+      array('admin', '0'), array('admin', ''), array('a"b\\c', 'secret')) as list($user, $password)) {
+    proxy($block, array($challenge, $picture), 'http://'.\rawurlencode($user).':'.\rawurlencode($password).'@192.168.1.20/snap.jpg');
+    check("user $user, password $password: the username is sent decoded", sent(1, 'username'), $user);
+    check("user $user, password $password: the login is right", sent(1, 'response'), expected($user, $password));
+  }
+
+  $r = proxy($block, array($challenge, $picture), 'http://admin%0D%0AX-Injected%3A%201:secret@192.168.1.20/snap.jpg');
+  check('a line break in the username: no connection', $r['connections'], 0);
+  check('a line break in the username: logged', \count($r['warnings']), 1);
 
   echo "\n$passes passed, $failures failed\n";
   exit($failures ? 1 : 0);

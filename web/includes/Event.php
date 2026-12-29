@@ -115,8 +115,10 @@ class Event extends ZM_Object {
   public function Length(){
     $duration = 0;
     if ( !isset($this->{'Length'}) || (float)$this->{'Length'} <= 0 ) {
-      $files = glob($this->Path().'{/incomplete.*,/'.$this->{'Id'}.'-video.*}', GLOB_NOSORT | GLOB_BRACE);
-      if (count($files) > 0) {
+      // Two globs because PHP before 8.5 has no GLOB_BRACE on musl (Alpine)
+      $files = glob($this->Path().'/incomplete.*', GLOB_NOSORT);
+      if (!$files) $files = glob($this->Path().'/'.$this->{'Id'}.'-video.*', GLOB_NOSORT);
+      if ($files) {
         $duration = $this->GetFileDuration($files[0]);
       } else {
         //TODO: IgorA100 Something needs to be done, but what exactly?

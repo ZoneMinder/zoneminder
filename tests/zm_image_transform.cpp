@@ -20,6 +20,7 @@
 #include "zm_config.h"
 #include "zm_image.h"
 #include "zm_mpeg.h"
+#include "zm_packet.h"
 #include "zm_poly.h"
 #include "zm_rgb.h"
 
@@ -341,6 +342,46 @@ TEST_CASE("VideoStream::PackImage reads no further than the padding", "[image][V
     REQUIRE(VideoStream::PackImage(image, AV_PIX_FMT_YUV420P, image.Width(), image.Height(), out, &context));
   });
   sws_freeContext(context);
+}
+
+TEST_CASE("VideoStream::PackImage leaves room for swscale after the picture", "[image][VideoStream]") {
+  bootstrap();
+  SwsContext *context = nullptr;
+  for (const Fmt &f : kFormats) {
+    for (int w = 1; w <= 20; w++) {
+      INFO(f.name << " " << w << "x2 enlarged to " << w * 2 << "x4");
+      Image image(w, 2, f.colours, f.subpix);
+      fill_pattern(image, f, w, 2);
+      std::vector<uint8_t> out;
+      REQUIRE(VideoStream::PackImage(image, AV_PIX_FMT_YUV420P, w * 2, 4, out, &context));
+      REQUIRE(out.size() == static_cast<size_t>(av_image_get_buffer_size(AV_PIX_FMT_YUV420P, w * 2, 4, 1)));
+      REQUIRE(out.capacity() >= out.size() + kImageBufferPadding);
+    }
+  }
+  sws_freeContext(context);
+}
+
+TEST_CASE("VideoStream::AllocPicture leaves room for swscale after the picture", "[image][VideoStream]") {
+  bootstrap();
+  for (AVPixelFormat pf : {AV_PIX_FMT_RGB24, AV_PIX_FMT_RGBA, AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUVJ422P}) {
+    INFO(av_get_pix_fmt_name(pf));
+    av_frame_ptr picture = VideoStream::AllocPicture(pf, 360, 240);
+    REQUIRE(picture != nullptr);
+    REQUIRE(picture->buf[0]->size
+            >= static_cast<size_t>(av_image_get_buffer_size(pf, 360, 240, 1)) + kImageBufferPadding);
+  }
+}
+
+TEST_CASE("ZMPacket::get_out_frame leaves room for swscale after the picture", "[image][ZMPacket]") {
+  bootstrap();
+  for (int width : {360, 640}) {
+    INFO("width " << width);
+    ZMPacket packet;
+    AVFrame *frame = packet.get_out_frame(width, 240, AV_PIX_FMT_YUV420P);
+    REQUIRE(frame != nullptr);
+    REQUIRE(packet.get_codec_imgsize() > 0);
+    REQUIRE(frame->buf[0]->size >= static_cast<size_t>(packet.get_codec_imgsize()) + kImageBufferPadding);
+  }
 }
 
 TEST_CASE("Image::Deinterlace_Discard/Blend/Linear stay in bounds for odd sizes", "[image][transform]") {

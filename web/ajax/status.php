@@ -51,6 +51,9 @@ $statusData = array(
     'table' => 'Monitors',
     'limit' => 1,
     'selector' => 'Monitors.Id',
+    # statusHideMonitorCredentials() takes the credentials out of these, and the
+    # order of the rows would show them again.
+    'unsortable' => array('host', 'path', 'controladdress', 'controldevice'),
     'elements' => array(
       'Id' => array( 'sql' => 'Monitors.Id' ),
       'Name' => array( 'sql' => 'Monitors.Name' ),
@@ -466,6 +469,10 @@ function collectData() {
         }
         if (!$found) {
           ZM\Error('Sort field '.$field.' from '.$sort_field.' not in SQL Fields: '.join(',', $fieldSql));
+          continue;
+        }
+        if (in_array(strtolower($field), $entitySpec['unsortable'] ?? array(), true)) {
+          ZM\Error('Sorting '.$entity.' by '.$field.' is not allowed');
           continue;
         }
         $clause = '`'.$field.'`';

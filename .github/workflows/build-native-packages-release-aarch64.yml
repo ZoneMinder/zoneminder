@@ -24,7 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ["debian:sid", "debian:13", "debian:12", "ubuntu:25.10", "ubuntu:devel", "ubuntu:24.04", "ubuntu:22.04"]
+        # 1.36 only gets security fixes, so build it only for supported releases
+        # that shipped 1.36. Ubuntu 26.04 did too, but is left to 1.38.
+        distro: ["debian:13", "debian:12", "ubuntu:24.04", "ubuntu:22.04"]
     # Pin the arch: x64 self-hosted runners (fw2) also serve this repo.
     runs-on: [self-hosted, Linux, ARM64]
 
@@ -67,7 +69,7 @@ jobs:
             libmosquittopp-dev
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
@@ -105,18 +107,25 @@ jobs:
           git config --global --add safe.directory /__w/zoneminder/ZoneMinder_ZoneMinder.git/.git
           #git submodule init
           #git submodule update --init --recursive
-          curl -s -o do_debian_package.sh https://raw.githubusercontent.com/ZoneMinder/zoneminder/refs/heads/${{ github.event.release.tag_name }}/utils/do_debian_package.sh
+          # Self-hosted runners keep files between jobs, and the script stops
+          # without building if these folders are left over from a failed one.
+          rm -rf ZoneMinder_zoneminder_release zoneminder_*.orig
+          # Use the checked-out copy. A tag is not under refs/heads, so fetching
+          # the script from there got a 404 page instead.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase
           export GPG_TTY=$(tty || true)
           ls -l /bin/bash
-          ./do_debian_package.sh -r=${{ github.event.release.tag_name }} -t=binary -v1
+          ./do_debian_package.sh -r=${{ github.event.release.tag_name }} -t=binary-arch -v=1
       - name: Collect .deb artifacts (incl. signed metadata & public key)
         run: |
           set -eux
           mkdir -p artifacts/deb
-          mv ../*.deb ../*.buildinfo ../*.changes ../*.dsc ../*.tar.xz ../*.tar.gz artifacts/deb/ || true
+          # Leave the source files out. Every build makes its own tarball with
+          # the same name, and mini-dinstall can't take them all.
+          mv ../*.deb ../*.buildinfo ../*.changes artifacts/deb/ || true
           # quick verify signatures (non-fatal)
           gpg --verify artifacts/deb/*.changes || true
           gpg --verify artifacts/deb/*.buildinfo || true
@@ -128,7 +137,9 @@ jobs:
           echo "artifact_name=binary-${sanitized_distro_name}" >> $GITHUB_ENV
 
       - name: Upload .deb artifacts
-        uses: actions/upload-artifact@v6
+        # Only the release job reads these, and it only runs on a tag.
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           path: artifacts/deb
           name: ${{ env.artifact_name }}
@@ -142,6 +153,9 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: debian/release-1.36/mini-dinstall/incoming/
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p debian/release-1.36/mini-dinstall/incoming/
+          SCRIPT_BEFORE_REQUIRED: "true"
 
   release:
     name: Create GitHub Release (on tag)
@@ -150,7 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: dist
       - name: Create release

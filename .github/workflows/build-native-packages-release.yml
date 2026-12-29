@@ -24,7 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ["debian:sid", "debian:13", "debian:12", "ubuntu:25.10", "ubuntu:devel", "ubuntu:24.04", "ubuntu:22.04"]
+        # 1.36 only gets security fixes, so build it only for supported releases
+        # that shipped 1.36. Ubuntu 26.04 did too, but is left to 1.38.
+        distro: ["debian:13", "debian:12", "ubuntu:24.04", "ubuntu:22.04"]
     container:
       image: ${{ matrix.distro }}
 
@@ -62,7 +64,7 @@ jobs:
             libmosquittopp-dev
 
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
 
@@ -87,7 +89,9 @@ jobs:
         run: |
           cd ../
           ln -sf zoneminder ZoneMinder_ZoneMinder.git
-          curl -s -o do_debian_package.sh https://raw.githubusercontent.com/ZoneMinder/zoneminder/refs/heads/${{ github.event.release.tag_name }}/utils/do_debian_package.sh
+          # Use the checked-out copy. A tag is not under refs/heads, so fetching
+          # the script from there got a 404 page instead.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
           chmod +x do_debian_package.sh
 
           # Tell gpg to use loopback + passphrase
@@ -99,7 +103,9 @@ jobs:
           set -eux
           mkdir -p artifacts/deb
           ls -l ../
-          mv ../*.deb ../*.buildinfo ../*.changes ../*.dsc ../*.tar.xz ../*.tar.gz artifacts/deb/ || true
+          # Leave the source files out. Every build makes its own tarball with
+          # the same name, and mini-dinstall can't take them all.
+          mv ../*.deb ../*.buildinfo ../*.changes artifacts/deb/ || true
           # quick verify signatures (non-fatal)
           gpg --verify artifacts/deb/*.changes || true
           gpg --verify artifacts/deb/*.buildinfo || true
@@ -113,3 +119,6 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: debian/release-1.36/mini-dinstall/incoming/
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p debian/release-1.36/mini-dinstall/incoming/
+          SCRIPT_BEFORE_REQUIRED: "true"

@@ -5,6 +5,7 @@ require_once('functions.php');
 require_once('Object.php');
 
 class Event extends ZM_Object {
+  protected static $setters = array('Storage', 'SecondaryStorage');
   protected static $table = 'Events';
 
   protected $defaults = array(
@@ -638,10 +639,10 @@ class Event extends ZM_Object {
       # auth turned on and not logged in
       return false;
     }
-    if (!empty($u['MonitorIds']) ) {
-      if (in_array($this->{'MonitorId'}, explode(',', $u['MonitorIds']))) {
-        return true;
-      }
+    # An Event with no Id (an empty or failed lookup) has no monitor to check.
+    if (empty($this->{'Id'})) return false;
+    # The monitor list narrows what the Events and Snapshots permissions allow.
+    if (!empty($u['MonitorIds']) and !in_array($this->{'MonitorId'}, explode(',', $u['MonitorIds']))) {
       return false;
     }
     if ($u['Events'] != 'None') {
@@ -649,7 +650,7 @@ class Event extends ZM_Object {
     }
     if ($u['Snapshots'] != 'None') {
       # If the event is contained in a snapshot, then we can still view it.
-      if (dbFetchOne('SELECT * FROM Snapshot_Events WHERE EventId=?', $this->Id()))
+      if (dbFetchOne('SELECT * FROM Snapshot_Events WHERE EventId=?', NULL, array($this->Id())))
         return true;
     }
     return false;
@@ -661,6 +662,7 @@ class Event extends ZM_Object {
       # auth turned on and not logged in
       return false;
     }
+    if (empty($this->{'Id'})) return false;
     if (!empty($u['MonitorIds']) ) {
       if (!in_array($this->{'MonitorId'}, explode(',', $u['MonitorIds']))) {
         return false;

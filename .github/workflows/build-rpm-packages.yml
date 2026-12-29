@@ -21,6 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # 1.36 only gets security fixes, so do not add new releases here. They
+        # get 1.38. Fedora 41 to 43 were removed at end of life.
         include:
           - distro: "rockylinux:9"
             releasever: "9"
@@ -28,15 +30,6 @@ jobs:
           - distro: "rockylinux:8"
             releasever: "8"
             family: "el"
-          - distro: "fedora:43"
-            releasever: "43"
-            family: "fedora"
-          - distro: "fedora:42"
-            releasever: "42"
-            family: "fedora"
-          - distro: "fedora:41"
-            releasever: "41"
-            family: "fedora"
     container:
       image: ${{ matrix.distro }}
 
@@ -87,7 +80,7 @@ jobs:
           rpmdev-setuptree
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
@@ -211,7 +204,9 @@ jobs:
           echo "artifact_name=rpm-${sanitized_distro_name}" >> $GITHUB_ENV
 
       - name: Upload RPM artifacts
-        uses: actions/upload-artifact@v6
+        # Only the release job reads these, and it only runs on a tag.
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           path: artifacts/rpm
           name: ${{ env.artifact_name }}
@@ -226,6 +221,9 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: rpm/release-1.36/${{ matrix.family }}/${{ matrix.releasever }}/x86_64/
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p rpm/release-1.36/${{ matrix.family }}/${{ matrix.releasever }}/x86_64/
+          SCRIPT_BEFORE_REQUIRED: "true"
 
   release:
     name: Create GitHub Release (on tag)
@@ -234,7 +232,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: dist
 

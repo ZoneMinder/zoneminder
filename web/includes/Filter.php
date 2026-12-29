@@ -4,6 +4,7 @@ require_once('Object.php');
 require_once('FilterTerm.php');
 
 class Filter extends ZM_Object {
+  protected static $setters = array('Query_json', 'Query', 'terms', 'sort_field', 'sort_asc', 'limit');
   protected static $table = 'Filters';
 
   // A sort_field value is concatenated into an ORDER BY clause, so only a bare column name,

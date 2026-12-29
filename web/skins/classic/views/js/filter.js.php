@@ -13,7 +13,7 @@
   global $booleanValues;
   global $filter;
 ?>
-  var filterid = '<?php echo $filter->Id() ?>';
+  var filterid = '<?php echo validJsStr($filter->Id()) ?>';
 var filterQuery = '<?php echo isset($filterQuery) ? validJsStr(htmlspecialchars_decode($filterQuery)) : '' ?>';
 var sortQuery = '<?php echo isset($sortQuery) ? validJsStr(htmlspecialchars_decode($sortQuery)) : '' ?>';
 

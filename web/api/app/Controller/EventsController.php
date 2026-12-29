@@ -205,6 +205,9 @@ class EventsController extends AppController {
     $alarmFrame = $this->Frame->findByEventidAndType($id, 'Alarm');
 
     $event['Event']['AlarmFrameId'] = $alarmFrame ? $alarmFrame['Frame']['FrameId'] : null;
+    if ( isset($event['Monitor']) ) {
+      $event['Monitor'] = $this->hideCredentials($event['Monitor']);
+    }
 
     $this->set(array(
       'event' => $event,
@@ -236,6 +239,9 @@ class EventsController extends AppController {
       if ($mon_options and (($mid === null) or !in_array($mid, $mon_options['Event.MonitorId']))) {
         throw new UnauthorizedException(__('Insufficient Privileges'));
       }
+      # An event's groups come from its monitor. This association saves the event's id as a
+      # monitor id, so a Group list here would put an unrelated monitor into a group.
+      unset($this->request->data['Group']);
       $this->Event->create();
       if ( $this->Event->save($this->request->data) ) {
         return $this->flash(__('The event has been saved.'), array('action' => 'index'));
@@ -264,6 +270,9 @@ class EventsController extends AppController {
     $this->requireEventPermission($id, true);
     $this->Event->id = $id;
 
+    # An event's groups come from its monitor. This association saves the event's id as a
+    # monitor id, so a Group list here would put an unrelated monitor into a group.
+    unset($this->request->data['Group']);
     if ( $this->Event->save($this->request->data) ) {
       $message = 'Saved';
     } else {

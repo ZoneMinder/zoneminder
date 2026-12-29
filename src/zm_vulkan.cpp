@@ -229,6 +229,10 @@ bool Stream::matches(MotionConfig cfg) const {
          c.threshold == cfg.threshold && c.ceiling == cfg.ceiling;
 }
 
+bool Stream::hasReference() const { return p->seeded; }
+
+void Stream::resetReference() { p->seeded = false; }
+
 void Stream::seed(const uint8_t *data) {
   std::memcpy(p->input.ptr, data, p->n);
   p->execute(Seed);

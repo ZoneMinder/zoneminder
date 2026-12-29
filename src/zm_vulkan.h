@@ -17,6 +17,8 @@ class Stream {
   ~Stream();
   const std::string &device() const;
   bool matches(MotionConfig cfg) const;
+  bool hasReference() const;
+  void resetReference();
   void seed(const uint8_t *data);
   MotionMask process(const uint8_t *data, bool analyze);
   std::vector<uint8_t> reference();

@@ -4730,28 +4730,30 @@ bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
   const bool supported = vk_selected && !reason;
   try {
     if (vk_stream && (!supported || !vk_stream->matches(cfg))) {
-      auto saved = vk_stream->reference();
-      if (compatible(ref_image) && saved.size() == pixels)
-        std::memcpy(ref_image.Buffer(), saved.data(), pixels);
-      else
-        ref_image.Assign(frame);
+      if (vk_stream->hasReference()) {
+        auto saved = vk_stream->reference();
+        if (compatible(ref_image) && saved.size() == pixels)
+          std::memcpy(ref_image.Buffer(), saved.data(), pixels);
+        else
+          ref_image.Assign(frame);
+      }
       vk_stream.reset();
     }
     if (!supported) return false;
     if (!vk_stream) {
-      auto stream = std::make_unique<zmvk::Stream>(cfg);
-      stream->seed(ref_image.Buffer());
-      Info("Vulkan luma analysis monitor %u on %s", id, stream->device().c_str());
-      vk_stream = std::move(stream);
+      vk_stream = std::make_unique<zmvk::Stream>(cfg);
+      Info("Vulkan luma analysis monitor %u on %s", id, vk_stream->device().c_str());
     }
+    if (!vk_stream->hasReference()) vk_stream->seed(ref_image.Buffer());
     auto r = vk_stream->process(frame.Buffer(), result != nullptr);
     if (result) *result = std::move(r);
     return true;
   } catch (const std::exception &ex) {
-    if (vk_stream) ref_image.Assign(frame);
+    const bool reset = vk_stream && vk_stream->hasReference();
+    if (reset) ref_image.Assign(frame);
     Warning("Disabling Vulkan for monitor %u (%s): %s",
             id,
-            vk_stream ? "reference reset" : "reference retained",
+            reset ? "reference reset" : "reference retained",
             ex.what());
     vk_stream.reset();
     vk_failed = true;
@@ -4762,7 +4764,7 @@ bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
 
 void Monitor::ResetReference() {
 #ifdef ZM_VULKAN
-  vk_stream.reset();
+  if (vk_stream) vk_stream->resetReference();
 #endif
   ref_image.DumpImgBuffer();
 }

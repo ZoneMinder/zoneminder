@@ -91,9 +91,10 @@ class VkTestMonitor : public Monitor {
     ref_blend_perc = normal;
     alarm_ref_blend_perc = alarm;
   }
-  bool Gpu() const { return bool(vk_stream); }
+  const zmvk::Stream *Stream() const { return vk_stream.get(); }
+  bool Gpu() const { return vk_stream && vk_stream->hasReference(); }
   std::vector<uint8_t> Ref() {
-    if (vk_stream) return vk_stream->reference();
+    if (Gpu()) return vk_stream->reference();
     return {ref_image.Buffer(), ref_image.Buffer() + width * height};
   }
 };
@@ -197,8 +198,11 @@ TEST_CASE("Vulkan luma analysis matches CPU and hands reference back", "[Vulkan]
         continue;
       }
       if (t == 10) {
+        auto stream = gpu->Stream();
+        REQUIRE(stream);
         cpu->Reset();
         gpu->Reset();
+        CHECK(gpu->Stream() == stream);
         CHECK_FALSE(gpu->Gpu());
       }
       if (t == 14) {
@@ -228,4 +232,29 @@ TEST_CASE("Vulkan luma analysis matches CPU and hands reference back", "[Vulkan]
     }
     REQUIRE(positive > 0);
   }
+}
+
+TEST_CASE("CPU fallback after a Vulkan reset uses the new reference", "[Vulkan]") {
+  if (!std::getenv("ZM_TEST_VULKAN")) SKIP("Set ZM_TEST_VULKAN to run on a Vulkan device");
+  MotionTestConfig settings;
+  if (sse_version < 20) SKIP("Requires SSE2 fast blending");
+  auto monitor = std::make_shared<VkTestMonitor>(128, 48, 81);
+  monitor->Init();
+  Image image(128, 48, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P);
+  std::memset(image.Buffer(), 0, image.Size());
+  Event::StringSet alarms;
+  monitor->AnalyseFrame(image, alarms);
+  for (int rate = 5; rate <= 9; ++rate) {
+    monitor->BlendRates(rate, 6);
+    monitor->AnalyseFrame(image, alarms);
+    REQUIRE(monitor->Gpu());
+  }
+
+  monitor->Reset();
+  std::memset(image.Buffer(), 160, image.Size());
+  monitor->AnalyseFrame(image, alarms);
+  monitor->BlendRates(4, 6);
+  monitor->Skip(image);
+  CHECK_FALSE(monitor->Gpu());
+  CHECK(monitor->Ref().front() == 160);
 }

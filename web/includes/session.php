@@ -209,7 +209,7 @@ function zm_session_clear() {
 class ZMSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface {
   // Access time of the stored row read() found, and the id it belongs to.
   private $readId = null;
-  private $readAccess = null;
+  private ?int $readAccess = null;
   public function open($path, $name): bool {
     return zmDbConnOrNull() ? true : false;
   }

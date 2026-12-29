@@ -9,7 +9,7 @@
 
 namespace ZM {
   class Frame {
-    private $data;
+    private array $data;
     public function __construct($f) { $this->data = is_array($f) ? $f : array(); }
     public function FrameId() { return isset($this->data['FrameId']) ? (int)$this->data['FrameId'] : 0; }
     public function Score() { return isset($this->data['Score']) ? (int)$this->data['Score'] : 0; }

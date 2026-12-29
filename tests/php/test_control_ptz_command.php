@@ -53,7 +53,7 @@ require_once __DIR__.'/../../web/includes/Object.php';
 require_once __DIR__.'/../../web/includes/Control.php';
 
 class MockControl extends \ZM\Control {
-  private $caps = array();
+  private array $caps = array();
   public function __construct(array $caps = array()) {
     parent::__construct();
     $this->caps = $caps;

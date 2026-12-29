@@ -50,7 +50,7 @@ class FakeFrame {
   public $updated = false;
   public $validationErrors = array();
   public $Event;
-  private $source;
+  private FakeSource $source;
   function __construct() { $this->Event = new FakeEvent(); $this->source = new FakeSource(); }
   function set($columns) {}
   function validates() {

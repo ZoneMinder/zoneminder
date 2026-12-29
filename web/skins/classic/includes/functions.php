@@ -1989,7 +1989,7 @@ class ZM_Menu {
   // per-browser state kept in a cookie rather than stored configuration, and
   // 'web' holds the display settings that are stored, so labelling either one
   // after its key tells the user the wrong thing.
-  private static $categoryLabels = [
+  private static array $categoryLabels = [
     'version' => 'Versions',
     'display' => 'ThisSession',
     'web'     => 'Display',

@@ -160,8 +160,14 @@ function downloadEvents(
       $existing = findVideoEventFile($event, '*');
       if ($existing === '' or !filesize($existing)) {
         # Written under the export directory, not the events' storage, which may be nearly full.
-        $generated = $event->GenerateVideo(0, 0, 0, 0, false, 'mp4', '', $generated_dir);
-        if ($generated) $generatedVideos[$event->Id()] = $generated_dir.'/'.$generated;
+        # Each event gets a directory of its own: the file is named after the event, and names can repeat.
+        $event_dir = $generated_dir.'/'.$event->Id();
+        if (!(@mkdir($event_dir) or is_dir($event_dir))) {
+          ZM\Error("Can't create directory '$event_dir' for the generated video");
+          return removeFailedDownload($export_dir, '');
+        }
+        $generated = $event->GenerateVideo(0, 0, 0, 0, false, 'mp4', '', $event_dir);
+        if ($generated) $generatedVideos[$event->Id()] = $event_dir.'/'.$generated;
       }
     }
   }

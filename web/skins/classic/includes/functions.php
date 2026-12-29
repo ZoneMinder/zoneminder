@@ -67,17 +67,37 @@ if (defined('ZM_WEB_FAVICON')) {
 ';
 }
 
-echo output_link_if_exists(array('fonts/material-icons.woff2'), false, $param = ['global', 'preload', '  as="font" type="font/woff2" crossorigin']);
-//echo output_link_if_exists(array('fonts/material-icons.woff'), false, $param = ['global', 'preload', '  as="font" type="font/woff" crossorigin']);
+// The login page is often the first one fetched, maybe over a slow link. It uses a few icons, which
+// come from material-icons-login.woff2 (2K) instead of the two full fonts (205K), and it leaves out
+// the scripts and styles of widgets it doesn't use. It prefetches those for the next page.
+// When the login page, or its left navbar, uses another icon, make the font again with fonttools. Add the
+// icon's name to --text, and its glyph, which is uni followed by the icon's codepoint, to --glyphs:
+//   pyftsubset material-icons.woff2 --no-layout-closure --layout-features=rlig --flavor=woff2 \
+//    --text="account_circle article chat chevron_left description error face_5 forum settings thumb_up
+//      videocam visibility visibility_off" \
+//    --glyphs=uniE853,uniEF42,uniE0B7,uniE5CB,uniE873,uniE000,uniF8DD,uniE0BF,uniE8B8,uniE8DC,uniE04B,uniE8F4,uniE8F5 \
+//    --output-file=material-icons-login.woff2
+$login = ($basename == 'login');
+// A family of its own, since loading a family loads every face of it
+$iconFamily = $login ? 'Material Icons Login' : 'Material Icons';
+if (!$login) {
+  echo output_link_if_exists(array('fonts/material-icons.woff2'), false, $param = ['global', 'preload', '  as="font" type="font/woff2" crossorigin']);
+}
 echo output_link_if_exists(array('css/base/material-icons.css'), false);
-echo output_link_if_exists(array('fonts/fontawesome-webfont.woff2?v=4.7.0'), false, $param = ['global', 'preload font', '  as="font" type="font/woff2" crossorigin']);
+if ($login) {
+  echo '<style>@font-face {font-family: "'.$iconFamily.'"; font-style: normal; font-weight: 400; font-display: block;
+    src: url("fonts/material-icons-login.woff2") format("woff2");}
+  .material-icons {font-family: "'.$iconFamily.'";}</style>'.PHP_EOL;
+} else {
+  echo output_link_if_exists(array('fonts/fontawesome-webfont.woff2?v=4.7.0'), false, $param = ['global', 'preload font', '  as="font" type="font/woff2" crossorigin']);
+}
 echo output_script_if_exists(array(
   'js/fontfaceobserver.standalone.js',
 ));
 
 ?>
   <script nonce="<?php echo $cspNonce; ?>">
-    const fontMaterialIcons = new FontFaceObserver("Material Icons", {weight: 400});
+    const fontMaterialIcons = new FontFaceObserver("<?php echo $iconFamily ?>", {weight: 400});
     fontMaterialIcons.load(null, 30000).then(function() {
       //console.log("Material Icons is loaded");
       var _style_ = document.createElement('style');
@@ -91,21 +111,25 @@ echo output_script_if_exists(array(
 
 echo output_cache_busted_stylesheet_links(array(
   'css/reset.css',
-  'css/font-awesome.min.css',
   'css/bootstrap.min.css',
 ));
 
+// Styles of icons and widgets that the login page only prefetches
+$rel = $login ? 'prefetch' : 'stylesheet';
+echo output_link_if_exists(array('css/font-awesome.min.css'), true, ['global', $rel, 'type="text/css"']);
 ?>
-  <link rel="stylesheet" href="skins/classic/js/jquery-ui-1.13.2/jquery-ui.theme.min.css" type="text/css"/>
+  <link rel="<?php echo $rel ?>" href="skins/classic/js/jquery-ui-1.13.2/jquery-ui.theme.min.css" type="text/css"/>
   <?php #Chosen can't be cache-busted because it loads sprites by relative path ?>
-  <link rel="stylesheet" href="skins/classic/js/chosen/chosen.min.css" type="text/css"/>
+  <link rel="<?php echo $rel ?>" href="skins/classic/js/chosen/chosen.min.css" type="text/css"/>
 <?php
-  echo output_link_if_exists(array('js/noUiSlider-15.8.1/dist/nouislider.min.css'), true, $param = ['global', 'stylesheet', 'type="text/css"']);
+  echo output_link_if_exists(array('js/noUiSlider-15.8.1/dist/nouislider.min.css'), true, $param = ['global', $rel, 'type="text/css"']);
   echo output_link_if_exists(array(
     'js/dateTimePicker/jquery-ui-timepicker-addon.css',
     'js/jquery-ui-1.13.2/jquery-ui.structure.min.css',
     'assets/bootstrap-table/bootstrap-table.min.css',
     'assets/bootstrap-table/extensions/page-jump-to/bootstrap-table-page-jump-to.min.css',
+  ), true, [false, $rel, ' type="text/css"']);
+  echo output_link_if_exists(array(
     'css/base/skin.css',
     'css/base/views/'.$basename.'.css',
   ), true);
@@ -645,7 +669,8 @@ function output_link_if_exists($files, $cache_bust=true, $param=false) {
   return implode(PHP_EOL, $html);
 }
 
-function output_script($files, $cache_bust=true, $must_exist=true) {
+// With $prefetch, the browser only fetches the files when it is idle, for a later page
+function output_script($files, $cache_bust=true, $must_exist=true, $prefetch=false) {
   $html = array();
   if (!is_array($files)) $files = [$files];
   foreach ( $files as $file ) {
@@ -655,7 +680,7 @@ function output_script($files, $cache_bust=true, $must_exist=true) {
       }
     if ($found) {
       $src = $cache_bust ? cache_bust($found) : $found;
-      $html[] = '<script src="' . $src . '"></script>';
+      $html[] = $prefetch ? '<link rel="prefetch" href="'.$src.'"/>' : '<script src="' . $src . '"></script>';
     } else if ($must_exist) {
       ZM\Error("Script $file not found");
     }
@@ -664,8 +689,8 @@ function output_script($files, $cache_bust=true, $must_exist=true) {
   return implode(PHP_EOL, $html);
 }
 
-function output_script_if_exists($files, $cache_bust=true) {
-  return output_script($files, $cache_bust, false);
+function output_script_if_exists($files, $cache_bust=true, $prefetch=false) {
+  return output_script($files, $cache_bust, false, $prefetch);
 }
 
 function output_cache_busted_stylesheet_links($files) {
@@ -1905,7 +1930,7 @@ function xhtmlFooter() {
   }
 ?>
   <script src="<?php echo cache_bust('skins/'.$skin.'/js/jquery.min.js'); ?>"></script>
-  <script src="skins/<?php echo $skin; ?>/js/jquery-ui-1.13.2/jquery-ui.min.js"></script>
+<?php echo output_script_if_exists(array('js/jquery-ui-1.13.2/jquery-ui.min.js'), false, $basename == 'login') ?>
   <script src="<?php echo cache_bust('js/ajaxQueue.js') ?>"></script>
   <script src="skins/<?php echo $skin; ?>/js/bootstrap-4.5.0.min.js"></script>
 <?php 
@@ -1936,11 +1961,14 @@ function xhtmlFooter() {
   'js/chosen/chosen.jquery.js',
   'js/noUiSlider-15.8.1/dist/nouislider.min.js',
   'js/dateTimePicker/jquery-ui-timepicker-addon.js',
-  'js/auth-helpers.js',
   'js/table-helpers.js',
   'js/LevelGraph.js',
-  'js/Server.js',
-))), true );
+))), true, $basename == 'login');
+  echo output_script_if_exists(array('js/auth-helpers.js', 'js/Server.js'));
+  if ($basename == 'login') {
+    echo output_link_if_exists(array('fonts/material-icons.woff2', 'fonts/fontawesome-webfont.woff2?v=4.7.0'), false,
+      ['global', 'prefetch', 'as="font" type="font/woff2" crossorigin']);
+  }
 ?>
   <script src="skins/<?php echo $skin ?>/js/luxon-3.4.4.min.js"></script>
 <?php

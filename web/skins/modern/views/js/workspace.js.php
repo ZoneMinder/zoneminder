@@ -52,9 +52,9 @@ const canStreamNative = <?php echo canStreamNative() ? 'true' : 'false'; ?>;
 const showZonesString = '<?php echo validJsStr(translate('Show Zones')); ?>';
 const hideZonesString = '<?php echo validJsStr(translate('Hide Zones')); ?>';
 
-var monitorData = <?php echo json_encode($monitorDataArr, JSON_UNESCAPED_SLASHES); ?>;
-const layouts = <?php echo json_encode($layoutsJs, JSON_UNESCAPED_SLASHES); ?>;
-const ZM_PRESET_LAYOUT_NAMES = <?php echo json_encode($presetLayoutsNames ?? [], JSON_UNESCAPED_SLASHES); ?>;
+var monitorData = <?php echo json_encode($monitorDataArr, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG); ?>;
+const layouts = <?php echo json_encode($layoutsJs, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG); ?>;
+const ZM_PRESET_LAYOUT_NAMES = <?php echo json_encode($presetLayoutsNames ?? [], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG); ?>;
 let autoLayoutName = '<?php echo validJsStr($AutoLayoutName ?? 'Auto'); ?>';
 const players = <?php echo json_encode($players ?? [], JSON_UNESCAPED_SLASHES); ?>;
 

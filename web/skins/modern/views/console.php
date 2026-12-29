@@ -47,8 +47,8 @@ if (defined('ZM_WEB_LIST_THUMBS') && ZM_WEB_LIST_THUMBS && $canViewStream) {
       'stillSrc' => $stillSrc,
       'streamSrc' => $streamSrc,
       'videoSrc' => $videoSrc,
-      'go2rtc' => ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) ? ZM_GO2RTC_PATH : '',
-      'rtsp2web' => ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) ? ZM_RTSP2WEB_PATH : ''
+      'go2rtc' => ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) ? (canEdit('System') ? ZM_GO2RTC_PATH : ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH)) : '',
+      'rtsp2web' => ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) ? (canEdit('System') ? ZM_RTSP2WEB_PATH : ZM\configValueWithoutCredentials(ZM_RTSP2WEB_PATH)) : ''
     ];
   }
 }
@@ -142,10 +142,10 @@ $showKpiCards = !isset($_COOKIE['zmConsoleShowKpi']) || $_COOKIE['zmConsoleShowK
 
 ModernLayout::start(translate('Console'), $pageHeaderActions);
 
-echo '<script nonce="' . $cspNonce . '">';
-echo 'window.ZM_CONSOLE_CFG = ' . json_encode($jsConfig, JSON_UNESCAPED_SLASHES) . ';';
-echo 'window.ZM_MEDIA_MAP = ' . json_encode($mediaMap, JSON_UNESCAPED_SLASHES) . ';';
-echo '</script>' . "\n";
+echo '<script nonce="' . $cspNonce . '">
+window.ZM_CONSOLE_CFG = ' . json_encode($jsConfig, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . ';
+window.ZM_MEDIA_MAP = ' . json_encode($mediaMap, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . ';
+</script>';
 ?>
 <div class="collapse<?php echo $showKpiCards ? ' show' : ''; ?>" id="kpiCollapse">
   <section class="zm-kpi-grid" id="kpiGrid">

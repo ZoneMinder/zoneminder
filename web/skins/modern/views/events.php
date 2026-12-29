@@ -133,9 +133,9 @@ $pageHeaderActions = '
   ' . ModernLayout::filterToggleButton();
 
 ModernLayout::start(translate('Events'), $pageHeaderActions);
-echo '<script nonce="' . $cspNonce . '">';
-echo 'window.ZM_EVENTS_CFG = ' . json_encode($jsConfig, JSON_UNESCAPED_SLASHES) . ';';
-echo '</script>' . "\n";
+echo '<script nonce="' . $cspNonce . '">
+window.ZM_EVENTS_CFG = ' . json_encode($jsConfig, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . ';
+</script>';
 ?>
 <div class="zm-toolbar">
   <div class="zm-token-strip mb-0" id="tokenStrip"></div>

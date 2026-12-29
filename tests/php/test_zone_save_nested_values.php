@@ -85,9 +85,10 @@ namespace {
   function ajaxError($m) { throw new AjaxStop('error:'.$m); }
   function ajaxResponse($d) { throw new AjaxStop('response'); }
   // As the real getFormChanges(): integer fields go through intval(), the rest through trim().
-  function getFormChanges($old, $new, $types = false) {
+  function getFormChanges($old, $new, $types = false, $columns = false) {
     $c = array();
     foreach ($new as $k => $v) {
+      if ($columns and !isset($columns[$k])) continue;
       if (isset($types[$k]) and $types[$k] == 'integer') {
         $c[$k] = "$k = ".intval($v);
       } else if (!array_key_exists($k, $old) or (string)$old[$k] !== (string)$v) {

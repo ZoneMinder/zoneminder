@@ -11,7 +11,9 @@
 //
 // The URL carries the username and password percent-encoded. The Digest login hashed
 // them that way, so a password such as p@ss! was refused. It also signed the whole
-// proxied URL, user:password@ included, instead of the path the request line has.
+// proxied URL, user:password@ included, instead of the path the request line has, and
+// was done again for each Digest challenge: a picture already received was dropped when
+// the camera offered SHA-256 after MD5.
 //
 // The proxy refuses loopback addresses, so a local stand-in camera can't be used:
 // the proxy block is run on its own in a namespace whose fopen() plays the camera.
@@ -167,6 +169,25 @@ namespace ProxyTest {
   }
   check('qop, nc and algorithm are not quoted',
     \preg_match('/, qop=auth, nc=00000001, cnonce="\w+", algorithm=MD5$/m', Camera::$requests[1]), 1);
+
+  $digest = 'WWW-Authenticate: Digest realm="cam", qop="auth", ';
+  $refused = array(array('HTTP/1.1 401 Unauthorized'), '');
+  foreach (array(
+    'MD5 first' => array('nonce="yes", algorithm=MD5', 'nonce="no", algorithm=SHA-256'),
+    'SHA-256 first' => array('nonce="no", algorithm=SHA-256', 'nonce="yes", algorithm=MD5'),
+    'quoted, spaces' => array('algorithm = "SHA-256", nonce="no"', 'algorithm = "md5", nonce="yes"'),
+    'no algorithm named' => array('nonce="no", algorithm=SHA-256', 'nonce="yes"'),
+    'MD5-sess first' => array('nonce="no", algorithm=MD5-sess', 'nonce="yes", algorithm=MD5'),
+    'no MD5' => array('nonce="yes", algorithm=SHA-256', 'nonce="no", algorithm=MD5-sess'),
+    'only SHA-256' => array('nonce="yes", algorithm=SHA-256'),
+  ) as $name => $offers) {
+    $headers = array('HTTP/1.1 401 Unauthorized');
+    foreach ($offers as $offer) $headers[] = $digest.$offer;
+    $r = proxy($block, array(array($headers, ''), $picture, $refused));
+    check("$name: one login", $r['connections'], 2);
+    check("$name: for the right challenge", sent(1, 'nonce'), 'yes');
+    check("$name: the picture is passed on", $r['body'], $jpeg);
+  }
 
   $r = proxy($block, array($challenge, $picture), 'http://admin%0D%0AX-Injected%3A%201:secret@192.168.1.20/snap.jpg');
   check('a line break in the username: no connection', $r['connections'], 0);

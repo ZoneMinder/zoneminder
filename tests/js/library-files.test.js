@@ -37,6 +37,23 @@ const provided = modules('provide');
 assert.deepStrictEqual([...modules('require')].filter((name) => !provided.has(name)), [],
     'fontfaceobserver modules without their source');
 
+// gridstack-all.js is compiled from TypeScript. Its source map holds a copy of
+// each file it was built from, so check ours against those. Some have CRLF line
+// endings upstream, which git turns into LF here.
+const gridstack = path.join(skin, 'assets/gridstack-12.3.3');
+const map = JSON.parse(fs.readFileSync(path.join(gridstack, 'dist/gridstack-all.js.map'), 'utf8'));
+const lf = (text) => text.replace(/\r\n/g, '\n');
+const typescript = map.sources.flatMap((source, i) => {
+  const name = source.match(/\/(src\/[^/]+\.ts)$/);
+  return name ? [{name: name[1], text: map.sourcesContent[i]}] : [];
+});
+assert.ok(typescript.length > 10, 'found the GridStack source in its map');
+const wrong = typescript.filter(({name, text}) => {
+  const file = path.join(gridstack, name);
+  return !fs.existsSync(file) || lf(fs.readFileSync(file, 'utf8')) !== lf(text);
+});
+assert.deepStrictEqual(wrong.map(({name}) => name), [], 'GridStack source that is missing or changed');
+
 const php = fs.readFileSync(path.join(skin, 'includes/functions.php'), 'utf8');
 const loaded = [...php.matchAll(/'\/?((?:assets|js)\/[^'$]+\.(?:js|css))'/g)].map((m) => m[1]);
 assert.ok(loaded.includes('assets/bootstrap-table/bootstrap-table.min.js'), 'found the list of scripts');

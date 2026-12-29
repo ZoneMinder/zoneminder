@@ -67,6 +67,10 @@ namespace {
     exit(1);
   }
   eval('namespace AuthHashCompareTest; '.$matches[0]);
+  // It builds the text it hashes with authHashKey().
+  if (preg_match('/^function authHashKey\(.*?^}/ms', $auth_src, $key_fn)) {
+    eval('namespace AuthHashCompareTest; '.$key_fn[0]);
+  }
   // getAuthUser() reads the TTL through authHashTtl().
   if (preg_match('/^function authHashTtl\(.*?^}/ms', $auth_src, $ttl_fn)) {
     eval('namespace AuthHashCompareTest; '.$ttl_fn[0]);
@@ -88,8 +92,7 @@ namespace {
 
   // The hash the server builds for $row in the current hour, as getAuthUser() does.
   function current_hash($row) {
-    $time = localtime(time());
-    return md5('test-secret'.$row['Username'].$row['Password'].''.$time[2].$time[3].$time[4].$time[5]);
+    return md5(AuthHashCompareTest\authHashKey($row['Username'], $row['Password'], '', time()));
   }
 
   $alice = array('Id' => 2, 'Username' => 'alice', 'Password' => '$2y$10$abcdefghijklmnopqrstuv');

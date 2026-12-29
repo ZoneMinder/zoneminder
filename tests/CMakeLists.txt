@@ -111,6 +111,7 @@ set(TEST_SOURCES
   zm_eventstream_frame.cpp
   zm_time.cpp
   zm_user_default_password.cpp
+  zm_user_auth_hash.cpp
   zm_user_group.cpp
   zm_remote_camera.cpp
   zm_remote_camera_response_cap.cpp

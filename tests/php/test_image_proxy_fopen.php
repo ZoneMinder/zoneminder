@@ -10,7 +10,8 @@
 // still counts it can refuse the retry.
 //
 // The URL carries the username and password percent-encoded. The Digest login hashed
-// them that way, so a password such as p@ss! was refused.
+// them that way, so a password such as p@ss! was refused. It also signed the whole
+// proxied URL, user:password@ included, instead of the path the request line has.
 //
 // The proxy refuses loopback addresses, so a local stand-in camera can't be used:
 // the proxy block is run on its own in a namespace whose fopen() plays the camera.
@@ -154,6 +155,18 @@ namespace ProxyTest {
     check("user $user, password $password: the username is sent decoded", sent(1, 'username'), $user);
     check("user $user, password $password: the login is right", sent(1, 'response'), expected($user, $password));
   }
+
+  foreach (array(
+    'http://admin:secret@192.168.1.20/snap.jpg' => '/snap.jpg',
+    'http://admin:secret@192.168.1.20:8080/cgi-bin/snapshot.cgi?channel=1&subtype=0' => '/cgi-bin/snapshot.cgi?channel=1&subtype=0',
+    'http://admin:secret@192.168.1.20' => '/',
+  ) as $url => $uri) {
+    proxy($block, array($challenge, $picture), $url);
+    check("$uri: the login names the path it requests", sent(1, 'uri'), $uri);
+    check("$uri: and signs it", sent(1, 'response'), expected('admin', 'secret'));
+  }
+  check('qop, nc and algorithm are not quoted',
+    \preg_match('/, qop=auth, nc=00000001, cnonce="\w+", algorithm=MD5$/m', Camera::$requests[1]), 1);
 
   $r = proxy($block, array($challenge, $picture), 'http://admin%0D%0AX-Injected%3A%201:secret@192.168.1.20/snap.jpg');
   check('a line break in the username: no connection', $r['connections'], 0);

@@ -572,6 +572,11 @@ TEST_CASE("authentication with a raw @ in the password") {
     REQUIRE(user == "user");
     REQUIRE(pass == "p#ss/w?rd%1");
 
+    REQUIRE(split_url_authentication("http://user:p@ss:w#rd%1@host:1984/api", clean, user, pass));
+    REQUIRE(clean == "http://host:1984/api");
+    REQUIRE(user == "user");
+    REQUIRE(pass == "p@ss:w#rd%1");
+
     REQUIRE(split_url_authentication("demo:demo@127.0.0.1:1984", clean, user, pass));
     REQUIRE(clean == "127.0.0.1:1984");
     REQUIRE(user == "demo");

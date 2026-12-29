@@ -698,7 +698,21 @@ static std::size_t userinfo_end(const std::string &url) {
   if (end == std::string::npos) end = url.size();
   if (end == start) return std::string::npos;
   std::size_t at_at = url.rfind('@', end - 1);
-  if (at_at != std::string::npos and at_at >= start) return at_at;
+  if (at_at != std::string::npos and at_at >= start) {
+    // A password may hold both a raw '@' and a raw '/', '?' or '#' (e.g.
+    // "user:p@ss:w#rd@host:1984/api"). Only stop at this '@' when what follows
+    // before end isn't clearly part of a password (an invalid host:port).
+    std::size_t candidate_colon = (at_at + 1 < end and url[at_at + 1] != '[')
+        ? url.find(':', at_at + 1)
+        : std::string::npos;
+    bool invalid_port = false;
+    if (candidate_colon != std::string::npos and candidate_colon < end) {
+      const std::size_t port_len = end - candidate_colon - 1;
+      invalid_port = (port_len == 0 or port_len > 5 or
+                      url.find_first_not_of("0123456789", candidate_colon + 1) < end);
+    }
+    if (!invalid_port or end == url.size()) return at_at;
+  }
 
   if (end == url.size() or url[start] == '[') return std::string::npos;
   std::size_t colon_at = url.find(':', start);

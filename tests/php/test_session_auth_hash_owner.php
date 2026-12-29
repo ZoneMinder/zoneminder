@@ -15,7 +15,7 @@ namespace ZM { function Debug($s) {} function Info($s) {} function Warning($s) {
 namespace {
 $src = file_get_contents(__DIR__.'/../../web/includes/auth.php');
 $part = "<?php\n";
-foreach (array('sessionIsFor', 'authHashTtl', 'calculateAuthHash', 'generateAuthHash', 'userFromSession') as $f) {
+foreach (array('sessionIsFor', 'authHashTtl', 'authHashKey', 'calculateAuthHash', 'generateAuthHash', 'userFromSession') as $f) {
   if (preg_match('/^function '.$f.'\(.*?^}$/ms', $src, $m)) $part .= $m[0]."\n";
 }
 $file = tempnam(sys_get_temp_dir(), 'zm_auth_');

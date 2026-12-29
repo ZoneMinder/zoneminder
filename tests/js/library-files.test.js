@@ -63,4 +63,24 @@ const missing = loaded.filter((file) => !optional.includes(file) &&
   !fs.existsSync(path.join(skin, file)) && !fs.existsSync(path.join(web, file)));
 assert.deepStrictEqual(missing, [], 'files the skin loads that do not exist');
 
+// The two video pages load video.js themselves.
+for (const view of ['event.php', 'video.php']) {
+  const source = fs.readFileSync(path.join(skin, 'views', view), 'utf8');
+  const files = [...source.matchAll(/skins\/<\?php echo \$skin \?>\/(js\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(files.includes('js/video.min.js'), `found the files ${view} loads`);
+  assert.deepStrictEqual(files.filter((file) => !fs.existsSync(path.join(skin, file))), [],
+      `files ${view} loads that do not exist`);
+}
+
+// A minified style sheet without .min in its name looks like source, so the
+// check above misses it.
+const compiled = ['skins/classic/assets/pro-sidebar-template/dist/main.css']; // built from ../src
+const unnamed = walk(web).filter((file) => {
+  if (!file.endsWith('.css') || file.endsWith('.min.css')) return false;
+  const css = fs.readFileSync(file, 'utf8');
+  return css.length / css.split('\n').length > 500;
+}).map((file) => path.relative(web, file).split(path.sep).join('/'));
+assert.deepStrictEqual(unnamed.filter((file) => !compiled.includes(file)), [],
+    'minified style sheets without .min in their name');
+
 console.log(`ok - ${minified.length} minified files have a source, ${new Set(loaded).size} loaded files exist`);

@@ -116,3 +116,6 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: debian/proposed-1.36/mini-dinstall/incoming/
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p debian/proposed-1.36/mini-dinstall/incoming/
+          SCRIPT_BEFORE_REQUIRED: "true"

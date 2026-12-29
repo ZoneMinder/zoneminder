@@ -233,6 +233,9 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: rpm/release-1.36/${{ matrix.family }}/${{ matrix.releasever }}/aarch64/
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p rpm/release-1.36/${{ matrix.family }}/${{ matrix.releasever }}/aarch64/
+          SCRIPT_BEFORE_REQUIRED: "true"
 
   release:
     name: Create GitHub Release (on tag)

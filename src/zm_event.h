@@ -85,6 +85,10 @@ inline int EventMaxScoreForDb(int max_score) {
 
 typedef uint64_t event_id_t;
 
+// The name an event gets when it closes, "<prefix><id>", quoted for a query. The prefix comes
+// from the monitor's EventPrefix, so it can hold quotes.
+std::string EventNameSql(const std::string &prefix, uint64_t id);
+
 //
 // Class describing events, i.e. captured periods of activity.
 //

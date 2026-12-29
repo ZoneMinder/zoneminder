@@ -77,9 +77,16 @@ function getClassLabels() {
     }
     if ($inNames) {
       if (preg_match('/^\s+(\d+):\s*(.+)$/', $line, $m)) {
-        // Labels are written double-quoted so YAML keeps `on`, `no`, `null` and `123` as strings.
-        // A file written before that has them bare.
-        $labels[intval($m[1])] = trim(trim($m[2]), '"\'');
+        // Names are written as JSON double-quoted strings (valid YAML); older
+        // or hand-edited files may be bare or single-quoted.
+        $label = trim($m[2]);
+        if (strlen($label) >= 2 && $label[0] === '"' && $label[strlen($label) - 1] === '"') {
+          $decoded = json_decode($label);
+          $label = is_string($decoded) ? $decoded : trim($label, '"');
+        } else {
+          $label = trim($label, '"\'');
+        }
+        $labels[intval($m[1])] = $label;
       } else {
         break; // End of names block
       }
@@ -247,7 +254,9 @@ function writeDataYaml($labels) {
   $yaml .= "val: images/all\n";
   $yaml .= "names:\n";
   foreach ($labels as $i => $label) {
-    $yaml .= "  $i: \"$label\"\n";
+    // Quote names as JSON strings so YAML keeps them as strings (e.g. "no", "on", "null", "123", "-")
+    // and escapes quotes, backslashes, and control characters.
+    $yaml .= "  $i: ".json_encode((string)$label, JSON_UNESCAPED_UNICODE)."\n";
   }
   if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
     ZM\Error('Training: failed to write '.$base.'/data.yaml');

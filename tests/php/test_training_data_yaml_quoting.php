@@ -89,6 +89,18 @@ save('cat');
 check('a bare data.yaml is read and rewritten quoted',
   names(), "  0: \"person\"\n  1: \"dog\"\n  2: \"cat\"\n");
 
+// A hand-edited data.yaml with single-quoted names keeps the bare name without adding quotes.
+file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: 'person'\n  1: \"dog\"\n");
+save('cat');
+check('a single-quoted data.yaml is read without its quotes',
+  names(), "  0: \"person\"\n  1: \"dog\"\n  2: \"cat\"\n");
+
+// Special characters in an existing double-quoted entry round-trip via json_decode/json_encode.
+file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: \"a\\\"b\\\\c\"\n");
+save('cat');
+check('escaped quotes and backslashes round-trip cleanly',
+  names(), "  0: \"a\\\"b\\\\c\"\n  1: \"cat\"\n");
+
 exec('rm -rf '.escapeshellarg($tmp));
 exit($failures ? 1 : 0);
 }

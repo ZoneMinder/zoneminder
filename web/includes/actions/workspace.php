@@ -6,7 +6,7 @@ if (is_file($montageAction)) {
 }
 
 // Post-Redirect-Get: prevent browser F5 from re-submitting layout POST data
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !headers_sent()) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($error_message) && !headers_sent()) {
   header('Location: ?view=workspace');
   exit;
 }

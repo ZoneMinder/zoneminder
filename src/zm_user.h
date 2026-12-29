@@ -23,6 +23,7 @@
 #define ZM_USER_H
 
 #include "zm_db.h"
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,8 @@ class User {
 // zmLoadUser() refuses it so admin/admin never authenticates.
 bool isDefaultPassword(const char *password);
 User *zmLoadUser(const char *username, const char *password=0);
+// The text an auth hash is the MD5 of, the same as authHashKey() in web/includes/auth.php.
+std::string authHashKey(const std::string &username, const std::string &password, const std::string &remote_addr, const tm &when);
 User *zmLoadAuthUser(const char *auth, bool use_remote_addr);
 User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
 bool checkUser(const char *username);

@@ -20,6 +20,10 @@ use warnings;
 use FindBin;
 use lib (($ENV{ZM_TEST_ROOT} // "$FindBin::Bin/../..") . '/scripts/ZoneMinder/lib');
 
+# Seconds the module's clock is ahead: it asks a camera again some time after a failure.
+my $later = 0;
+BEGIN { *CORE::GLOBAL::time = sub { return CORE::time() + ($later // 0); }; }
+
 use HTTP::Response;
 use ZoneMinder::Control::ONVIF;
 
@@ -63,6 +67,9 @@ sub _drive {
   *ZoneMinder::Control::ONVIF::sendCmd = sub {
     my ($self, $path, $body, $action) = @_;
     my ($op) = $action =~ m{/(\w+)$};
+    $cam{asked}{$op}++;
+    # fails: requests of one kind that fail for now, as in a network fault.
+    return undef if $cam{fails}{$op};
     if ($op eq 'GetStatus') {
       return undef if !$cam{status};
       $cam{reads}++;
@@ -257,6 +264,35 @@ check('no GetStatus: no nudge, the spec direction', ops().' '.wire(), 'RelativeM
 $c->moveRelUp({tiltstep => 10});
 check('no GetStatus: asked once', ops(), 'RelativeMove');
 
+# One failed GetStatus is not a camera without it.  The move made then follows
+# the spec; once the camera answers again the direction is learned.
+camera(sense => [1, -1], fails => {GetStatus => 1});
+$c = control();
+$c->moveRelUp({tiltstep => 10});
+check('GetStatus fails once: the spec direction for now', wire(), '0,0.1000');
+$cam{fails} = {};
+@sent = ();
+$later += 6;
+$c->moveRelUp({tiltstep => 10});
+check('GetStatus answers again: the direction is learned and the step goes up', ops().' '.wire(), 'ContinuousMove Stop RelativeMove 0,-0.1000');
+
+camera(sense => [1, -1], fails => {GetStatus => 1});
+$c = control();
+$c->moveConDown();
+$c->moveStop();
+$cam{fails} = {};
+$later += 6;
+$c->moveConDown();
+$c->moveStop();
+check('GetStatus fails at an arrow press: a later press teaches the direction', $$c{sense}{Tilt} // 0, -1);
+
+# A camera that never answers it is asked less and less, once a minute at most.
+camera(status => 0);
+$c = control();
+for (1 .. 600) { $c->moveRelUp({tiltstep => 10}); $later++; }
+check('no GetStatus: ten minutes of moves ask for it a dozen times', $cam{asked}{GetStatus}, 13);
+check('no GetStatus: every one of them moved', scalar(grep { $_->[0] eq 'RelativeMove' } @sent), 600);
+
 # --- steps ----------------------------------------------------------------
 
 sub rel {
@@ -411,6 +447,28 @@ $c = control();
 $c->moveRelRight({panstep => 10});
 check('position in degrees: the pan direction is learned', ($$c{sense}{Pan} // 0).' '.ops(), '-1 ContinuousMove Stop RelativeMove');
 check('position in degrees: the step goes right', at(), '0.2000,0.0000');
+# The same camera with GetNodes failing at first: degrees look like a jump, so
+# nothing is learned and nothing moves until it answers.
+camera(sense => [-1, 1], range => [[-180, 180], [-90, 90]], fails => {GetNodes => 1});
+$c = control();
+$c->moveRelRight({panstep => 10});
+check('position in degrees, GetNodes fails: not moved on a guess', ops().' '.($$c{sense}{Pan} // 0), 'ContinuousMove Stop 0');
+$cam{fails} = {};
+@sent = ();
+$later += 6;
+$c->moveRelRight({panstep => 10});
+check('position in degrees, GetNodes answers again: the step goes right', ($$c{sense}{Pan} // 0).' '.wire(), '-1 -0.1000,0');
+# Read in degrees before an arrow and scaled to -1..1 after it: the difference is no movement.
+camera(range => [[-180, 180], [-90, 90]], pos => [0.004, 0], fails => {GetNodes => 1});
+$c = control();
+$c->moveConRight();
+$cam{fails} = {};
+$later += 6;
+$c->moveStop();
+check('position in degrees, GetNodes answers during an arrow: no direction learned from it', $$c{sense}{Pan} // 0, 0);
+$c->moveConRight();
+$c->moveStop();
+check('position in degrees: the next arrow teaches it', $$c{sense}{Pan} // 0, 1);
 # Min/Max Tilt Range are percent of the range the camera counts in.
 camera(range => [[0, 1], [0, 1]], pos => [0, 0.15]);
 $c = control(sense => {Pan => 1, Tilt => 1}, MinTiltRange => -20, MaxTiltRange => 20);

@@ -956,19 +956,45 @@ sub moveRel {
 #  Position and direction
 # =========================================================================
 
+# A GetStatus or GetNodes that failed is not asked again at every move, as a
+# camera without it fails every time, but it is asked again: the failure can
+# be a network fault or a busy camera, and this module lives as long as
+# zmcontrol.  The wait doubles with each failure in a row, so it is short after
+# a short fault and a minute for a camera that never answers it.
+use constant RETRY_FIRST => 5;          # seconds
+use constant RETRY_MAX => 60;
+
+sub _retryLater {
+  my ($self, $what) = @_;
+  my $retry = $$self{retry}{$what} //= {};
+  $$retry{wait} = $$retry{wait} ? $$retry{wait} * 2 : RETRY_FIRST;
+  $$retry{wait} = RETRY_MAX if $$retry{wait} > RETRY_MAX;
+  $$retry{at} = time() + $$retry{wait};
+}
+
+# Whether $what failed and the wait for the next try is not over.
+sub _retryWaits {
+  my ($self, $what) = @_;
+  return ($$self{retry}{$what} and time() < $$self{retry}{$what}{at});
+}
+
 # The pan/tilt ranges of the camera's position space and of its relative
-# translation space, from GetNodes, asked once: { pos => [[min, max], [min,
-# max]], rel => [[min, max], [min, max]] }, each absent when the camera does
+# translation space, from GetNodes, kept once it answered: { pos => [[min,
+# max], [min, max]], rel => [[min, max], [min, max]] }, each absent when the camera does
 # not list it.  ONVIF's generic spaces are -1..1, but cameras also report
 # position in degrees or in 0..1, and a few take a shorter translation.
 sub _spaces {
   my $self = shift;
-  return $$self{spaces} if $$self{spaces};
-  my $spaces = $$self{spaces} = {};
+  return $$self{spaces} if $$self{spaces} and (!$$self{retry}{GetNodes} or $self->_retryWaits('GetNodes'));
   my $res = $self->sendCmd($$self{onvif_path},
     '<s:Body><GetNodes xmlns="http://www.onvif.org/ver20/ptz/wsdl"/></s:Body>',
     'http://www.onvif.org/ver20/ptz/wsdl/GetNodes');
-  return $spaces if !ref($res);
+  if (!ref($res)) {
+    $self->_retryLater('GetNodes');
+    return $$self{spaces} //= {};
+  }
+  delete $$self{retry}{GetNodes};
+  my $spaces = $$self{spaces} = {};
   my $content = $res->decoded_content() // '';
   my %tags = (pos => 'AbsolutePanTiltPositionSpace', rel => 'RelativePanTiltTranslationSpace');
   for my $kind (keys %tags) {
@@ -1036,9 +1062,10 @@ sub _position {
 # MOVING as it starts.  A nudge that shows nothing (the end of the travel that
 # way, a slow motor, a position in coarse steps) is followed by a longer one
 # the other way.  A camera without GetStatus, or whose position does not
-# change on a nudge either way, is taken at the spec's word.  The
-# camera's own Reverse and E-Flip turn every space round together, so they
-# need nothing here.
+# change on a nudge either way, is taken at the spec's word (the first is
+# asked for its position again later, see _retryLater).  The camera's own
+# Reverse and E-Flip turn every space round together, so they need nothing
+# here.
 use constant SENSE_NUDGE => 250000;     # microseconds of the finding nudge
 use constant SENSE_NUDGE_LONG => 750000; # and of the one the other way, after one that showed nothing
 use constant SENSE_NOISE => 0.002;      # a position change this small (a thousandth of the range) is no movement
@@ -1078,23 +1105,24 @@ sub _senseStart {
   # A sample still open from an arrow whose release has not come (no Auto Stop
   # Timeout) would take this move for that one's.
   delete $$self{sense_sample};
-  return if $$self{no_position};
+  return if $self->_retryWaits('GetStatus');
   return if !grep { $v[$_] and !$$self{sense}{$AXES[$_]} } 0 .. 1;
   # A camera still on its way somewhere (a preset, the last move) would have
   # that movement taken for this one's, and the direction learned backwards.
   my @from = $self->_position();
   if (!@from) {
-    $$self{no_position} = 1;
+    $self->_retryLater('GetStatus');
     Debug('No position from GetStatus; relative moves follow the ONVIF spec');
     return;
   }
+  delete $$self{retry}{GetStatus};
   if ($wait) {
     @from = $self->_still() or return;
   } elsif ($from[2]) {
     Debug('The camera is moving, so this arrow does not teach its direction');
     return;
   }
-  $$self{sense_sample} = { from => \@from, v => \@v, wait => $wait };
+  $$self{sense_sample} = { from => \@from, v => \@v, wait => $wait, spaces => $$self{spaces} };
 }
 
 # After the stop: learns the direction of each watched axis that moved.
@@ -1107,6 +1135,8 @@ sub _senseFinish {
   # arrow one reading: a camera still slowing down has moved the right way.
   my @now = $sample->{wait} ? $self->_still() : $self->_position();
   return if !@now;
+  # GetNodes answered in between, so the two positions are not in one scale.
+  return if $$self{spaces} != $sample->{spaces};
   for (@todo) {
     my $moved = $now[$_] - $sample->{from}[$_];
     if (abs($moved) <= SENSE_NOISE) {
@@ -1240,7 +1270,7 @@ sub _relMove {
     $tilt ? $tilt * $self->_relStep($params, 'tiltstep') : 0,
   );
   my @unknown = grep { $d[$_] and !$$self{sense}{$AXES[$_]} } 0 .. 1;
-  if (@unknown and !$$self{no_position}) {
+  if (@unknown and !$self->_retryWaits('GetStatus')) {
     my @v = map { $d[$_] && !$$self{sense}{$AXES[$_]} ? ($d[$_] > 0 ? 0.5 : -0.5) : 0 } 0 .. 1;
     $self->_senseNudge(@v);
     # Nothing seen on an axis: at the end of its travel that way, or too small
@@ -1251,9 +1281,9 @@ sub _relMove {
       ($v[$_] and !$$self{sense}{$AXES[$_]} and $$self{sense_stuck}{$AXES[$_]}{$way}
         and !$$self{sense_stuck}{$AXES[$_]}{-$way}) ? -$v[$_] : 0;
     } 0 .. 1;
-    $self->_senseNudge(@back, SENSE_NUDGE_LONG) if !$$self{no_position} and grep { $_ } @back;
+    $self->_senseNudge(@back, SENSE_NUDGE_LONG) if !$self->_retryWaits('GetStatus') and grep { $_ } @back;
     for (@unknown) {
-      next if $$self{sense}{$AXES[$_]} or $$self{no_position};
+      next if $$self{sense}{$AXES[$_]} or $self->_retryWaits('GetStatus');
       # The camera did not keep still long enough to try.
       Debug("$AXES[$_] direction still unknown after the nudge; not moved");
       $d[$_] = 0;
@@ -1262,7 +1292,7 @@ sub _relMove {
 
   my @limits = map { $d[$_] ? [$self->_relLimits($AXES[$_])] : [] } 0 .. 1;
   if (grep { @$_ } @limits) {
-    my @pos = $$self{no_position} ? () : $self->_oriented();
+    my @pos = $self->_retryWaits('GetStatus') ? () : $self->_oriented();
     for (0 .. 1) {
       next if !@{$limits[$_]};
       if (!defined $pos[$_]) {
@@ -1370,6 +1400,10 @@ sub _holdEnd {
   return if !$self->{held};
   $self->{held} = 0;
   $self->_inBackground(sub {
+    # This only compares positions, so it does not need the spaces.  A child
+    # that asked for them would keep the answer, or the failure, to itself.
+    local $$self{spaces} = $$self{spaces} // {};
+    local $$self{retry};
     my @last = $self->_position();
     for (my $waited = 0; @last and $waited < MANUAL_SETTLE_MAX; $waited += 0.3) {
       usleep(300000);

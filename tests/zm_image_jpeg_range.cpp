@@ -113,3 +113,18 @@ TEST_CASE("EncodeJpeg leaves full range YUVJ420P unchanged", "[Image][jpeg]") {
     CHECK(std::abs(d.right - 235) <= 2);
   }
 }
+
+// zms sent a 0x0 "Not connected" frame for a monitor that takes its size from
+// the camera. libjpeg rejects it and its error handler longjmps; EncodeJpeg must
+// have set the jump buffer, or the jump lands in a stale frame and crashes.
+TEST_CASE("EncodeJpeg returns false for an image libjpeg rejects", "[Image][jpeg]") {
+  EnsureImageInit();
+  Image empty(0, 0, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+  std::vector<JOCTET> out(1 << 16);
+  size_t out_size = out.size();
+  CHECK_FALSE(empty.EncodeJpeg(out.data(), out.size(), &out_size, 95));
+
+  // The encoder is left usable for the next image.
+  Decoded d = EncodeAndDecode(AV_PIX_FMT_YUVJ420P, 64, 32, 16, 235);
+  CHECK(std::abs(d.left - 16) <= 2);
+}

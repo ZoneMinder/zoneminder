@@ -9,7 +9,7 @@
 %global ceb_version 1.0-zm
 
 # RtspServer is configured as a git submodule
-%global rtspserver_commit     a8781ec608d0252d4752b64fe2b199b35bcc1695
+%global rtspserver_commit     6ab49e6c3ea3107cff6a86671e6fe09fb8ccbe91
 
 # CxxUrl is configured as a git submodule
 %global CxxUrl_version     eaf46c0207df24853a238d4499e7f4426d9d234c

@@ -484,7 +484,7 @@ Comment:
 
 Files:
     web/skins/classic/js/video.*
-    web/skins/classic/js/video-js.css
+    web/skins/classic/js/video-js.*
 Copyright:
     Brightcove, Inc.
 License: Apache-2.0

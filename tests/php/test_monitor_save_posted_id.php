@@ -24,7 +24,7 @@ namespace ZM {
 namespace {
   $root = __DIR__.'/../..';
 
-  function canEdit($area, $mid = null) { return !$mid or $mid == 1; }
+  function canEdit($area, $mid = null) { return !$mid or $mid == 1 or $mid == 3; }
   function canCreate($area) { return true; }
   function validInt($v) { return is_scalar($v) ? preg_replace('/[^\-\d]/', '', $v) : ''; }
   function validCardinal($v) { return is_scalar($v) ? preg_replace('/\D/', '', $v) : ''; }
@@ -42,7 +42,13 @@ namespace {
   }
   // The Id the UPDATE is for, its last value.
   function dbQuery($sql, $params = array()) {
-    if (preg_match('/^UPDATE .Monitors. /', $sql)) throw new ZM\Written((string)end($params));
+    if (preg_match('/^UPDATE .Monitors. /', $sql)) {
+      global $written;
+      // Column => value, in the order the statement sets them
+      preg_match_all('/`?(\w+)`?\s*=\s*\?/', $sql, $columns);
+      $written = array_combine($columns[1], $params);
+      throw new ZM\Written((string)end($params));
+    }
     return true;
   }
   if (!defined('ZM_OPT_X10')) define('ZM_OPT_X10', false);
@@ -124,6 +130,15 @@ namespace {
   check('and the page says so', strpos($error_message, 'A monitor with Id 2 already exists') !== false, true);
   check('a new monitor can still take the Id of a deleted one',
     save('monitor', array('newMonitor' => array('Id' => '3'))), '3');
+
+  check('and is then no longer deleted', !empty($written['Deleted']), false);
+
+  $written = array();
+  check('an edit of a deleted monitor is saved', save('monitor', array('mid' => '3', 'newMonitor' => array())), '3');
+  check('but does not bring it back', !isset($written['Deleted']) or $written['Deleted'] == 1, true);
+  $written = array();
+  save('monitor', array('mid' => '3', 'newMonitor' => array('Deleted' => '0')));
+  check('the undelete checkbox does', isset($written['Deleted']) ? (int)$written['Deleted'] : null, 0);
 
   chdir('/');
   foreach ($files as $f) unlink("$stubs/$f");

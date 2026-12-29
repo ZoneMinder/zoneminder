@@ -68,4 +68,15 @@ for my $attr (qw(MonitorPass MonitorUser MonitorPath MonitorIdx), 'MonitorId) UN
   check("refused: $attr", !defined $got, $got);
 }
 
+# Every sort part must name an Events column. A later part without a table could match a
+# column of the joined Monitors table and order the events by a camera's password.
+for my $c (
+  [ 'Archived,Pass', qr/ORDER BY E\.Archived, ?E\.Pass DESC$/ ],
+  [ 'Archived, Pass IS NULL', qr/ORDER BY E\.Archived, ?E\.Pass IS NULL DESC$/ ],
+  [ 'Archived,StartTime,Secs', qr/ORDER BY E\.Archived, ?E\.StartDateTime, ?E\.Length DESC$/ ],
+) {
+  my $got = sql(term('MonitorName', '!=', 'x'), sort_field => $c->[0]);
+  check("every part is an Events column: $c->[0]", scalar(defined $got and $got =~ $c->[1]), $got);
+}
+
 exit($failures ? 1 : 0);

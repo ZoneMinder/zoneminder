@@ -108,10 +108,10 @@ for my $c (
 }
 for my $c (
   [ 'no sort', { sort_field => '' }, qr/\)$/ ],
-  [ 'a sort with its own direction', { sort_field => 'Id IS NOT NULL DESC, Id' }, qr/ORDER BY E\.Id IS NOT NULL DESC, Id DESC$/ ],
+  [ 'a sort with its own direction', { sort_field => 'Id IS NOT NULL DESC, Id' }, qr/ORDER BY E\.Id IS NOT NULL DESC, E\.Id DESC$/ ],
   [ 'a sort by length', { sort_field => 'Secs', sort_asc => 1 }, qr/ORDER BY E\.Length ASC$/ ],
   [ 'a plain sort', { sort_field => 'StartDateTime', sort_asc => 1 }, qr/ORDER BY E\.StartDateTime ASC$/ ],
-  [ 'a sort with IS NULL', { sort_field => 'EndDateTime IS NULL, EndDateTime' }, qr/ORDER BY E\.EndDateTime IS NULL, EndDateTime DESC$/ ],
+  [ 'a sort with IS NULL', { sort_field => 'EndDateTime IS NULL, EndDateTime' }, qr/ORDER BY E\.EndDateTime IS NULL, E\.EndDateTime DESC$/ ],
   [ 'a limit', { limit => '100' }, qr/LIMIT 0,100$/ ],
   [ 'a numeric limit', { limit => 100 }, qr/LIMIT 0,100$/ ],
   [ 'no limit', { limit => '' }, qr/\)$/ ],

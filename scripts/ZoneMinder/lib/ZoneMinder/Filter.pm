@@ -442,7 +442,11 @@ sub Sql {
       } elsif ( $filter_expr->{sort_field} eq 'Secs' ) {
         $sort_column = 'E.Length';
       } else {
-        $sort_column = 'E.'.$filter_expr->{sort_field};
+        # Name the table in every part, or a later one could match a column of the joined
+        # Monitors table, such as the camera's password.
+        my %event_columns = ( StartTime => 'StartDateTime', EndTime => 'EndDateTime', Secs => 'Length' );
+        $sort_column = join(', ', map { s/^\s*(\w+)/'E.'.($event_columns{$1} || $1)/er }
+          split(/,/, $filter_expr->{sort_field}));
       }
       my $sort_order = $filter_expr->{sort_asc} ? 'ASC' : 'DESC';
       $sql .= ' ORDER BY '.$sort_column.' '.$sort_order;

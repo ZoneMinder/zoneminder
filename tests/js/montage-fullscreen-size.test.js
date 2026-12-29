@@ -4,7 +4,8 @@
 // its width, so on a screen wider than the picture the full width made it
 // taller than the screen. fitFeedToFullscreen() narrows the feed until the
 // picture fits both ways, and gives the feed back to its tile afterwards.
-// fullscreenchanged() asks for the new size on the way in and on the way out.
+// fullscreenchanged() asks for the new size on the way in and on the way out, and
+// resizeFullscreenMonitor() when the screen turns or resizes in between.
 
 const assert = require('assert');
 const fs = require('fs');
@@ -58,7 +59,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(extractFunction(skin, 'stringToNumber', 'skin.js'), sandbox, {filename: 'skin.js'});
 for (const name of ['getSelected', 'setRatioForMonitor', 'fitFeedToFullscreen',
-  'setTriggerChangedMonitors', 'fullscreenchanged']) {
+  'setTriggerChangedMonitors', 'fullscreenchanged', 'resizeFullscreenMonitor']) {
   vm.runInContext(extractFunction(src, name, 'montage.js'), sandbox, {filename: 'montage.js'});
 }
 
@@ -185,6 +186,31 @@ test('fullscreen of the whole page asks for no new size', () => {
   sandbox.document.fullscreenElement = {id: 'content'};
   sandbox.fullscreenchanged({target: sandbox.document.fullscreenElement});
   assert.deepStrictEqual(Array.from(sandbox.changedMonitors), []);
+});
+
+test('the picture follows a screen that is turned in fullscreen', () => {
+  const page = fullscreen({camera: [1280, 720], box: [800, 360]});
+  assertPicture(page, 640, 360);
+  sandbox.changedMonitors.length = 0;
+  sandbox.resizeFullscreenMonitor();
+  assert.deepStrictEqual(Array.from(sandbox.changedMonitors), [5]);
+  page.monitorDiv.clientWidth = 360;
+  page.monitorDiv.clientHeight = 800;
+  sandbox.setRatioForMonitor(page.stream);
+  assertPicture(page, 360, 203);
+});
+
+test('a resize outside fullscreen of one monitor asks for no new size', () => {
+  for (const element of [null, {id: 'content'}]) {
+    sandbox.changedMonitors.length = 0;
+    sandbox.document.fullscreenElement = element;
+    sandbox.resizeFullscreenMonitor();
+    assert.deepStrictEqual(Array.from(sandbox.changedMonitors), []);
+  }
+});
+
+test('the page listens for the resize', () => {
+  assert.match(src, /window\.addEventListener\('resize', resizeFullscreenMonitor\)/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

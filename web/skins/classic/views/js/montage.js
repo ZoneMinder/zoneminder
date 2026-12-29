@@ -640,8 +640,8 @@ function buildRatioSelect(objSelect) {
 function fullscreenchanged(event) {
   const objBtn = $j('.btn-fullscreen');
   // Size the monitor to the screen it entered or the tile it went back to
-  const changedId = stringToNumber(event.target.id);
-  if (changedId) setTriggerChangedMonitors(changedId);
+  const monitorId = stringToNumber(event.target.id);
+  if (monitorId) setTriggerChangedMonitors(monitorId);
   if (document.fullscreenElement) {
     //console.log(`Element: ${document.fullscreenElement.id} entered fullscreen mode.`);
     if (objBtn) {
@@ -654,7 +654,6 @@ function fullscreenchanged(event) {
       objBtn.children('.material-icons').html('fullscreen');
     }
     //Sometimes the positioning is not correct, so it is better to reset Pan & Zoom
-    const monitorId = stringToNumber(event.target.id);
     if (monitorId && zmPanZoom.panZoom[monitorId]) {
       zmPanZoom.panZoom[monitorId].reset();
     } else {
@@ -662,6 +661,12 @@ function fullscreenchanged(event) {
     }
   }
 } // end function fullscreenchanged(event)
+
+// The feed of a fullscreen monitor has a width of its own, so it doesn't follow the screen when that turns or resizes
+function resizeFullscreenMonitor() {
+  const monitorId = document.fullscreenElement ? stringToNumber(document.fullscreenElement.id) : 0;
+  if (monitorId) setTriggerChangedMonitors(monitorId);
+}
 
 function calculateAverageMonitorsRatio(arrRatioMonitors) {
   // Ignore monitors without a usable size (0, NaN, Infinity), e.g. WebSite monitors with no width/height
@@ -841,6 +846,7 @@ function initPage() {
   updateMontageGlobalVolumeControls();
   controlMute(null, 'on');
   window.addEventListener('resize', on_scroll);
+  window.addEventListener('resize', resizeFullscreenMonitor);
 } // end initPage
 
 // Updating GridStack resizeToContent, Scale & Ratio

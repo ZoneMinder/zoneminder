@@ -27,7 +27,6 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
-#include <stdexcept>
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -300,8 +299,8 @@ static unsigned int filter_pixels(uint8_t *diff, int stride, int width, int heig
   return count;
 }
 
-void MotionMask::expand(uint8_t *dst, size_t bytes) const {
-  if (!dst || mask.empty() || bytes != mask.size() * 32) throw std::invalid_argument("Invalid output mask size");
+bool MotionMask::expand(uint8_t *dst, size_t bytes) const noexcept {
+  if (!dst || mask.empty() || bytes != mask.size() * 32) return false;
 #if defined(__SSE2__)
   // Replicate each source byte over eight lanes and select one bit per lane.
   const auto bits = _mm_set1_epi64x(0x8040201008040201ULL);
@@ -320,6 +319,7 @@ void MotionMask::expand(uint8_t *dst, size_t bytes) const {
   for (auto word : mask)
     for (int bit = 0; bit < 32; ++bit) *dst++ = ((word >> bit) & 1u) ? 255 : 0;
 #endif
+  return true;
 }
 
 const char *Zone::PrepareMotionConfig(MotionConfig &cfg) const {
@@ -584,7 +584,11 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
 
     if (check_method >= BLOBS) {
       Debug(5, "Checking for blob pixels");
-      if (prepared) prepared->expand(diff_buff, size_t(diff_width) * diff_height);
+      if (prepared && !prepared->expand(diff_buff, size_t(diff_width) * diff_height)) {
+        Error("Zone %s has an invalid motion mask for %dx%d", label.c_str(), diff_width, diff_height);
+        ResetStats();
+        return false;
+      }
       // Where the old 254 tag table gave out. Kept as the point at which a
       // frame is noisy enough to be worth telling the operator about.
       constexpr int kBlobSensitivityWarning = 254;

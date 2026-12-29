@@ -19,5 +19,5 @@ struct MotionMask {
   Box raw_box, filtered_box;
   // One bit per pixel, starting at the low bit. Only needed for blob detection.
   std::vector<uint32_t> mask;
-  void expand(uint8_t *dst, size_t bytes) const;
+  bool expand(uint8_t *dst, size_t bytes) const noexcept;
 };

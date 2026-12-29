@@ -16,17 +16,18 @@
  */
 
 #include "zm_catch2.h"
+
 #include "zm_monitor.h"
 #include "zm_motion.h"
 #include "zm_zone.h"
-
-#include <unistd.h>
 
 #include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 // Zone::CheckAlarms labels blobs with a table of 254 tags. When the table runs
 // out it recycles a tag from a blob that has finished and failed its size
@@ -87,28 +88,14 @@ std::unique_ptr<Image> MakeSpeckledDelta(int squares_per_row, int rows, int squa
 }
 
 std::unique_ptr<Zone> MakeBlobZone(const std::shared_ptr<Monitor> &monitor,
-                                   int min_blob_pixels,
-                                   Vector2 filter = Vector2(1, 1)) {
-  return std::unique_ptr<Zone>(new Zone(monitor,
-                                        1,
-                                        "blobs",
-                                        Zone::ACTIVE,
-                                        FullFramePolygon(),
-                                        kRGBRed,
-                                        Zone::BLOBS,
-                                        /*min_pixel_threshold*/ 20,
-                                        /*max_pixel_threshold*/ 0,
-                                        /*min_alarm_pixels*/ 1,
-                                        /*max_alarm_pixels*/ 0,
-                                        /*filter_box*/ filter,
-                                        /*min_filter_pixels*/ 1,
-                                        /*max_filter_pixels*/ 0,
-                                        min_blob_pixels,
-                                        /*max_blob_pixels*/ 0,
-                                        /*min_blobs*/ 1,
-                                        /*max_blobs*/ 0,
-                                        /*overload*/ 0,
-                                        /*extend*/ 0));
+                                   int min_blob_pixels, Vector2 filter = Vector2(1, 1)) {
+  return std::unique_ptr<Zone>(new Zone(
+      monitor, 1, "blobs", Zone::ACTIVE, FullFramePolygon(), kRGBRed, Zone::BLOBS,
+      /*min_pixel_threshold*/ 20, /*max_pixel_threshold*/ 0,
+      /*min_alarm_pixels*/ 1, /*max_alarm_pixels*/ 0,
+      /*filter_box*/ filter, /*min_filter_pixels*/ 1, /*max_filter_pixels*/ 0,
+      min_blob_pixels, /*max_blob_pixels*/ 0,
+      /*min_blobs*/ 1, /*max_blobs*/ 0, /*overload*/ 0, /*extend*/ 0));
 }
 
 }  // namespace
@@ -284,6 +271,11 @@ TEST_CASE("A packed motion mask preserves blobs across word boundaries", "[Zone]
   CHECK(zone->GetStats().alarm_blobs_ == 1);
   CHECK(zone->GetStats().alarm_blob_pixels_ == 9);
   CHECK(zone->GetStats().pixel_diff_ == 100);
+
+  mask.mask.pop_back();
+  CHECK_FALSE(zone->CheckAlarms(nullptr, &mask));
+  CHECK(zone->Score() == 0);
+  CHECK(zone->GetStats().alarm_blobs_ == 0);
 
   MotionMask empty;
   CHECK_FALSE(zone->CheckAlarms(nullptr, &empty));

@@ -86,12 +86,23 @@ for my $c (
   [ 'a plain sort', { sort_field => 'StartDateTime', sort_asc => 1 }, qr/ORDER BY E\.StartDateTime ASC$/ ],
   [ 'a sort by length', { sort_field => 'Secs', sort_asc => 1 }, qr/ORDER BY E\.Length ASC$/ ],
   [ 'a sort by monitor name', { sort_field => 'MonitorName' }, qr/ORDER BY M\.Name DESC$/ ],
-  [ 'a sort with IS NULL', { sort_field => 'EndDateTime IS NULL, EndDateTime' }, qr/ORDER BY E\.EndDateTime IS NULL, EndDateTime DESC$/ ],
+  [ 'a sort with IS NULL', { sort_field => 'EndDateTime IS NULL, EndDateTime' }, qr/ORDER BY E\.EndDateTime IS NULL, E\.EndDateTime DESC$/ ],
   [ 'a limit', { limit => '100' }, qr/LIMIT 0,100$/ ],
   [ 'a numeric limit', { limit => 100 }, qr/LIMIT 0,100$/ ],
 ) {
   my $got = sql($t, %{$c->[1]});
   check("kept: $c->[0]", scalar(defined $got and $got =~ $c->[2]), $got);
+}
+
+# Every sort part must name an Events column. A later part without a table could match a
+# column of the joined Monitors table and order the events by a camera's password.
+for my $c (
+  [ 'Archived,Pass', qr/ORDER BY E\.Archived, ?E\.Pass DESC$/ ],
+  [ 'Archived, Pass IS NULL', qr/ORDER BY E\.Archived, ?E\.Pass IS NULL DESC$/ ],
+  [ 'Archived,StartTime,Secs', qr/ORDER BY E\.Archived, ?E\.StartDateTime, ?E\.Length DESC$/ ],
+) {
+  my $got = sql(term('MonitorName', '!=', 'x'), sort_field => $c->[0]);
+  check("every part is an Events column: $c->[0]", scalar(defined $got and $got =~ $c->[1]), $got);
 }
 
 exit($failures ? 1 : 0);

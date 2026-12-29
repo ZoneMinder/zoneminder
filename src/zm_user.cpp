@@ -271,20 +271,26 @@ User *User::find(int id) {
   return user;
 }
 
+// The separators and the fixed width time give every hour its own text; as plain numbers,
+// 11:xx on 1 January and 01:xx on 11 January were the same. refs GHSA-993j-86fg-7859
+std::string authHashKey(const std::string &username, const std::string &password, const std::string &remote_addr, const tm &when) {
+  return stringtf("%s\x1f%s\x1f%s\x1f%s\x1f%04d%02d%02d%02d",
+                  config.auth_hash_secret,
+                  username.c_str(),
+                  password.c_str(),
+                  remote_addr.c_str(),
+                  when.tm_year + 1900,
+                  when.tm_mon + 1,
+                  when.tm_mday,
+                  when.tm_hour);
+}
+
 std::string User::getAuthHash() {
   SystemTimePoint now = std::chrono::system_clock::now();
   time_t now_t = std::chrono::system_clock::to_time_t(now);
   tm now_tm = {};
   localtime_r(&now_t, &now_tm);
-  std::string auth_key = stringtf("%s%s%s%s%d%d%d%d",
-      config.auth_hash_secret,
-      username,
-      password,
-      (config.auth_hash_ips ? "127.0.0.1" : ""),
-      now_tm.tm_hour,
-      now_tm.tm_mday,
-      now_tm.tm_mon,
-      now_tm.tm_year);
+  std::string auth_key = authHashKey(username, password, config.auth_hash_ips ? "127.0.0.1" : "", now_tm);
   // auth_key holds ZM_AUTH_HASH_SECRET and the stored password hash: never log it.
 
   zm::crypto::MD5::Digest md5_digest = zm::crypto::MD5::GetDigestOf(auth_key);
@@ -443,15 +449,7 @@ User *zmLoadAuthUser(const std::string &auth, const std::string &username, bool 
       time_t our_now_t = std::chrono::system_clock::to_time_t(our_now);
       localtime_r(&our_now_t, &now_tm);
 
-      std::string auth_key = stringtf("%s%s%s%s%d%d%d%d",
-                                      config.auth_hash_secret,
-                                      db_username,
-                                      db_password,
-                                      remote_addr,
-                                      now_tm.tm_hour,
-                                      now_tm.tm_mday,
-                                      now_tm.tm_mon,
-                                      now_tm.tm_year);
+      std::string auth_key = authHashKey(db_username, db_password, remote_addr, now_tm);
 
       zm::crypto::MD5::Digest md5_digest = zm::crypto::MD5::GetDigestOf(auth_key);
       std::string auth_md5 = ByteArrayToHexString(md5_digest);

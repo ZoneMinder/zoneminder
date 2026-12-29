@@ -278,6 +278,13 @@ function validateToken($token, $allowed_token_type='access') {
   return array(false, 'No such user/credentials');
 } // end function validateToken($token, $allowed_token_type='access')
 
+// The text an auth hash is the MD5 of. The separators and the fixed width time give every
+// hour its own text; as plain numbers, 11:xx on 1 January and 01:xx on 11 January were the
+// same. authHashKey() in src/zm_user.cpp must build the same text. refs GHSA-993j-86fg-7859
+function authHashKey($username, $password, $remoteAddr, $time) {
+  return implode("\x1f", array(ZM_AUTH_HASH_SECRET, $username, $password, $remoteAddr, date('YmdH', $time)));
+}
+
 function getAuthUser($auth) {
   if (ZM_OPT_USE_AUTH && (ZM_AUTH_RELAY == 'hashed') && !empty($auth)) {
     $remoteAddr = '';
@@ -332,8 +339,7 @@ function getAuthUser($auth) {
     foreach ($rows as $user) {
       $now = time();
       for ($i = 0; $i < ZM_AUTH_HASH_TTL; $i++, $now -= 3600) { // Try for last TTL hours
-        $time = localtime($now);
-        $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
+        $authKey = authHashKey($user['Username'], $user['Password'], $remoteAddr, $now);
         $authHash = md5($authKey);
 
         if ($auth == $authHash) {
@@ -355,8 +361,7 @@ function getAuthUser($auth) {
       foreach ($altRows as $user) {
         $now = time();
         for ($i = 0; $i < ZM_AUTH_HASH_TTL; $i++, $now -= 3600) { // Try for last TTL hours
-          $time = localtime($now);
-          $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
+          $authKey = authHashKey($user['Username'], $user['Password'], $remoteAddr, $now);
           $authHash = md5($authKey);
 
           if ($auth == $authHash) {
@@ -380,9 +385,7 @@ function getAuthUser($auth) {
 // a coordinated update of all components that generate/validate auth hashes.
 function calculateAuthHash($remoteAddr='') {
   global $user;
-  $local_time = localtime();
-  $authKey = ZM_AUTH_HASH_SECRET.$user->Username().$user->Password().$remoteAddr.$local_time[2].$local_time[3].$local_time[4].$local_time[5];
-  #ZM\Debug("Generated using hour:".$local_time[2] . ' mday:' . $local_time[3] . ' month:'.$local_time[4] . ' year: ' . $local_time[5] );
+  $authKey = authHashKey($user->Username(), $user->Password(), $remoteAddr, time());
   return md5($authKey);
 }
 

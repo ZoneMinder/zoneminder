@@ -42,7 +42,7 @@ function deScale($d, $s) { return $d; }
 require_once __DIR__.'/../../web/includes/control_functions.php';
 
 class OptControl {
-  private $caps;
+  private array $caps;
   public function __construct(array $caps) { $this->caps = $caps; }
   public function __call($fn, $args) { return isset($this->caps[$fn]) ? $this->caps[$fn] : 0; }
 }

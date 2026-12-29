@@ -13,7 +13,7 @@ namespace ZM {
   class Filter {
     public static $saves = array();
     private $id = null;
-    private $data = array('Name' => 'MyFilter', 'Background' => 0, 'AutoExecute' => 0);
+    private array $data = array('Name' => 'MyFilter', 'Background' => 0, 'AutoExecute' => 0);
 
     // Filter 5 is the only one that exists; any other id fails to load, as ZM_Object does.
     public function __construct($id = null) {

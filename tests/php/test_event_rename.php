@@ -21,7 +21,7 @@ namespace ZM {
     public function DefaultScale() { return 100; }
   }
   class Event {
-    private $row = null;
+    private ?array $row = null;
     public function __construct($id) { if (is_array($id)) $this->row = $id; }
     public function Id() { return $GLOBALS['event_exists'] ? 7 : null; }
     public function canEdit() { return level('Events') === 'Edit' and $GLOBALS['monitor_visible']; }

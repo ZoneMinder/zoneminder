@@ -13,7 +13,7 @@
 namespace ZM {
   class Monitor {
     public static $built = array();
-    private $row;
+    private ?array $row = null;
 
     public function __construct($IdOrRow = null) {
       self::$built[] = $IdOrRow;

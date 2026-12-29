@@ -14,7 +14,7 @@ namespace ZM {
     $GLOBALS['audits'][] = array($a, $t, $id);
   }
   class Control {
-    private $id = null;
+    private ?int $id = null;
     // Control 4 is the only one that exists; any other id fails to load, as ZM_Object does.
     function __construct($id = null) { if ($id and (int)$id === 4) $this->id = 4; }
     function save($v) {

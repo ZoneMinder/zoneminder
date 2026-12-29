@@ -75,7 +75,7 @@ namespace ZM {
   }
 
   class MonitorAction {
-    private $id = 0;
+    private int $id = 0;
     public static function find_one($a) { return null; }
     public static function typesForMonitor($m) { return array('LightOn'); }
     public function insert($values) {

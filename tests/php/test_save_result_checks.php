@@ -33,7 +33,7 @@ namespace ZM {
   class Zone { const BUILT_IN_PRESETS = array(); }
 
   class Snapshot {
-    private $f = array('Id' => 5, 'CreatedBy' => 2, 'Name' => 'Original');
+    private array $f = array('Id' => 5, 'CreatedBy' => 2, 'Name' => 'Original');
     public function __construct($id = null) {}
     public function Id() { return $this->f['Id']; }
     public function CreatedBy() { return $this->f['CreatedBy']; }

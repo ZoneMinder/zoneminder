@@ -95,6 +95,8 @@ class VideoStream extends VideoRTC {
 
     onopen() {
         console.debug('stream.onopen');
+        const openedStream = getMonitorStream(stringToNumber(this.id));
+        if (openedStream) openedStream.go2rtcConnected = true; // go2rtc is there and let this browser in
         const result = super.onopen();
         if (result !== undefined) {
             // An available player mode should return.

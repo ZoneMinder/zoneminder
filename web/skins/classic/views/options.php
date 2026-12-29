@@ -471,6 +471,12 @@ if ($forceCssEntry !== null) {
                 // One note: for a file-set secret, OptionSetInConfigFileHidden already says it isn't shown.
                 echo '<p class="form-text">'.translate('PrivateValueHidden').'</p>'.PHP_EOL;
               }
+              if ($name == 'ZM_GO2RTC_PATH' && $canEdit) {
+                // Shown by options.js: only the browser knows which address it opened ZoneMinder on.
+                echo '<p class="form-text text-warning font-weight-bold" id="go2rtcPathNotice" hidden>'.validHtmlStr(translate('Go2RTCPathNotice')).
+                  '<br><a href="https://zoneminder.readthedocs.io/en/latest/installationguide/go2rtc.html" target="_blank" rel="noopener">'.
+                  validHtmlStr(translate('Go2RTCPathNoticeLink')).'</a></p>'.PHP_EOL;
+              }
 ?>
                 <span class="form-text"><?php echo validHtmlStr($optionPromptText); echo makeHelpLink($name) ?></span>
               </div><!-- End .col-md -->

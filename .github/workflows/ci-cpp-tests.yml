@@ -49,8 +49,16 @@ permissions:
 
 jobs:
   cpp-tests:
-    name: Catch2 suite (gcc, Debug)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Catch2 suite (gcc, Debug)
+            vulkan: 'OFF'
+          - name: Catch2 suite (gcc, Debug, Vulkan with Lavapipe)
+            vulkan: 'ON'
 
     env:
       # CMake uses ccache when it is installed. Compare the compiler by its content, as
@@ -79,17 +87,25 @@ jobs:
             libmosquitto-dev libmosquittopp-dev \
             gsoap libgsoap-dev
 
+      - name: Set up Vulkan with Mesa Lavapipe
+        if: matrix.vulkan == 'ON'
+        run: |
+          sudo apt-get install -y --no-install-recommends libvulkan-dev glslang-tools mesa-vulkan-drivers
+          echo "ZM_VK_DEVICE_TYPE=cpu" >> "$GITHUB_ENV"
+          echo "ZM_TEST_VULKAN=1" >> "$GITHUB_ENV"
+
       - name: Restore the compiler cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .ccache
-          key: ccache-cpp-tests-${{ github.sha }}
-          restore-keys: ccache-cpp-tests-
+          key: ccache-cpp-tests-${{ matrix.vulkan }}-${{ github.sha }}
+          restore-keys: ccache-cpp-tests-${{ matrix.vulkan }}-
 
       - name: Configure
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DZM_VULKAN=${{ matrix.vulkan }} \
             -DBUILD_TEST_SUITE=ON \
             -DBUILD_MAN=0
 
@@ -108,7 +124,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .ccache
-          key: ccache-cpp-tests-${{ github.sha }}
+          key: ccache-cpp-tests-${{ matrix.vulkan }}-${{ github.sha }}
 
       # Run the binary rather than ctest. Two reasons: the [notCI] tag marks the
       # cases that need a reachable database or a listening socket, and

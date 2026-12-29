@@ -1,30 +1,22 @@
 --
 -- This updates a 1.39.63 database to 1.39.64
 --
--- Add MotionFrameWidth to Monitors: the width of the frame motion detection
--- runs on, with the height following the capture's aspect ratio.
+-- Bring upgraded databases in line with zm_create.sql.in: Logs.Pid.
 --
--- Motion detection does not need full resolution. On a 3840x2160 camera the
--- zone check took a median of 139ms a frame even with almost nothing moving,
--- because the cost is the pass over every pixel; at 1280 it checks a ninth of
--- them. Zones are stored against the capture and are moved onto the smaller
--- frame when they are loaded, so nothing already drawn needs changing.
+-- Logs.Pid is smallint(6) in databases created by 1.26 through 1.29. zm_update-1.29.1.sql
+-- widened it in 2016, and a 2017 merge dropped that statement from zm_update-1.31.0.sql, so
+-- no script widens it now. A process ID above 32767 is refused under strict mode.
 --
--- 0 means the capture resolution, which is how every existing monitor
--- carries on.
+-- zmupdate runs a script only when its version is at or above the database's stamp, so this
+-- one covers every database stamped up to 1.39.64. The widening is guarded by data_type, so
+-- the table is copied only while the column is narrow.
 --
 
-SELECT 'Checking for MotionFrameWidth in Monitors';
 SET @s = (SELECT IF(
-  (SELECT COUNT(*)
-  FROM INFORMATION_SCHEMA.COLUMNS
-  WHERE table_name = 'Monitors'
-  AND table_schema = DATABASE()
-  AND column_name = 'MotionFrameWidth'
-  ) > 0,
-"SELECT 'Column MotionFrameWidth already exists in Monitors'",
-"ALTER TABLE `Monitors` ADD COLUMN `MotionFrameWidth` smallint(5) unsigned NOT NULL default '0' AFTER `MotionFrameSkip`"
-));
+  (SELECT DATA_TYPE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Logs' AND COLUMN_NAME = 'Pid') = 'smallint',
+  'ALTER TABLE `Logs` MODIFY `Pid` int(10) DEFAULT NULL',
+  'SELECT \'Logs.Pid is already wide\''));
 
 PREPARE stmt FROM @s;
 EXECUTE stmt;

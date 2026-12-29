@@ -199,6 +199,9 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: ${{ env.DEPLOY_TARGET }}
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p ${{ env.DEPLOY_TARGET }}
+          SCRIPT_BEFORE_REQUIRED: "true"
 
   release:
     name: Create GitHub Release (on tag)
@@ -229,6 +232,9 @@ jobs:
           REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
           REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
           TARGET: ${{ env.DEPLOY_TARGET }}
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p ${{ env.DEPLOY_TARGET }}
+          SCRIPT_BEFORE_REQUIRED: "true"
       - name: Create release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:

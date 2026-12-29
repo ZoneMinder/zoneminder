@@ -194,8 +194,7 @@ class MonitorsController extends AppController {
     require_once __DIR__ .'/../../../includes/Monitor.php';
     $fields = array();
     foreach (ZM\Monitor::$commandFields as $field) {
-      $value = $this->requestField('Monitor', $field);
-      if ($value !== null) $fields[$field] = $value;
+      if ($this->requestHasField('Monitor', $field)) $fields[$field] = $this->requestField('Monitor', $field);
     }
     return $fields;
   }

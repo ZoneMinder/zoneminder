@@ -108,7 +108,8 @@ class MonitorStandIn extends Model {
   }
   public function exists($id = null) { return ($id or $this->id) ? true : false; }
   public function find($type = 'first', $query = array()) {
-    return array('Monitor' => array('Id' => 1, 'Name' => 'Lobby', 'EventStartCommand' => '', 'EventEndCommand' => ''));
+    global $command;
+    return array('Monitor' => array('Id' => 1, 'Name' => 'Lobby', 'EventStartCommand' => $command, 'EventEndCommand' => $command));
   }
 }
 
@@ -131,6 +132,9 @@ function request($action, $body, $system) {
   }
   return 'nothing written';
 }
+
+// The commands the monitor has now.
+$command = '';
 
 $failures = 0;
 function check($name, $got, $want) {
@@ -161,6 +165,21 @@ foreach (array('edit', 'add') as $action) {
   $row = request($action, array('Monitor' => array('Id' => 1, 'Name' => 'Door')), 'None');
   check("$action: a name is still saved without System edit", is_array($row) ? $row['Name'] : $row, 'Door');
 }
+
+// save() stores a null, so leaving one out of the check let a monitor editor clear the command.
+$command = 'admin.sh';
+foreach (array('EventStartCommand', 'EventEndCommand') as $field) {
+  foreach (array('null' => null, 'an empty value' => '') as $name => $value) {
+    check("edit: clearing $field with $name is refused without System edit",
+      request('edit', array('Monitor' => array($field => $value)), 'None'), 'refused');
+  }
+  check("edit: clearing $field with null at the top level is refused without System edit",
+    request('edit', array($field => null), 'None'), 'refused');
+  $row = request('edit', array('Monitor' => array($field => null)), 'Edit');
+  check("edit: clearing $field is saved with System edit", is_array($row) ? $row : 'refused', array($field => null));
+}
+$row = request('edit', array('Monitor' => array('EventEndCommand' => 'admin.sh', 'Name' => 'Door')), 'None');
+check('edit: sending the command back unchanged is saved', is_array($row) ? $row['Name'] : $row, 'Door');
 
 echo "\n", ($failures ? "$failures failed\n" : "all passed\n");
 exit($failures ? 1 : 0);

@@ -125,7 +125,9 @@ function downloadEvents(
     }
 
     $maxTime = ($maxTime !== '') ?: date('Y-m-d H:i:s'); # Probably incomplete event.
-    $mergedFileName = $monitor->Name().' '.$minTime.' to '.$maxTime.'.mp4';
+    # The monitor name is user-editable and must not carry a path into the output file name.
+    $monitorName = str_replace(['/', '\\', "\0"], '_', $monitor->Name());
+    $mergedFileName = $monitorName.' '.$minTime.' to '.$maxTime.'.mp4';
     if (($fp = fopen('event_files.txt', 'w'))) {
       fwrite($fp, $eventFileList);
       fclose($fp);
@@ -156,7 +158,7 @@ function downloadEvents(
     }
 
     if ($command) {
-      $command .= ' '.escapeshellarg($mergedFileName); # Name of the file to be added
+      $command .= ' -- '.escapeshellarg($mergedFileName); # Name of the file to be added
       if (executeShelCommand($command, $deleteFile = $mergedFileName) === false) return false;
     }
   } # end foreach monitor
@@ -169,7 +171,7 @@ function downloadEvents(
     # Create an archive if necessary
     //$exportCompressed = true; // For debugging
     if ($exportCompressed) {
-      $command = 'gzip '.escapeshellarg($archive_path); # Name of the file to be archived
+      $command = 'gzip -- '.escapeshellarg($archive_path); # Name of the file to be archived
       if (executeShelCommand($command) === false) return false;
       $archiveFileName .= '.gz';
     }

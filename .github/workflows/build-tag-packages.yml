@@ -208,7 +208,13 @@ jobs:
           export GPG_TTY=$(tty || true)
           # x86_64 builds the architecture-independent packages too; aarch64
           # builds only its own, so the shared ones are not uploaded twice.
-          if [ "${{ matrix.arch }}" = aarch64 ]; then TYPE=binary-arch; else TYPE=binary; fi
+          # Scripts older than binary-arch (1.38.6, 1.36.38) build only a source
+          # package for a type they don't know, so build everything there, as
+          # those releases' own aarch64 workflows did.
+          TYPE=binary
+          if [ "${{ matrix.arch }}" = aarch64 ] && grep -q 'binary-arch' do_debian_package.sh; then
+            TYPE=binary-arch
+          fi
           ./do_debian_package.sh -r="$TAG" -t=$TYPE -b="$TAG" -v=1
 
       - name: Collect .deb artifacts

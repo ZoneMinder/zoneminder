@@ -139,6 +139,30 @@ test('the ratio chosen for the monitor is used, not the camera\'s', () => {
   assertPicture(fullscreen({camera: [1280, 720], box: [1920, 1080], ratio: '4:3'}), 1440, 1080);
 });
 
+test('with the ratio on Auto the picture keeps the shape of its own camera', () => {
+  sandbox.averageMonitorsRatio = 25 / 16;
+  try {
+    assertPicture(fullscreen({camera: [640, 480], box: [1920, 1080], ratio: 'auto'}), 1440, 1080);
+    assertPicture(fullscreen({camera: [900, 1200], box: [1920, 1080], ratio: 'auto'}), 810, 1080);
+  } finally {
+    sandbox.averageMonitorsRatio = 16 / 9;
+  }
+});
+
+test('with the ratio on Auto a tile, and a camera not seen yet, get the average shape', () => {
+  sandbox.averageMonitorsRatio = 25 / 16;
+  try {
+    const page = fullscreen({camera: [640, 480], box: [1920, 1080], ratio: 'auto'});
+    sandbox.document.fullscreenElement = null;
+    page.monitorDiv.clientWidth = 625;
+    sandbox.setRatioForMonitor(page.stream);
+    assertPicture(page, 625, 400);
+    assert.strictEqual(fullscreen({camera: [0, 0], box: [2560, 1000], ratio: 'auto'}).stream.clientWidth, 1562);
+  } finally {
+    sandbox.averageMonitorsRatio = 16 / 9;
+  }
+});
+
 test('a status line below the picture keeps its height', () => {
   const status = {position: 'static', offsetHeight: 36};
   assertPicture(fullscreen({camera: [1280, 720], box: [2560, 1080], status}), 1856, 1044);

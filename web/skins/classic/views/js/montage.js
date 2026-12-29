@@ -337,8 +337,11 @@ function setRatioForMonitor(objStream, id=null) {
     return;
   }
 
+  // Auto gives the tiles one shape; alone on the screen the picture keeps its camera's
+  const seen = currentMonitor.width > 0 && currentMonitor.height > 0;
+  const fullscreen = !!document.fullscreenElement && document.fullscreenElement.id == 'monitor'+id;
   var ratio;
-  if (value == 'real') {
+  if (value == 'real' || (value == 'auto' && fullscreen && seen)) {
     ratio = (currentMonitor.width / currentMonitor.height > 1) ? currentMonitor.width / currentMonitor.height : currentMonitor.height / currentMonitor.width;
   } else {
     const partsRatio = value.split(':');
@@ -346,7 +349,7 @@ function setRatioForMonitor(objStream, id=null) {
   }
 
   // A camera that has not been seen yet gets a landscape box
-  const landscape = !(currentMonitor.width > 0 && currentMonitor.height > 0) || (currentMonitor.width / currentMonitor.height > 1);
+  const landscape = !seen || (currentMonitor.width / currentMonitor.height > 1);
   fitFeedToFullscreen(objStream, id, landscape ? ratio : 1 / ratio);
   const height = (landscape ? (objStream.clientWidth / ratio) /* landscape */ : (objStream.clientWidth * ratio)).toFixed(0);
   const numericHeight = Number(height);

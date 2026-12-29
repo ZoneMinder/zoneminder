@@ -476,6 +476,14 @@ foreach ( array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as 
           $shortName = preg_replace( '/^ZM_/', '', $name );
           $optionPromptText = !empty($OLANG[$shortName])?$OLANG[$shortName]['Prompt']:$value['Prompt'];
           $optionCanEdit = $canEdit && !$value['System'];
+          $overridden = ($value['Value'] != constant($name));
+          $effectiveValue = constant($name);
+          // A URL option (ZM_UPDATE_CHECK_PROXY) may carry credentials: shown without
+          // them to those who can't change it.
+          if ( !$canEdit ) {
+            $value['Value'] = ZM\configValueWithoutCredentials($value['Value']);
+            $effectiveValue = ZM\configValueWithoutCredentials($effectiveValue);
+          }
 ?>
         <div class="form-group form-row">
           <label for="<?php echo $name ?>" class="col-md-4 control-label text-md-right"><?php echo $shortName ?></label>
@@ -546,8 +554,8 @@ foreach ( array_map('basename', glob('skins/'.$skin.'/css/*', GLOB_ONLYDIR)) as 
             <input type="text" class="form-control-sm" id="<?php echo $name ?>" name="newConfig[<?php echo $name ?>]" value="<?php echo validHtmlStr($value['Value']) ?>" <?php echo $optionCanEdit?'':' disabled="disabled"' ?>/>
 <?php
           }
-          if ($value['Value'] != constant($name)) {
-            echo '<p class="warning">Note: This value has been overriden via configuration files in '.ZM_CONFIG. ' or ' . ZM_CONFIG_SUBDIR.'.<br/>The overriden value is: '.constant($name).'</p>'.PHP_EOL;
+          if ($overridden) {
+            echo '<p class="warning">Note: This value has been overriden via configuration files in '.ZM_CONFIG. ' or ' . ZM_CONFIG_SUBDIR.'.<br/>The overriden value is: '.$effectiveValue.'</p>'.PHP_EOL;
           }
 ?>
             <span class="form-text form-control-sm"><?php echo validHtmlStr($optionPromptText); echo makeHelpLink($name) ?></span>

@@ -1,4 +1,5 @@
 <?php
+require_once('includes/log_redact.php');
 
 if ( $_REQUEST['entity'] == 'navBar' ) {
   global $bandwidth_options, $user;
@@ -219,6 +220,22 @@ $statusData = array(
   )
 );
 
+// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part or credentials given as URL parameters, and no ControlDevice.
+// $id is the monitor asked for. Without one the row is whichever monitor comes first, so only a user who can edit every monitor gets it as stored.
+function statusHideMonitorCredentials(array $row, $id) {
+  global $user;
+  if (canEdit('Monitors', $id) and ($id or empty($user['MonitorIds']))) return $row;
+  // The request may name an element in any case, and the row has the name as requested.
+  foreach ($row as $field=>$value) {
+    if ($value === null or $value === '') continue;
+    $name = strtolower($field);
+    if ($name == 'controldevice') $row[$field] = '';
+    else if (in_array($name, array('host', 'path', 'controladdress')))
+      $row[$field] = ZM\removeUrlCredentials($value);
+  }
+  return $row;
+}
+
 function collectData() {
   global $statusData;
 
@@ -370,6 +387,7 @@ function collectData() {
         $sql .= ' limit '.$limit_offset.$limit;
       if ( isset($limit) && ($limit == 1) ) {
         if ( $sqlData = dbFetchOne($sql, NULL, $values) ) {
+          if ( $entity == 'monitor' ) $sqlData = statusHideMonitorCredentials($sqlData, $id ? validInt($id[0]) : 0);
           foreach ( $postFuncs as $element=>$func )
             $sqlData[$element] = eval( 'return( '.$func.'( $sqlData ) );' );
           foreach ( $postFunctions as $element=>$function )

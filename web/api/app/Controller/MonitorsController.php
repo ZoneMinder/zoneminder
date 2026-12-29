@@ -39,6 +39,7 @@ class MonitorsController extends AppController {
     $this->Monitor->recursive = 0;
 
     if ( $this->request->params['named'] ) {
+      $this->refuseCredentialFilter($this->request->params['named']);
       $this->FilterComponent = $this->Components->load('Filter');
       $conditions = $this->FilterComponent->buildFilter($this->request->params['named']);
     } else {
@@ -65,6 +66,9 @@ class MonitorsController extends AppController {
       'group' => '`Monitor`.`Id`',
     );
     $monitors = $this->Monitor->find('all',$find_array);
+    foreach ( $monitors as $key => $m ) {
+      $monitors[$key]['Monitor'] = $this->hideCredentials($m['Monitor']);
+    }
     $this->set(array(
           'monitors' => $monitors,
           '_serialize' => array('monitors')
@@ -97,10 +101,27 @@ class MonitorsController extends AppController {
           )
         );
     $monitor = $this->Monitor->find('first', $options);
+    if ( isset($monitor['Monitor']) ) {
+      $monitor['Monitor'] = $this->hideCredentials($monitor['Monitor']);
+    }
     $this->set(array(
       'monitor' => $monitor,
       '_serialize' => array('monitor')
     ));
+  }
+
+  // A filter on a credential column would let a user probe values the response
+  // hides. Only a user with Monitors Edit may use one: index() lists no monitor
+  // that user can't edit. MySQL takes a column name in any case, so any case is refused.
+  private function refuseCredentialFilter($named) {
+    global $user;
+    if ( !$user or canEdit('Monitors') ) return;
+    $hidden = array_map('strtolower', $this->monitorCredentialColumns());
+    foreach ( array_keys($named) as $attribute ) {
+      if ( preg_match('/^\w+/', trim($attribute), $matches) and in_array(strtolower($matches[0]), $hidden, true) ) {
+        throw new BadRequestException('Unknown filter field: '.$matches[0]);
+      }
+    }
   }
 
 /**

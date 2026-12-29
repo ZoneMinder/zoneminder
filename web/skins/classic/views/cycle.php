@@ -169,8 +169,8 @@ xhtmlHeaders(__FILE__, translate('CycleWatch'));
           </ul>
         </nav>
         <div class="container-fluid col-sm-offset-2 h-100 pr-0">
-          <div class="monitor" id="monitor<?php echo $monitor->Id() ?>">
-            <div id="imageFeed<?php echo $monitor->Id() ?>" class="imageFeed">
+          <div class="monitor" id="monitor<?php echo $monitor ? $monitor->Id() : '' ?>">
+            <div id="imageFeed<?php echo $monitor ? $monitor->Id() : '' ?>" class="imageFeed">
           <?php 
             if ( $monitor ) {
               echo getStreamHTML($monitor, $options);

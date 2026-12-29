@@ -139,7 +139,14 @@ if ($user) {
       } else if (isset($c['Type']) and $c['Type'] == 'integer' and $c['Value'] != '') {
         echo 'const '. $name . ' = '.$c['Value'].';'.PHP_EOL;
       } else {
-        echo 'const '. $name . ' = '.json_encode($c['Value']).';'.PHP_EOL;
+        // An option that holds a URL (ZM_UPDATE_CHECK_PROXY) may carry user:password@ for
+        // the server side; every logged-in user gets this file, whatever their permissions,
+        // so the browser gets the URL without it. Parameters stay, because the browser
+        // needs the key in ZM_OPT_GEOLOCATION_TILE_PROVIDER.
+        $value = $c['Value'];
+        if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
+          $value = ZM\removeUserinfo($value);
+        echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
       }
     }
   }

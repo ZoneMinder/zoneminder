@@ -15,6 +15,7 @@ set(TEST_SOURCES
   zm_box.cpp
   zm_buffer.cpp
   zm_comms.cpp
+  zm_event_name.cpp
   zm_crypt.cpp
   zm_font.cpp
   zm_logger_overflow.cpp
@@ -23,6 +24,9 @@ set(TEST_SOURCES
   zm_poly.cpp
   zm_rtp_source.cpp
   zm_rtsp_auth.cpp
+  zm_rtsp_handshake.cpp
+  zm_rtsp_server_requests.cpp
+  zm_rtsp_server_request.cpp
   zm_stream.cpp
   zm_utils.cpp
   zm_vector2.cpp)

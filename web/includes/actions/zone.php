@@ -50,7 +50,17 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
         'ExtendAlarmFrames' => 'integer',
         );
 
-    $changes = getFormChanges($zone, $_REQUEST['newZone'], $types);
+    // Only a zone's own settings are taken from the form. Its monitor and id come
+    // from mid and zid, which were checked above; column names are not case
+    // sensitive in SQL, so this names what may be saved, not what may not.
+    $columns = array_flip(array(
+        'Name', 'Type', 'Units', 'NumCoords', 'Coords', 'Area', 'AlarmRGB', 'CheckMethod',
+        'MinPixelThreshold', 'MaxPixelThreshold', 'MinAlarmPixels', 'MaxAlarmPixels',
+        'FilterX', 'FilterY', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels',
+        'MaxBlobPixels', 'MinBlobs', 'MaxBlobs', 'OverloadFrames', 'ExtendAlarmFrames',
+        ));
+
+    $changes = getFormChanges($zone, $_REQUEST['newZone'], $types, $columns);
 
     if ( count($changes) ) {
       if ( $zid > 0 ) {

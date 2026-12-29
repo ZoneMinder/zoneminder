@@ -8,7 +8,7 @@ function getDLEventHTML($eid, $eids) {
     $result .= '<input type="hidden" name="id" value="' .validInt($eid). '"/>'.PHP_EOL;
 
     $Event = new ZM\Event($eid);
-    if ( !$Event->Id() ) {
+    if ( !$Event->Id() or !$Event->canView() ) {
       ZM\Error('Invalid event id');
       $result .= '<div class="error">Invalid event id</div>'.PHP_EOL;
     } else {
@@ -16,17 +16,21 @@ function getDLEventHTML($eid, $eids) {
     }
   } else if ( !empty($eids) ) {
     $total_size = 0;
+    $viewable_count = 0;
     foreach ( $eids as $eid ) {
       if ( !validInt($eid) ) {
         ZM\Warning("Invalid event id in eids[] $eid");
         continue;
       }
       $Event = new ZM\Event($eid);
+      # Events of monitors the user cannot view are not counted, as exportEvents() leaves them out.
+      if ( !$Event->Id() or !$Event->canView() ) continue;
+      $viewable_count++;
       $total_size += $Event->DiskSpace();
       $result .= '<input type="hidden" name="eids[]" value="' .validInt($eid). '"/>'.PHP_EOL;
     }
     unset($eid);
-    $result .= 'Downloading ' . count($eids) . ' events.  Resulting file should be approximately ' . human_filesize($total_size).PHP_EOL;
+    $result .= 'Downloading ' . $viewable_count . ' events.  Resulting file should be approximately ' . human_filesize($total_size).PHP_EOL;
   } else {
     $result .= '<div class="warning">There are no events found.  Resulting download will be empty.</div>';
   }

@@ -74,6 +74,10 @@ class ZonesController extends AppController {
     if ( !$this->Monitor->exists($id) ) {
       throw new NotFoundException(__('Invalid monitor'));
     }
+    global $user;
+    if ($user and !visibleMonitor($id)) {
+      throw new UnauthorizedException(__('Insufficient Privileges'));
+    }
     $this->Zone->recursive = -1;
     $zones = $this->Zone->find('all', array(
       'conditions' => array('MonitorId' => $id)
@@ -84,17 +88,33 @@ class ZonesController extends AppController {
     ));
   }
 
+  // Without this, Crud answers zones/<id> with no check on the monitor.
+  public function view($id = null) {
+    $this->Zone->recursive = -1;
+    $zone = $this->Zone->find('first', array('conditions' => array('Zone.'.$this->Zone->primaryKey => $id)));
+    if (!$zone) {
+      throw new NotFoundException(__('Invalid zone'));
+    }
+    global $user;
+    if ($user and !visibleMonitor($zone['Zone']['MonitorId'])) {
+      throw new UnauthorizedException(__('Insufficient Privileges'));
+    }
+    $this->set(array(
+      'zone' => $zone,
+      '_serialize' => array('zone')
+    ));
+  }
+
   public function index() {
     $this->Zone->recursive = -1;
 
     global $user;
     $allowedMonitors = $user ? preg_split('@,@', $user['MonitorIds'],NULL, PREG_SPLIT_NO_EMPTY) : null;
+    $options = array();
     if ( $allowedMonitors ) {
-      $mon_options = array('Zones.MonitorId' => $allowedMonitors);
-    } else {
-      $mon_options = '';
+      $options['conditions'] = array('Zone.MonitorId' => $allowedMonitors);
     }
-    $zones = $this->Zone->find('all',$mon_options);
+    $zones = $this->Zone->find('all', $options);
     $this->set(array(
       'zones' => $zones,
       '_serialize' => array('zones')

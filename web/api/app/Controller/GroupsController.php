@@ -56,6 +56,12 @@ class GroupsController extends AppController {
     );
 
 		$groups = $this->Group->find('all', $find_array);
+    foreach ( $groups as $g => $group ) {
+      if ( !isset($group['Monitor']) ) continue;
+      foreach ( $group['Monitor'] as $m => $monitor ) {
+        $groups[$g]['Monitor'][$m] = $this->hideCredentials($monitor);
+      }
+    }
 		$this->set(array(
 			'groups' => $groups,
 			'_serialize' => array('groups')

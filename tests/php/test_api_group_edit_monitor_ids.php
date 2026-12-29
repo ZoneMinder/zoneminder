@@ -130,7 +130,7 @@ eval('class '.$class.' {
 
 
 function outcome($data) {
-  list($r, $h, $w) = run_edit($GLOBALS['class'], $data);
+  [$r, $h, $w] = run_edit($GLOBALS['class'], $data);
   return array($r, isset($h->Group->saved['Monitor']) ? $h->Group->saved['Monitor'] : null, isset($h->vars['message']) ? $h->vars['message'] : null, $w);
 }
 

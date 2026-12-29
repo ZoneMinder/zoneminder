@@ -143,14 +143,14 @@ foreach ($models as $name => $model) {
     '.$helpers[$name].' '.$add.' '.$edit.' }');
 
   # add(): a GET is refused, not answered with an HTML page or an unset view.
-  list($r, $h, $w) = run_action($class, $model, 'add', 'GET', true);
+  [$r, $h, $w] = run_action($class, $model, 'add', 'GET', true);
   check("$name add: GET is a BadRequestException", $r, 'BadRequestException');
   check("$name add: GET sets no response body", $h->vars, array());
   check("$name add: GET does not flash", $h->flashed, array());
   check("$name add: GET raises no PHP warning", $w, array());
 
   # add(): a successful POST saves and answers JSON with the new id.
-  list($r, $h, $w) = run_action($class, $model, 'add', 'POST', true);
+  [$r, $h, $w] = run_action($class, $model, 'add', 'POST', true);
   check("$name add: POST saves", $r, 'ok');
   check("$name add: POST answers Saved", isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check("$name add: POST returns the new id", isset($h->vars['id']) ? $h->vars['id'] : null, 42);
@@ -160,17 +160,17 @@ foreach ($models as $name => $model) {
   check("$name add: POST raises no PHP warning", $w, array());
 
   # add(): a failed save answers 'Error' (or the validation errors) and no id.
-  list($r, $h, $w) = run_action($class, $model, 'add', 'POST', false);
+  [$r, $h, $w] = run_action($class, $model, 'add', 'POST', false);
   check("$name add: failed save answers Error", isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
   check("$name add: failed save returns no id", array_key_exists('id', $h->vars) ? $h->vars['id'] : 'missing', null);
   check("$name add: failed save serializes message and id", isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, $serialize[$name]['add']);
   check("$name add: failed save does not flash", $h->flashed, array());
 
-  list($r, $h, $w) = run_action($class, $model, 'add', 'POST', false, array('Name' => array('required')));
+  [$r, $h, $w] = run_action($class, $model, 'add', 'POST', false, array('Name' => array('required')));
   check("$name add: failed save answers the validation errors", isset($h->vars['message']) ? $h->vars['message'] : null, array('Name' => array('required')));
 
   # edit(): a GET is refused with a 405, not answered with an empty message.
-  list($r, $h, $w) = run_action($class, $model, 'edit', 'GET', true);
+  [$r, $h, $w] = run_action($class, $model, 'edit', 'GET', true);
   check("$name edit: GET is a MethodNotAllowedException", $r, 'MethodNotAllowedException');
   check("$name edit: GET sets no response body", $h->vars, array());
   check("$name edit: GET does not flash", $h->flashed, array());
@@ -178,7 +178,7 @@ foreach ($models as $name => $model) {
 
   # edit(): POST and PUT save and answer JSON.
   foreach (array('POST', 'PUT') as $method) {
-    list($r, $h, $w) = run_action($class, $model, 'edit', $method, true);
+    [$r, $h, $w] = run_action($class, $model, 'edit', $method, true);
     check("$name edit: $method saves", $r, 'ok');
     check("$name edit: $method answers Saved", isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
     check("$name edit: $method serializes message", isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, $serialize[$name]['edit']);
@@ -192,12 +192,12 @@ foreach ($models as $name => $model) {
   }
 
   # edit(): a failed save answers 'Error' or the validation errors.
-  list($r, $h, $w) = run_action($class, $model, 'edit', 'POST', false);
+  [$r, $h, $w] = run_action($class, $model, 'edit', 'POST', false);
   check("$name edit: failed save answers Error", isset($h->vars['message']) ? $h->vars['message'] : null, 'Error');
   check("$name edit: failed save serializes message", isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, $serialize[$name]['edit']);
   check("$name edit: failed save does not flash", $h->flashed, array());
 
-  list($r, $h, $w) = run_action($class, $model, 'edit', 'POST', false, array('Name' => array('required')));
+  [$r, $h, $w] = run_action($class, $model, 'edit', 'POST', false, array('Name' => array('required')));
   check("$name edit: failed save answers the validation errors", isset($h->vars['message']) ? $h->vars['message'] : null, array('Name' => array('required')));
 }
 

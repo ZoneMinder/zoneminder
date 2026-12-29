@@ -90,12 +90,12 @@ foreach (array('Events' => 'Event', 'EncoderTemplates' => 'EncoderTemplate') as 
     '.$method.' }');
 
   foreach (array('GET', 'PUT', 'DELETE') as $verb) {
-    list($r, $h, $w) = run_add($class, $model, $verb);
+    [$r, $h, $w] = run_add($class, $model, $verb);
     check("$name: $verb is a BadRequestException", $r, 'BadRequestException');
     check("$name: $verb sets no response", $h->vars, array());
   }
 
-  list($r, $h, $w) = run_add($class, $model, 'POST');
+  [$r, $h, $w] = run_add($class, $model, 'POST');
   check("$name: POST still saves", $r, 'ok');
   check("$name: POST answers Saved", isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check("$name: POST returns the new id", isset($h->vars['id']) ? $h->vars['id'] : null, 42);

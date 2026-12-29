@@ -50,7 +50,7 @@ namespace {
   function ajaxError($m) { throw new AjaxErrorThrown($m); }
   function ajaxResponse($d) { throw new \Exception('answered with data'); }
 
-  list($task, $expected) = $cases[$argv[1]];
+  [$task, $expected] = $cases[$argv[1]];
   $_REQUEST = array('eid' => '1');
   if ($task !== null) $_REQUEST['task'] = $task;
 

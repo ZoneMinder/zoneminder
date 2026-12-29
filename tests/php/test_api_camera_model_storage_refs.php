@@ -58,7 +58,7 @@ foreach (array(
   array('CameraModel', 'ManufacturerId', 'manufacturerExists', 'Manufacturer', false),
   array('Storage', 'ServerId', 'serverExists', 'Server', true),
 ) as $case) {
-  list($class, $field, $method, $table, $zeroIsNone) = $case;
+  [$class, $field, $method, $table, $zeroIsNone] = $case;
   $m = new $class();
   check("$class validates $field with $method", rule_of($m, $field, 'exists'), $method);
   // Row 1 holds an id that matches no row (777), row 2 holds 0, row 3 holds NULL, row 4 holds an existing id.

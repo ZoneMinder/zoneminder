@@ -125,42 +125,42 @@ function runAdd($system, $method, $data, $valid = true) {
   return array('ok', $h);
 }
 
-list($r, $h) = run('index', null, 'GET', array());
+[$r, $h] = run('index', null, 'GET', array());
 check('index with auth off works', $r, 'ok');
-list($r, $h) = run('edit', null, 'POST', array('User' => array('Username' => 'x')));
+[$r, $h] = run('edit', null, 'POST', array('User' => array('Username' => 'x')));
 check('edit with auth off works', array($r, $h->vars['message']), array('ok', 'Saved'));
-list($r, $h) = run('delete', null, 'POST', array());
+[$r, $h] = run('delete', null, 'POST', array());
 check('delete with auth off works', $r, 'ok');
-list($r, $h) = runAdd(null, 'POST', array('User' => array('Username' => 'x', 'Password' => 'y')));
+[$r, $h] = runAdd(null, 'POST', array('User' => array('Username' => 'x', 'Password' => 'y')));
 check('add with auth off works', array($r, $h->vars['message']), array('ok', 'Saved'));
 
 $warnings = array();
-list($r, $h) = run('edit', 'Edit', 'GET', array());
+[$r, $h] = run('edit', 'Edit', 'GET', array());
 check('edit with GET is refused, not a warning', array($r, $warnings), array('MethodNotAllowedException', array()));
 
-list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Username' => 'x')), false);
+[$r, $h] = run('edit', 'Edit', 'POST', array('User' => array('Username' => 'x')), false);
 check('edit validation failure is 400', $h->response->code, 400);
 check('edit validation failure returns the errors', $h->vars['message'], $h->User->validationErrors);
-list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Username' => 'x')));
+[$r, $h] = run('edit', 'Edit', 'POST', array('User' => array('Username' => 'x')));
 check('edit success is 200', array($h->response->code, $h->vars['message']), array(200, 'Saved'));
 
-list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Username' => 'x', 'Password' => '')));
+[$r, $h] = run('edit', 'Edit', 'POST', array('User' => array('Username' => 'x', 'Password' => '')));
 check('empty Password is dropped on edit', array_key_exists('Password', $h->User->saved['User']), false);
-list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Password' => 'abc')));
+[$r, $h] = run('edit', 'Edit', 'POST', array('User' => array('Password' => 'abc')));
 check('non-empty Password is kept on edit', $h->User->saved['User']['Password'], 'abc');
 
 // edit() of user 2 with another user's Id in the body must save user 2, as add() ignores the body Id.
-list($r, $h) = run('edit', 'Edit', 'POST', array('User' => array('Id' => 3, 'Language' => 'en_gb')), true, 2);
+[$r, $h] = run('edit', 'Edit', 'POST', array('User' => array('Id' => 3, 'Language' => 'en_gb')), true, 2);
 check('edit ignores an Id in the body', array(array_key_exists('Id', $h->User->saved['User']), $h->User->id), array(false, 2));
-list($r, $h) = run('edit', 'Edit', 'POST', array('Id' => 3, 'Language' => 'en_gb'), true, 2);
+[$r, $h] = run('edit', 'Edit', 'POST', array('Id' => 3, 'Language' => 'en_gb'), true, 2);
 check('edit ignores a bare Id in the body', array(array_key_exists('Id', $h->User->saved), $h->User->id), array(false, 2));
 
-list($r, $h) = runAdd('Edit', 'POST', array('User' => array('Username' => 'x')), false);
+[$r, $h] = runAdd('Edit', 'POST', array('User' => array('Username' => 'x')), false);
 check('add validation failure is 400', $h->response->code, 400);
-list($r, $h) = runAdd('Edit', 'GET', array());
+[$r, $h] = runAdd('Edit', 'GET', array());
 check('add without POST is 400', $r, 'BadRequestException');
 
-list($r, $h) = runAdd('Edit', 'POST', array('User' => array('Id' => 1, 'Username' => 'x', 'Password' => 'y')));
+[$r, $h] = runAdd('Edit', 'POST', array('User' => array('Id' => 1, 'Username' => 'x', 'Password' => 'y')));
 check('add ignores an Id in the body', array_key_exists('Id', $h->User->saved['User']), false);
 check('add answers the new id', array($h->vars['message'] ?? null, $h->vars['id'] ?? null), array('Saved', 42));
 check('add serializes message and id', $h->vars['_serialize'] ?? null, array('message', 'id'));

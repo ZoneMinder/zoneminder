@@ -45,7 +45,7 @@ function run_block($block, $event, $chart) {
 $startT = $now - 7200;
 
 // A crashed event with Length 600 must stop ten minutes after it started.
-list($startIndex, $endIndex) = run_block($block, array(
+[$startIndex, $endIndex] = run_block($block, array(
   'StartDateTime' => date('Y-m-d H:i:s', $startT),
   'EndDateTime' => null,
   'Length' => 600,
@@ -55,7 +55,7 @@ check('a missing EndDateTime with a Length ends at StartDateTime + Length', $end
 check('the event does not run to now', $endIndex === (int)((($now - $chart['data']['x']['lo']) / $chart['data']['x']['density'])), false);
 
 // An orphaned event with no Length either has no span: it ends at its start.
-list($startIndex, $endIndex) = run_block($block, array(
+[$startIndex, $endIndex] = run_block($block, array(
   'StartDateTime' => date('Y-m-d H:i:s', $startT),
   'EndDateTime' => null,
   'Length' => 0,
@@ -63,7 +63,7 @@ list($startIndex, $endIndex) = run_block($block, array(
 check('an event with no EndDateTime and no Length ends at its start', $endIndex, $startIndex);
 
 // A closed event still uses its EndDateTime.
-list($startIndex, $endIndex) = run_block($block, array(
+[$startIndex, $endIndex] = run_block($block, array(
   'StartDateTime' => date('Y-m-d H:i:s', $startT),
   'EndDateTime' => date('Y-m-d H:i:s', $startT + 300),
   'Length' => 600,

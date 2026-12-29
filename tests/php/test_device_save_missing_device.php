@@ -42,18 +42,18 @@ function save($did) {
   return array($error_message, $redirect, $view, $GLOBALS['queries']);
 }
 
-list($err, $redir, $v, $queries) = save('9');
+[$err, $redir, $v, $queries] = save('9');
 check('a deleted device runs no write', $queries, array());
 check('a deleted device reports that it is gone', $err, 'Device not found<br/>');
 check('a deleted device does not redirect', $redir, null);
 check('a deleted device shows the Devices view', $v, 'devices');
 
-list($err, $redir, $v, $queries) = save('4');
+[$err, $redir, $v, $queries] = save('4');
 check('an existing device is updated', $queries, array('UPDATE Devices SET Name=?, KeyString=? WHERE Id=?'));
 check('an existing device reports nothing', $err, '');
 check('an existing device redirects to the list', $redir, '?view=devices');
 
-list($err, $redir, $v, $queries) = save('');
+[$err, $redir, $v, $queries] = save('');
 check('a new device is inserted', $queries, array('INSERT INTO Devices SET Name=?, KeyString=?'));
 check('a new device reports nothing', $err, '');
 check('a new device redirects to the list', $redir, '?view=devices');

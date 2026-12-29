@@ -128,7 +128,7 @@ eval('class '.$class.' {
   '.$requestField.' '.$requestHasField.' '.$requestAssociatedIds.' '.$edit.' }');
 
 # 1: a comma-separated MonitorIds string becomes the Monitor id list and is removed from Group.
-list($r, $h, $w) = run_edit($class, array('Group' => array('MonitorIds' => '3,4')));
+[$r, $h, $w] = run_edit($class, array('Group' => array('MonitorIds' => '3,4')));
 check('edit: comma string saves', $r, 'ok');
 check('edit: comma string keeps no MonitorIds in Group', array_key_exists('MonitorIds', $h->Group->saved['Group']), false);
 check('edit: comma string saves Monitor ids', $h->Group->saved['Monitor'], array('Monitor' => array(3, 4)));
@@ -137,20 +137,20 @@ check('edit: comma string checks the moved membership', $h->membershipChecked, a
 check('edit: comma string raises no PHP warning', $w, array());
 
 # 2: an array MonitorIds is moved the same way.
-list($r, $h, $w) = run_edit($class, array('Group' => array('MonitorIds' => array(5))));
+[$r, $h, $w] = run_edit($class, array('Group' => array('MonitorIds' => array(5))));
 check('edit: array ids saves', $r, 'ok');
 check('edit: array ids saves Monitor ids', $h->Group->saved['Monitor'], array('Monitor' => array(5)));
 check('edit: array ids answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('edit: array ids raises no PHP warning', $w, array());
 
 # 3: an explicit top-level Monitor list wins over Group[MonitorIds].
-list($r, $h, $w) = run_edit($class, array('Monitor' => array(9), 'Group' => array('MonitorIds' => '3')));
+[$r, $h, $w] = run_edit($class, array('Monitor' => array(9), 'Group' => array('MonitorIds' => '3')));
 check('edit: explicit Monitor saves', $r, 'ok');
 check('edit: explicit Monitor keeps its ids', $h->Group->saved['Monitor'], array('Monitor' => array(9)));
 check('edit: explicit Monitor raises no PHP warning', $w, array());
 
 # 4: a group-only edit still saves and adds no Monitor links.
-list($r, $h, $w) = run_edit($class, array('Group' => array('Name' => 'x')));
+[$r, $h, $w] = run_edit($class, array('Group' => array('Name' => 'x')));
 check('edit: group-only saves', $r, 'ok');
 check('edit: group-only saves the submitted data', $h->Group->saved, array('Group' => array('Name' => 'x')));
 check('edit: group-only adds no Monitor key', array_key_exists('Monitor', $h->Group->saved), false);

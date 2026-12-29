@@ -133,18 +133,18 @@ function run_edit($class, $method, $id, $data) {
   return array($h, $thrown);
 }
 
-list($h1) = run_edit($class, 'PUT', 'ZM_WEB_TITLE', array('Config' => array('Name' => 'ZM_WEB_TITLE', 'Value' => 'b')));
+[$h1] = run_edit($class, 'PUT', 'ZM_WEB_TITLE', array('Config' => array('Name' => 'ZM_WEB_TITLE', 'Value' => 'b')));
 check('1: one row written', count($h1->Config->writes), 1);
 check('1: row written is the URL id', $h1->Config->writes[0]['name'], 'ZM_WEB_TITLE');
 check('1: only Value written', $h1->Config->writes[0]['fields'], array('Value'));
 check('1: answers Saved', isset($h1->vars['message']) ? $h1->vars['message'] : null, 'Saved');
 
-list($h2) = run_edit($class, 'PUT', 'ZM_WEB_TITLE', array('Config' => array('Name' => 'ZM_PATH_FFMPEG', 'Value' => '/bin/evil')));
+[$h2] = run_edit($class, 'PUT', 'ZM_WEB_TITLE', array('Config' => array('Name' => 'ZM_PATH_FFMPEG', 'Value' => '/bin/evil')));
 check('2: one row written', count($h2->Config->writes), 1);
 check('2: row written is the URL id, not the body name', $h2->Config->writes[0]['name'], 'ZM_WEB_TITLE');
 check('2: body name is not used', $h2->Config->writes[0]['name'] === 'ZM_PATH_FFMPEG', false);
 
-list($h3) = run_edit($class, 'PUT', 'ZM_WEB_TITLE', array('Config' => array(
+[$h3] = run_edit($class, 'PUT', 'ZM_WEB_TITLE', array('Config' => array(
   'Name' => 'ZM_WEB_TITLE', 'Value' => 'c', 'System' => 0, 'Readonly' => 0, 'Type' => 'x',
 )));
 check('3: one row written', count($h3->Config->writes), 1);
@@ -154,7 +154,7 @@ check('3: Readonly not written', in_array('Readonly', $h3->Config->writes[0]['fi
 check('3: Type not written', in_array('Type', $h3->Config->writes[0]['fields'], true), false);
 check('3: only Value written', $h3->Config->writes[0]['fields'], array('Value'));
 
-list($h4, $thrown) = run_edit($class, 'PUT', 'ZM_PATH_FFMPEG', array('Config' => array('Name' => 'ZM_PATH_FFMPEG', 'Value' => '/bin/evil')));
+[$h4, $thrown] = run_edit($class, 'PUT', 'ZM_PATH_FFMPEG', array('Config' => array('Name' => 'ZM_PATH_FFMPEG', 'Value' => '/bin/evil')));
 check('4: system config still forbidden', $thrown ? get_class($thrown) : null, 'ForbiddenException');
 check('4: nothing written', count($h4->Config->writes), 0);
 

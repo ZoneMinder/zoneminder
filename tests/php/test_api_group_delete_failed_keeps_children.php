@@ -100,13 +100,13 @@ $user = null;
 
 // (1) A delete that works commits the move and answers Deleted.
 $groups = array(1 => null, 2 => 1, 3 => 2);
-list($r, $c) = run_delete(2);
+[$r, $c] = run_delete(2);
 check('a delete that works answers Deleted', array($r, $c->out['message'] ?? null), array('ok', 'Deleted'));
 check('its child moves up to its parent', $groups, array(1 => null, 3 => 1));
 
 // (2) A failed delete rolls the move back: the children keep their original parent.
 $groups = array(1 => null, 2 => 1, 3 => 2);
-list($r, $c) = run_delete(2, false);
+[$r, $c] = run_delete(2, false);
 check('a failed delete is an InternalErrorException', $r, 'InternalErrorException');
 check('a failed delete leaves the children where they were', $groups, array(1 => null, 2 => 1, 3 => 2));
 

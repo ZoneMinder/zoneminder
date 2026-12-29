@@ -120,7 +120,7 @@ function run_probe($interface = null) {
 // 1. get_networks() returns name => "name subnet..." plus 'default' => name.
 $GLOBALS['networks'] = ['eth0' => 'eth0 192.168.1.0/24', 'default' => 'eth0'];
 $GLOBALS['arp_scan'] = ['aa:bb:04:00:00:01' => '192.168.1.20'];
-list($res, $err) = run_probe();
+[$res, $err] = run_probe();
 check('scans the interface named eth0', in_array('eth0', $GLOBALS['subnet_calls'], true));
 check('get_subnets is never given a "name subnet" description',
   count(array_filter($GLOBALS['subnet_calls'], function($i) { return strpos($i, ' ') !== false; })) === 0);
@@ -130,26 +130,26 @@ check('camera found by the arp-scan is returned', count($res) === 1);
 
 // 2. Interface passed in the request as a string.
 $GLOBALS['networks'] = [];
-list($res, $err) = run_probe('eth0');
+[$res, $err] = run_probe('eth0');
 check('a single interface name from the request does not raise', $err === null);
 check('a single interface name from the request is scanned', $GLOBALS['subnet_calls'] === ['eth0']);
 
 // 3. Two Remote cameras sharing the same relative Path but different hosts.
 $GLOBALS['networks'] = ['eth0' => 'eth0 192.168.1.0/24', 'default' => 'eth0'];
 $GLOBALS['arp_scan'] = ['aa:bb:01:00:00:01' => '192.168.1.31', 'aa:bb:01:00:00:02' => '192.168.1.32'];
-list($res, $err) = run_probe();
+[$res, $err] = run_probe();
 check('two Panasonic cameras on different hosts are both listed', count($res) === 2);
 
 // 4. A vendor probe function that returns nothing.
 $GLOBALS['arp_scan'] = ['aa:bb:02:00:00:01' => '192.168.1.40'];
-list($res, $err) = run_probe();
+[$res, $err] = run_probe();
 check('a probe function returning nothing does not raise', $err === null);
 
 // 5. Wansview returns the list of cameras.
 $w = probeWansview('192.168.1.50');
 check('probeWansview returns a list of cameras', isset($w[0]['ip']) && $w[0]['ip'] === '192.168.1.50');
 $GLOBALS['arp_scan'] = ['aa:bb:03:00:00:01' => '192.168.1.50'];
-list($res, $err) = run_probe();
+[$res, $err] = run_probe();
 check('a Wansview camera is reported by the scan', count($res) === 1 && ($res[0]['IP'] ?? null) === '192.168.1.50');
 
 // 6. Monitors whose path has no host must not break the lookup.
@@ -157,7 +157,7 @@ check('a Wansview camera is reported by the scan', count($res) === 1 && ($res[0]
 $GLOBALS['arp_scan'] = ['aa:bb:04:00:00:01' => '192.168.1.20'];
 $warnings = [];
 set_error_handler(function($no, $str) use (&$warnings) { $warnings[] = $str; return true; });
-list($res, $err) = run_probe();
+[$res, $err] = run_probe();
 restore_error_handler();
 check('an Ffmpeg monitor without a host raises no warning', count($warnings) === 0);
 \ZM\Monitor::$list = [];

@@ -54,20 +54,20 @@ function run_block($block) {
 }
 
 $networks = array('eth0' => 'eth0 192.168.1.0/24', 'default' => 'eth0');
-list($v, $w) = run_block($block);
+[$v, $w] = run_block($block);
 check('a default route raises no warning', $w, array());
 check('a default route is preselected', $v['default_interface'], 'eth0');
 check('the default entry is not offered as an interface', isset($v['interfaces']['default']), false);
 check('the real interface is offered', $v['interfaces']['eth0'], 'eth0 192.168.1.0/24');
 
 $networks = array('eth0' => 'eth0 192.168.1.0/24');
-list($v, $w) = run_block($block);
+[$v, $w] = run_block($block);
 check('no default route raises no warning', $w, array());
 check('no default route preselects nothing', $v['default_interface'], '');
 check('no default route still offers the interface', $v['interfaces']['eth0'], 'eth0 192.168.1.0/24');
 
 $networks = array();
-list($v, $w) = run_block($block);
+[$v, $w] = run_block($block);
 check('no interfaces at all raises no warning', $w, array());
 check('no interfaces at all preselects nothing', $v['default_interface'], '');
 

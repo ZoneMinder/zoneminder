@@ -146,7 +146,7 @@ $GLOBALS['canEdit'] = true;
 $GLOBALS['tagMonitors'] = array(7 => array(2));
 $GLOBALS['visibleMonitors'] = array(1 => true, 2 => false);
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('edit', 'PUT', array('Tag' => array('Name' => 'new')));
+[$r, $h, $w] = run('edit', 'PUT', array('Tag' => array('Name' => 'new')));
 check('rename of a tag on a hidden event is refused', $r, 'UnauthorizedException');
 check('refused rename does not save', $h->Tag->saved, null);
 check('refused rename writes nothing', $GLOBALS['queries'], array());
@@ -154,7 +154,7 @@ check('refused rename writes nothing', $GLOBALS['queries'], array());
 # Renaming a tag whose events are all on visible monitors still saves.
 $GLOBALS['tagMonitors'] = array(7 => array(1));
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('edit', 'PUT', array('Tag' => array('Name' => 'new')));
+[$r, $h, $w] = run('edit', 'PUT', array('Tag' => array('Name' => 'new')));
 check('rename of a tag on a visible event saves', $r, 'ok');
 check('visible rename answers Saved', isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
 check('visible rename saves the name', $h->Tag->saved, array('Tag' => array('Name' => 'new')));
@@ -162,14 +162,14 @@ check('visible rename saves the name', $h->Tag->saved, array('Tag' => array('Nam
 # An event list edit is not a rename: hidden links are preserved, not refused.
 $GLOBALS['tagMonitors'] = array(7 => array(2));
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('edit', 'PUT', array('Event' => array(1)));
+[$r, $h, $w] = run('edit', 'PUT', array('Event' => array(1)));
 check('an event list edit of a tag on a hidden event is allowed', $r, 'ok');
 check('an event list edit does not rename', $h->Tag->saved, array('Event' => array('Event' => array(1))));
 
 # Deleting a tag on a hidden event is refused and changes nothing.
 $GLOBALS['tagMonitors'] = array(7 => array(1, 2));
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('delete', 'DELETE', array());
+[$r, $h, $w] = run('delete', 'DELETE', array());
 check('delete of a tag on a hidden event is refused', $r, 'UnauthorizedException');
 check('refused delete does not delete the tag', $h->Tag->deleted, false);
 check('refused delete writes nothing', $GLOBALS['queries'], array());
@@ -177,7 +177,7 @@ check('refused delete writes nothing', $GLOBALS['queries'], array());
 # Deleting a tag whose events are all on visible monitors still works.
 $GLOBALS['tagMonitors'] = array(7 => array(1));
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('delete', 'DELETE', array());
+[$r, $h, $w] = run('delete', 'DELETE', array());
 check('delete of a tag on a visible event succeeds', $r, 'ok');
 check('visible delete deletes the tag', $h->Tag->deleted, true);
 check('visible delete answers Deleted', isset($h->vars['message']) ? $h->vars['message'] : null, 'Deleted');
@@ -187,7 +187,7 @@ check('visible delete removes the event links', $GLOBALS['queries'],
 # An unused tag has no monitors to check and can be deleted.
 $GLOBALS['tagMonitors'] = array(7 => array());
 $GLOBALS['queries'] = array();
-list($r, $h, $w) = run('delete', 'DELETE', array());
+[$r, $h, $w] = run('delete', 'DELETE', array());
 check('delete of an unused tag succeeds', $r, 'ok');
 check('unused delete deletes the tag', $h->Tag->deleted, true);
 
@@ -211,9 +211,9 @@ check('with no authenticated user the rename is allowed', $r, 'ok');
 $GLOBALS['tagMonitors'] = array(7 => array(1));
 $GLOBALS['visibleMonitors'] = array(1 => true);
 $GLOBALS['canEdit'] = false;
-list($r) = run('edit', 'PUT', array('Tag' => array('Name' => 'new')));
+[$r] = run('edit', 'PUT', array('Tag' => array('Name' => 'new')));
 check('rename still needs Events edit', $r, 'UnauthorizedException');
-list($r) = run('delete', 'DELETE', array());
+[$r] = run('delete', 'DELETE', array());
 check('delete still needs Events edit', $r, 'UnauthorizedException');
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

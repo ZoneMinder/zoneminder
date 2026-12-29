@@ -67,7 +67,7 @@ namespace {
   }
 
   echo "accept\n";
-  list($error, $redirect, $queries, $errors) = runPrivacy('1', array());
+  [$error, $redirect, $queries, $errors] = runPrivacy('1', array());
   check('accept saves telemetry on', $queries[0] ?? null,
     "UPDATE Config SET Value = '1' WHERE Name = 'ZM_TELEMETRY_DATA'");
   check('accept clears the prompt last', $queries[1] ?? null,
@@ -76,14 +76,14 @@ namespace {
   check('accept reports no error', $error, '');
 
   echo "\naccept when telemetry cannot be saved\n";
-  list($error, $redirect, $queries, $errors) = runPrivacy('1', array(1));
+  [$error, $redirect, $queries, $errors] = runPrivacy('1', array(1));
   check('failed accept reports the error', strpos($error, 'db down') !== false, true);
   check('failed accept logs the error', count($errors) > 0, true);
   check('failed accept does not redirect', $redirect, null);
   check('failed accept leaves the prompt flag untouched', count($queries), 1);
 
   echo "\ndecline\n";
-  list($error, $redirect, $queries, $errors) = runPrivacy('0', array());
+  [$error, $redirect, $queries, $errors] = runPrivacy('0', array());
   check('decline turns telemetry off first', $queries[0] ?? null,
     "UPDATE Config SET Value = '0' WHERE Name = 'ZM_TELEMETRY_DATA'");
   check('decline clears the prompt last', $queries[1] ?? null,
@@ -92,25 +92,25 @@ namespace {
   check('decline reports no error', $error, '');
 
   echo "\ndecline when telemetry cannot be saved\n";
-  list($error, $redirect, $queries, $errors) = runPrivacy('0', array(1));
+  [$error, $redirect, $queries, $errors] = runPrivacy('0', array(1));
   check('failed decline reports the error', strpos($error, 'db down') !== false, true);
   check('failed decline does not redirect', $redirect, null);
   check('failed decline does not clear the prompt',
     strpos(implode("\n", $queries), 'ZM_SHOW_PRIVACY') === false, true);
 
   echo "\ndecline when the prompt flag cannot be cleared\n";
-  list($error, $redirect, $queries, $errors) = runPrivacy('0', array(2));
+  [$error, $redirect, $queries, $errors] = runPrivacy('0', array(2));
   check('failed prompt clear reports the error', strpos($error, 'db down') !== false, true);
   check('failed prompt clear does not redirect', $redirect, null);
 
   echo "\nother option\n";
-  list($error, $redirect, $queries, $errors) = runPrivacy('2', array());
+  [$error, $redirect, $queries, $errors] = runPrivacy('2', array());
   check('other option sets the prompt flag', $queries[0] ?? null,
     "UPDATE Config SET Value = '1' WHERE Name = 'ZM_SHOW_PRIVACY'");
   check('other option does not redirect', $redirect, null);
   check('other option reports no error', $error, '');
 
-  list($error, $redirect, $queries) = runPrivacy('2', array(1));
+  [$error, $redirect, $queries] = runPrivacy('2', array(1));
   check('failed prompt set reports the error', strpos($error, 'db down') !== false, true);
 
   echo "\n$passes passed, $failures failed\n";

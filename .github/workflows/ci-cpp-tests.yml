@@ -57,8 +57,10 @@ jobs:
         include:
           - name: Catch2 suite (gcc, Debug)
             vulkan: 'OFF'
+            filter: '~[notCI]'
           - name: Catch2 suite (gcc, Debug, Vulkan with Lavapipe)
             vulkan: 'ON'
+            filter: '[Vulkan],[Zone]'
 
     env:
       # CMake uses ccache when it is installed. Compare the compiler by its content, as
@@ -134,13 +136,15 @@ jobs:
       # copied tests/data into.
       - name: Run the tests
         working-directory: build/tests
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
         run: |
           # Catch2 splits the tests into one part per CPU, and each part runs in a
           # process of its own. Print each part's output when it ends.
           parts="$(nproc)"
           pids=()
           for ((i = 0; i < parts; i++)); do
-            ./tests "~[notCI]" --shard-count "$parts" --shard-index "$i" > "part-$i.log" 2>&1 &
+            ./tests "$TEST_FILTER" --shard-count "$parts" --shard-index "$i" > "part-$i.log" 2>&1 &
             pids+=($!)
           done
           failed=0

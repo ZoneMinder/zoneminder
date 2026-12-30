@@ -390,6 +390,9 @@ struct CodecData {
   const char *hwdevice_default;
   const char *options_defaults;
 };
+// Whether auto encoder selection should pass over this encoder. An empty or
+// "auto" wanted_encoder means auto selection; an explicit name is never excluded.
+bool encoder_excluded_from_auto(const std::string &codec_name, const std::string &wanted_encoder);
 std::list<const CodecData*> get_encoder_data(const std::string & wanted_codec, const std::string &wanted_coder) ;
 std::list<const CodecData*> get_decoder_data(int wanted_codec, const std::string &wanted_coder) ;
 // When none of the preferred decoders in dec_codecs are usable, fall back to

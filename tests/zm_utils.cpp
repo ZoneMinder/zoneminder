@@ -546,11 +546,17 @@ TEST_CASE("authentication with a raw @ in the password") {
   SECTION("remove_authentication") {
     REQUIRE(remove_authentication("rtsp://admin:p@ss@192.168.1.1:554/s") == "rtsp://192.168.1.1:554/s");
     REQUIRE(remove_authentication("admin:p@ss@192.168.1.1") == "192.168.1.1");
+    REQUIRE(remove_authentication("http://u:p@host:/x") == "http://host:/x");
+    REQUIRE(remove_authentication("http://u:p@host:123456/x") == "http://host:123456/x");
+    REQUIRE(remove_authentication("rtsp://admin:pw@cam:abc/s") == "rtsp://cam:abc/s");
   }
   SECTION("mask_authentication") {
     std::string masked = mask_authentication("rtsp://admin:p@ss@192.168.1.1:554/s");
     REQUIRE(masked.find("ss") == std::string::npos);
     REQUIRE(masked.find("@192.168.1.1:554/s") != std::string::npos);
+    REQUIRE(mask_authentication("http://u:p@host:/x").find(":p@") == std::string::npos);
+    REQUIRE(mask_authentication("http://u:p@host:123456/x").find(":p@") == std::string::npos);
+    REQUIRE(mask_authentication("rtsp://admin:pw@cam:abc/s").find("pw") == std::string::npos);
   }
   SECTION("url_for_log") {
     REQUIRE(url_for_log("rtsp://admin:p@ss@192.168.1.1/s?x=1") == "rtsp://192.168.1.1/s?...");

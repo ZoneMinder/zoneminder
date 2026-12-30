@@ -698,10 +698,13 @@ static std::size_t userinfo_end(const std::string &url) {
   if (end == std::string::npos) end = url.size();
   if (end == start) return std::string::npos;
   std::size_t at_at = url.rfind('@', end - 1);
+  std::size_t fallback_at = std::string::npos;
   if (at_at != std::string::npos and at_at >= start) {
     // A password may hold both a raw '@' and a raw '/', '?' or '#' (e.g.
-    // "user:p@ss:w#rd@host:1984/api"). Only stop at this '@' when what follows
-    // before end isn't clearly part of a password (an invalid host:port).
+    // "user:p@ss:w#rd@host:1984/api"). Only look past end when what follows
+    // this '@' isn't a valid host:port; if no later '@' exists, keep at_at
+    // so malformed ports (e.g. "host:/x", "host:123456/x", "cam:abc/s") still
+    // mask their credentials.
     std::size_t candidate_colon = (at_at + 1 < end and url[at_at + 1] != '[')
         ? url.find(':', at_at + 1)
         : std::string::npos;
@@ -712,23 +715,24 @@ static std::size_t userinfo_end(const std::string &url) {
                       url.find_first_not_of("0123456789", candidate_colon + 1) < end);
     }
     if (!invalid_port or end == url.size()) return at_at;
+    fallback_at = at_at;
   }
 
-  if (end == url.size() or url[start] == '[') return std::string::npos;
+  if (end == url.size() or url[start] == '[') return fallback_at;
   std::size_t colon_at = url.find(':', start);
-  if (colon_at >= end) return std::string::npos;
+  if (colon_at >= end) return fallback_at;
   const std::size_t port_length = end - colon_at - 1;
-  if (scheme_at == std::string::npos and port_length == 0) return std::string::npos;
+  if (scheme_at == std::string::npos and port_length == 0) return fallback_at;
   if (port_length >= 1 and port_length <= 5 and url.find_first_not_of("0123456789", colon_at + 1) >= end)
-    return std::string::npos;
+    return fallback_at;
   at_at = url.find('@', end);
-  if (at_at == std::string::npos or url.find_first_of(" \t\r\n", start) < at_at) return std::string::npos;
+  if (at_at == std::string::npos or url.find_first_of(" \t\r\n", start) < at_at) return fallback_at;
   // Further raw '@'s of the same password
   std::size_t authority_end = url.find_first_of("/?# \t\r\n", at_at + 1);
   if (authority_end == std::string::npos) authority_end = url.size();
   at_at = url.rfind('@', authority_end - 1);
   const unsigned char host = at_at + 1 < url.size() ? url[at_at + 1] : 0;
-  return (std::isalnum(host) or host == '[') ? at_at : std::string::npos;
+  return (std::isalnum(host) or host == '[') ? at_at : fallback_at;
 }
 
 std::string UrlWithCredentials(const std::string &url, const std::string &user, const std::string &pass) {

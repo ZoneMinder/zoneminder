@@ -45,6 +45,20 @@ std::string go_json_escape(const std::string &input) {
   return output;
 }
 
+// Decode valid %XX sequences in URL userinfo without altering '+' or stray '%'
+// (matching libcurl's own userinfo decoding; UriDecode() would turn '+' into ' ').
+std::string curl_unescape_userinfo(const std::string &value) {
+  if (value.empty() || value.find('%') == std::string::npos) return value;
+  CURL *curl = curl_easy_init();
+  if (!curl) return value;
+  int out_len = 0;
+  char *decoded = curl_easy_unescape(curl, value.c_str(), static_cast<int>(value.size()), &out_len);
+  std::string result = decoded ? std::string(decoded, static_cast<size_t>(out_len)) : value;
+  if (decoded) curl_free(decoded);
+  curl_easy_cleanup(curl);
+  return result;
+}
+
 }  // namespace
 
 Monitor::Go2RTCManager::Go2RTCManager(Monitor *parent_)
@@ -69,6 +83,8 @@ Monitor::Go2RTCManager::Go2RTCManager(Monitor *parent_)
   std::string clean_endpoint;
   if (split_url_authentication(Go2RTC_endpoint, clean_endpoint, Go2RTC_username, Go2RTC_password)) {
     Go2RTC_endpoint = std::move(clean_endpoint);
+    Go2RTC_username = curl_unescape_userinfo(Go2RTC_username);
+    Go2RTC_password = curl_unescape_userinfo(Go2RTC_password);
   }
 
   // ZoneMinder's RTSP server only runs when ZM_MIN_RTSP_PORT is set, so without it

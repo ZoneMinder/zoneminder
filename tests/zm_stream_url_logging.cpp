@@ -226,6 +226,17 @@ TEST_CASE("FfmpegCamera: a failed open logs the path without its login", "[Ffmpe
   }
 }
 
+TEST_CASE("FfmpegCamera: a second path that cannot be opened is logged without its login", "[FfmpegCamera]") {
+  EnsureConfig();
+  TestMonitor monitor("rtsp://camuser:CamPw1@127.0.0.1:1/second?user=camuser&password=CamPw1");
+  const std::string log = LogOf([&] {
+    REQUIRE(MakeCamera(&monitor, "data/mp4/video-only.mp4")->PrimeCapture() == 1);
+  });
+  CheckNoLogin(log);
+  REQUIRE(Has(log, "Trying secondary stream at rtsp://127.0.0.1:1/second?..."));
+  REQUIRE(Has(log, "Could not open input file 'rtsp://127.0.0.1:1/second?...'"));
+}
+
 TEST_CASE("Authenticator: a Digest login is worked out without logging the login in the path", "[RTSP]") {
   const std::string log = LogOf([&] {
     zm::Authenticator auth("camuser", "CamPw1");

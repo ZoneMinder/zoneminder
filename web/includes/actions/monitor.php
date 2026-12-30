@@ -33,6 +33,9 @@ if ($action == 'save') {
       ZM\Warning('You do not have permission to edit this monitor');
       return;
     }
+    // The monitor being edited is mid, which was checked above. An Id in the form
+    // would save it over another monitor. refs GHSA-3hqq-jpvj-5m86
+    unset($_REQUEST['newMonitor']['Id']);
     if (ZM_OPT_X10) {
       $x10Monitor = dbFetchOne('SELECT * FROM TriggersX10 WHERE MonitorId=?', NULL, array($mid));
       if (!$x10Monitor) $x10Monitor = array();
@@ -98,6 +101,25 @@ if ($action == 'save') {
 
   $monitor = new ZM\Monitor($mid);
 
+  // An edit request names an existing monitor. For a missing one the save fell
+  // through to the insert below and created a monitor with that Id, which needs
+  // Monitors create permission (and, for a restricted user, is not allowed at all).
+  // refs GHSA-3hqq-jpvj-5m86
+  if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
+    $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
+    ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
+
+  // newMonitor[Id] picks a free Id, or that of a deleted monitor, for a new
+  // monitor. The Id of a live one took the update path below and overwrote it
+  // with only the Create permission. refs GHSA-3hqq-jpvj-5m86
+  if (empty($_REQUEST['mid']) and $mid and $monitor->Id() and !$monitor->Deleted()) {
+    $error_message .= 'A monitor with Id '.validInt($mid).' already exists.<br/>';
+    ZM\Warning('Refused to create monitor '.$mid.': a monitor with that Id exists');
+    return;
+  }
+
   // Define a field type for anything that's not simple text equivalent
   $types = array(
       'Triggers' => array(),
@@ -105,7 +127,6 @@ if ($action == 'save') {
       'TrackMotion' => 0,
       'ModectDuringPTZ' =>  0,
       'Enabled' => 0,
-      'Deleted' => 0,
       'DecodingEnabled' => 0,
       'RTSP2WebEnabled' => 0,
       'Go2RTCEnabled' => 0,
@@ -129,6 +150,8 @@ if ($action == 'save') {
 
   # Checkboxes don't return an element in the POST data, so won't be present in newMonitor.
   # So force a value for these fields
+  # Deleted is not one of them: its checkbox is only there to undelete a deleted
+  # monitor. Forcing it to 0 brought a deleted monitor back on every save.
   foreach ($types as $field => $value) {
     if (!isset($newMonitor[$field])) {
       $newMonitor[$field] = $value;
@@ -163,7 +186,7 @@ if ($action == 'save') {
   if (count($changes)) {
     // monitor->Id() has a value when the db record exists
     if ($monitor->Id()) {
-      if ($monitor->Deleted() and ! isset($_REQUEST['newMonitor[Deleted]'])) {
+      if ($monitor->Deleted() and empty($_REQUEST['mid'])) {
         # We are saving a new monitor with a specified Id and the Id is used in a deleted record.
         # Undelete it so that it is visible.
         $monitor->Deleted(false);

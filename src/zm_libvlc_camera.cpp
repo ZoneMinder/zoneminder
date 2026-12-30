@@ -211,7 +211,7 @@ void LibvlcCamera::Terminate() {
 }
 
 int LibvlcCamera::PrimeCapture() {
-  Debug(1, "Priming capture from %s, libvlc version %s", mPath.c_str(), (*libvlc_get_version_f)());
+  Debug(1, "Priming capture from %s, libvlc version %s", url_for_log(mPath).c_str(), (*libvlc_get_version_f)());
 
   StringVector opVect = Split(Options(), ",");
 
@@ -245,13 +245,13 @@ int LibvlcCamera::PrimeCapture() {
 
   mLibvlcMedia = (*libvlc_media_new_location_f)(mLibvlcInstance, mPath.c_str());
   if ( mLibvlcMedia == nullptr ) {
-    Error("Unable to open input %s due to: %s", mPath.c_str(), (*libvlc_errmsg_f)());
+    Error("Unable to open input %s due to: %s", url_for_log(mPath).c_str(), (*libvlc_errmsg_f)());
     return -1;
   }
 
   mLibvlcMediaPlayer = (*libvlc_media_player_new_from_media_f)(mLibvlcMedia);
   if ( mLibvlcMediaPlayer == nullptr ) {
-    Error("Unable to create player for %s due to: %s", mPath.c_str(), (*libvlc_errmsg_f)());
+    Error("Unable to create player for %s due to: %s", url_for_log(mPath).c_str(), (*libvlc_errmsg_f)());
     return -1;
   }
 
@@ -321,7 +321,7 @@ void LibvlcCamera::log_callback(void *ptr, int level, const libvlc_log_t *ctx, c
   if ( log ) {
     char logString[8192];
     vsnprintf(logString, sizeof(logString) - 1, fmt, vargs);
-    log->logPrint(false, __FILE__, __LINE__, log_level, "%s", logString);
+    log->logPrint(false, __FILE__, __LINE__, log_level, "%s", message_for_log(logString).c_str());
   }
 }
 #endif // HAVE_LIBVLC

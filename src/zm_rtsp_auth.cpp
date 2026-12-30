@@ -144,7 +144,8 @@ std::string Authenticator::computeDigestResponse(const std::string &method, cons
   
   // Step 1: md5(<username>:<realm>:<password>)
   std::string ha1Data = username() + ":" + realm() + ":" + password();
-  Debug( 2, "HA1 pre-md5: %s", ha1Data.c_str() );
+  // ha1Data holds the camera password and its MD5 (HA1) is all a client
+  // needs to answer this realm's challenges, so neither is logged.
 #if HAVE_DECL_MD5
   MD5((unsigned char*)ha1Data.c_str(), ha1Data.length(), md5buf);
 #elif HAVE_DECL_GNUTLS_FINGERPRINT
@@ -161,7 +162,7 @@ std::string Authenticator::computeDigestResponse(const std::string &method, cons
   
   // Step 2: md5(<cmd>:<url>)
   std::string ha2Data = method + ":" + uri;
-  Debug( 2, "HA2 pre-md5: %s", ha2Data.c_str() );
+  Debug( 2, "HA2 pre-md5: %s:%s", method.c_str(), url_for_log(uri).c_str() );
 #if HAVE_DECL_MD5
   MD5((unsigned char*)ha2Data.c_str(), ha2Data.length(), md5buf );
 #elif HAVE_DECL_GNUTLS_FINGERPRINT
@@ -184,7 +185,6 @@ std::string Authenticator::computeDigestResponse(const std::string &method, cons
     // if qop was specified, then we have to include t and a cnonce and an nccount
   }
   digestData += ":" + ha2Hash;
-  Debug( 2, "pre-md5: %s", digestData.c_str() );
 #if HAVE_DECL_MD5
   MD5((unsigned char*)digestData.c_str(), digestData.length(), md5buf);
 #elif HAVE_DECL_GNUTLS_FINGERPRINT

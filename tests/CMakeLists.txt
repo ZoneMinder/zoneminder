@@ -34,6 +34,7 @@ set(TEST_SOURCES
   zm_rtsp_server_requests.cpp
   zm_rtsp_server_request.cpp
   zm_stream.cpp
+  zm_stream_url_logging.cpp
   zm_utils.cpp
   zm_user_auth_hash.cpp
   zm_vector2.cpp)

@@ -3426,8 +3426,10 @@ void Image::DrawBox(int x1, int y1, int x2, int y2, Rgb colour, unsigned int thi
     const uint8_t y_val = rgb_to_luma(r, g, b, full_range);
     uint8_t u_val, v_val;
     if (full_range) {
-      u_val = static_cast<uint8_t>(std::lround(128 - 0.168736 * r - 0.331264 * g + 0.5 * b));
-      v_val = static_cast<uint8_t>(std::lround(128 + 0.5 * r - 0.418688 * g - 0.081312 * b));
+      // Pure red gives V=round(255.5)=256 and pure blue U=256; clamp before the
+      // narrowing to uint8_t, which would otherwise wrap them to 0.
+      u_val = static_cast<uint8_t>(std::clamp<long>(std::lround(128 - 0.168736 * r - 0.331264 * g + 0.5 * b), 0, 255));
+      v_val = static_cast<uint8_t>(std::clamp<long>(std::lround(128 + 0.5 * r - 0.418688 * g - 0.081312 * b), 0, 255));
     } else {
       const YUV yuv = brg_to_yuv(colour);
       u_val = U_VAL(yuv);

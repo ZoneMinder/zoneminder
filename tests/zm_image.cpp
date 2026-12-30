@@ -950,6 +950,21 @@ TEST_CASE("Image::DrawBox outlines a box in each pixel format", "[image]") {
     CHECK(p.data[2][2 * p.stride[2] + 3] == 128);
   }
 
+  SECTION("YUVJ420P clamps full-range chroma instead of wrapping") {
+    Image image(w, h, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUVJ420P);
+    Planes p = plane_view(image, AV_PIX_FMT_YUVJ420P, w, h);
+    for (int y = 0; y < h; y++) memset(p.data[0] + y * p.stride[0], 16, w);
+    for (int y = 0; y < h / 2; y++) {
+      memset(p.data[1] + y * p.stride[1], 128, w / 2);
+      memset(p.data[2] + y * p.stride[2], 128, w / 2);
+    }
+    // Pure red's full-range V rounds to 256; without the clamp the narrowing to
+    // uint8_t would wrap it to 0, turning the red outline cyan.
+    image.DrawBox(2, 2, 9, 7, kRGBRed);
+    CHECK(p.data[2][1 * p.stride[2] + 2] == 255);  // top edge V clamped high
+    CHECK(p.data[2][2 * p.stride[2] + 3] == 128);  // inside untouched
+  }
+
   SECTION("thickness grows the outline inwards") {
     Image image(w, h, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
     image.Clear();

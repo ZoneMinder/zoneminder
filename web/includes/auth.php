@@ -419,6 +419,12 @@ $role_monitor_permissions = null;
 function visibleMonitor($mid) {
   global $user;
   if (!$user) return false;
+  # "01" is not the key 1 in the permission maps, so a deny on monitor 1 was skipped.
+  # refs GHSA-q8wq-q7wc-xc6q
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
+  }
 
   global $monitor_permissions;
 
@@ -522,6 +528,18 @@ function editableMonitor($mid) {
   global $user;
   if (!$user) {
     ZM\Debug("Not logged in");
+    return false;
+  }
+  if (is_string($mid)) {
+    if (!ctype_digit($mid)) return false;
+    $mid = (int)$mid;
+  }
+
+  # A monitor the user can't see can't be edited either. The checks below only
+  # look for an Edit grant, so a None deny on a group (the user's or the role's)
+  # used to fall through to the global Monitors permission.
+  if (!visibleMonitor($mid)) {
+    ZM\Debug("Can't edit monitor $mid because it isn't visible");
     return false;
   }
 

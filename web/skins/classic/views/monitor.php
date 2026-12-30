@@ -1171,6 +1171,14 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
       // nothing when it is set to None.
       if ( $monitor->DeviceClass() != 'Speaker' ) {
 ?>
+            <li id="MotionDetectionBackend" class="MotionDetectionBackend">
+              <label><?php echo translate('Motion Detection Backend') ?><?php echo makeHelpLink('MOTION_DETECTION_BACKEND') ?></label>
+<?php
+        echo htmlSelect('newMonitor[MotionDetectionBackend]',
+            ZM\Monitor::getMotionDetectionBackendOptions($monitor->MotionDetectionBackend()),
+            $monitor->MotionDetectionBackend());
+?>
+            </li>
             <li id="AnalysisImage" class="AnalysisImage">
               <label><?php echo translate('Analysis Image') ?></label>
               

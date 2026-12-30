@@ -33,7 +33,6 @@ class ScopedEnv {
 };
 
 struct MotionTestConfig {
-  ScopedEnv monitor{"ZM_VK_MONITOR", "81"};
   bool fast = config.fast_image_blends;
   bool extensions = config.cpu_extensions;
 
@@ -55,7 +54,8 @@ class VkTestMonitor : public Monitor {
  public:
   VkTestMonitor(unsigned w, unsigned h, unsigned number) {
     id = number;
-    LoadVulkanSelection();
+    // 81 is the monitor set to Vulkan, any other number stays on the default.
+    if (number == 81) motion_backend = MOTION_BACKEND_VULKAN;
     width = w;
     height = h;
     colours = 1;
@@ -112,7 +112,8 @@ TEST_CASE("Only selected monitors log why Vulkan was skipped, once per reason", 
   std::memset(image.Buffer(), 0, image.Size());
   Event::StringSet alarms;
 
-  ScopedEnv changed("ZM_VK_MONITOR", "80");
+  // The setting decides, not the variable that used to.
+  ScopedEnv ignored("ZM_VK_MONITOR", "80");
   char path[] = "/tmp/zm_vulkan_log_XXXXXX";
   int fd = mkstemp(path);
   REQUIRE(fd >= 0);

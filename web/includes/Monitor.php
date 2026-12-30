@@ -125,6 +125,16 @@ class Monitor extends ZM_Object {
     return $AnalysisSourceOptions;
   }
 
+  // What motion detection can run on. $current is the monitor's saved value: it stays
+  // listed on a build without Vulkan, so saving the form does not change it.
+  public static function getMotionDetectionBackendOptions($current = 'CPU') {
+    $options = array('CPU' => translate('CPU'));
+    if ((defined('ZM_HAVE_VULKAN') and ZM_HAVE_VULKAN) or ($current == 'Vulkan')) {
+      $options['Vulkan'] = translate('Vulkan (GPU)');
+    }
+    return $options;
+  }
+
   protected static $AnalysisImageOptions = null;
   public static function getAnalysisImageOptions() {
     $AnalysisImageOptions ??= array(
@@ -309,6 +319,7 @@ class Monitor extends ZM_Object {
     'MinSectionLength'    =>  10,
     'EventCloseMode'    => 'system',
     'MotionFrameSkip'     =>  0,
+    'MotionDetectionBackend' => 'CPU',
     'AnalysisFPSLimit'  =>  [ 'default'=>null, 'initial_default'=>2, 'type'=>'float' ],
     'AnalysisUpdateDelay'  =>  0,
     'MaxFPS' => null,

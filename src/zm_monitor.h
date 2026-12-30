@@ -116,6 +116,11 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   } AnalysisImageOption;
 
   typedef enum {
+    MOTION_BACKEND_CPU=1,
+    MOTION_BACKEND_VULKAN
+  } MotionBackendOption;
+
+  typedef enum {
     RECORDING_NONE=1,
     RECORDING_ONMOTION,
     RECORDING_ALWAYS
@@ -771,6 +776,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool       startstop_on_section_length; // Whether to start/stop events on time % section_length
   bool       adaptive_skip;        // Whether to use the newer adaptive algorithm for this monitor
   int        motion_frame_skip;      // How many frames to skip in motion detection
+  MotionBackendOption motion_backend;  // What motion detection runs on: CPU, Vulkan
   double     analysis_fps_limit;     // Target framerate for video analysis
   Microseconds analysis_update_delay;  //  How long we wait before updating analysis parameters
   Microseconds capture_delay;      // How long we wait between capture frames
@@ -984,10 +990,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   Image        ref_image;
 #ifdef ZM_VULKAN
   std::unique_ptr<zmvk::Stream> vk_stream;
-  bool vk_selected = false;
   bool vk_failed = false;
   std::string vk_skip_reason;
-  void LoadVulkanSelection();
   void LogVulkanSkip(const char *reason);
   bool AdvanceVulkan(const Image &frame, MotionMask *result);
 #endif

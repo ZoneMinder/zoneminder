@@ -103,7 +103,7 @@ std::string load_monitor_sql =
   "`ImageBufferCount`, `MaxImageBufferCount`, `WarmupCount`, `PreEventCount`, "
   "`PostEventCount`, `StreamReplayBuffer`, `AlarmFrameCount`, "
   "`SectionLength`, `SectionLengthWarn`, `MinSectionLength`, `EventCloseMode`+0, "
-  "`MotionFrameSkip`, "
+  "`MotionFrameSkip`, `MotionDetectionBackend`+0, "
   "`FPSReportInterval`, `RefBlendPerc`, `AlarmRefBlendPerc`, `TrackMotion`, `Exif`, "
   "`Latitude`, `Longitude`, "
   "`RTSPServer`, `RTSPStreamName`, `SOAP_wsa_compl`, `ONVIF_Alarm_Text`,"
@@ -262,6 +262,7 @@ Monitor::Monitor() :
   startstop_on_section_length(false),
   adaptive_skip(false),
   motion_frame_skip(0),
+  motion_backend(MOTION_BACKEND_CPU),
   analysis_fps_limit(0),
   analysis_update_delay(0),
   capture_delay(0),
@@ -382,9 +383,6 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   int col = 0;
 
   id = atoi(dbrow[col]);
-#ifdef ZM_VULKAN
-  LoadVulkanSelection();
-#endif
   col++;
   name = dbrow[col];
   col++;
@@ -717,6 +715,12 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
 
   motion_frame_skip = atoi(dbrow[col]);
   col++;
+  motion_backend = dbrow[col] ? (MotionBackendOption)atoi(dbrow[col]) : MOTION_BACKEND_CPU;
+  col++;
+#ifndef ZM_VULKAN
+  if (motion_backend == MOTION_BACKEND_VULKAN and purpose != QUERY)
+    Warning("Monitor %u is set to Vulkan motion detection, but this build does not include it. Using the CPU", id);
+#endif
   packetqueue.setPreEventVideoPackets(PreEventWalkBack());
 
   /* "FPSReportInterval, RefBlendPerc, AlarmRefBlendPerc, TrackMotion, Exif," */
@@ -2718,7 +2722,7 @@ bool Monitor::Analyse() {
             // image again from the next frame.
             Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
 #ifdef ZM_VULKAN
-            if (use_feed && vk_selected) LogVulkanSkip("analysis uses the secondary stream");
+            if (use_feed && motion_backend == MOTION_BACKEND_VULKAN) LogVulkanSkip("analysis uses the secondary stream");
 #endif
             feed_analysis.active = use_feed;
             feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
@@ -4311,11 +4315,6 @@ void Monitor::closeEvent() {
 } // end bool Monitor::closeEvent()
 
 #ifdef ZM_VULKAN
-void Monitor::LoadVulkanSelection() {
-  const char *selected = std::getenv("ZM_VK_MONITOR");
-  vk_selected = selected && (!std::strcmp(selected, "all") || std::to_string(id) == selected);
-}
-
 void Monitor::LogVulkanSkip(const char *reason) {
   if (vk_skip_reason == reason) return;
   vk_skip_reason = reason;
@@ -4323,6 +4322,7 @@ void Monitor::LogVulkanSkip(const char *reason) {
 }
 
 bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
+  const bool vk_selected = motion_backend == MOTION_BACKEND_VULKAN;
   if (vk_failed || (!vk_selected && !vk_stream)) return false;
   size_t pixels = size_t(width) * height;
   MotionConfig cfg{width, height, 0, 0, 0, 0};

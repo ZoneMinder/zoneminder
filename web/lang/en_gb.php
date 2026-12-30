@@ -1514,6 +1514,9 @@ Less important and Not important: those messages are logged at a lower severity,
   'ZM_TELEMETRY_LAST_UPLOAD' => array(
     'Help' => 'The time of the last telemetry upload, as a Unix timestamp. It is set by ZoneMinder after each upload and cannot be edited.'
   ),
+  'MOTION_DETECTION_BACKEND' => array(
+    'Help' => 'What compares each frame with the reference image. Vulkan does it on the graphics card, which leaves the CPU free and helps most on high resolution cameras. It needs Analysis Image set to Y-Channel, one active zone that covers the whole frame and uses the Blobs method with a 3x3 filter, matching alarm and filter limits and no overload frames, and both reference image blend rates between 5% and 9%. When any of these is not met, or the card cannot be used, motion detection runs on the CPU and the monitor\'s log gives the reason.'
+  ),
 
 //    'LANG_DEFAULT' => array(
 //        'Prompt' => "This is a new prompt for this option",

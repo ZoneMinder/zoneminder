@@ -227,6 +227,19 @@ function authHashSecretIsSet() {
   return (ZM_AUTH_HASH_SECRET !== '') and (ZM_AUTH_HASH_SECRET !== ZM_AUTH_HASH_SECRET_DEFAULT);
 }
 
+// Where an unusable secret can be fixed. Options and zmupdate.pl -f only change the
+// Config table, so a secret set in zm.conf or conf.d has to be changed in that file.
+// The last file that sets it wins.
+function authHashSecretFix() {
+  $files = glob(ZM_CONFIG_SUBDIR.'/*.conf');
+  foreach (array_reverse(array_merge(array(ZM_CONFIG), $files ? $files : array())) as $file) {
+    $values = process_configfile($file);
+    if (isset($values['ZM_AUTH_HASH_SECRET']))
+      return 'It is set in '.$file.', which overrides Options and zmupdate.pl -f: change it there.';
+  }
+  return 'Set it in Options->System or run zmupdate.pl -f.';
+}
+
 // The issue time for a new token of the current user. A password change or a revocation
 // ends every token issued up to and including its own second. The time is the request's,
 // so that a request already under way when the change comes gets a token the change ends.
@@ -245,7 +258,7 @@ function tokenIssueTime() {
 function validateToken($token, $allowed_token_type='access') {
   global $user;
   if (!authHashSecretIsSet()) {
-    ZM\Error('Refusing token authentication: ZM_AUTH_HASH_SECRET is empty or still the shipped default. Set it in Options->System or run zmupdate.pl -f.');
+    ZM\Error('Refusing token authentication: ZM_AUTH_HASH_SECRET is empty or still the shipped default. '.authHashSecretFix());
     return array(false, 'AUTH_HASH_SECRET is not set');
   }
   $key = ZM_AUTH_HASH_SECRET;
@@ -305,7 +318,7 @@ function getAuthUser($auth) {
   if (ZM_OPT_USE_AUTH && (ZM_AUTH_RELAY == 'hashed') && !empty($auth)) {
     // Anyone can make a hash with the shipped secret. refs GHSA-684w-7vr2-9h3h
     if (!authHashSecretIsSet()) {
-      ZM\Error('Refusing auth hash authentication: ZM_AUTH_HASH_SECRET is empty or still the shipped default. Set it in Options->System or run zmupdate.pl -f.');
+      ZM\Error('Refusing auth hash authentication: ZM_AUTH_HASH_SECRET is empty or still the shipped default. '.authHashSecretFix());
       return null;
     }
     $remoteAddr = '';

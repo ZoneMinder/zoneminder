@@ -129,8 +129,7 @@ namespace {
   echo "\ngetAuthUser() logs a fingerprint of the auth hash, not the hash\n";
   $users = array(array('Id' => 1, 'Username' => 'alice', 'Password' => $bcrypt, 'Enabled' => 1));
   $hashFor = function ($addr) use ($bcrypt) {
-    $t = localtime(time());
-    return md5(ZM_AUTH_HASH_SECRET.'alice'.$bcrypt.$addr.$t[2].$t[3].$t[4].$t[5]);
+    return md5(authHashKey('alice', $bcrypt, $addr, time()));
   };
 
   $good = $hashFor('');

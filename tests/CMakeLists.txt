@@ -65,6 +65,7 @@ set(TEST_SOURCES
   zm_user_default_password.cpp
   zm_utils.cpp
   zm_vector2.cpp
+  zm_user_auth_hash.cpp
   zm_zone.cpp
   zm_zone_stride.cpp
   zm_zone_highlight.cpp

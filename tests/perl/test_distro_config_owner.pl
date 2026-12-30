@@ -58,8 +58,11 @@ my $postinst = "$FindBin::Bin/../../distros/ubuntu2004/zoneminder.postinst";
 open(my $in, '<', $postinst) or die "$postinst: $!";
 my $text = do { local $/; <$in> };
 close($in);
-my @lines = grep { m{^\s*(?:chown|chmod|find)\s.*/etc/zm} } split(/^/, $text);
-check('the postinst sets permissions on /etc/zm', @lines > 0);
+my $protect = join('', map { $text =~ /^(\Q$_\E \(\) \{\n.*?^\}\n)/ms ? $1 : '' } 'zm_only_root_can_change', 'zm_protect_config');
+check('the postinst has a function that protects /etc/zm', $protect =~ /^zm_protect_config/m);
+my ($configure) = $text =~ /^if \[ "\$1" = "configure" \]; then\n(.*)/ms;
+check('and runs it before it reads the files', ($configure // '') =~ /^\s*zm_protect_config\n.*?zm_load_config/s);
+my $setfacl = (grep { -x "$_/setfacl" } split(/:/, $ENV{PATH})) ? 1 : 0;
 
 # As dpkg leaves them on a new install, and as earlier versions left them.
 foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
@@ -67,29 +70,51 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
   my $dir = tempdir(CLEANUP => 1);
   chmod 0755, $dir;
   my $etc = "$dir/zm";
-  mkdir $etc;
-  mkdir "$etc/conf.d";
+  my @dirs = ($etc, "$etc/conf.d", "$etc/conf.d/sub");
+  mkdir $_ foreach @dirs;
   my @files = ("$etc/zm.conf", "$etc/conf.d/01-system-paths.conf");
-  foreach my $file ( @files, "$dir/other" ) {
+  foreach my $file ( @files, "$dir/other", "$dir/web's" ) {
     open(my $fh, '>', $file) or die "$file: $!";
     print $fh "ZM_WEB_USER=www-data\n";
     close($fh);
     chmod 0600, $file;
   }
-  # The web user could put this here while the directory was its own.
+  chown $uid, $gid, @dirs, @files;
+  chown $web_uid, $web_gid, "$dir/web's";
+  # The web user could do all this while the directory was its own.
+  if ($uid) {
+    chmod 0777, @dirs;
+    chmod 0666, @files;
+    system('setfacl', '-m', "g::rwx,u:$web_uid:rwx,d:u:$web_uid:rwx", @dirs) if $setfacl;
+  }
   symlink("$dir/other", "$etc/conf.d/link.conf");
-  chown $uid, $gid, $etc, "$etc/conf.d", @files;
+  symlink("$dir/web's", "$etc/conf.d/web.conf");
+  symlink("../../web's", "$etc/conf.d/relative.conf");
+  symlink("$dir/missing", "$etc/conf.d/missing.conf");
+  # A link that the owner of the box made.
+  my $admins = '/etc/passwd';
+  my @before = (stat($admins))[2, 4, 5];
+  symlink($admins, "$etc/conf.d/admin.conf");
 
-  my $script = join('', @lines);
+  my $script = $protect."zm_protect_config\n";
   $script =~ s{/etc/zm}{$etc}g;
-  system('/bin/sh', '-c', $script);
+  open(my $sh, '-|', '/bin/sh', '-c', $script) or die "sh: $!";
+  my $output = join('', <$sh>);
+  close($sh);
 
   check("$name: the web user can read the files", !grep { !can_read($_) } @files);
   check("$name: but not write to them", !grep { can_write($_) } @files);
-  check("$name: nor add or replace one", !grep { can_write("$_/new.conf") } $etc, "$etc/conf.d");
+  check("$name: nor add or replace one", !grep { can_write("$_/new.conf") } @dirs);
   check("$name: other users can't read them", !grep { (stat($_))[2] & 0007 } @files);
   my ($mode, $owner) = (stat("$dir/other"))[2, 4];
   check("$name: a file that a symlink there leads to is left alone", (($mode & 07777) == 0600 and $owner == 0));
+  foreach my $link ( 'web', 'relative', 'missing', 'link' ) {
+    check("$name: a link to a file that others can change or replace isn't read ($link)",
+      (!-l "$etc/conf.d/$link.conf" and -l "$etc/conf.d/$link.conf.unsafe" and index($output, "$etc/conf.d/$link.conf led to") >= 0));
+  }
+  check("$name: a link to a file that only root can change is kept",
+    ((readlink("$etc/conf.d/admin.conf") // '') eq $admins and index($output, 'admin.conf') < 0));
+  check("$name: and so is that file", join(',', @before) eq join(',', (stat($admins))[2, 4, 5]));
 }
 
 {

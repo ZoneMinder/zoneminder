@@ -695,7 +695,7 @@ class MonitorsController extends AppController {
 
   public function daemonControl($id, $command, $daemon=null) {
     $this->assertDaemonAndCommand($daemon, $command);
-    $this->requireOwnRequest();
+    if (!in_array($command, array('status', 'check'), true)) $this->requireOwnRequest();
     $this->monitorForDaemonAction($id, true);
     $status_text = $this->runDaemonControl($id, $command, $daemon);
 

@@ -29,21 +29,19 @@
 namespace zm {
 namespace ai {
 
-namespace {
-
 // A request is answered within this, or the frame is given up on. The
 // analysis thread waits for it, and InferenceBehind() keeps a slow server from
 // putting analysis further behind.
-constexpr long kRequestTimeoutMs = 5000;
-constexpr long kConnectTimeoutMs = 2000;
+static constexpr long kRequestTimeoutMs = 5000;
+static constexpr long kConnectTimeoutMs = 2000;
 // Transient failures tolerated in a row before the backend is dropped; with the
 // request timeout above this bounds how long a down server keeps being tried.
-constexpr int kMaxConsecutiveFailures = 3;
+static constexpr int kMaxConsecutiveFailures = 3;
 // A detection answer is small JSON; a body past this is a misbehaving server,
 // so it is capped to keep zmc's memory bounded.
-constexpr size_t kMaxResponseBytes = 8 * 1024 * 1024;
+static constexpr size_t kMaxResponseBytes = 8 * 1024 * 1024;
 
-size_t AppendResponse(char *data, size_t size, size_t count, void *userdata) {
+static size_t AppendResponse(char *data, size_t size, size_t count, void *userdata) {
   std::string &body = *static_cast<std::string *>(userdata);
   const size_t n = size * count;
   if (body.size() + n > kMaxResponseBytes) return 0;  // over the cap: abort the transfer
@@ -51,11 +49,9 @@ size_t AppendResponse(char *data, size_t size, size_t count, void *userdata) {
   return n;
 }
 
-bool IsHttpUrl(const std::string &url) {
+static bool IsHttpUrl(const std::string &url) {
   return StartsWith(url, "http://") or StartsWith(url, "https://");
 }
-
-}  // namespace
 
 HttpDetector::~HttpDetector() {
   if (curl_) curl_easy_cleanup(curl_);

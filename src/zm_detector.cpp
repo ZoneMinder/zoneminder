@@ -56,19 +56,15 @@ Rgb ParseBoxColor(const std::string &hex) {
   return (b << 16) | (g << 8) | r;  // Rgb holds red in the low byte
 }
 
-namespace {
-
-const ClassSetting *SettingFor(const ClassSettings &settings, const std::string &label) {
+static const ClassSetting *SettingFor(const ClassSettings &settings, const std::string &label) {
   auto it = settings.find(label);
   return it == settings.end() ? nullptr : &it->second;
 }
 
-bool Reports(const ClassSettings &settings, const std::string &label) {
+static bool Reports(const ClassSettings &settings, const std::string &label) {
   const ClassSetting *setting = SettingFor(settings, label);
   return !setting or setting->report;
 }
-
-}  // namespace
 
 std::vector<Detection> FilterDetections(const std::vector<Detection> &detections,
                                         const ClassSettings &settings,
@@ -158,9 +154,7 @@ nlohmann::json DetectionsToJson(const std::vector<Detection> &detections, int64_
   return {{"type", "detection"}, {"pts_usec", pts_usec}, {"detections", std::move(list)}};
 }
 
-namespace {
-
-const nlohmann::json *Field(const nlohmann::json &object, std::initializer_list<const char *> names) {
+static const nlohmann::json *Field(const nlohmann::json &object, std::initializer_list<const char *> names) {
   for (const char *name : names) {
     auto it = object.find(name);
     if (it != object.end() and !it->is_null()) return &*it;
@@ -168,7 +162,7 @@ const nlohmann::json *Field(const nlohmann::json &object, std::initializer_list<
   return nullptr;
 }
 
-bool FourNumbers(const nlohmann::json *value, float out[4]) {
+static bool FourNumbers(const nlohmann::json *value, float out[4]) {
   if (!value or !value->is_array() or value->size() != 4) return false;
   for (size_t i = 0; i < 4; i++) {
     if (!(*value)[i].is_number()) return false;
@@ -176,8 +170,6 @@ bool FourNumbers(const nlohmann::json *value, float out[4]) {
   }
   return true;
 }
-
-}  // namespace
 
 std::vector<std::string> DetectionLabels(const nlohmann::json &doc) {
   std::vector<std::string> labels;

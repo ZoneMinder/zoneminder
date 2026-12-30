@@ -155,7 +155,6 @@ endif()
 
 # A fix for cmake recompiling the source files for every target.
 add_library(zm STATIC ${ZM_BIN_SRC_FILES})
-option(ZM_VULKAN "Enable optional Vulkan motion analysis" OFF)
 if(ZM_VULKAN)
   find_package(Vulkan REQUIRED)
   find_program(GLSLANG_VALIDATOR glslangValidator)

@@ -957,7 +957,7 @@ function Analysing_onChange(e) {
   // When motion detection is None there is no analysis, so hide the
   // analysis image, analysis fps and ref/alarm blend fields.
   const show = (e.value != 'None');
-  $j('#AnalysisImage, li.AnalysisFPS, li.RefBlendPerc, li.AlarmRefBlendPerc, li.AlarmRefImageBlendPct').toggle(show);
+  $j('#MotionDetectionBackend, #AnalysisImage, li.AnalysisFPS, li.RefBlendPerc, li.AlarmRefBlendPerc, li.AlarmRefImageBlendPct').toggle(show);
   // Audio detection is scored by the same analysis pass, so it cannot fire
   // either. Hiding it stops the settings looking configured but inert.
   $j('li.AudioDetection, li.settingsGroup.AudioGroup').toggle(show);

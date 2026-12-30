@@ -28,6 +28,7 @@ set(TEST_SOURCES
   zm_event_hardlink.cpp
   zm_event_score.cpp
   zm_ffmpeg_camera_second_input.cpp
+  zm_ffmpeg_options.cpp
   zm_font.cpp
   zm_image_annotate.cpp
   zm_monitor_shm.cpp

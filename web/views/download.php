@@ -58,12 +58,25 @@ class downloadingGeneratedEventFile {
       }
 
       $this->connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+      # connkey goes into the default file name, so it must not be able to add
+      # a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
+      $this->connkey = preg_replace('/[^\w\-.]/', '', $this->connkey);
       # Both must be a single path component, not a path. Stripping only '/' used
       # to leave '..' intact, so export_root=.. climbed out of the downloads
       # directory into an arbitrary-file read and delete (GHSA-fvx4-86xp-9v22).
       $this->filename = isset($_REQUEST['file']) ? safeExportComponent($_REQUEST['file']) : '';
       if ($this->filename === '') $this->filename = "zmExport_$this->connkey.$this->fileExt";
       $this->exportRoot = isset($_REQUEST['export_root']) ? safeExportComponent($_REQUEST['export_root']) : '';
+
+      # The first path component is the export root, or the file when there is none.
+      if (!exportNameBelongsToUser($this->exportRoot ? $this->exportRoot : $this->filename)) {
+        ZM\Warning('Refusing a download that does not belong to the requesting user.');
+        $this->exportRoot = '';
+        $this->filename = '';
+        $this->filenamePath = '';
+        $this->exportDir = DIR_EXPORTS_DOWNLOAD;
+        return;
+      }
 
       if ($this->exportRoot) {
         $this->filenamePath = DIR_EXPORTS_DOWNLOAD.'/'. $this->exportRoot . '/' . $this->filename;

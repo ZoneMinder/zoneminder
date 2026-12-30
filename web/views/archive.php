@@ -55,10 +55,18 @@ if ( !$mimetype ) {
 }
 
 $connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+# The default name below is built from connkey, so connkey must not be able
+# to add a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
+$connkey = preg_replace('/[^\w\-.]/', '', $connkey);
 # Must be a single path component, not a path. Stripping only '/' left '..'
 # intact (GHSA-fvx4-86xp-9v22).
 $filename = isset($_REQUEST['file']) ? safeExportComponent($_REQUEST['file']) : '';
-if ($filename === '') $filename = "zmExport_$connkey.$file_ext";
+if ($filename === '') $filename = exportOwnerPrefix()."zmExport_$connkey.$file_ext";
+
+if (!exportNameBelongsToUser($filename)) {
+  ZM\Warning('Refusing an archive that does not belong to the requesting user.');
+  return;
+}
 
 $filename_path = ZM_DIR_EXPORTS.'/'.$filename;
 ZM\Debug('downloading archive from '.$filename_path);

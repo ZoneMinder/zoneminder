@@ -23,6 +23,7 @@
 #include "zm_ffmpeg_input.h"
 #include "zm_logger.h"
 #include "zm_monitor.h"
+#include "zm_rtsp_auth.h"
 #include "zm_utils.h"
 
 #include <arpa/inet.h>
@@ -234,4 +235,13 @@ TEST_CASE("FfmpegCamera: a second path that cannot be opened is logged without i
   CheckNoLogin(log);
   REQUIRE(Has(log, "Trying secondary stream at rtsp://127.0.0.1:1/second?..."));
   REQUIRE(Has(log, "Could not open input file 'rtsp://127.0.0.1:1/second?...'"));
+}
+
+TEST_CASE("Authenticator: a Digest login is worked out without logging the login in the path", "[RTSP]") {
+  const std::string log = LogOf([&] {
+    zm::Authenticator auth("camuser", "CamPw1");
+    auth.computeDigestResponse("GET", "/live?user=camuser&password=CamPw1");
+  });
+  CheckNoLogin(log);
+  REQUIRE(Has(log, "HA2 pre-md5: GET:/live?..."));
 }

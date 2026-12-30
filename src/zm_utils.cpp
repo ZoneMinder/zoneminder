@@ -989,10 +989,11 @@ std::string request_for_log(const std::string &request) {
 }
 
 std::string message_for_log(const std::string &message) {
-  // ffmpeg logs the whole HTTP request it sends
-  const std::string request_prefix = "request: ";
-  if (message.compare(0, request_prefix.size(), request_prefix) == 0)
-    return request_prefix + request_for_log(message.substr(request_prefix.size()));
+  // ffmpeg logs the whole HTTP request it sends, and at trace level the RTSP one
+  for (const std::string request_prefix : {"request: ", "Sending:\n"}) {
+    if (message.compare(0, request_prefix.size(), request_prefix) == 0)
+      return request_prefix + request_for_log(message.substr(request_prefix.size()));
+  }
 
   std::string out;
   std::size_t done = 0;

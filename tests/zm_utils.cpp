@@ -1000,4 +1000,10 @@ TEST_CASE("message_for_log") {
                             "Host: 10.0.0.2\r\nAuthorization: Basic Y2FtdXNlcjpDYW1QdzE=\r\n\r\n")
             == "request: GET /a?... HTTP/1.1\r\nHost: 10.0.0.2\r\nAuthorization: <not logged>\r\n\r\n");
   }
+  SECTION("the RTSP request ffmpeg sends") {
+    REQUIRE(message_for_log("Sending:\nDESCRIBE rtsp://10.0.0.2:554/a?user=camuser&password=CamPw1 RTSP/1.0\r\n"
+                            "CSeq: 2\r\nAuthorization: Basic Y2FtdXNlcjpDYW1QdzE=\r\n\r\n--\n")
+            == "Sending:\nDESCRIBE rtsp://10.0.0.2:554/a?... RTSP/1.0\r\n"
+               "CSeq: 2\r\nAuthorization: <not logged>\r\n\r\n--\n");
+  }
 }

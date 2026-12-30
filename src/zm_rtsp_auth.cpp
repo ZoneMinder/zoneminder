@@ -178,7 +178,7 @@ std::string Authenticator::computeDigestResponse(const std::string &method, cons
 
   // Step 2: md5(<cmd>:<url>)
   std::string ha2Data = method + ":" + uri;
-  Debug(2, "HA2 pre-md5: %s", ha2Data.c_str());
+  Debug(2, "HA2 pre-md5: %s:%s", method.c_str(), url_for_log(uri).c_str());
 
   md5_digest = zm::crypto::MD5::GetDigestOf(ha2Data);
   std::string ha2Hash = ByteArrayToHexString(md5_digest);

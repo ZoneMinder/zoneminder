@@ -179,9 +179,13 @@ class EventsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
     }
 
-    # Get the previous and next events for any monitor
+    # Get the previous and next events for any monitor the user may view. Over
+    # all monitors, Next and Prev named events on denied monitors, which let a
+    # restricted user walk their ids. refs GHSA-xw8r-rvhp-hx8f
     $this->Event->id = $id;
-    $event_neighbors = $this->Event->find('neighbors');
+    $event_neighbors = $this->Event->find('neighbors', array(
+      'conditions' => ($mon_options ? $mon_options : array()),
+    ));
     $event['Event']['Next'] = isset($event_neighbors['next']) ? $event_neighbors['next']['Event']['Id'] : 0;
     $event['Event']['Prev'] = isset($event_neighbors['prev']) ? $event_neighbors['prev']['Event']['Id'] : 0;
 
@@ -395,7 +399,9 @@ class EventsController extends AppController {
   }
 
   // Create a thumbnail and return the thumbnail's data for a given event id.
-  public function createThumbnail($id = null) {
+  // Private, as on 1.38: a public method is an action anyone logged in can call by URL,
+  // and this one has no monitor check.
+  private function createThumbnail($id = null) {
     $this->Event->recursive = -1;
 
     if ( !$this->Event->exists($id) ) {
@@ -497,7 +503,8 @@ class EventsController extends AppController {
     ));
   }
 
-  public function getMaxScoreAlarmFrameId($id = null) {
+  // Private for the same reason as createThumbnail(). Only index() calls it.
+  private function getMaxScoreAlarmFrameId($id = null) {
     $this->Event->recursive = -1;
 
     if ( !$this->Event->exists($id) ) {

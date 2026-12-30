@@ -19,6 +19,7 @@
 
 #include "zm_mpeg.h"
 
+#include "zm_image.h"
 #include "zm_logger.h"
 #include "zm_rgb.h"
 #include "zm_time.h"
@@ -235,6 +236,7 @@ bool VideoStream::OpenStream( ) {
     }
     av_image_fill_arrays(opicture->data, opicture->linesize,
                          opicture->buf[0]->data, codec_context->pix_fmt, codec_context->width, codec_context->height, 1);
+    frame_size = size;
 
     /* if the output format is not identical to the input format, then a temporary
        picture is needed too. It is then converted to the required
@@ -256,6 +258,7 @@ bool VideoStream::OpenStream( ) {
       av_image_fill_arrays(tmp_opicture->data,
                            tmp_opicture->linesize, tmp_opicture->buf[0]->data, pf,
                            codec_context->width, codec_context->height, 1);
+      frame_size = size;
     }
   } // end if ost
 
@@ -306,6 +309,8 @@ VideoStream::VideoStream( const char *in_filename, const char *in_format, int bi
   video_outbuf_size(0),
   last_pts( -1 ),
   stream_opened(false),
+  frame_size(0),
+  frame_size_warned(false),
   streaming_thread(0),
   do_streaming(true),
   add_timestamp(false),
@@ -400,13 +405,35 @@ VideoStream::~VideoStream( ) {
 
   /* free format and codec_name data. */
   if ( codec_and_format ) {
-    delete codec_and_format;
+    delete[] codec_and_format;
   }
+}
+
+// The encoder's buffers are allocated once, for the size of the first frame.
+// A frame of any other size, such as the first one after a CMD_SCALE, would
+// be copied past the end of them. refs GHSA-pjr7-cv5q-w945
+bool VideoStream::FrameFits(int buffer_size) {
+  if (buffer_size > 0 and buffer_size == frame_size)
+    return true;
+  if (!frame_size_warned) {
+    Warning("Not encoding a frame of %d bytes, the video stream was opened for frames of %d bytes. "
+            "Its size can't change while it plays.", buffer_size, frame_size);
+    frame_size_warned = true;
+  } else {
+    Debug(3, "Not encoding a frame of %d bytes, the video stream takes %d", buffer_size, frame_size);
+  }
+  return false;
 }
 
 double VideoStream::EncodeFrame( const uint8_t *buffer, int buffer_size, bool _add_timestamp, unsigned int _timestamp ) {
   if ( pthread_mutex_lock(buffer_copy_lock) != 0 ) {
     Fatal( "EncodeFrame: pthread_mutex_lock failed." );
+  }
+
+  // The streaming thread goes on sending the last frame that did fit.
+  if (!FrameFits(buffer_size)) {
+    pthread_mutex_unlock(buffer_copy_lock);
+    return 0;
   }
 
   if (buffer_copy_size < buffer_size) {
@@ -448,15 +475,31 @@ double VideoStream::EncodeFrame( const uint8_t *buffer, int buffer_size, bool _a
   return _timestamp;
 }
 
+// The encoder's buffers hold packed rows. An Image that owns its buffer pads its
+// rows to 32 bytes, so at 720 pixels of RGB24 a frame of the right size is still larger than they are.
+double VideoStream::EncodeImage( const Image &image, bool _add_timestamp, unsigned int _timestamp ) {
+  const size_t row_size = static_cast<size_t>(image.Width()) * image.Colours();
+  const size_t rows = image.Height();
+  if (image.LineSize() <= row_size)
+    return EncodeFrame(image.Buffer(), row_size * rows, _add_timestamp, _timestamp);
+
+  packed_frame.resize(row_size * rows);
+  for (size_t y = 0; y < rows; y++)
+    memcpy(&packed_frame[y * row_size], image.Buffer(0, y), row_size);
+  return EncodeFrame(packed_frame.data(), packed_frame.size(), _add_timestamp, _timestamp);
+}
+
 double VideoStream::ActuallyEncodeFrame( const uint8_t *buffer, int buffer_size, bool add_timestamp, unsigned int timestamp ) {
+  if (!FrameFits(buffer_size))
+    return 0;
+
   if ( codec_context->pix_fmt != pf ) {
     static struct SwsContext *img_convert_ctx = nullptr;
     memcpy( tmp_opicture->data[0], buffer, buffer_size );
-    if ( !img_convert_ctx ) {
-      img_convert_ctx = sws_getCachedContext( nullptr, codec_context->width, codec_context->height, pf, codec_context->width, codec_context->height, codec_context->pix_fmt, SWS_BICUBIC, nullptr, nullptr, nullptr );
-      if ( !img_convert_ctx )
-        Panic( "Unable to initialise image scaling context" );
-    }
+    // Asked for each time: a stream of another size or format needs its own.
+    img_convert_ctx = sws_getCachedContext( img_convert_ctx, codec_context->width, codec_context->height, pf, codec_context->width, codec_context->height, codec_context->pix_fmt, SWS_BICUBIC, nullptr, nullptr, nullptr );
+    if ( !img_convert_ctx )
+      Panic( "Unable to initialise image scaling context" );
     sws_scale( img_convert_ctx, tmp_opicture->data, tmp_opicture->linesize, 0, codec_context->height, opicture->data, opicture->linesize );
   } else {
     memcpy( opicture->data[0], buffer, buffer_size );

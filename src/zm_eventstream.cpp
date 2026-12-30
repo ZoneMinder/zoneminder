@@ -616,7 +616,7 @@ void EventStream::processCommand(const CmdMsg *msg) {
     }
     break;
   case CMD_SCALE :
-    scale = ((unsigned char)msg->msg_data[1]<<8)|(unsigned char)msg->msg_data[2];
+    scale = clampScale(((unsigned char)msg->msg_data[1]<<8)|(unsigned char)msg->msg_data[2]);
     Debug(1, "Got SCALE command, to %d", scale.load());
     send_frame = true;
     if (paused.load()) {
@@ -901,8 +901,7 @@ bool EventStream::sendFrame(Microseconds delta_us) {
         return false;
       }
     }
-    vid_stream->EncodeFrame(send_image->Buffer(),
-                            send_image->Size(),
+    vid_stream->EncodeImage(*send_image,
                             config.mpeg_timed_frames,
                             delta_us.count() * 1000);
   } else {

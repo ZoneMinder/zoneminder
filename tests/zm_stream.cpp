@@ -20,6 +20,7 @@
 #include "zm_stream.h"
 
 #include "zm_config.h"
+#include "zm_image.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -34,6 +35,7 @@ namespace {
 class TestStream : public StreamBase {
  public:
   void runStream() override {}
+  int currentScale() const { return scale; }
 
  protected:
   void processCommand(const CmdMsg *) override {}
@@ -88,4 +90,66 @@ TEST_CASE("StreamBase comms are named after the stream's owner") {
     unlink((dir + "/" + name).c_str());
   }
   rmdir(dir.c_str());
+}
+
+// A CMD_SCALE command carries a 16-bit scale straight from ajax/stream.php,
+// and zms passed it to Image::Scale() unbounded: 65535 on a 640x480 monitor
+// asked for a 419430x314572 image and corrupted the heap.
+// refs GHSA-pjr7-cv5q-w945
+TEST_CASE("StreamBase::clampScale bounds the scale a client can ask for") {
+  REQUIRE(StreamBase::clampScale(0) == ZM_SCALE_BASE);
+  REQUIRE(StreamBase::clampScale(-5) == ZM_SCALE_BASE);
+  REQUIRE(StreamBase::clampScale(1) == 1);
+  REQUIRE(StreamBase::clampScale(50) == 50);
+  REQUIRE(StreamBase::clampScale(1600) == 1600);
+  REQUIRE(StreamBase::clampScale(1601) == 1600);
+  REQUIRE(StreamBase::clampScale(19608) == 1600);
+  REQUIRE(StreamBase::clampScale(65535) == 1600);
+}
+
+TEST_CASE("StreamBase::setStreamScale clamps the scale") {
+  TestStream stream;
+  stream.setStreamScale(65535);
+  REQUIRE(stream.currentScale() == 1600);
+  stream.setStreamScale(0);
+  REQUIRE(stream.currentScale() == ZM_SCALE_BASE);
+  stream.setStreamScale(-1);
+  REQUIRE(stream.currentScale() == ZM_SCALE_BASE);
+  stream.setStreamScale(200);
+  REQUIRE(stream.currentScale() == 200);
+}
+
+TEST_CASE("Image::Scale refuses a factor that gives an invalid size", "[Image]") {
+  // Image::Initialise() dereferences config.font_file_location, which is null
+  // without a zm.conf.
+  if (!config.font_file_location) config.font_file_location = "";
+
+  SECTION("a factor too large for ffmpeg leaves the image as it was") {
+    // 64x48 at 65535 would be 41942x31456, past av_image_check_size().
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(65535u);
+    REQUIRE(image.Width() == 64);
+    REQUIRE(image.Height() == 48);
+  }
+
+  SECTION("a factor that shrinks the image to nothing leaves it as it was") {
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(1u);
+    REQUIRE(image.Width() == 64);
+    REQUIRE(image.Height() == 48);
+  }
+
+  SECTION("the largest scale a client can ask for still scales") {
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(1600u);  // 16x, the clamp
+    REQUIRE(image.Width() == 64 * 16);
+    REQUIRE(image.Height() == 48 * 16);
+  }
+
+  SECTION("a normal factor still scales") {
+    Image image(64, 48, ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_RGBA);
+    image.Scale(50u);
+    REQUIRE(image.Width() == 32);
+    REQUIRE(image.Height() == 24);
+  }
 }

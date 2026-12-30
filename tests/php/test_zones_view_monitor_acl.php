@@ -40,6 +40,11 @@ namespace {
   function validCardinal($v) { return is_scalar($v) ? preg_replace('/\D/', '', $v) : ''; }
   function translate($s) { return $s; }
   function xhtmlHeaders() { throw new ReachedRender(); }
+  // Monitors 5 and 6 exist. MySQL answers a query it can't parse with no rows.
+  function dbFetchAll($sql, $col = false) {
+    if (!preg_match('/^SELECT Id FROM Monitors(?: WHERE Id IN \(([\d,]+)\))?$/', $sql, $m)) return array();
+    return isset($m[1]) ? explode(',', $m[1]) : array('5', '6');
+  }
 
   $all = array('Username' => 'u', 'Monitors' => 'View', 'MonitorIds' => '');
   $only5 = array('Username' => 'u', 'Monitors' => 'View', 'MonitorIds' => '5');
@@ -60,6 +65,9 @@ namespace {
     'real_none_mid5' => array(array('mid' => '5'), $none, 'real', 'error'),
     'real_none5_mid5' => array(array('mid' => '5'), $none5, 'real', 'render 5'),
     'real_none5_mid6' => array(array('mid' => '6'), $none5, 'real', 'error'),
+    // No monitor named: every monitor the user may view.
+    'real_only5_nomid' => array(array(), $only5, 'real', 'render 5'),
+    'real_all_nomid' => array(array(), $all, 'real', 'render 5,6'),
   );
 
   if (isset($argv[2])) {

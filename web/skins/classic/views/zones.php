@@ -25,7 +25,7 @@ if ( isset($_REQUEST['mid']) ) {
 } else if ( isset($_REQUEST['mids']) ) {
   $mids = array_map(function($mid){return validCardinal($mid);}, (array)$_REQUEST['mids']);
 } else {
-  $mids = dbFetchAll('SELECT Id FROM Monitors'.($user['MonitorIds'] ? 'WHERE Id IN ('.$user['MonitorIds'].')' : ''), 'Id');
+  $mids = dbFetchAll('SELECT Id FROM Monitors'.($user['MonitorIds'] ? ' WHERE Id IN ('.$user['MonitorIds'].')' : ''), 'Id');
 }
 
 if ( !($mids and count($mids)) ) {

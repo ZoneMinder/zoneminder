@@ -911,6 +911,8 @@ function exportEvents(
   if (empty($export_root) or $export_root === '.' or $export_root === '..') $export_root = 'zmExport';
   $connkey = preg_replace('/[^\w\-.]/', '', $connkey);
   if ($connkey === '.' or $connkey === '..') $connkey = '';
+  // Name the archive after its owner so archive.php serves it only to that user.
+  $export_root = exportOwnerPrefix().$export_root;
 
   $export_dir = ZM_DIR_EXPORTS.'/'.$export_root.($connkey?'_'.$connkey:'');
 

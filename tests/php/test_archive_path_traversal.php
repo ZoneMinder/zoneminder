@@ -36,7 +36,7 @@ check('rejects a lone .. filename',
 check('rejects a separator or null byte in the filename',
   preg_match('/preg_match\(.*\$filename\)\s*or\s*strpos\(\$filename, "\\\\0"\)/', $src) === 1);
 check('falls back to the generated default name',
-  preg_match('/\$filename = "zmExport_\$connkey\.\$file_ext";/', $src) === 1);
+  preg_match('/\$filename = (exportOwnerPrefix\(\)\.)?"zmExport_\$connkey\.\$file_ext";/', $src) === 1);
 check('resolves the final path with realpath for containment',
   strpos($src, 'realpath($filename_path)') !== false
   and strpos($src, 'realpath(ZM_DIR_EXPORTS)') !== false);

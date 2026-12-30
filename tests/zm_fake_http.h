@@ -39,6 +39,7 @@ class FakeHttpServer {
   struct Request {
     std::string method;
     std::string target;
+    std::string authorization;
     std::string body;
   };
   using Handler = std::function<std::string(const Request &)>;
@@ -110,10 +111,19 @@ class FakeHttpServer {
     req.target = data.substr(sp1 + 1, sp2 - sp1 - 1);
 
     size_t content_length = 0;
-    std::string headers = data.substr(0, header_end);
+    std::string headers_raw = data.substr(0, header_end);
+    std::string headers = headers_raw;
     for (char &c : headers) c = tolower(c);
     size_t cl = headers.find("content-length:");
     if (cl != std::string::npos) content_length = strtoul(headers.c_str() + cl + 15, nullptr, 10);
+    size_t auth = headers.find("authorization:");
+    if (auth != std::string::npos) {
+      size_t val_start = auth + 14;
+      while (val_start < headers_raw.size() && headers_raw[val_start] == ' ') val_start++;
+      size_t val_end = headers_raw.find("\r\n", val_start);
+      req.authorization = headers_raw.substr(
+          val_start, val_end == std::string::npos ? std::string::npos : val_end - val_start);
+    }
     req.body = data.substr(header_end + 4);
     while (req.body.size() < content_length) {
       ssize_t n = recv(fd, buf, sizeof(buf), 0);

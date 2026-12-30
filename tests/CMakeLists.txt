@@ -21,6 +21,7 @@ set(TEST_SOURCES
   zm_ffmpeg_options.cpp
   zm_font.cpp
   zm_logger_overflow.cpp
+  zm_mpeg.cpp
   zm_image_annotate.cpp
   zm_image_encodejpeg.cpp
   zm_user_token.cpp

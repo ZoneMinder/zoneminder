@@ -21,13 +21,6 @@
 xhtmlHeaders(__FILE__, translate('LoggingIn'));
 getBodyTopHTML();
 echo getNavBarHTML();
+require __DIR__ . '/../../../includes/views/postlogin_content.php';
+xhtmlFooter();
 ?>
-  <div id="page">
-    <div id="header">
-      <h1><?php echo validHtmlStr(ZM_WEB_TITLE) . ' ' . translate('Login') ?></h1>
-    </div>
-    <div id="content">
-      <h2><?php echo translate('LoggingIn') ?></h2>
-    </div>
-  </div>
-<?php xhtmlFooter() ?>

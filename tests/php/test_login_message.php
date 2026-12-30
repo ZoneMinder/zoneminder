@@ -31,7 +31,7 @@ function validHtmlStr($input) {
 }
 
 // The rendering decision and expression used by the login view. Kept in step
-// with web/skins/classic/views/login.php.
+// with web/includes/views/login_content.php.
 function renderLoginMessage($message) {
   if (trim($message) === '') return null;
   return '<div id="loginMessage">'.nl2br(validHtmlStr(trim($message))).'</div>';
@@ -90,7 +90,7 @@ check('is in the web category',
   (bool)preg_match("/name\s*=>\s*'ZM_WEB_LOGIN_MESSAGE'.*?category\s*=>\s*'web'/s", $cfg), true);
 
 echo "\nlogin view wiring\n";
-$view = file_get_contents(__DIR__.'/../../web/skins/classic/views/login.php');
+$view = file_get_contents(__DIR__.'/../../web/includes/views/login_content.php');
 // Guarded with defined() so code newer than the database still renders.
 check('guarded by defined() for installs that have not run zmupdate yet',
   (bool)preg_match('/defined\(\x27ZM_WEB_LOGIN_MESSAGE\x27\)/', $view), true);

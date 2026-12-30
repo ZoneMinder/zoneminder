@@ -84,6 +84,12 @@ function validateUser($username='', $password='') {
     return array(false, "Could not retrieve user $username details");
   }
 
+  // An API login gets here two or three times with the same password: when it logs the user
+  // in, and again before it gives a refresh token. Skip the slow bcrypt for a password that
+  // matched this same stored hash earlier in the request.
+  static $matched = null;
+  $already_matched = ($matched === array($password, $user['Password']));
+
   switch (password_type($user['Password'])) {
   case 'mysql' : 
     // We assume we don't need to support mysql < 4.1
@@ -95,7 +101,7 @@ function validateUser($username='', $password='') {
     break;
   case 'bcrypt' :
     ZM\Debug('bcrypt signature found, assumed bcrypt password');
-    $password_correct = password_verify($password, $user['Password']);
+    $password_correct = $already_matched || password_verify($password, $user['Password']);
     break;
   case 'mysql+bcrypt' : 
     // zmupdate.pl adds a '-ZM-' prefix to overlay encrypted passwords
@@ -106,7 +112,7 @@ function validateUser($username='', $password='') {
     $bcrypt_hash = substr($user['Password'], 4);
     $mysql_encoded_password = '*'.strtoupper(sha1(sha1($password, true)));
     // The encoded password and the stored hash are credentials: never log them.
-    $password_correct = password_verify($mysql_encoded_password, $bcrypt_hash);
+    $password_correct = $already_matched || password_verify($mysql_encoded_password, $bcrypt_hash);
     break;
   default:
     // we really should nag the user not to use plain
@@ -115,6 +121,7 @@ function validateUser($username='', $password='') {
   } // switch password_type
 
   if ($password_correct) {
+    $matched = array($password, $user['Password']);
     if (isDefaultPassword($password)) {
       return array(false, ZM_DEFAULT_PASSWORD_REFUSED);
     }

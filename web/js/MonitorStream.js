@@ -59,6 +59,27 @@ function warnGo2rtcHostMismatch() {
       `so live view falls back to another player. Open ZoneMinder on ${host}, or set ZM_GO2RTC_PATH to the host users open.`);
 }
 
+// Live view gave up on go2rtc without its websocket ever opening. The browser doesn't
+// tell scripts why it was refused, so name the usual reasons, once per page. Not when
+// go2rtc answered and only the stream failed.
+let go2rtcUnreachableWarned = false;
+function warnGo2rtcUnreachable(monitorStream) {
+  if (go2rtcUnreachableWarned || !ZM_GO2RTC_PATH) return;
+  if (!monitorStream.Go2RTCEnabled || monitorStream.go2rtcConnected) return;
+  if (monitorStream.player.indexOf('go2rtc') !== 0) return;
+  let origin;
+  try {
+    origin = go2rtcApiUrl(ZM_GO2RTC_PATH).origin;
+  } catch {
+    return;
+  }
+  go2rtcUnreachableWarned = true;
+  zmWarning(`go2rtc live view failed: could not connect to ${origin} (ZM_GO2RTC_PATH). ` +
+      'Check that go2rtc is running and that this browser can reach it. Reached directly, go2rtc refuses browsers if it asks ' +
+      'for a password (they are not sent the one in ZM_GO2RTC_PATH), and by default pages from another address or port. ' +
+      'Behind the web server, check the login and the proxy setup. See "go2rtc behind the web server" in the installation guide.');
+}
+
 function MonitorStream(monitorData) {
   this.id = monitorData.id;
   this.name = monitorData.name;
@@ -1173,6 +1194,7 @@ function MonitorStream(monitorData) {
       }, delay, this);
     } else {
       if (this.selectedPlayer) {
+        warnGo2rtcUnreachable(this);
         if (typeof updatePlayerControls === 'function') {
           // Let's set the correct state for the player control buttons (for example, on the Watch page)
           updatePlayerControls("stop");
@@ -2566,6 +2588,12 @@ function MonitorStream(monitorData) {
       currentPlayer = this.defaultPlayer;
     }
 
+    const switchTo = (name) => {
+      if (name.indexOf('go2rtc') !== 0) warnGo2rtcUnreachable(this);
+      this.player = name;
+      this.restart(this.currentChannelStream);
+    };
+
     let foundNextPlayer = false;
     for (const key in this.playerPriority) {
       if (-1 !== currentPlayer.indexOf(this.playerPriority[key]['name'])) {
@@ -2583,8 +2611,7 @@ function MonitorStream(monitorData) {
           if (nextName.indexOf('janus') !== -1 && !this.janusEnabled) continue;
           if (this.selectedPlayer === 'go2rtc' && nextName.indexOf('go2rtc') === -1 && nextName.indexOf('zms') === -1 ) continue;
           if (parseInt(this.playerPriority[nextKey]['countErrors'], 10) === 0) {
-            this.player = nextName;
-            this.restart(this.currentChannelStream);
+            switchTo(nextName);
             foundNextPlayer = true;
             return;
           }
@@ -2598,15 +2625,13 @@ function MonitorStream(monitorData) {
           return;
         }
 
-        this.player = 'zms';
-        this.restart(this.currentChannelStream);
+        switchTo('zms');
         foundNextPlayer = true;
         return;
       }
     }
     if (!foundNextPlayer) {
-      this.player = 'zms';
-      this.restart(this.currentChannelStream);
+      switchTo('zms');
     }
   };
 

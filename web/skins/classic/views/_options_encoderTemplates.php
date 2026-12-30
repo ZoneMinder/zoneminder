@@ -89,7 +89,7 @@ foreach ($dict as $enc => $entry) {
 <div id="encoderTemplateModalContainer"></div>
 
 <script nonce="<?php echo $cspNonce ?>">
-window.ZM_ENCODER_TEMPLATES = <?php echo json_encode($dict, JSON_UNESCAPED_SLASHES); ?>;
+window.ZM_ENCODER_TEMPLATES = <?php echo jsonForScript($dict); ?>;
 window.addEventListener('DOMContentLoaded', function() {
   $j('#contentTable').bootstrapTable({icons: icons}).show();
 });

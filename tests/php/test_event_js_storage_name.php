@@ -23,6 +23,7 @@ define('ZM_WEB_LIST_THUMB_WIDTH', 100);
 define('ZM_WEB_LIST_THUMB_HEIGHT', 75);
 function validJsStr($v) { return is_null($v) ? '' : strip_tags(addslashes($v)); }
 function validHtmlStr($v) { return is_null($v) ? '' : htmlspecialchars($v, ENT_QUOTES); }
+require_once __DIR__.'/fixtures/json_for_script.php';
 function translate($s) { return $s; }
 function canStreamNative() { return true; }
 function human_filesize($v) { return (string)$v; }
@@ -34,7 +35,7 @@ class FakeName {
   public function UrlToIndex() { return 'https://zm.example/zm/index.php'; }
 }
 class FakeFormatter {
-  public function format($t) { return 'formatted'; }
+  public function format($t) { return "12 o'clock </script>"; }
 }
 class FakeEvent {
   public $Archived = 0;
@@ -79,7 +80,7 @@ class FakeMonitor {
 
 // The eventData.Storage the page script carries for these storage names, decoded
 // the way the browser reads the JavaScript literal.
-function storageInPage($storage, $secondary) {
+function eventScript($storage, $secondary) {
   global $dateTimeFormatter, $connkey, $Event, $monitor, $filterQuery, $sortQuery, $rates, $rate, $scale, $streamMode, $popup;
   $dateTimeFormatter = new FakeFormatter();
   $connkey = 1234;
@@ -94,7 +95,10 @@ function storageInPage($storage, $secondary) {
   $popup = 0;
   ob_start();
   require __DIR__.'/../../web/skins/classic/views/js/event.js.php';
-  $js = ob_get_clean();
+  return ob_get_clean();
+}
+function storageInPage($storage, $secondary) {
+  $js = eventScript($storage, $secondary);
   if (!preg_match('/^\s*Storage: (.*),$/m', $js, $m)) return null;
   $lit = $m[1];
   if ($lit[0] == "'") {
@@ -109,5 +113,12 @@ check("angle brackets and quotes", storageInPage('A <b> "x"', null), 'A <b> "x"'
 check("trailing backslash", storageInPage('disk\\', null), 'disk\\');
 check("primary and secondary", storageInPage("Joe's", 'R&D'), "Joe's, R&D");
 check("plain name", storageInPage('Default', null), 'Default');
+
+// ZM_DATETIME_FORMAT_PATTERN is free text: hh 'o''clock' prints an apostrophe.
+$js = eventScript('Default', null);
+foreach (array('Start', 'End') as $which) {
+  preg_match("/^\s*{$which}DateTimeFormatted: (.*),$/m", $js, $m);
+  check("$which time with an apostrophe and a tag", json_decode($m[1] ?? 'null'), "12 o'clock </script>");
+}
 
 exit($failures ? 1 : 0);

@@ -15,6 +15,7 @@
 namespace {
   $root = $argv[1] ?? __DIR__.'/../..';
   require_once $root.'/web/includes/log_redact.php';
+  require_once __DIR__.'/fixtures/json_for_script.php';
   require_once $root.'/web/includes/go2rtc.php';
 
   $failures = 0;

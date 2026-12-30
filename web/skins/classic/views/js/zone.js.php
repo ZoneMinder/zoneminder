@@ -14,7 +14,7 @@ var presets = new Object();
 <?php
 foreach ( $presets as $preset ) {
 ?>
-presets[<?php echo (int)$preset->Id() ?>] = <?php echo json_encode($preset->toArray()) ?>;
+presets[<?php echo (int)$preset->Id() ?>] = <?php echo jsonForScript($preset->toArray()) ?>;
 <?php
 } # end foreach preset
 ?>
@@ -57,8 +57,8 @@ monitorData[monitorData.length] = {
   'StreamChannel': '<?php echo validJsStr($monitor->StreamChannel()) ?>',
   'DefaultPlayer':'<?php echo validJsStr($monitor->DefaultPlayer()) ?>',
   'Go2RTCEnabled': <?php echo $monitor->Go2RTCEnabled() ?>,
-  'url': '<?php echo $monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
-  'url_to_zms': '<?php echo $monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+  'url': <?php echo jsonForScript($monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+  'url_to_zms': <?php echo jsonForScript($monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
   'type': '<?php echo validJsStr($monitor->Type()) ?>',
   'capturing': '<?php echo validJsStr($monitor->Capturing()) ?>',
   'refresh': '<?php echo validJsStr($monitor->Refresh()) ?>',
@@ -130,7 +130,7 @@ var streamMode = "<?php echo validJsStr($streamMode) ?>";
 var connKey = '<?php echo validJsStr($connkey) ?>';
 
 var monitorId = <?php echo $monitor->Id() ?>;
-var monitorUrl = '<?php echo ( $monitor->UrlToIndex() ) ?>';
+var monitorUrl = <?php echo jsonForScript($monitor->UrlToIndex()) ?>;
 
 var statusRefreshTimeout = <?php echo 1000*ZM_WEB_REFRESH_STATUS ?>;
 var imageRefreshTimeout = <?php echo 1000*ZM_WEB_REFRESH_IMAGE ?>;

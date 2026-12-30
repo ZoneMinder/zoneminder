@@ -65,46 +65,38 @@ foreach (array(1, 3, 14, 15, 20, 40) as $n) {
   if (!$pass) $ok = false;
 }
 
-// ---- Part 2: JSON encoding tolerates invalid UTF-8 ----
-$jsSrc = file_get_contents($root.'/web/skins/classic/views/js/timeline.js.php');
-if ($jsSrc === false) {
-  echo "FAIL cannot read timeline.js.php\n";
-  exit(1);
+// ---- Part 2: the event data the page prints ----
+require_once __DIR__.'/fixtures/json_for_script.php';
+function validJsStr($s) { return addslashes($s); }
+function translate($s) { return $s; }
+class FakeMonitor {
+  public function __call($field, $args) { return $field == 'Id' ? 1 : $field; }
 }
+$filterQuery = $navFilterQuery = $minTime = $midTime = $maxTime = '';
+$range = 1;
+$majXScale = array('zoomout' => 1);
+$monitors = array(new FakeMonitor());
+$monEventSlots = array(1 => array(array('event' =>
+  array('Id' => 5, 'Name' => '<!--<script>', 'Notes' => "bad\xB1utf8"))));
+$monFrameSlots = array();
+ob_start();
+include $root.'/web/skins/classic/views/js/timeline.js.php';
+$out = ob_get_clean();
 
-$pos = 0;
-$calls = 0;
 $jsonOk = true;
-while ( ($pos = strpos($jsSrc, 'json_encode(', $pos)) !== false ) {
-  $argStart = $pos + strlen('json_encode(');
-  $close = strpos($jsSrc, ')', $argStart);
-  if ($close === false) {
-    echo "FAIL json_encode call without closing paren\n";
-    $jsonOk = false;
-    break;
-  }
-  $args = substr($jsSrc, $argStart, $close - $argStart);
-  $calls++;
-  if (strpos($args, 'JSON_INVALID_UTF8_SUBSTITUTE') === false) {
-    echo 'FAIL json_encode at offset '.$pos.' missing JSON_INVALID_UTF8_SUBSTITUTE: '.trim($args)."\n";
-    $jsonOk = false;
-  }
-  $pos = $close + 1;
-}
-
-if ($calls === 0) {
-  echo "FAIL no json_encode calls found in timeline.js.php\n";
-  $jsonOk = false;
-} else if ($jsonOk) {
-  echo 'ok   all '.$calls." json_encode call(s) use JSON_INVALID_UTF8_SUBSTITUTE\n";
-}
-
-$encoded = json_encode(array('Notes' => "bad\xB1utf8"), JSON_INVALID_UTF8_SUBSTITUTE);
-if ($encoded === false) {
-  echo "FAIL json_encode with invalid UTF-8 and JSON_INVALID_UTF8_SUBSTITUTE returned false\n";
+preg_match('/^events\[5\]=(.*);$/m', $out, $m);
+$event = json_decode($m[1] ?? 'null', true);
+if ($event !== array('Id' => 5, 'Name' => '<!--<script>', 'Notes' => "bad\u{FFFD}utf8")) {
+  echo 'FAIL the event reads back as '.var_export($event, true)."\n";
   $jsonOk = false;
 } else {
-  echo "ok   json_encode with invalid UTF-8 substitutes instead of failing\n";
+  echo "ok   an event with invalid UTF-8 is printed with a substitute\n";
+}
+if (strpos($out, '<!--') !== false) {
+  echo "FAIL an event name can change where the script block ends\n";
+  $jsonOk = false;
+} else {
+  echo "ok   an event name cannot change where the script block ends\n";
 }
 
 if (!$jsonOk) $ok = false;

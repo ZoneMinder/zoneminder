@@ -2085,6 +2085,13 @@ function validJsStr($input) {
   return strip_tags(addslashes($input));
 }
 
+// $value as a JavaScript literal, for printing into a <script> block (a views/js/*.js.php).
+// Prints its own quotes. No <, >, &, ' or " of the value is left as is, so a string in it
+// cannot end the script block, and invalid UTF-8 is substituted instead of printing nothing.
+function jsonForScript($value) {
+  return json_encode($value, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE);
+}
+
 // For general text in pages outside of tags or quotes so quotes converted to entities
 function validHtmlStr($input) {
   if (is_null($input) or is_array($input)) return '';

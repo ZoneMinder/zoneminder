@@ -101,6 +101,29 @@ TEST_CASE("JWT validation") {
     REQUIRE(result.second == 1234);
   }
 
+  // libjwt 1.x checks only the signature, so expired tokens were let in.
+  SECTION("Expired token") {
+    std::string access =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiYWNjZXNzIiwiaWF0IjoxMjM0LCJleHAiOjEyMzV9.9ffUUwVUI01yp9mjTABOjvTjWF4IM6UjD-w2klhx0FA";
+    std::pair<std::string, unsigned int> result = verifyToken(access, key);
+    REQUIRE(result.first == "");
+    REQUIRE(result.second == 0);
+
+    std::string zmu =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiem11IiwiaWF0IjoxMjM0LCJleHAiOjEyMzV9.BRsMKJZLbclnMm1KwWPU59h70U_xd4adHmFolVbA1w8";
+    result = verifyToken(zmu, key, true);
+    REQUIRE(result.first == "");
+    REQUIRE(result.second == 0);
+  }
+
+  SECTION("Token that expires in 2100") {
+    std::string token =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiYWNjZXNzIiwiaWF0IjoxMjM0LCJleHAiOjQxMDI0NDQ4MDB9.3VyMt_lCxL6spuCRjOEpX1x5HYxCnaGRShSr6vkGlak";
+    std::pair<std::string, unsigned int> result = verifyToken(token, key);
+    REQUIRE(result.first == "johndoe");
+    REQUIRE(result.second == 1234);
+  }
+
   SECTION("Missing iat claim") {
     std::string token =
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoid3JvbmcifQ.EmENxsHBJTZM6sb1N50-ekTJfwpoI-sgMvxNTLM4RFs";

@@ -99,13 +99,6 @@ TEST_CASE("InferenceBehind falls behind at the threshold and recovers under half
   CHECK_FALSE(zm::ai::InferenceBehind(true, 0.9));
 }
 
-TEST_CASE("StatusForTransientFailures rides out blips, then gives up at the limit", "[detector]") {
-  CHECK(zm::ai::StatusForTransientFailures(1, 3) == zm::ai::DetectStatus::Pending);
-  CHECK(zm::ai::StatusForTransientFailures(2, 3) == zm::ai::DetectStatus::Pending);
-  CHECK(zm::ai::StatusForTransientFailures(3, 3) == zm::ai::DetectStatus::Failed);
-  CHECK(zm::ai::StatusForTransientFailures(4, 3) == zm::ai::DetectStatus::Failed);
-}
-
 TEST_CASE("DrawDetections outlines each detection in its class colour", "[detector]") {
   config.font_file_location = "data/fonts/04_valid.zmfnt";
   // Labels are drawn inside the top left of each box, in whichever font the
@@ -130,8 +123,11 @@ TEST_CASE("DrawDetections clips an out-of-range box instead of overflowing", "[d
   Image image(64, 48, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
   image.Clear();
   // A box far larger than the frame is clipped in floating point before the int
-  // conversion, so x+w can't overflow to a negative coordinate.
-  zm::ai::DrawDetections(image, {Det("person", 0.9f, 0, 0, 5e9f, 5e9f)}, {}, 1);
+  // conversion, so x+w can't overflow to a negative coordinate. 3e9 is chosen so
+  // that std::lround narrows to a negative int without the clamp (5e9 happens to
+  // narrow to a positive int on x86-64, which would clip cleanly and not exercise
+  // the fix).
+  zm::ai::DrawDetections(image, {Det("person", 0.9f, 0, 0, 3e9f, 3e9f)}, {}, 1);
   CHECK(image.Buffer(0, 0)[0] == 0xff);        // top-left corner outlined red
   CHECK(image.Buffer(63, 47)[0] == 0xff);      // bottom-right clipped to frame
   CHECK(image.Buffer(32, 24)[0] == 0);         // interior untouched
@@ -345,6 +341,18 @@ TEST_CASE("The http backend rides out a transient failure but drops a misconfigu
     auto packet = PacketWithImage();
     std::vector<zm::ai::Detection> found;
     CHECK(detector.Detect(*packet, found) == zm::ai::DetectStatus::Pending);
+  }
+  SECTION("5xx in a row eventually drops a server that stays down") {
+    StubServer server(500, "{}");
+    zm::ai::HttpDetector detector;
+    REQUIRE(detector.Setup(HttpConfig(server.Url())));
+    auto packet = PacketWithImage();
+    std::vector<zm::ai::Detection> found;
+    // Pending rides out the first failures; the backend is dropped once three
+    // have happened in a row (kMaxConsecutiveFailures).
+    CHECK(detector.Detect(*packet, found) == zm::ai::DetectStatus::Pending);
+    CHECK(detector.Detect(*packet, found) == zm::ai::DetectStatus::Pending);
+    CHECK(detector.Detect(*packet, found) == zm::ai::DetectStatus::Failed);
   }
   SECTION("a 4xx is a misconfiguration, so the backend is dropped at once") {
     StubServer server(404, "{}");

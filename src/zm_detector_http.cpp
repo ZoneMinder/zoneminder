@@ -130,11 +130,11 @@ DetectStatus HttpDetector::Detect(ZMPacket &packet, std::vector<Detection> &out)
   if (result != CURLE_OK) {
     Warning("Object detection http backend: request to %s failed: %s",
             url_for_log(config_.model).c_str(), curl_easy_strerror(result));
-    return StatusForTransientFailures(++consecutive_failures_, kMaxConsecutiveFailures);
+    return ++consecutive_failures_ >= kMaxConsecutiveFailures ? DetectStatus::Failed : DetectStatus::Pending;
   }
   if (status >= 500) {
     Warning("Object detection http backend: %s answered with status %ld", url_for_log(config_.model).c_str(), status);
-    return StatusForTransientFailures(++consecutive_failures_, kMaxConsecutiveFailures);
+    return ++consecutive_failures_ >= kMaxConsecutiveFailures ? DetectStatus::Failed : DetectStatus::Pending;
   }
   if (status < 200 or status > 299) {
     // A 4xx (or other non-2xx) is a misconfiguration the server won't grow out

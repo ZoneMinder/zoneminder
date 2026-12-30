@@ -146,7 +146,7 @@ bool VideoStore::open() {
 
   AVDictionary *opts = nullptr;
   std::string options = monitor->GetEncoderOptions();
-  ret = av_dict_parse_string(&opts, options.c_str(), "=", ",#\n", 0);
+  ret = zm_parse_encoder_options(&opts, options);
   if (ret < 0) {
     Warning("Could not parse ffmpeg encoder options list '%s'", options.c_str());
   } else {
@@ -331,7 +331,7 @@ bool VideoStore::open() {
         while ((e = av_dict_get(opts, "", e, AV_DICT_IGNORE_SUFFIX)) != nullptr) {
           Warning("Encoder Option %s not recognized by ffmpeg codec", e->key);
         }
-        av_dict_parse_string(&opts, options.c_str(), "=", ",#\n", 0);
+        zm_parse_encoder_options(&opts, options);
         if (reorder_queue_size) {
           // remove it to prevent complaining later.
           av_dict_set(&opts, "reorder_queue_size", nullptr, AV_DICT_MATCH_CASE);
@@ -540,7 +540,7 @@ bool VideoStore::open() {
   if (audio_out_stream) zm_dump_stream_format(oc, 1, 0, 1);
 
   if (!opts) {
-    ret = av_dict_parse_string(&opts, options.c_str(), "=", "#,\n", 0);
+    ret = zm_parse_encoder_options(&opts, options);
     if (ret < 0) {
       Warning("Could not parse ffmpeg output options '%s'", options.c_str());
     }

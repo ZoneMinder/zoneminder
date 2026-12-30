@@ -18,6 +18,7 @@ set(TEST_SOURCES
   zm_comms.cpp
   zm_event_name.cpp
   zm_crypt.cpp
+  zm_ffmpeg_options.cpp
   zm_font.cpp
   zm_logger_overflow.cpp
   zm_image_annotate.cpp

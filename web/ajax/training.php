@@ -83,6 +83,8 @@ function getClassLabels() {
         if (strlen($label) >= 2 && $label[0] === '"' && $label[strlen($label) - 1] === '"') {
           $decoded = json_decode($label);
           $label = is_string($decoded) ? $decoded : trim($label, '"');
+        } else if (strlen($label) >= 2 && $label[0] === "'" && $label[strlen($label) - 1] === "'") {
+          $label = str_replace("''", "'", substr($label, 1, -1));
         } else {
           $label = trim($label, '"\'');
         }
@@ -256,7 +258,7 @@ function writeDataYaml($labels) {
   foreach ($labels as $i => $label) {
     // Quote names as JSON strings so YAML keeps them as strings (e.g. "no", "on", "null", "123", "-")
     // and escapes quotes, backslashes, and control characters.
-    $yaml .= "  $i: ".json_encode((string)$label, JSON_UNESCAPED_UNICODE)."\n";
+    $yaml .= "  $i: ".json_encode((string)$label, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)."\n";
   }
   if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
     ZM\Error('Training: failed to write '.$base.'/data.yaml');

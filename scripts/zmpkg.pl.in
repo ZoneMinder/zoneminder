@@ -37,6 +37,7 @@ use ZoneMinder::State;
 use ZoneMinder::Filter;
 use DBI;
 use POSIX;
+use Fcntl qw(O_RDONLY O_DIRECTORY O_NOFOLLOW);
 use Time::HiRes qw/gettimeofday/;
 use autouse 'Pod::Usage'=>qw(pod2usage);
 
@@ -390,7 +391,13 @@ sub verifyFolder {
       # chown the directory
       my ( $webName, $webPass, $webUid, $webGid ) = getpwnam($Config{ZM_WEB_USER})
         or Fatal("Can't get details for web user '$Config{ZM_WEB_USER}': $!");
-      chown($webUid, $webGid, $folder)
+      # The web user may own the folder this one is in, and could have replaced it with a
+      # symlink by now. Change what was opened, after checking that it is ours.
+      sysopen(my $dir, $folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        or Fatal("Can't open new temporary directory '$folder': $!");
+      (stat($dir))[4] == $>
+        or Fatal("Not changing ownership of '$folder', it was replaced after being made");
+      chown($webUid, $webGid, $dir)
         or Fatal("Can't change ownership of '$folder' to '"
             .$Config{ZM_WEB_USER}.':'.$Config{ZM_WEB_GROUP}."': $!"
             );

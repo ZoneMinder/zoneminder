@@ -56,6 +56,7 @@ set(TEST_SOURCES
   zm_poly.cpp
   zm_poll_thread.cpp
   zm_rtp_source.cpp
+  zm_rtsp_source_lifetime.cpp
   zm_rtsp_auth.cpp
   zm_rtsp_server_requests.cpp
   zm_rtsp_server_request.cpp

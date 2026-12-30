@@ -19,7 +19,11 @@
 
 #include "zm_rtp_source.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstring>
+#include <memory>
+#include <thread>
 
 // RtpSource::handlePacket() trusted packetLen. The RTP header is 12 bytes plus the
 // 4-bit CSRC count times 4 (so 12-72 bytes). A packet shorter than its own header made
@@ -55,4 +59,25 @@ TEST_CASE("RtpSource::handlePacket refuses a packet shorter than its RTP header"
     unsigned char packet[4] = {0};
     REQUIRE(src.handlePacket(packet, sizeof(packet)) == false);
   }
+}
+
+// RtpSource::Stop() must wake a thread waiting in getFrame(), and make it return
+// false, even when the flag is set between the waiter's check and its sleep.
+// refs GHSA-8qf5-32q8-43g5
+TEST_CASE("RtpSource::Stop wakes a waiter in getFrame", "[RtpSource]") {
+  auto src = std::make_shared<RtpSource>(1, "127.0.0.1", 0, "127.0.0.1", 0, 0x12345678, 1, 90000, 0,
+                                         AV_CODEC_ID_H264);
+  std::atomic<int> result{-1};
+  std::thread waiter([src, &result] {
+    Buffer frame;
+    result = src->getFrame(frame) ? 1 : 0;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  src->Stop();
+  waiter.join();
+  REQUIRE(result == 0);
+
+  // Once stopped, getFrame() does not block.
+  Buffer frame;
+  REQUIRE_FALSE(src->getFrame(frame));
 }

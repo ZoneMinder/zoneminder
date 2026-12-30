@@ -469,6 +469,13 @@ function authHashSessionAddrs() {
   );
 }
 
+// The text an auth hash is the MD5 of. The separators and the fixed width time give every
+// hour its own text; as plain numbers, 11:xx on 1 January and 01:xx on 11 January were the
+// same. authHashKey() in src/zm_user.cpp must build the same text. refs GHSA-993j-86fg-7859
+function authHashKey($username, $password, $remoteAddr, $time) {
+  return implode("\x1f", array(ZM_AUTH_HASH_SECRET, $username, $password, $remoteAddr, date('YmdH', $time)));
+}
+
 function getAuthUser($auth) {
   if (ZM_OPT_USE_AUTH && (ZM_AUTH_RELAY == 'hashed') && !empty($auth)) {
     if (!authHashSecretIsSet()) {
@@ -514,9 +521,8 @@ function getAuthUser($auth) {
     foreach ($rows as $user) {
       $now = time();
       for ($i = 0; $i < authHashTtl(); $i++, $now -= 3600) { // Try for last TTL hours
-        $time = localtime($now);
         foreach ($candidateAddrs as $remoteAddr) {
-          $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
+          $authKey = authHashKey($user['Username'], $user['Password'], $remoteAddr, $now);
           if (hash_equals(md5($authKey), $auth)) {
             return new ZM\User($user);
           } // end if the hash matches
@@ -537,9 +543,8 @@ function getAuthUser($auth) {
       foreach ($altRows as $user) {
         $now = time();
         for ($i = 0; $i < authHashTtl(); $i++, $now -= 3600) { // Try for last TTL hours
-          $time = localtime($now);
           foreach ($candidateAddrs as $remoteAddr) {
-            $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
+            $authKey = authHashKey($user['Username'], $user['Password'], $remoteAddr, $now);
             if (hash_equals(md5($authKey), $auth)) {
               ZM\Debug("getAuthUser: matched user '".$user['Username']."' from fallback (filter was '$filterUser')");
               return new ZM\User($user);
@@ -562,9 +567,7 @@ function getAuthUser($auth) {
 // a coordinated update of all components that generate/validate auth hashes.
 function calculateAuthHash($remoteAddr='') {
   global $user;
-  $local_time = localtime();
-  $authKey = ZM_AUTH_HASH_SECRET.$user->Username().$user->Password().$remoteAddr.$local_time[2].$local_time[3].$local_time[4].$local_time[5];
-  #ZM\Debug("Generated using hour:".$local_time[2] . ' mday:' . $local_time[3] . ' month:'.$local_time[4] . ' year: ' . $local_time[5] );
+  $authKey = authHashKey($user->Username(), $user->Password(), $remoteAddr, time());
   return md5($authKey);
 }
 

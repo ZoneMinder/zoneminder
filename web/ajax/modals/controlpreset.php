@@ -4,7 +4,15 @@ if (!canEdit('Monitors')) {
   return ' ';
 }
 
-$monitor = dbFetchOne('SELECT C.*,M.* FROM Monitors AS M INNER JOIN Controls AS C ON (M.ControlId = C.Id ) WHERE M.Id = ?', NULL, array($_REQUEST['mid']));
+// The control action checks the Control permission on the monitor, so this does too.
+// refs GHSA-q3p6-4jqx-r5x2
+$mid = (int)validCardinal(isset($_REQUEST['mid']) ? $_REQUEST['mid'] : '');
+if (!$mid or !canView('Control', $mid)) {
+  ZM\Warning('Tried to load PTZ preset modal for monitor '.$mid.' without Control permission.');
+  return ' ';
+}
+
+$monitor = dbFetchOne('SELECT C.*,M.* FROM Monitors AS M INNER JOIN Controls AS C ON (M.ControlId = C.Id ) WHERE M.Id = ?', NULL, array($mid));
 
 $labels = array();
 foreach (dbFetchAll('SELECT * FROM ControlPresets WHERE MonitorId = ?', NULL, array($monitor['Id'])) as $row) {

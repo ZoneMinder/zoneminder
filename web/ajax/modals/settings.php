@@ -3,9 +3,15 @@ if (!canView('Control')) {
   return;
 }
 
-$mid = validCardinal($_REQUEST['mid']);
+$mid = (int)validCardinal($_REQUEST['mid']);
 if (!$mid) {
   ZM\Warning('Invalid mid '.$_REQUEST['mid']. ' != '.$mid);
+  return;
+}
+
+// refs GHSA-q3p6-4jqx-r5x2
+if (!canView('Control', $mid)) {
+  ZM\Warning("No permission to view monitor $mid for the settings modal.");
   return;
 }
 

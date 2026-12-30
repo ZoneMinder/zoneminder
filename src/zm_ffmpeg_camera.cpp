@@ -81,8 +81,8 @@ FfmpegCamera::FfmpegCamera(
   error_count(0),
   stream_width(0),
   stream_height(0) {
-  mMaskedPath = remove_authentication(mPath);
-  mMaskedSecondPath = remove_authentication(mSecondPath);
+  mMaskedPath = url_for_log(mPath);
+  mMaskedSecondPath = url_for_log(mSecondPath);
   if ( capture ) {
     FFMPEGInit();
   }

@@ -298,7 +298,10 @@ void log_libav_callback(void *ptr, int level, const char *fmt, va_list vargs) {
       if (static_cast<size_t>(length) > sizeof(logString)-1) length = sizeof(logString)-1;
       // ffmpeg logs have a carriage return, so replace it with terminator
       logString[length-1] = 0;
-      log->logPrint(false, __FILE__, __LINE__, log_level, "%s", logString);
+      // ffmpeg names the URLs it opens and the HTTP requests it sends, and those
+      // can hold the camera's login
+      const std::string message = message_for_log(logString);
+      log->logPrint(false, __FILE__, __LINE__, log_level, "%s", message.c_str());
     } else {
       log->logPrint(false, __FILE__, __LINE__, AV_LOG_ERROR, "Can't encode log from av. fmt was %s", fmt);
     }

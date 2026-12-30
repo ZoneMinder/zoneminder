@@ -391,7 +391,11 @@ function tokenIssueTime() {
   if ($issued > $revoked) return $issued;
   // Further ahead than this, another server's clock set it: don't hold up the login.
   while (time() <= $revoked and ($revoked - time()) < 2) usleep(100000);
-  return time();
+  $issued = time();
+  if ($issued <= $revoked)
+    ZM\Warning('The new token of user "'.$user->Username().'" will be refused: older tokens were ended at a time '.($revoked - $issued)
+      .' seconds ahead of the clock of this server. Check that the clocks of all ZoneMinder servers agree.');
+  return $issued;
 }
 
 function validateToken($token, $allowed_token_type='access') {

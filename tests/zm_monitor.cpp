@@ -159,9 +159,9 @@ TEST_CASE("Monitor::DetectObjects redraws between inferences until one finds not
   auto first = TestFrame();
   CHECK(monitor.DetectObjects(first, cause, notes) == 90);
 
-  monitor.SetFrame(1);  // skipped: the last boxes are redrawn and the last score carried
+  monitor.SetFrame(1);  // skipped: the last boxes are redrawn, but the frame is not scored
   auto between = TestFrame();
-  CHECK(monitor.DetectObjects(between, cause, notes) == 90);
+  CHECK(monitor.DetectObjects(between, cause, notes) == 0);
   CHECK(between->analysis_image != nullptr);
   CHECK(fake->calls == 1);
 
@@ -174,7 +174,7 @@ TEST_CASE("Monitor::DetectObjects redraws between inferences until one finds not
   CHECK(after->analysis_image == nullptr);
 }
 
-TEST_CASE("Monitor::DetectObjects carries the AI score across pending frames", "[Monitor][detector]") {
+TEST_CASE("Monitor::DetectObjects scores only a completed inference, not pending frames", "[Monitor][detector]") {
   config.font_file_location = "data/fonts/04_valid.zmfnt";
   DetectingMonitor monitor;
   FakeDetector *fake = monitor.UseFake();
@@ -182,27 +182,26 @@ TEST_CASE("Monitor::DetectObjects carries the AI score across pending frames", "
   std::string cause;
   Event::StringSetMap notes;
 
-  // A person is detected.
+  // A person is detected: the completed inference scores the frame.
   fake->results = {{Det("person", 0.9f)}};
   monitor.SetFrame(0);
   CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
 
-  // The backend is now slow: pending frames keep the person's score rather
-  // than resetting alarm progress to 0 while inference catches up.
+  // The backend is now slow. A pending frame has no answer of its own, so it
+  // adds nothing to the frame score rather than carrying the person's 90 - a
+  // carried score would count towards AlarmFrameCount and raise an alarm from a
+  // single detection. (Boxes still redraw; that is covered elsewhere.)
   fake->status = DetectStatus::Pending;
   monitor.SetFrame(1);
-  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 0);
   monitor.SetFrame(2);
-  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 0);
 
-  // A completed inference that finds nothing replaces the carried score with 0.
+  // A completed inference scores again, even back-to-back with pending frames.
   fake->status = DetectStatus::Done;
-  fake->results = {{}};
+  fake->results = {{Det("person", 0.9f)}};
   monitor.SetFrame(3);
-  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 0);
-  fake->status = DetectStatus::Pending;
-  monitor.SetFrame(4);
-  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 0);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
 }
 
 TEST_CASE("Monitor::DetectObjects skips inference while behind and drops a failed backend", "[Monitor][detector]") {

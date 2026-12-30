@@ -1051,7 +1051,6 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
     detector_.reset();
     detector_retry_at_ = {};
     last_detections_.clear();
-    last_ai_score_ = 0;
   }
   if (ai_active_.backend == "none") return 0;
 
@@ -1113,7 +1112,6 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
         // every analysed frame builds a new backend and blocks on it.
         detector_retry_at_ = now + Seconds(30);
         last_detections_.clear();
-        last_ai_score_ = 0;
         return 0;
     }
   }
@@ -1130,18 +1128,20 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
   }
 
   if (!have_fresh) {
-    // Not evaluated this frame (skipped to catch up, off the inference cadence,
-    // or still pending): carry the last completed result's alarm score rather
-    // than 0, so a run of skipped frames can't reset AI alarm progress.
-    return last_ai_score_;
+    // Not evaluated this frame (off the inference cadence, skipped to catch up,
+    // or still pending): add nothing to the frame score, the same as motion,
+    // which simply isn't scored on a skipped frame. Carrying the last score here
+    // would make a single detection count towards AlarmFrameCount on every
+    // following frame and raise an alarm on its own. The boxes still redraw from
+    // last_detections_ above.
+    return 0;
   }
 
 #if ZM_HAS_NLOHMANN_JSON
   if (!fresh.empty()) packet->detections = zm::ai::DetectionsToJson(fresh, packet->pts);
 #endif
-  // A completed inference's score replaces the carried one, even when it is 0.
+  // Only a completed inference scores the frame; an empty result scores 0.
   const int ai_score = fresh.empty() ? 0 : zm::ai::AlarmScore(fresh, ai_active_.classes);
-  last_ai_score_ = ai_score;
   if (ai_score) {
     const std::vector<std::string> labels = zm::ai::ReportedLabels(fresh, ai_active_.classes);
     if (!cause.empty()) cause += ", ";

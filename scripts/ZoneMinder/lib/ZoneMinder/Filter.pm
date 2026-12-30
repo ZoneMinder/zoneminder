@@ -211,9 +211,16 @@ sub Sql {
         if ( $term->{attr} eq 'AlarmedZoneId' ) {
           $term->{op} = 'EXISTS';
         } elsif ( $term->{attr} =~ /^Monitor/ ) {
+          # Only the Monitors columns a filter may test. Any other one, such as the
+          # camera's password, could be guessed from which events the filter matched.
+          my ( $temp_attr_name ) = $term->{attr} =~ /^Monitor(.*)$/s;
+          $temp_attr_name = 'Id' if $temp_attr_name eq '';
+          if ( $temp_attr_name !~ /\A(?:Id|Name|ServerId)\z/ ) {
+            Error("Invalid monitor attr '$$term{attr}' in filter '$$self{Name}', skipping filter");
+            return;
+          }
           $sql = 'SELECT E.*, unix_timestamp(E.StartDateTime) as Time, M.Name as MonitorName
           FROM Events as E INNER JOIN Monitors as M on M.Id = E.MonitorId';
-          my ( $temp_attr_name ) = $term->{attr} =~ /^Monitor(.+)$/;
           $self->{Sql} .= 'M.'.$temp_attr_name;
         } elsif ( $term->{attr} eq 'ServerId' or $term->{attr} eq 'MonitorServerId' ) {
           $sql = 'SELECT E.*, unix_timestamp(E.StartDateTime) as Time, M.Name as MonitorName
@@ -435,7 +442,11 @@ sub Sql {
       } elsif ( $filter_expr->{sort_field} eq 'Secs' ) {
         $sort_column = 'E.Length';
       } else {
-        $sort_column = 'E.'.$filter_expr->{sort_field};
+        # Name the table in every part, or a later one could match a column of the joined
+        # Monitors table, such as the camera's password.
+        my %event_columns = ( StartTime => 'StartDateTime', EndTime => 'EndDateTime', Secs => 'Length' );
+        $sort_column = join(', ', map { s/^\s*(\w+)/'E.'.($event_columns{$1} || $1)/er }
+          split(/,/, $filter_expr->{sort_field}));
       }
       my $sort_order = $filter_expr->{sort_asc} ? 'ASC' : 'DESC';
       $sql .= ' ORDER BY '.$sort_column.' '.$sort_order;

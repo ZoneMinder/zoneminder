@@ -50,7 +50,10 @@ class FilterTerm {
       # tablename is concatenated raw into SQL by sql_attr(), so it must be
       # restricted to the known table aliases used in the filter queries.
       # Anything else is rejected to prevent SQL injection.
-      $valid_tablenames = array('E', 'M', 'S', 'F', 'T', 'ET', 'Snapshots');
+      # M (Monitors) is left out, because an unknown attr is used as a column name and
+      # M.Pass would let a user test camera credentials. MonitorName and
+      # MonitorServerId have their own attrs.
+      $valid_tablenames = array('E', 'S', 'F', 'T', 'ET', 'Snapshots');
       if ( in_array($term['tablename'], $valid_tablenames, true) ) {
         $this->tablename = $term['tablename'];
       } else {

@@ -9,7 +9,7 @@
 //
 // Run as: php tests/php/test_token_issue_time.php
 
-namespace ZM { function Debug($s) {} function Info($s) {} function Warning($s) {} function Error($s) {} function AuditAction() {}
+namespace ZM { function Debug($s) {} function Info($s) {} function Warning($s) { $GLOBALS['warnings'][] = $s; } function Error($s) {} function AuditAction() {}
   class User extends \TestUser {} }
 
 namespace {
@@ -73,14 +73,18 @@ if (!function_exists('tokenIssueTime')) {
   $min = time();
   $user = new TestUser(row($min));
   $_SERVER['REQUEST_TIME'] = $min;
+  $warnings = array();
   $iat = tokenIssueTime();
+  check('a wait that ends in time logs no warning', $warnings, array());
   check('a login in the second of the change waits for the next', $iat > $min and $iat <= $min + 2, true);
   check('and its token is accepted', accepted($iat, $min), true);
 
   $user = new TestUser(row(time() + 1000));
   $start = microtime(true);
+  $warnings = array();
   tokenIssueTime();
   check('a revocation time far ahead does not hold up the login', microtime(true) - $start < 1, true);
+  check('and the log names the user and the clocks', count($warnings) === 1 and strpos($warnings[0], 'low') !== false and strpos($warnings[0], 'clock') !== false, true);
 }
 
 if (function_exists('replaceDefaultPassword')) {

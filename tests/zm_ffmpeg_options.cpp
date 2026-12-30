@@ -82,7 +82,7 @@ TEST_CASE("Encoder options: a file option in x264-params is dropped however it i
   for (const char *item : {"stats=/tmp/s", " stats=/tmp/s", "stats =/tmp/s", "\tstats=/tmp/s", "_stats=/tmp/s",
         "\\\\stats=/tmp/s", "st\\\\ats=/tmp/s", "\\'stats\\'=/tmp/s", "st\\'\\'ats=/tmp/s", "--stats=/tmp/s",
         "nostats=/tmp/s", "no-stats=/tmp/s", "dump-yuv=/tmp/s", "dump_yuv=/tmp/s", "qpfile=/tmp/s", "cqmfile=/tmp/s",
-        "opencl-clbin=/tmp/s", "opencl=1", "tcfile-out=/tmp/s", "output=/tmp/s", "log-file=/tmp/s", "pass=1"}) {
+        "opencl-clbin=/tmp/s", "opencl=1", "cqm=/tmp/s", "cqm=", "no-cqm=1", "cqm", "tcfile-out=/tmp/s", "output=/tmp/s", "log-file=/tmp/s", "pass=1"}) {
     INFO(item);
     REQUIRE(parse_list(std::string("x264-params=keyint=30:") + item + ":bframes=2", "x264-params")
             == Options({{"keyint", "30"}, {"bframes", "2"}}));
@@ -122,6 +122,20 @@ TEST_CASE("Encoder options: AV1 options that name a file are dropped", "[ffmpeg]
 TEST_CASE("Encoder options: the option list of an encoder we do not know is dropped", "[ffmpeg]") {
   auto o = parse("rav1e-params=speed=5\nkvazaar-params=x=1\ncrf=30");
   REQUIRE(o == Options({{"crf", "30"}}));
+}
+
+TEST_CASE("Encoder options: other names the encoders give their tuning options are kept", "[ffmpeg]") {
+  for (const char *item : {"interlaced=1", "deterministic=1", "nf=1", "no-deterministic=1", "cqm=flat", "cqm=jvt"}) {
+    INFO(item);
+    REQUIRE(parse(std::string("x264-params=") + item)["x264-params"] == item);
+  }
+  for (const char *item : {"numa-pools=2", "annexb=1", "eob=1", "eos=1", "single-sei=1", "hrd-concat=1",
+        "no-slow-firstpass=1", "pb-factor=1.3", "ip-factor=1.4", "qblur=0.5", "cplxblur=20", "crop-rect=0,0,0,0", "cip=1",
+        "lft=1", "hdr=1"}) {
+    INFO(item);
+    const std::string quoted = std::string("x265-params='") + item + "'";
+    REQUIRE(parse(quoted)["x265-params"] == item);
+  }
 }
 
 TEST_CASE("Encoder options: tuning options are kept", "[ffmpeg]") {

@@ -125,6 +125,18 @@ TEST_CASE("DrawDetections outlines each detection in its class colour", "[detect
   CHECK(image.Buffer(150, 10)[0] == 0);     // nothing drawn outside the boxes
 }
 
+TEST_CASE("DrawDetections clips an out-of-range box instead of overflowing", "[detector]") {
+  config.font_file_location = "data/fonts/04_valid.zmfnt";
+  Image image(64, 48, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  image.Clear();
+  // A box far larger than the frame is clipped in floating point before the int
+  // conversion, so x+w can't overflow to a negative coordinate.
+  zm::ai::DrawDetections(image, {Det("person", 0.9f, 0, 0, 5e9f, 5e9f)}, {}, 1);
+  CHECK(image.Buffer(0, 0)[0] == 0xff);        // top-left corner outlined red
+  CHECK(image.Buffer(63, 47)[0] == 0xff);      // bottom-right clipped to frame
+  CHECK(image.Buffer(32, 24)[0] == 0);         // interior untouched
+}
+
 #if ZM_HAS_NLOHMANN_JSON
 // The stored document is the detection event zm-next publishes, so zm-api can
 // read detections from zmc and zm-next the same way.
@@ -185,6 +197,15 @@ TEST_CASE("DetectionsFromJson reads a backend's response", "[detector]") {
   SECTION("a document without detections gives none") {
     CHECK(zm::ai::DetectionsFromJson(nlohmann::json::parse("{}"), 1, 1).empty());
     CHECK(zm::ai::DetectionsFromJson(nlohmann::json::parse("[1,2]"), 1, 1).empty());
+  }
+  SECTION("a box with no area is skipped") {
+    const auto doc = nlohmann::json::parse(
+        R"({"detections":[{"label":"a","confidence":0.9,"bbox":[0,0,0,10]},
+                          {"label":"b","confidence":0.9,"box":[20,20,10,10]},
+                          {"label":"c","confidence":0.9,"bbox":[1,2,3,4]}]})");
+    const std::vector<Detection> found = zm::ai::DetectionsFromJson(doc, 1, 1);
+    REQUIRE(found.size() == 1);  // zero-width, inverted-corner rejected
+    CHECK(found[0].label == "c");
   }
 }
 #endif

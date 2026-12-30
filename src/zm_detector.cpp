@@ -124,10 +124,15 @@ void DrawDetections(Image &image, const std::vector<Detection> &detections,
   for (const Detection &detection : detections) {
     const ClassSetting *setting = SettingFor(settings, detection.label);
     const Rgb colour = setting ? setting->box_color : kRGBRed;
-    const int x1 = static_cast<int>(std::lround(detection.x));
-    const int y1 = static_cast<int>(std::lround(detection.y));
-    const int x2 = static_cast<int>(std::lround(detection.x + detection.w)) - 1;
-    const int y2 = static_cast<int>(std::lround(detection.y + detection.h)) - 1;
+    // Clip in floating point before rounding: a large (but finite) coordinate
+    // from a backend would otherwise overflow the int conversion before
+    // DrawBox's own clipping could protect it.
+    const float fw = static_cast<float>(image.Width());
+    const float fh = static_cast<float>(image.Height());
+    const int x1 = static_cast<int>(std::lround(std::clamp(detection.x, 0.0f, fw)));
+    const int y1 = static_cast<int>(std::lround(std::clamp(detection.y, 0.0f, fh)));
+    const int x2 = static_cast<int>(std::lround(std::clamp(detection.x + detection.w, 0.0f, fw))) - 1;
+    const int y2 = static_cast<int>(std::lround(std::clamp(detection.y + detection.h, 0.0f, fh))) - 1;
     image.DrawBox(x1, y1, x2, y2, colour, thickness);
 
     const std::string label = stringtf("%s %d%%", detection.label.c_str(),
@@ -216,6 +221,12 @@ std::vector<Detection> DetectionsFromJson(const nlohmann::json &doc, float scale
     } else {
       continue;
     }
+    // A malformed response can carry non-finite or non-positive boxes, and a
+    // huge value would overflow the int conversion when the box is drawn.
+    if (!std::isfinite(detection.x) or !std::isfinite(detection.y)
+        or !std::isfinite(detection.w) or !std::isfinite(detection.h)
+        or detection.w <= 0.0f or detection.h <= 0.0f)
+      continue;
     detection.label = label->get<std::string>();
     detection.confidence = confidence->get<float>();
     const nlohmann::json *class_id = Field(entry, {"class_id"});

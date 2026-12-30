@@ -6,7 +6,7 @@
 // user cannot view. refs GHSA-269x-6q95-gqp5
 //
 // The user is limited to monitor 1. Event 5 is on monitor 1, event 7 on
-// monitor 2, event 11 on monitor 1 and event 10 on monitor 2.
+// monitor 2, events 11 and 75 on monitor 1 and event 10 on monitor 2.
 //
 // This runs the real ajax/status.php, Event.php, Object.php and functions.php.
 // Only the database, the logger and the two auth.php functions are replaced.
@@ -84,6 +84,13 @@ namespace {
     $r = $run('event_mixed');
     $check('event: id=5-7 is refused', $refused($r, 'Event not found'), $r);
 
+    // The query cleans the id with strip_tags() first, which drops '<5': 75 is checked, so 7 must not be read.
+    foreach (array('event', 'frames') as $entity) {
+      $r = $run($entity.'_tag');
+      $check($entity.': id=7<5 reads the event that was checked',
+        !isset($r['error']) and isset($r['reads']) and array_unique($r['reads']) === array(75), $r);
+    }
+
     // The check and the code that reads the frames must agree on which event was named.
     $r = $run('frameimage_keys');
     $check('frameimage: a viewable id placed before id[0]=7 does not open event 7',
@@ -129,6 +136,7 @@ namespace {
     7 => array('Id' => '7', 'MonitorId' => '2', 'StorageId' => '0', 'Name' => 'Event 7', 'Notes' => 'back door', 'StartDateTime' => '2026-11-15 02:14:00', 'EndDateTime' => '2026-11-15 02:15:00', 'DefaultVideo' => ''),
     10 => array('Id' => '10', 'MonitorId' => '2', 'StorageId' => '0', 'Name' => 'Event 10', 'Notes' => 'back door', 'StartDateTime' => '2026-11-15 03:14:00', 'EndDateTime' => '2026-11-15 03:15:00', 'DefaultVideo' => ''),
     11 => array('Id' => '11', 'MonitorId' => '1', 'StorageId' => '0', 'Name' => 'Event 11', 'Notes' => 'front door', 'StartDateTime' => '2026-11-15 04:00:00', 'EndDateTime' => '2026-11-15 04:01:00', 'DefaultVideo' => ''),
+    75 => array('Id' => '75', 'MonitorId' => '1', 'StorageId' => '0', 'Name' => 'Event 75', 'Notes' => 'front door', 'StartDateTime' => '2026-11-15 05:00:00', 'EndDateTime' => '2026-11-15 05:01:00', 'DefaultVideo' => ''),
   );
   $GLOBALS['reads'] = array();
 
@@ -200,6 +208,8 @@ namespace {
     $_REQUEST['id'] = array('Id' => '7', 'MonitorId' => '1');
   } else if ($kind === 'mixed') {
     $_REQUEST['id'] = '5-7';
+  } else if ($kind === 'tag') {
+    $_REQUEST['id'] = '7<5';
   } else if ($kind === 'named') {
     $_REQUEST['id'] = array('eventId' => '5', 'frameId' => '3');
   } else if ($kind === 'keys') {

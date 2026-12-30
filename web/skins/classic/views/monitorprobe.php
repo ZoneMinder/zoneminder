@@ -321,7 +321,8 @@ function get_arp_scan_results($network) {
     ZM\Error('arp-scan compatible binary not found or not executable by the web user account. Verify ZM_PATH_ARP_SCAN points to a valid arp-scan tool.');
     return $results;
   }
-  $arp_scan_command = '/usr/bin/pkexec '.ZM_PATH_ARP_SCAN.' '.$network.' 2>&1';
+  # The polkit rule allows only this call, see misc/com.zoneminder.arp-scan.rules.in
+  $arp_scan_command = '/usr/bin/pkexec '.ZM_PATH_ARP_SCAN.' --quiet '.$network;
   $result = exec(escapeshellcmd($arp_scan_command), $output, $status);
   if ($status) {
     ZM\Error("Unable to probe network cameras, command was $arp_scan_command, status is '$status' output: ".implode(PHP_EOL, $output));

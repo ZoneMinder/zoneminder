@@ -454,7 +454,7 @@ int main(int argc, char *argv[]) {
 
   if ( config.opt_use_auth ) {
     if ( jwt_token_str != "" ) {
-      user = zmLoadTokenUser(jwt_token_str, false);
+      user = zmLoadTokenUser(jwt_token_str, false, true);
     } else if ( strcmp(config.auth_relay, "none") == 0 ) {
       if ( !username ) {
         Error("Username must be supplied");

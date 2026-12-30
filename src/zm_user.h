@@ -72,8 +72,14 @@ User *zmLoadUser(const char *username, const char *password=0);
 // The text an auth hash is the MD5 of, the same as authHashKey() in web/includes/auth.php.
 std::string authHashKey(const std::string &username, const std::string &password, const std::string &remote_addr, const tm &when);
 User *zmLoadAuthUser(const char *auth, bool use_remote_addr);
-User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
+User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr, bool allow_zmu = false);
+// Whether a password change or a revocation (Users.TokenMinExpiry) ended a token. One from
+// the same second counts as from before, as in validateToken() in web/includes/auth.php.
+bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry);
 bool checkUser(const char *username);
 bool checkPass(const char *password);
+
+// False for an empty ZM_AUTH_HASH_SECRET or the public shipped default, which prove nothing.
+bool isUsableAuthHashSecret(const char *secret);
 
 #endif // ZM_USER_H

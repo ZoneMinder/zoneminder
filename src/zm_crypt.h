@@ -25,5 +25,5 @@
 
 bool verifyPassword( const char *username, const char *input_password, const char *db_password_hash);
 
-std::pair <std::string, unsigned int>  verifyToken(std::string token, std::string key);
+std::pair <std::string, unsigned int>  verifyToken(std::string token, std::string key, bool allow_zmu = false);
 #endif // ZM_CRYPT_H

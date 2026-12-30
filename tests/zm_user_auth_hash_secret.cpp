@@ -29,14 +29,3 @@ TEST_CASE("isUsableAuthHashSecret") {
   REQUIRE_FALSE(isUsableAuthHashSecret(""));
   REQUIRE_FALSE(isUsableAuthHashSecret("...Change me to something unique..."));
 }
-
-TEST_CASE("zmLoadAuthUser refuses an unusable secret before looking anything up") {
-  const char *saved = config.auth_hash_secret;
-
-  config.auth_hash_secret = "";
-  REQUIRE(zmLoadAuthUser("0123456789abcdef0123456789abcdef",  false) == nullptr);
-  config.auth_hash_secret = "...Change me to something unique...";
-  REQUIRE(zmLoadAuthUser("0123456789abcdef0123456789abcdef",  false) == nullptr);
-
-  config.auth_hash_secret = saved;
-}

@@ -299,9 +299,10 @@ function collectData() {
       ajaxError('Event id required for '.$entity);
       return;
     }
-    $eventParam = $_REQUEST[$entitySpec['eventParam']];
-    if (is_array($eventParam)) $eventParam = reset($eventParam);
-    # Check the same cleaned id that the query binds (validInt).
+    $param = $entitySpec['eventParam'];
+    # An id list is read by position below, so drop the keys the request gave it.
+    if (is_array($_REQUEST[$param])) $_REQUEST[$param] = array_values($_REQUEST[$param]);
+    $eventParam = is_array($_REQUEST[$param]) ? reset($_REQUEST[$param]) : $_REQUEST[$param];
     $requestedEvent = new ZM\Event(validInt($eventParam));
     if (!$requestedEvent->Id()) {
       ajaxError('Event not found');
@@ -310,6 +311,13 @@ function collectData() {
     if (!$requestedEvent->canView()) {
       ajaxError('Insufficient permissions for event '.$requestedEvent->Id());
       return;
+    }
+    # The code below reads the id from the request again and cleans it another way
+    # (validJsStr strips tags, so 7<5 checks event 75 but reads 7). Give it the checked id.
+    if (is_array($_REQUEST[$param])) {
+      $_REQUEST[$param][0] = strval($requestedEvent->Id());
+    } else {
+      $_REQUEST[$param] = strval($requestedEvent->Id());
     }
   }
 

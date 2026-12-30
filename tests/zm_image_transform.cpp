@@ -19,6 +19,8 @@
 
 #include "zm_config.h"
 #include "zm_image.h"
+#include "zm_mpeg.h"
+#include "zm_packet.h"
 #include "zm_poly.h"
 #include "zm_rgb.h"
 
@@ -28,7 +30,13 @@ extern "C" {
 }
 
 #include <cstring>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <vector>
+
+#if defined(__linux__)
+#include <malloc.h>
+#endif
 
 namespace {
 
@@ -48,6 +56,31 @@ const Fmt kFormats[] = {
   {"ARGB", ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_ARGB, AV_PIX_FMT_ARGB},
   {"ABGR", ZM_COLOUR_RGB32, ZM_SUBPIX_ORDER_ABGR, AV_PIX_FMT_ABGR},
   {"YUV420P", ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_YUV420P, AV_PIX_FMT_YUV420P},
+};
+
+// Memory followed by an unreadable page, so that reading past the end crashes.
+class GuardedMemory {
+ public:
+  explicit GuardedMemory(size_t size) {
+    const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    const size_t usable = (size + page - 1) / page * page;
+    mapped_ = usable + page;
+    void *map = mmap(nullptr, mapped_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (map == MAP_FAILED) return;
+    map_ = static_cast<uint8_t *>(map);
+    if (mprotect(map_ + usable, page, PROT_NONE) == 0) data_ = map_ + usable - size;
+  }
+  ~GuardedMemory() {
+    if (map_) munmap(map_, mapped_);
+  }
+  GuardedMemory(const GuardedMemory &) = delete;
+  GuardedMemory &operator=(const GuardedMemory &) = delete;
+  uint8_t *data() const { return data_; }
+
+ private:
+  uint8_t *map_ = nullptr;
+  uint8_t *data_ = nullptr;
+  size_t mapped_ = 0;
 };
 
 const unsigned int kDims[] = {1, 2, 3, 4, 5, 7, 15, 17, 31, 33};
@@ -256,6 +289,98 @@ TEST_CASE("Image::Scale by factor handles odd sizes", "[image][transform]") {
         }
       }
     }
+  }
+}
+
+#if defined(__linux__)
+TEST_CASE("AllocBuffer leaves room for swscale after the image", "[image]") {
+  for (size_t size : {32, 1024, 16384}) {
+    INFO("size " << size);
+    uint8_t *buffer = AllocBuffer(size);
+    const size_t usable = malloc_usable_size(buffer);
+    zm_freealigned(buffer);
+    REQUIRE(usable >= size + kImageBufferPadding);
+  }
+}
+#endif
+
+// An image whose padding ends at an unreadable page: swscale crashes if it reads further than AllocBuffer allows for.
+template <typename Function>
+void for_each_guarded_image(Function function) {
+  const unsigned int h = 2;
+  for (const Fmt &f : kFormats) {
+    for (unsigned int w = 1; w <= 130; w++) {
+      INFO(f.name << " " << w << "x" << h);
+      const int size = av_image_get_buffer_size(f.pix, w, h, 32);
+      REQUIRE(size > 0);
+      GuardedMemory memory(size + kImageBufferPadding);
+      REQUIRE(memory.data() != nullptr);
+      const int linesize = FFALIGN(av_image_get_linesize(f.pix, w, 0), 32);
+      // The padding argument makes Size() cover the chroma planes too.
+      function(Image(w, linesize, h, f.colours, f.subpix, memory.data(), size - linesize * h));
+    }
+  }
+}
+
+TEST_CASE("Image::ScaleFrom reads no further than the padding", "[image][transform]") {
+  bootstrap();
+  for_each_guarded_image([](const Image &image) {
+    const unsigned int w = image.Width();
+    for (unsigned int nw : {w * 2, w * 3 / 2 + 1, w / 2 + 1}) {
+      INFO("to width " << nw);
+      Image scaled;
+      REQUIRE(scaled.ScaleFrom(image, nw, image.Height() * 2));
+    }
+  });
+}
+
+TEST_CASE("VideoStream::PackImage reads no further than the padding", "[image][VideoStream]") {
+  bootstrap();
+  SwsContext *context = nullptr;
+  for_each_guarded_image([&context](const Image &image) {
+    std::vector<uint8_t> out;
+    REQUIRE(VideoStream::PackImage(image, AV_PIX_FMT_YUV420P, image.Width(), image.Height(), out, &context));
+  });
+  sws_freeContext(context);
+}
+
+TEST_CASE("VideoStream::PackImage leaves room for swscale after the picture", "[image][VideoStream]") {
+  bootstrap();
+  SwsContext *context = nullptr;
+  for (const Fmt &f : kFormats) {
+    for (int w = 1; w <= 20; w++) {
+      INFO(f.name << " " << w << "x2 enlarged to " << w * 2 << "x4");
+      Image image(w, 2, f.colours, f.subpix);
+      fill_pattern(image, f, w, 2);
+      std::vector<uint8_t> out;
+      REQUIRE(VideoStream::PackImage(image, AV_PIX_FMT_YUV420P, w * 2, 4, out, &context));
+      REQUIRE(out.size() == static_cast<size_t>(av_image_get_buffer_size(AV_PIX_FMT_YUV420P, w * 2, 4, 1)));
+      REQUIRE(out.capacity() >= out.size() + kImageBufferPadding);
+    }
+  }
+  sws_freeContext(context);
+}
+
+TEST_CASE("VideoStream::AllocPicture leaves room for swscale after the picture", "[image][VideoStream]") {
+  bootstrap();
+  for (AVPixelFormat pf : {AV_PIX_FMT_RGB24, AV_PIX_FMT_RGBA, AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUVJ422P}) {
+    INFO(av_get_pix_fmt_name(pf));
+    av_frame_ptr picture = VideoStream::AllocPicture(pf, 360, 240);
+    REQUIRE(picture != nullptr);
+    REQUIRE(picture->buf[0]->size
+            >= static_cast<size_t>(av_image_get_buffer_size(pf, 360, 240, 1)) + kImageBufferPadding);
+  }
+}
+
+TEST_CASE("ZMPacket::get_out_frame leaves room for swscale after the picture", "[image][ZMPacket]") {
+  bootstrap();
+  for (int width : {360, 640}) {
+    INFO("width " << width);
+    ZMPacket packet;
+    AVFrame *frame = packet.get_out_frame(width, 240, AV_PIX_FMT_YUV420P);
+    REQUIRE(frame != nullptr);
+    REQUIRE(packet.get_codec_imgsize() > 0);
+    REQUIRE(frame->buf[0]->size >= static_cast<size_t>(packet.get_codec_imgsize()) + kImageBufferPadding);
   }
 }
 

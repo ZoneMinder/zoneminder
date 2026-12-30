@@ -1,0 +1,425 @@
+name: build-tag-packages
+
+# Rebuild and republish the packages of a release tag on demand, for example
+# after ZMREPO lost them. Tag builds otherwise happen only when the tag is
+# pushed, and the workflow files inside an older tag can't be run by hand.
+#
+# The packages are built from the tag's own tree (debian/ and the RPM spec),
+# with this file's distro list for the tag's series, and published to the
+# same release-X.Y repos a tag push publishes to. The GitHub release is left
+# alone.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, e.g. 1.38.6'
+        required: true
+        type: string
+      packages:
+        description: 'Which packages to build'
+        type: choice
+        options: [ all, deb, rpm ]
+        default: all
+      arch:
+        description: 'Which architectures to build'
+        type: choice
+        options: [ all, x86_64, aarch64 ]
+        default: all
+
+permissions:
+  contents: read
+
+# One rebuild of a tag at a time. A second request waits instead of cancelling
+# a run that is part way through publishing.
+concurrency:
+  group: tag-packages-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TZ: America/New_York
+
+jobs:
+  setup:
+    name: Check the tag and pick the distros
+    if: github.repository == 'ZoneMinder/zoneminder'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      series: ${{ steps.plan.outputs.series }}
+      deb: ${{ steps.plan.outputs.deb }}
+      rpm: ${{ steps.plan.outputs.rpm }}
+    steps:
+      - name: Plan
+        id: plan
+        env:
+          TAG: ${{ inputs.tag }}
+          PACKAGES: ${{ inputs.packages }}
+          ARCH: ${{ inputs.arch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The tag ends up in shell commands and repo paths, so take only X.Y.Z.
+          if ! [[ "$TAG" =~ ^1\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag like 1.38.6"
+            exit 1
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --silent || {
+            echo "::error::Tag $TAG does not exist"
+            exit 1
+          }
+          SERIES="${TAG%.*}"
+
+          # The distros each series is built for, as its own branch workflows
+          # list them. 1.36 only gets security fixes and is not built for new
+          # distros.
+          case "$SERIES" in
+            1.36)
+              DEB='["debian:13","debian:12","ubuntu:24.04","ubuntu:22.04"]'
+              RPM='[{"distro":"rockylinux:9","releasever":"9","family":"el"},
+                    {"distro":"rockylinux:8","releasever":"8","family":"el"}]'
+              ;;
+            *)
+              DEB='["debian:sid","debian:13","debian:12","ubuntu:26.04","ubuntu:devel","ubuntu:24.04","ubuntu:22.04"]'
+              RPM='[{"distro":"rockylinux/rockylinux:10","releasever":"10","family":"el"},
+                    {"distro":"rockylinux:9","releasever":"9","family":"el"},
+                    {"distro":"rockylinux:8","releasever":"8","family":"el"},
+                    {"distro":"fedora:45","releasever":"45","family":"fedora"},
+                    {"distro":"fedora:44","releasever":"44","family":"fedora"}]'
+              ;;
+          esac
+
+          case "$ARCH" in
+            all) ARCHES='["x86_64","aarch64"]' ;;
+            *) ARCHES="[\"$ARCH\"]" ;;
+          esac
+          [ "$PACKAGES" = rpm ] && DEB='[]'
+          [ "$PACKAGES" = deb ] && RPM='[]'
+
+          # One matrix entry per distro and architecture.
+          DEB=$(jq -cn --argjson d "$DEB" --argjson a "$ARCHES" '[$d[] as $x | $a[] | {distro: $x, arch: .}]')
+          RPM=$(jq -cn --argjson d "$RPM" --argjson a "$ARCHES" '[$d[] as $x | $a[] | $x + {arch: .}]')
+
+          {
+            echo "tag=$TAG"
+            echo "series=$SERIES"
+            echo "deb=$DEB"
+            echo "rpm=$RPM"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $TAG for release-$SERIES"
+          echo "deb: $DEB"
+          echo "rpm: $RPM"
+
+  build-debian:
+    name: Build & sign .deb (${{ matrix.distro }} ${{ matrix.arch }})
+    needs: setup
+    if: needs.setup.outputs.deb != '[]'
+    # Pin the arch: x64 self-hosted runners (fw2) also serve this repo.
+    runs-on: ${{ matrix.arch == 'aarch64' && fromJSON('["self-hosted","Linux","ARM64"]') || 'ubuntu-latest' }}
+    # Self-hosted runners don't reliably enforce the 6h default.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.deb) }}
+    container:
+      image: ${{ matrix.distro }}
+    env:
+      TAG: ${{ needs.setup.outputs.tag }}
+      DEPLOY_TARGET: debian/release-${{ needs.setup.outputs.series }}/mini-dinstall/incoming/
+      GPG_KEY_ID: ${{ secrets.ZMREPO_GPG_KEY_ID }}
+      GPG_PASSPHRASE: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
+      GPG_PRIVATE_KEY_B64: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY_B64 }}
+      DEBEMAIL: "info@zoneminder.com"
+      DEBFULLNAME: "Github CI"
+      DEBIAN_FRONTEND: noninteractive
+      DEBSIGN_KEYID: ${{ secrets.ZMREPO_GPG_KEY_ID }}
+
+    steps:
+      - name: Prep apt
+        run: |
+          set -eux
+          if [ "${{ matrix.arch }}" = aarch64 ]; then
+            echo "Acquire::HTTP::Proxy \"http://192.168.9.128:3142\";" > /etc/apt/apt.conf.d/01proxy
+          fi
+          if grep -q '^deb http' /etc/apt/sources.list && ! grep -q '^deb-src'\
+            /etc/apt/sources.list; then
+            sed -n 's/^deb /deb-src /p' /etc/apt/sources.list >> \
+              /etc/apt/sources.list
+          fi
+          if [ -f /etc/apt/sources.list.d/debian.sources ]; then
+            sed -i 's/^Types: deb$/Types: deb deb-src/g' \
+            /etc/apt/sources.list.d/debian.sources
+          fi
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sed -i 's/^Types: deb$/Types: deb deb-src/g' \
+            /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          apt-get update
+      - name: Install build tools
+        run: |
+          set -eux
+          apt install -y --no-install-recommends \
+            git ca-certificates gnupg lsb-release \
+            build-essential devscripts debhelper equivs fakeroot \
+            cmake pkg-config ccache curl bash rsync openssh-client
+
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ needs.setup.outputs.tag }}
+          fetch-depth: 0
+
+      # The runner-provided $HOME persists between jobs on self-hosted runners,
+      # so stale gpg lock files from an earlier job can stall the import.
+      - name: Use a per-job GnuPG home
+        run: |
+          GNUPGHOME=$(mktemp -d)
+          echo "GNUPGHOME=${GNUPGHOME}" >> "$GITHUB_ENV"
+
+      - name: Import GPG key
+        timeout-minutes: 5
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
+        with:
+          gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
+          git_user_signingkey: false
+          git_commit_gpgsign: false
+
+      - name: Install build-deps from the tag's debian/control
+        run: |
+          set -eux
+          ln -sf distros/ubuntu2004 debian
+          mk-build-deps -ir -t "apt-get -y --no-install-recommends" \
+            debian/control
+
+      - name: Build (signed)
+        env:
+          DEB_BUILD_OPTIONS: "parallel=${{ matrix.arch == 'aarch64' && '10' || '4' }}"
+        run: |
+          set -eux
+          cd ../
+          ln -sf zoneminder ZoneMinder_ZoneMinder.git
+          git config --global --add safe.directory /__w/zoneminder/zoneminder
+          git config --global --add safe.directory /__w/zoneminder/ZoneMinder_ZoneMinder.git/.git
+          rm -rf ZoneMinder_zoneminder_release
+          # The tag's own script, so the package is built the way that release was.
+          cp zoneminder/utils/do_debian_package.sh do_debian_package.sh
+          chmod +x do_debian_package.sh
+          export GPG_TTY=$(tty || true)
+          # x86_64 builds the architecture-independent packages too; aarch64
+          # builds only its own, so the shared ones are not uploaded twice.
+          # Scripts older than binary-arch (1.38.6, 1.36.38) build only a source
+          # package for a type they don't know, so build everything there, as
+          # those releases' own aarch64 workflows did.
+          TYPE=binary
+          if [ "${{ matrix.arch }}" = aarch64 ] && grep -q 'binary-arch' do_debian_package.sh; then
+            TYPE=binary-arch
+          fi
+          ./do_debian_package.sh -r="$TAG" -t=$TYPE -b="$TAG" -v=1
+
+      - name: Collect .deb artifacts
+        run: |
+          set -eux
+          rm -rf *_zoneminder_release *.build
+          mkdir -p artifacts/deb
+          # Binary packages only: the orig tarball has the same name for every
+          # distro, which confuses mini-dinstall.
+          mv ../*.deb ../*.buildinfo ../*.changes artifacts/deb/
+          gpg --verify artifacts/deb/*.changes || true
+
+      - name: Publish to ZMREPO
+        uses: easingthemes/ssh-deploy@2cc5b27bf3029d0455dd5e09fe02633904031447 # v6.0.3
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.ZMREPO_SSH_KEY }}
+          ARGS: "-rltgoDzvOW"
+          SOURCE: artifacts/deb/
+          REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
+          REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
+          TARGET: ${{ env.DEPLOY_TARGET }}
+          # rsync does not create the folders above this one.
+          SCRIPT_BEFORE: mkdir -p ${{ env.DEPLOY_TARGET }}
+          SCRIPT_BEFORE_REQUIRED: "true"
+
+  build-rpm:
+    name: Build & sign RPM (${{ matrix.distro }} ${{ matrix.arch }})
+    needs: setup
+    if: needs.setup.outputs.rpm != '[]'
+    # Pin the arch: x64 self-hosted runners (fw2) also serve this repo.
+    runs-on: ${{ matrix.arch == 'aarch64' && fromJSON('["self-hosted","Linux","ARM64"]') || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.rpm) }}
+    container:
+      image: ${{ matrix.distro }}
+    env:
+      TAG: ${{ needs.setup.outputs.tag }}
+      ZMREPO_DIR: rpm/release-${{ needs.setup.outputs.series }}/${{ matrix.family }}/${{ matrix.releasever }}/${{ matrix.arch }}/
+      SMPFLAGS: ${{ matrix.arch == 'aarch64' && '-j10' || '-j4' }}
+
+    steps:
+      - name: Enable EPEL, RPMFusion and CRB (EL)
+        if: matrix.family == 'el'
+        run: |
+          set -eux
+          # Pin Rocky repos to the canonical baseurl: mirrorlist can hand out
+          # mirrors where AppStream and BaseOS are out of sync.
+          sed -i -e 's|^mirrorlist=|#mirrorlist=|g' -e 's|^#baseurl=http://dl.rockylinux.org/$contentdir|baseurl=http://dl.rockylinux.org/pub/rocky|g' /etc/yum.repos.d/[Rr]ocky*.repo
+          dnf -y clean all
+          dnf -y install dnf-plugins-core epel-release
+          dnf -y install "https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-${{ matrix.releasever }}.noarch.rpm"
+          if [ "${{ matrix.releasever }}" == "8" ]; then
+            dnf config-manager --set-enabled powertools
+          else
+            dnf config-manager --set-enabled crb
+          fi
+
+      - name: Enable RPMFusion (Fedora)
+        if: matrix.family == 'fedora'
+        run: |
+          set -eux
+          dnf -y install dnf-plugins-core
+          dnf -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${{ matrix.releasever }}.noarch.rpm" || \
+            dnf -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-rawhide.noarch.rpm"
+
+      - name: Install build tools
+        run: |
+          set -eux
+          # systemd resolves the conflict with systemd-standalone-tmpfiles in
+          # container images.
+          dnf -y install --allowerasing systemd
+          dnf -y install git rpm-build rpm-sign rpmdevtools gnupg2 iproute wget \
+            rsync openssh-clients ca-certificates createrepo_c
+          rm -rf ~/rpmbuild
+          rpmdev-setuptree
+
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ needs.setup.outputs.tag }}
+          fetch-depth: 0
+
+      # Older tags don't have the signing and repo metadata scripts, so take
+      # them from this workflow's own commit. git archive below packs only the
+      # tag's tracked files, so this folder doesn't end up in the sources.
+      - name: Checkout the publishing scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: .zm-ci
+          sparse-checkout: utils
+
+      - name: Use a per-job GnuPG home
+        run: |
+          git config --global --add safe.directory /__w/zoneminder/zoneminder
+          GNUPGHOME=$(mktemp -d)
+          echo "GNUPGHOME=${GNUPGHOME}" >> "$GITHUB_ENV"
+
+      - name: Import GPG key
+        id: import-gpg
+        timeout-minutes: 5
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
+        with:
+          gpg_private_key: ${{ secrets.ZMREPO_GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.ZMREPO_GPG_PASSPHRASE }}
+          git_user_signingkey: false
+          git_commit_gpgsign: false
+
+      - name: Configure RPM signing
+        env:
+          GPG_FINGERPRINT: ${{ steps.import-gpg.outputs.fingerprint }}
+        run: echo "%_gpg_name ${GPG_FINGERPRINT}" > ~/.rpmmacros
+
+      - name: Install build dependencies
+        run: dnf -y builddep --allowerasing distros/redhat/zoneminder.spec
+
+      - name: Prepare sources
+        run: |
+          set -eux
+          # 1.36 keeps the version in "version", later releases in "version.txt".
+          VFILE=$(ls version.txt version 2>/dev/null | head -1)
+          VERSION=$(cat "$VFILE")
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "::warning::$VFILE says $VERSION but the tag is $TAG"
+          fi
+          # Same release numbering as a tag push, and unique per run, so a
+          # rebuild is newer than whatever was published before.
+          numcommits=$(git rev-list "$(git log -n1 --pretty=format:%h "$VFILE")"..HEAD --count)
+          SNAPSHOT="$(date +%Y%m%d).${numcommits}.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT:-1}"
+          sed -i "s/^Version:.*/Version: ${VERSION}/" distros/redhat/zoneminder.spec
+          sed -i "s/^Release:.*/Release: 0.${SNAPSHOT}%{?dist}/" distros/redhat/zoneminder.spec
+          cp distros/redhat/zoneminder.spec ~/rpmbuild/SPECS/
+
+          spec_global() { grep "%global $1" distros/redhat/zoneminder.spec | awk '{print $3}'; }
+          CRUD_VERSION=$(spec_global crud_version)
+          CEB_VERSION=$(spec_global ceb_version)
+          RTSP_COMMIT=$(spec_global rtspserver_commit)
+          CXXURL_VERSION=$(spec_global CxxUrl_version)
+          # The tag is what it is: report a spec pin that differs from the
+          # submodule, but build the release as it was tagged.
+          for pin in "dep/RtspServer ${RTSP_COMMIT}" "dep/CxxUrl ${CXXURL_VERSION}"; do
+            set -- $pin
+            if [ -n "$2" ] && [ "$(git rev-parse "HEAD:$1" 2>/dev/null)" != "$2" ]; then
+              echo "::warning file=distros/redhat/zoneminder.spec::$1 is at $(git rev-parse "HEAD:$1" 2>/dev/null) but the spec pins $2"
+            fi
+          done
+
+          git archive --format=tar.gz --prefix=zoneminder-${VERSION}/ HEAD > ~/rpmbuild/SOURCES/zoneminder-${VERSION}.tar.gz
+          curl -fL -o ~/rpmbuild/SOURCES/crud-${CRUD_VERSION}.tar.gz \
+            "https://github.com/FriendsOfCake/crud/archive/v${CRUD_VERSION}.tar.gz"
+          curl -fL -o ~/rpmbuild/SOURCES/cakephp-enum-behavior-${CEB_VERSION}.tar.gz \
+            "https://github.com/ZoneMinder/CakePHP-Enum-Behavior/archive/${CEB_VERSION}.tar.gz"
+          curl -fL -o ~/rpmbuild/SOURCES/RtspServer-${RTSP_COMMIT}.tar.gz \
+            "https://github.com/ZoneMinder/RtspServer/archive/${RTSP_COMMIT}.tar.gz"
+          if [ -n "$CXXURL_VERSION" ]; then
+            curl -fL -o ~/rpmbuild/SOURCES/CxxUrl-${CXXURL_VERSION}.tar.gz \
+              "https://github.com/chmike/CxxUrl/archive/${CXXURL_VERSION}.tar.gz"
+          fi
+          ls -la ~/rpmbuild/SOURCES/
+
+      - name: Build RPMs
+        run: |
+          set -eux
+          rpmbuild -bs ~/rpmbuild/SPECS/zoneminder.spec
+          rpmbuild --rebuild ~/rpmbuild/SRPMS/zoneminder-*.src.rpm
+          ls -la ~/rpmbuild/SRPMS/ ~/rpmbuild/RPMS/
+
+      - name: Sign RPMs
+        run: .zm-ci/utils/sign_rpms.sh ~/rpmbuild/SRPMS/*.src.rpm ~/rpmbuild/RPMS/*/*.rpm
+
+      - name: Collect RPM artifacts
+        run: |
+          set -eux
+          mkdir -p artifacts/rpm
+          cp ~/rpmbuild/SRPMS/*.src.rpm ~/rpmbuild/RPMS/*/*.rpm artifacts/rpm/
+          ls -la artifacts/rpm/
+
+      - name: Ensure ZMREPO target directory exists
+        run: |
+          set -eux
+          mkdir -p ~/.ssh
+          echo "${{ secrets.ZMREPO_SSH_KEY }}" > ~/.ssh/zmrepo_deploy_key
+          chmod 600 ~/.ssh/zmrepo_deploy_key
+          ssh -i ~/.ssh/zmrepo_deploy_key -o StrictHostKeyChecking=no \
+            "${{ secrets.ZMREPO_SSH_USER }}@${{ secrets.ZMREPO_HOST }}" \
+            "mkdir -p ${{ env.ZMREPO_DIR }}"
+
+      - name: Publish to ZMREPO
+        uses: easingthemes/ssh-deploy@2cc5b27bf3029d0455dd5e09fe02633904031447 # v6.0.3
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.ZMREPO_SSH_KEY }}
+          ARGS: "-rltgoDzvO"
+          SOURCE: artifacts/rpm/
+          REMOTE_HOST: ${{ secrets.ZMREPO_HOST }}
+          REMOTE_USER: ${{ secrets.ZMREPO_SSH_USER }}
+          TARGET: ${{ env.ZMREPO_DIR }}
+
+      - name: Update ZMREPO metadata
+        # rsync only copies the packages; dnf can't see them until the repo
+        # metadata is rebuilt.
+        env:
+          ZMREPO_DEST: ${{ secrets.ZMREPO_SSH_USER }}@${{ secrets.ZMREPO_HOST }}
+        run: |
+          set -eux
+          ssh -i ~/.ssh/zmrepo_deploy_key -o StrictHostKeyChecking=no \
+            "$ZMREPO_DEST" "bash -s -- $ZMREPO_DIR" < .zm-ci/utils/zmrepo_createrepo.sh

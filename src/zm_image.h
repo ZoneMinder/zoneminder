@@ -50,9 +50,12 @@ typedef void* (*imgbufcpy_fptr_t)(void*, const void*, size_t);
 
 extern imgbufcpy_fptr_t fptr_imgbufcpy;
 
+// swscale's SIMD code reads past the end of its source image, up to 64 bytes measured with AVX2. Leave twice that.
+constexpr size_t kImageBufferPadding = 128;
+
 /* Should be called from Image class functions */
 inline static uint8_t* AllocBuffer(size_t p_bufsize) {
-  uint8_t* buffer = (uint8_t*)zm_mallocaligned(64, p_bufsize);
+  uint8_t* buffer = (uint8_t*)zm_mallocaligned(64, p_bufsize + kImageBufferPadding);
   if ( buffer == nullptr )
     Fatal("Memory allocation failed: %s", strerror(errno));
 

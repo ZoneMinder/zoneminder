@@ -34,6 +34,9 @@
 #include "zm_utils.h"
 #include "zm_audio_detector.h"
 #include "zm_zone.h"
+#ifdef ZM_VULKAN
+#include "zm_vulkan.h"
+#endif
 
 #include <atomic>
 #include <functional>
@@ -979,6 +982,17 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 
   Image        delta_image;
   Image        ref_image;
+#ifdef ZM_VULKAN
+  std::unique_ptr<zmvk::Stream> vk_stream;
+  bool vk_selected = false;
+  bool vk_failed = false;
+  std::string vk_skip_reason;
+  void LoadVulkanSelection();
+  void LogVulkanSkip(const char *reason);
+  bool AdvanceVulkan(const Image &frame, MotionMask *result);
+#endif
+  void ResetReference();
+  void BlendReference(const Image &frame);
   // ref_image is owned by the analysis thread (Analyse/DetectMotion). The
   // capture thread (CheckAction) must not touch its buffer directly; on
   // suspend-resume it sets this flag instead and the analysis thread drops the
@@ -1375,7 +1389,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void CheckAction();
 
   unsigned int DetectMotion( const Image &comp_image, Event::StringSet &zoneSet );
-  unsigned int DetectMotion(const Image &comp_image, Event::StringSet &zoneSet, std::vector<Zone> &zone_set);
+  unsigned int DetectMotion(const Image &comp_image,
+                            Event::StringSet &zoneSet,
+                            std::vector<Zone> &zone_set,
+                            const MotionMask *prepared = nullptr);
 
   // Whether motion detection runs on the secondary stream: Analysis Source is
   // Secondary and there is a SecondPath the capture daemon relays.

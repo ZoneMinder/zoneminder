@@ -46,7 +46,10 @@ class UploadFolders(unittest.TestCase):
             with self.subTest(workflow=name, target=target):
                 self.assertTrue(target)
                 if 'Ensure ZMREPO target directory exists' in before:
-                    self.assertIn('"mkdir -p %s"' % target, before)
+                    # The step may name the folder as ${{ env.X }} or, in the shell, as $X.
+                    m = re.fullmatch(r'\$\{\{ *env\.(\w+) *\}\}', target)
+                    forms = ['"mkdir -p %s"' % target] + (['"mkdir -p $%s"' % m.group(1)] if m else [])
+                    self.assertTrue(any(f in before for f in forms), '%s not in the step before' % forms[0])
                     continue
                 self.assertEqual(setting(step, 'SCRIPT_BEFORE'), 'mkdir -p %s' % target)
                 # Without this the action exits 0 and uploads nothing when the script fails.

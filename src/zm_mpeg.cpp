@@ -194,45 +194,21 @@ bool VideoStream::OpenStream( ) {
     Debug( 1, "Opened codec" );
 
     /* allocate the encoded raw picture */
-    opicture = av_frame_ptr{av_frame_alloc()};
+    opicture = AllocPicture(codec_context->pix_fmt, codec_context->width, codec_context->height);
     if (!opicture) {
       Error("Could not allocate opicture");
       return false;
     }
-    opicture->width = codec_context->width;
-    opicture->height = codec_context->height;
-    opicture->format = codec_context->pix_fmt;
-
-    int size = av_image_get_buffer_size(codec_context->pix_fmt, codec_context->width, codec_context->height, 1);
-
-    opicture->buf[0] = av_buffer_alloc(size);
-    if (!opicture->buf[0]) {
-      Error( "Could not allocate opicture buffer" );
-      return false;
-    }
-    av_image_fill_arrays(opicture->data, opicture->linesize,
-                         opicture->buf[0]->data, codec_context->pix_fmt, codec_context->width, codec_context->height, 1);
 
     /* if the output format is not identical to the input format, then a temporary
        picture is needed too. It is then converted to the required
        output format */
     if ( codec_context->pix_fmt != pf ) {
-      tmp_opicture = av_frame_ptr{av_frame_alloc()};
-
+      tmp_opicture = AllocPicture(pf, codec_context->width, codec_context->height);
       if (!tmp_opicture) {
         Error("Could not allocate tmp_opicture");
         return false;
       }
-      size = av_image_get_buffer_size(pf, codec_context->width, codec_context->height, 1);
-      tmp_opicture->buf[0] = av_buffer_alloc(size);
-      if (!tmp_opicture->buf[0]) {
-        Error( "Could not allocate tmp_opicture buffer" );
-        return false;
-      }
-
-      av_image_fill_arrays(tmp_opicture->data,
-                           tmp_opicture->linesize, tmp_opicture->buf[0]->data, pf,
-                           codec_context->width, codec_context->height, 1);
     }
   } else {
     // SetupCodec found no video encoder for this format
@@ -426,6 +402,22 @@ double VideoStream::EncodeFrame( const uint8_t *buffer, int buffer_size, bool _a
   return _timestamp;
 }
 
+// A packed picture with room behind it for swscale, which reads and writes past the end.
+av_frame_ptr VideoStream::AllocPicture(AVPixelFormat pf, int width, int height) {
+  int size = av_image_get_buffer_size(pf, width, height, 1);
+  if (size <= 0) return nullptr;
+
+  av_frame_ptr picture{av_frame_alloc()};
+  if (!picture) return nullptr;
+  picture->width = width;
+  picture->height = height;
+  picture->format = pf;
+  picture->buf[0] = av_buffer_alloc(size + kImageBufferPadding);
+  if (!picture->buf[0]) return nullptr;
+  av_image_fill_arrays(picture->data, picture->linesize, picture->buf[0]->data, pf, width, height, 1);
+  return picture;
+}
+
 bool VideoStream::PackImage(const Image &image, AVPixelFormat pf, int width, int height,
                             std::vector<uint8_t> &out, SwsContext **context) {
   int size = av_image_get_buffer_size(pf, width, height, 1);
@@ -433,6 +425,9 @@ bool VideoStream::PackImage(const Image &image, AVPixelFormat pf, int width, int
     Error("Can't size a %dx%d %s frame for the video stream", width, height, av_get_pix_fmt_name(pf));
     return false;
   }
+  // swscale can write past the end of a small picture. Keep room behind it, but not in out.size(), which is what the
+  // encoder is given.
+  out.reserve(size + kImageBufferPadding);
   out.resize(size);
   uint8_t *dst_data[4];
   int dst_linesize[4];

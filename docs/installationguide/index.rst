@@ -18,4 +18,5 @@ Contents:
    windows_wsl
    multiserver
    go2rtc
+   vulkan
    dedicateddrive

@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <chrono>
 #include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <sys/types.h>
@@ -381,6 +382,9 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   int col = 0;
 
   id = atoi(dbrow[col]);
+#ifdef ZM_VULKAN
+  LoadVulkanSelection();
+#endif
   col++;
   name = dbrow[col];
   col++;
@@ -2479,7 +2483,7 @@ bool Monitor::Analyse() {
   // !ref_image.Buffer() checks re-seed it from the next frame.
   if (ref_image_reset_.exchange(false)) {
     Debug(1, "Resetting reference image on resume");
-    ref_image.DumpImgBuffer();
+    ResetReference();
   }
 
   // Is it possible for packet->score to be ! -1 ? Not if everything is working correctly
@@ -2610,6 +2614,7 @@ bool Monitor::Analyse() {
             }
           }
           if (ReacquireNeedsRefReset(shared_data->analysing)) {
+            ResetReference();
             if  (analysis_image == ANALYSISIMAGE_YCHANNEL) {
               Image *y_image = packet->get_y_image();
               if (y_image) {
@@ -2712,10 +2717,13 @@ bool Monitor::Analyse() {
             // Another stream, frame size and set of zones: start the reference
             // image again from the next frame.
             Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
+#ifdef ZM_VULKAN
+            if (use_feed && vk_selected) LogVulkanSkip("analysis uses the secondary stream");
+#endif
             feed_analysis.active = use_feed;
             feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
             feed_analysis.match_noted = false;
-            ref_image.DumpImgBuffer();
+            ResetReference();
           }
 
           // Ready means that we have captured the warmup # of frames
@@ -2761,23 +2769,9 @@ bool Monitor::Analyse() {
                 }
                 WriteAlarmImage(*(packet->image));
               } else {
-                // didn't assign, do motion detection maybe and blending definitely
+                const Image *frame = analysis_image == ANALYSISIMAGE_YCHANNEL ? packet->get_y_image() : packet->image;
                 if (!(analysis_image_count % (motion_frame_skip+1))) {
-                  motion_score = 0;
-                  // Get new score.
-                  if (analysis_image == ANALYSISIMAGE_YCHANNEL) {
-                    Image *y_image = packet->get_y_image();
-                    Debug(1, "Detecting motion on image %d, y_image %p", packet->image_index, y_image);
-                    if (y_image) {
-                      motion_score += DetectMotion(*y_image, zoneSet);
-                    } else {
-                      // y_image unavailable (e.g., LocalCamera without in_frame) - skip motion detection
-                      Debug(1, "y_image unavailable, skipping motion detection");
-                    }
-                  } else {
-                    Debug(1, "Detecting motion on image %d, image %p", packet->image_index, packet->image);
-                    motion_score += DetectMotion(*(packet->image), zoneSet);
-                  }
+                  motion_score = frame ? AnalyseFrame(*frame, zoneSet) : 0;
 
                   // Instead of showing a greyscale image, let's use the full colour
                   // Only allocate it when this frame actually has motion score,
@@ -2825,33 +2819,12 @@ bool Monitor::Analyse() {
                   } // end if motion_score
                 } else {
                   Debug(1, "Skipped motion detection last motion score was %d", last_motion_score);
-                  //score += last_motion_score;
+                  if (frame) BlendReference(*frame);
                 }
 
                 if (hasAnalysisViewers()) {
                   // These extra copies are expensive, so only do it if we have viewers.
                   WriteAlarmImage(*(packet->analysis_image ? packet->analysis_image : packet->image));
-                }
-
-                if (analysis_image == ANALYSISIMAGE_YCHANNEL) {
-                  Debug(1, "Blending from y-channel");
-                  Image *y_image = packet->get_y_image();
-                  if (y_image) {
-                    ref_image.Blend(*y_image, ( state==ALARM ? alarm_ref_blend_perc : ref_blend_perc ));
-                  } else {
-                    Debug(1, "y_image unavailable, skipping blend");
-                  }
-                } else if (packet->image) {
-                  Debug(1, "Blending full colour image because analysis_image = %d, in_frame=%p and format %d != %d, %d",
-                        analysis_image, packet->in_frame.get(),
-                        (packet->in_frame ? packet->in_frame->format : -1),
-                        AV_PIX_FMT_YUV420P,
-                        AV_PIX_FMT_YUVJ420P
-                       );
-                  ref_image.Blend(*(packet->image), ( state==ALARM ? alarm_ref_blend_perc : ref_blend_perc ));
-                  Debug(1, "Done Blending");
-                } else {
-                  Debug(1, "Not able to blend");
                 }
               } // end if had ref_image_buffer or not
             } else {
@@ -4337,12 +4310,104 @@ void Monitor::closeEvent() {
   if (shared_data) video_store_data->recording = {};
 } // end bool Monitor::closeEvent()
 
+#ifdef ZM_VULKAN
+void Monitor::LoadVulkanSelection() {
+  const char *selected = std::getenv("ZM_VK_MONITOR");
+  vk_selected = selected && (!std::strcmp(selected, "all") || std::to_string(id) == selected);
+}
+
+void Monitor::LogVulkanSkip(const char *reason) {
+  if (vk_skip_reason == reason) return;
+  vk_skip_reason = reason;
+  Info("Skipping Vulkan for monitor %u: %s. Using CPU motion detection", id, reason);
+}
+
+bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
+  if (vk_failed || (!vk_selected && !vk_stream)) return false;
+  size_t pixels = size_t(width) * height;
+  MotionConfig cfg{width, height, 0, 0, 0, 0};
+  auto compatible = [&](const Image &im) {
+    auto fmt = im.PixFormat();
+    return im.Buffer() && im.Width() == width && im.Height() == height &&
+           (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P || fmt == AV_PIX_FMT_YUV422P ||
+            fmt == AV_PIX_FMT_YUVJ422P || fmt == AV_PIX_FMT_GRAY8) &&
+           im.LineSize() == width && im.Size() >= pixels;
+  };
+  auto skipReason = [&]() -> const char * {
+    if (zones.size() != 1) return "requires exactly one zone";
+    // sse2_fastblend rounds integer rates from 5 through 9 to the shader's 6.25%.
+    if (ref_blend_perc < 5 || ref_blend_perc > 9 || alarm_ref_blend_perc < 5 || alarm_ref_blend_perc > 9)
+      return "both reference blend rates must be between 5% and 9%";
+    if (!config.fast_image_blends || !config.cpu_extensions || sse_version < 20)
+      return "requires fast image blends and SSE2 CPU extensions";
+    if (config.record_diag_images || config.record_diag_images_fifo) return "diagnostic images are enabled";
+    if (!zmvk::Stream::supportsSize(width, height)) return "unsupported frame dimensions";
+    if (!compatible(frame) || !compatible(ref_image)) return "requires a tightly packed 8-bit luma plane";
+    if (frame.PixFormat() != ref_image.PixFormat()) return "frame and reference pixel formats differ";
+    return zones[0].PrepareMotionConfig(cfg);
+  };
+  const char *reason = vk_selected ? skipReason() : nullptr;
+  if (reason)
+    LogVulkanSkip(reason);
+  else
+    vk_skip_reason.clear();
+  const bool supported = vk_selected && !reason;
+  try {
+    if (vk_stream && (!supported || !vk_stream->matches(cfg))) {
+      if (vk_stream->hasReference()) {
+        auto saved = vk_stream->reference();
+        if (compatible(ref_image) && saved.size() == pixels)
+          std::memcpy(ref_image.Buffer(), saved.data(), pixels);
+        else
+          ref_image.Assign(frame);
+      }
+      vk_stream.reset();
+    }
+    if (!supported) return false;
+    if (!vk_stream) {
+      vk_stream = std::make_unique<zmvk::Stream>(cfg);
+      Info("Vulkan luma analysis monitor %u on %s", id, vk_stream->device().c_str());
+    }
+    if (!vk_stream->hasReference()) vk_stream->seed(ref_image.Buffer());
+    auto r = vk_stream->process(frame.Buffer(), result != nullptr);
+    if (result) *result = std::move(r);
+    return true;
+  } catch (const std::exception &ex) {
+    const bool reset = vk_stream && vk_stream->hasReference();
+    if (reset) ref_image.Assign(frame);
+    Warning("Disabling Vulkan for monitor %u (%s): %s",
+            id,
+            reset ? "reference reset" : "reference retained",
+            ex.what());
+    vk_stream.reset();
+    vk_failed = true;
+    return false;
+  }
+}
+#endif
+
+void Monitor::ResetReference() {
+#ifdef ZM_VULKAN
+  if (vk_stream) vk_stream->resetReference();
+#endif
+  ref_image.DumpImgBuffer();
+}
+
+void Monitor::BlendReference(const Image &frame) {
+#ifdef ZM_VULKAN
+  if (AdvanceVulkan(frame, nullptr)) return;
+#endif
+  ref_image.Blend(frame, state == ALARM ? alarm_ref_blend_perc : ref_blend_perc);
+}
+
 unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zoneSet) {
   return DetectMotion(comp_image, zoneSet, zones);
 }
 
-unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zoneSet,
-                                   std::vector<Zone> &zone_set) {
+unsigned int Monitor::DetectMotion(const Image &comp_image,
+                                   Event::StringSet &zoneSet,
+                                   std::vector<Zone> &zone_set,
+                                   const MotionMask *prepared) {
   bool alarm = false;
   unsigned int score = 0;
 
@@ -4355,7 +4420,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
   }
   no_zones_warned = false;
 
-  if (!ref_image.Delta(comp_image, &delta_image)) {
+  if (!prepared && !ref_image.Delta(comp_image, &delta_image)) {
     return 0;
   }
 
@@ -4424,7 +4489,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
         continue;
       }
       Debug(3, "Checking active zone %s", zone.Label());
-      if (zone.CheckAlarms(&delta_image)) {
+      if (zone.CheckAlarms(&delta_image, prepared)) {
         alarm = true;
         score += zone.Score();
         zone.SetAlarm();
@@ -4672,7 +4737,7 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
   if (size.width != feed_analysis.size.width or size.height != feed_analysis.size.height
       or version != feed_analysis.zones_version) {
     BuildFeedZones(size);
-    ref_image.DumpImgBuffer();
+    ResetReference();
   }
 
   // Kept in the decoder's own format when the pipeline handles it, as the
@@ -4761,10 +4826,13 @@ unsigned int Monitor::AnalyseFrame(const Image &frame_image, Event::StringSet &z
     return 0;
   }
 
+#ifdef ZM_VULKAN
+  // The shader compares and blends in one pass. Only the CPU path needs a separate blend.
+  MotionMask mask;
+  if (AdvanceVulkan(frame_image, &mask)) return DetectMotion(frame_image, zoneSet, zones, &mask);
+#endif
   unsigned int score = DetectMotion(frame_image, zoneSet);
-
-  int blend = (state == ALARM) ? alarm_ref_blend_perc : ref_blend_perc;
-  ref_image.Blend(frame_image, blend);
+  ref_image.Blend(frame_image, state == ALARM ? alarm_ref_blend_perc : ref_blend_perc);
 
   return score;
 } // end AnalyseFrame

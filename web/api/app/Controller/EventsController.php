@@ -267,9 +267,13 @@ class EventsController extends AppController {
       return;
     }
 
-    # Get the previous and next events for any monitor
+    # Get the previous and next events for any monitor the user may view. Over
+    # all monitors, Next and Prev named events on denied monitors, which let a
+    # restricted user walk their ids. refs GHSA-xw8r-rvhp-hx8f
     $this->Event->id = $id;
-    $event_neighbors = $this->Event->find('neighbors');
+    $event_neighbors = $this->Event->find('neighbors', array(
+      'conditions' => $mon_options,
+    ));
     $event['Event']['Next'] = isset($event_neighbors['next']) ? $event_neighbors['next']['Event']['Id'] : 0;
     $event['Event']['Prev'] = isset($event_neighbors['prev']) ? $event_neighbors['prev']['Event']['Id'] : 0;
 

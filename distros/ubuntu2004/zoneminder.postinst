@@ -68,16 +68,52 @@ $(sed -e :a -e '/\\[[:space:]]*$/{N;s/\\[[:space:]]*\n[[:space:]]*//;ta' -e '}' 
 EOF
 }
 
+# Whether nobody but root can change the file at $1, or put another in its place.
+zm_only_root_can_change () {
+  zm_check=$1
+  while :; do
+    [ -L "$zm_check" ] && return 1
+    [ -n "$(find "$zm_check" -prune -user root ! -perm -002 \( ! -perm -020 -o -group root \) 2>/dev/null)" ] || return 1
+    [ "$zm_check" = / ] && return 0
+    zm_check=$(dirname "$zm_check")
+  done
+}
+
+# Scripts that run as root read these files, so www-data may read them but not change them.
+# Earlier versions gave them to www-data, which may have left a folder open to itself, or a
+# link to a file of its own. Folders come first, from the top, so that nothing in them can
+# be swapped after it was checked.
+zm_protect_config () {
+  find /etc/zm -type d -exec chown root:www-data {} \; -exec chmod u=rwx,g=rx,o-w {} \;
+  chown root:www-data -R /etc/zm
+  # With an ACL, chmod sets the mask, not what the group may do. So take it off, then set the modes again.
+  setfacl -bR /etc/zm 2>/dev/null || true
+  find /etc/zm -type d -exec chmod u=rwx,g=rx,o-w {} +
+  find /etc/zm/zm.conf /etc/zm/conf.d -type f -exec chmod 640 {} +
+
+  for zm_link in /etc/zm/zm.conf /etc/zm/conf.d /etc/zm/conf.d/*; do
+    [ -L "$zm_link" ] || continue
+    zm_target=$(readlink "$zm_link")
+    case $zm_target in
+      /*) ;;
+      *) zm_target=$(dirname "$zm_link")/$zm_target ;;
+    esac
+    zm_only_root_can_change "$zm_target" && continue
+    mv -fT "$zm_link" "$zm_link.unsafe"
+    echo "WARNING: $zm_link led to $zm_target, which users other than root can change."
+    echo "ZoneMinder no longer reads it. It is now $zm_link.unsafe. To use it again, make the file and its folders root's and rename it back."
+  done
+}
+
 if [ "$1" = "configure" ]; then
+
+  zm_protect_config
 
   zm_load_config /etc/zm/zm.conf
   for CONFFILE in /etc/zm/conf.d/*.conf; do
     zm_load_config "$CONFFILE"
   done
 
-  # These are read by scripts that run as root, so www-data may read them but not change them.
-  chown root:www-data -R /etc/zm
-  find /etc/zm/zm.conf /etc/zm/conf.d -type f -exec chmod 640 {} +
   # The logs can contain passwords, etc... so by setting group root, only www-data can read them, not people in the www-data group
   chown www-data:root /var/log/zm
   chown www-data:www-data /var/lib/zm

@@ -428,10 +428,11 @@ if (ZM_OPT_USE_AUTH) {
     $ret = validateToken($_REQUEST['token'], 'any');
     if (!$ret[0]) {
       // validateToken() returns array(false, $error) for a bad token. Assigning false to
-      // $user left isset($user) true, so index.php's ZM_OPT_USE_AUTH gate let the request
-      // through unauthenticated. Leave $user undefined instead.
+      // $user would leave isset($user) true and get past the ZM_OPT_USE_AUTH gate in
+      // index.php. null, not unset(): the API includes this file inside a method, where
+      // unset() only drops that method's binding to the global.
       ZM\Warning($ret[1]);
-      unset($user);
+      $user = null;
     } else {
       $user = $ret[0];
     }
@@ -444,7 +445,7 @@ if (ZM_OPT_USE_AUTH) {
       $ret = validateUser($_REQUEST['username'], $_REQUEST['password']);
       if (!$ret[0]) {
         ZM\Error($ret[1]);
-        unset($user); // unset should be ok here because we aren't in a function
+        $user = null; // null, not unset(): see the token branch above
         return;
       }
       $user = $ret[0];
@@ -456,7 +457,7 @@ if (ZM_OPT_USE_AUTH) {
       ) {
         if ( !isset($_REQUEST['g-recaptcha-response']) ) {
           ZM\Error('reCaptcha authentication failed. No g-recpatcha-response in REQUEST: ');
-          unset($user); // unset should be ok here because we aren't in a function
+          $user = null; // null, not unset(): see the token branch above
           return;
         }
         $url = 'https://www.google.com/recaptcha/api/siteverify';
@@ -478,7 +479,7 @@ if (ZM_OPT_USE_AUTH) {
           if ( isset($responseData['error-codes']) && is_array($responseData['error-codes']) ) {
             if ( !in_array('invalid-input-secret', $responseData['error-codes']) ) {
               ZM\Error('reCaptcha authentication failed. response was: ' . print_r($responseData['error-codes'],true));
-              unset($user); // unset should be ok here because we aren't in a function
+              $user = null; // null, not unset(): see the token branch above
               return;
             } else {
               ZM\Error('Invalid recaptcha secret detected');

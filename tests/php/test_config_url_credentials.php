@@ -74,6 +74,10 @@ check('System=Edit: GO2RTC_PATH as stored', apiValue(new StubUser(true), 'ZM_GO2
 check('auth off: GO2RTC_PATH as stored', apiValue(null, 'ZM_GO2RTC_PATH', $go2rtc), $go2rtc);
 check('System=View: a plain option as stored', apiValue(new StubUser(false), 'ZM_WEB_TITLE', 'ZoneMinder'), 'ZoneMinder');
 check('Private still emptied for System=Edit', apiValue(new StubUser(true), 'ZM_AUTH_HASH_SECRET', 's3cr3t', 1), '');
+// A Config table from before these options were marked Private has 0 there until zmupdate.pl runs.
+foreach (array('ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET') as $name) {
+  check("$name emptied although its Private flag is 0", apiValue(new StubUser(true), $name, 's3cr3t', 0), '');
+}
 
 // Model, components and filter as index() uses them. The WHERE clause runs on the
 // stored value, so find() returns the matching rows as stored.
@@ -113,6 +117,8 @@ check('System=View, filter on Config.Value: the same',
 check('System=View, filter on Name: both rows', indexNames(new StubUser(false), array('Name LIKE' => 'ZM_%'), $rows), array_keys($rows));
 check('System=Edit, filter on Value: both rows', indexNames(new StubUser(true), $by_value, $rows), array_keys($rows));
 check('auth off, filter on Value: both rows', indexNames(null, $by_value, $rows), array_keys($rows));
+check('filter on Value: a secret whose Private flag is 0 is dropped',
+  indexNames(new StubUser(true), $by_value, array('ZM_UPLOAD_PASS' => 'https://x')), array());
 
 echo "\nOptions page\n";
 $options = file_get_contents($root.'/web/skins/classic/views/options.php');

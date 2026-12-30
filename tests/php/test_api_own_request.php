@@ -136,7 +136,12 @@ function asks($class, $action, $args, $params=array()) {
 check('states/change asks before it runs', asks('States_', 'change', array(), array('pass' => array('restart'))), true);
 check('host/daemonControl restart asks', asks('Host_', 'daemonControl', array('zmc', 'restart')), true);
 check('host/daemonControl status does not', asks('Host_', 'daemonControl', array('zmc', 'status')), false);
-check('monitors/daemonControl asks before it runs', asks('Monitors_', 'daemonControl', array(1, 'stop', 'zmc')), true);
+foreach (array('start', 'stop', 'restart', 'reload', 'logrot') as $cmd) {
+  check("monitors/daemonControl $cmd asks before it runs", asks('Monitors_', 'daemonControl', array(1, $cmd, 'zmc')), true);
+}
+foreach (array('status', 'check') as $cmd) {
+  check("monitors/daemonControl $cmd does not", asks('Monitors_', 'daemonControl', array(1, $cmd, 'zmc')), 'ran without asking');
+}
 foreach (array('on', 'off', 'disable') as $cmd) {
   check("monitors/alarm $cmd asks", asks('Monitors_', 'alarm', array(), array('named' => array('id' => 1, 'command' => $cmd))), true);
 }

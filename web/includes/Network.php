@@ -105,9 +105,11 @@ function mayBeForgedRequest($ownCredentials=false) {
 // Browsers send Origin with a POST, but not with a plain GET, and Sec-Fetch-Site only over
 // https or to localhost. So a GET from a browser counts as another site's unless something
 // says it came from here. Programs that aren't browsers can't be driven by a page, and some
-// change things by GET: Home Assistant, and the servers of a multi-server install. So does
-// zmNinja, whose desktop app looks like a browser apart from its name in the User-Agent,
-// which a page can't change.
+// change things by GET: Home Assistant, and the servers of a multi-server install.
+//
+// zmNinja's desktop app looks like a page on another site, apart from its name in the
+// User-Agent. A page can't put that there: a browser asks us before it sends a changed
+// User-Agent from another site, and CORSHeaders() never agrees to that.
 //
 // Hosts are compared without the port, because a proxy may leave it out of Host.
 // A page can't set X-Forwarded-Host on what it sends. This does not stop DNS
@@ -119,6 +121,8 @@ function requestFromOtherSite($servers=null) {
   // another site, and CORSHeaders() agrees only for our own servers. The value matters:
   // Android's WebView puts the app's name here in every request.
   if ($header('HTTP_X_REQUESTED_WITH') === 'XMLHttpRequest') return false;
+  $agent = $header('HTTP_USER_AGENT');
+  if (stripos($agent, 'zmninja') !== false) return false;
   // The browser compared the addresses it used, which a proxy may change on the way here.
   if (in_array($header('HTTP_SEC_FETCH_SITE'), array('same-origin', 'none'), true)) return false;
 
@@ -137,7 +141,6 @@ function requestFromOtherSite($servers=null) {
   }
   if ($header('HTTP_SEC_FETCH_SITE') !== '') return true;
   if (!in_array($header('REQUEST_METHOD'), array('GET', 'HEAD'), true)) return false;
-  $agent = $header('HTTP_USER_AGENT');
-  return stripos($agent, 'Mozilla/') === 0 and stripos($agent, 'zmninja') === false and !$isOurs($header('HTTP_REFERER'));
+  return stripos($agent, 'Mozilla/') === 0 and !$isOurs($header('HTTP_REFERER'));
 }
 ?>

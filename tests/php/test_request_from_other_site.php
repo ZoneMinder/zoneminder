@@ -68,6 +68,12 @@ check('GET: HEAD is the same', array('REQUEST_METHOD' => 'HEAD'), true);
 $electron = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) %s Chrome/156.0.0.0 Electron/45.8.2 Safari/537.36';
 check('GET: zmNinjaNG on the desktop', $get + array('HTTP_USER_AGENT' => sprintf($electron, 'zmNinjaNg/2.11.0')), false);
 check('GET: the old zmNinja on the desktop', $get + array('HTTP_USER_AGENT' => sprintf($electron, 'zmninja/1.8.0')), false);
+// Over https it also sends Sec-Fetch-Site, and with a POST its own Origin.
+check('GET: zmNinjaNG on the desktop, over https',
+  $get + array('HTTP_USER_AGENT' => sprintf($electron, 'zmNinjaNg/2.11.0'), 'HTTP_SEC_FETCH_SITE' => 'cross-site'), false);
+check('POST: zmNinjaNG on the desktop',
+  array('HTTP_ORIGIN' => 'file://', 'HTTP_USER_AGENT' => sprintf($electron, 'zmNinjaNg/2.11.0')), false);
+check('POST: another Electron app', array('HTTP_ORIGIN' => 'file://', 'HTTP_USER_AGENT' => sprintf($electron, 'other/1.0')), true);
 check('GET: another Electron app', $get + array('HTTP_USER_AGENT' => sprintf($electron, 'other/1.0')), true);
 check('GET: a browser that names zmNinja in the Referer only', $get + array('HTTP_REFERER' => 'http://evil.example/zmNinja'), true);
 // jQuery adds this header to our pages' requests. Browsers ask us before they send it from another site.
@@ -82,6 +88,8 @@ check('POST: our page over https behind a proxy that changes Host',
 check('POST: another site, both headers', array('HTTP_ORIGIN' => 'https://evil.example', 'HTTP_SEC_FETCH_SITE' => 'cross-site'), true);
 // Home Assistant, pyzm, and the other servers of a multi-server install use GET
 check('GET: a python client', $get + array('HTTP_USER_AGENT' => 'python-requests/2.32'), false);
+check('GET: a browser with a name of its own, from another site',
+  $get + array('HTTP_USER_AGENT' => 'MyBrowser/1.0', 'HTTP_SEC_FETCH_SITE' => 'cross-site'), true);
 check('GET: curl', $get + array('HTTP_USER_AGENT' => 'curl/8.5.0'), false);
 $_SERVER = array('REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'zm.example.com');
 $none = requestFromOtherSite(array());

@@ -47,8 +47,8 @@ if (defined('ZM_WEB_LIST_THUMBS') && ZM_WEB_LIST_THUMBS && $canViewStream) {
       'stillSrc' => $stillSrc,
       'streamSrc' => $streamSrc,
       'videoSrc' => $videoSrc,
-      'go2rtc' => ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) ? (canEdit('System') ? ZM_GO2RTC_PATH : ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH)) : '',
-      'rtsp2web' => ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) ? (canEdit('System') ? ZM_RTSP2WEB_PATH : ZM\configValueWithoutCredentials(ZM_RTSP2WEB_PATH)) : ''
+      'go2rtc' => ($Monitor->Go2RTCEnabled() && defined('ZM_GO2RTC_PATH') && ZM_GO2RTC_PATH) ? ZM\configValueWithoutCredentials(ZM_GO2RTC_PATH) : '',
+      'rtsp2web' => ($Monitor->RTSP2WebEnabled() && defined('ZM_RTSP2WEB_PATH') && ZM_RTSP2WEB_PATH) ? ZM\configValueWithoutCredentials(ZM_RTSP2WEB_PATH) : ''
     ];
   }
 }

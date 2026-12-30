@@ -73,3 +73,11 @@
 <?php if ($basename === 'console' && defined('ZM_WEB_CONSOLE_BANNER') && ZM_WEB_CONSOLE_BANNER !== '') { ?>
 <div class="alert alert-info zm-console-banner mb-3" role="alert"><?php echo validHtmlStr(ZM_WEB_CONSOLE_BANNER); ?></div>
 <?php } ?>
+
+<?php if (!empty($errorMessage)) { ?>
+<div id="error" class="alert alert-danger mb-3" role="alert"><?php echo validHtmlStr($errorMessage); ?></div>
+<?php } ?>
+<?php if (!empty($infoMessage)) { ?>
+<div id="info" class="alert alert-info infoText mb-3" role="status"><?php echo validHtmlStr($infoMessage); ?></div>
+<?php } ?>
+

@@ -54,7 +54,6 @@ final class ModernLayout {
       $bodyAttrs .= ' data-default-collapsed="1"';
     }
 
-
     // getSidebarTopHTML() is inherited from the classic skin and builds asset paths
     // using the active $skin name ("modern"). Buffer its output and rewrite
     // pro-sidebar-template URLs to point to skins/classic/ so bundled images
@@ -97,7 +96,7 @@ final class ModernLayout {
       ],
     ];
 
-        echo self::renderTemplate('layout_start', [
+    echo self::renderTemplate('layout_start', [
       'bsTheme' => $bsTheme,
       'fullTitle' => $fullTitle,
       'faviconHref' => $faviconHref,
@@ -115,10 +114,12 @@ final class ModernLayout {
       'cspNonce' => $cspNonce,
       'layoutCfg' => $layoutCfg,
       'basename' => $basename,
+      'errorMessage' => $GLOBALS['error_message'] ?? '',
+      'infoMessage' => $GLOBALS['info_message'] ?? '',
     ]);
   }
 
-    public static function end(string $pageOffcanvas = '') {
+  public static function end(string $pageOffcanvas = '') {
     $view = self::currentView();
     $basename = basename($view, '.php');
     ob_start();
@@ -202,6 +203,7 @@ final class ModernLayout {
 
     return $filter;
   }
+
   public static function getGroupOptions(): array {
     if (method_exists('ZM\Group', 'get_dropdown_options')) {
       return ZM\Group::get_dropdown_options();
@@ -570,15 +572,7 @@ final class ModernLayout {
        . 'var $j = jQuery.noConflict();' . PHP_EOL
        . 'var DateTime = luxon.DateTime;' . PHP_EOL;
     if ($skinJsPhp = getSkinFile('js/skin.js.php')) {
-//      $prevView = $view;
-//      if ($basename === 'workspace') {
-//        // Temporary workaround: expose currentView='montage' to JS so getTracksFromStream()
-//        // in skins/classic/js/skin.js and audioMotionAnalyzer.js recognize the multi-stream view
-//        // until skin.js switches from hardcoded view names to duck-typing videoFeedStream.getElement().
-//        $view = 'montage';
-//      }
       require_once($skinJsPhp);
-//      $view = $prevView;
     }
     if ($viewJsPhp = getSkinFile('views/js/' . $basename . '.js.php')) {
       require_once($viewJsPhp);

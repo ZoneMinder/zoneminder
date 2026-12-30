@@ -161,6 +161,23 @@ sub Sql {
     }
 
     my $filter_expr = ZoneMinder::General::jsonDecode($self->{Query_json});
+
+    # The sort field and limit are concatenated into the statement too. The sort
+    # field takes the same expressions as isValidSortExpression() in
+    # web/includes/Filter.php.
+    if ( $filter_expr->{sort_field} ) {
+      foreach my $part ( split(/,/, $filter_expr->{sort_field}, -1) ) {
+        if ( $part !~ /\A\s*[A-Za-z][A-Za-z0-9_]*(?:\s+IS\s+(?:NOT\s+)?NULL)?(?:\s+(?:ASC|DESC))?\s*\z/i ) {
+          Error("Invalid sort field '$$filter_expr{sort_field}' in filter '$$self{Name}', skipping filter");
+          return;
+        }
+      }
+    }
+    if ( $filter_expr->{limit} and $filter_expr->{limit} !~ /\A[0-9]+\z/ ) {
+      Error("Invalid limit '$$filter_expr{limit}' in filter '$$self{Name}', skipping filter");
+      return;
+    }
+
     my $fields = 'E.*, unix_timestamp(E.StartDateTime) AS Time';
     my $from = 'Events AS E';
 
@@ -216,12 +233,19 @@ sub Sql {
           }
           $from .= ' LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId LEFT JOIN Tags AS T ON T.Id = ET.TagId';
         } elsif ( $term->{attr} =~ /^Monitor/ ) {
+          # Only the Monitors columns a filter may test. Any other one, such as the
+          # camera's password, could be guessed from which events the filter matched.
+          my ( $temp_attr_name ) = $term->{attr} =~ /^Monitor(.*)$/s;
+          $temp_attr_name = 'Id' if $temp_attr_name eq '';
+          if ( $temp_attr_name !~ /\A(?:Id|Name|ServerId)\z/ ) {
+            Error("Invalid monitor attr '$$term{attr}' in filter '$$self{Name}', skipping filter");
+            return;
+          }
           if (!($fields =~ /MonitorName/)) {
             $fields .= ', M.Name as MonitorName';
             $from .= ' INNER JOIN Monitors as M on M.Id = E.MonitorId';
           }
-          my ( $temp_attr_name ) = $term->{attr} =~ /^Monitor(.+)$/;
-          $self->{Sql} .= 'M.'.($temp_attr_name ? $temp_attr_name : 'Id');
+          $self->{Sql} .= 'M.'.$temp_attr_name;
         } elsif ( $term->{attr} eq 'ServerId' or $term->{attr} eq 'MonitorServerId' ) {
           if (!($fields =~ /MonitorName/)) {
             $fields .= ', M.Name as MonitorName';
@@ -506,7 +530,11 @@ sub Sql {
       } elsif ( $filter_expr->{sort_field} eq 'DiskSpace' ) {
         $sort_column = 'E.DiskSpace';
       } elsif ( $filter_expr->{sort_field} ne '' ) {
-        $sort_column = 'E.'.$filter_expr->{sort_field};
+        # Name the table in every part, or a later one could match a column of the joined
+        # Monitors table, such as the camera's password.
+        my %event_columns = ( StartTime => 'StartDateTime', EndTime => 'EndDateTime', Secs => 'Length' );
+        $sort_column = join(', ', map { s/^\s*(\w+)/'E.'.($event_columns{$1} || $1)/er }
+          split(/,/, $filter_expr->{sort_field}));
       }
     }
     #$sql .= ' GROUP BY E.Id ';

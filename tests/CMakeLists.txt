@@ -29,6 +29,7 @@ set(TEST_SOURCES
   zm_rtsp_server_request.cpp
   zm_stream.cpp
   zm_utils.cpp
+  zm_user_auth_hash.cpp
   zm_vector2.cpp)
 
 add_executable(tests main.cpp ${TEST_SOURCES})

@@ -204,6 +204,20 @@ User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
   return user;
 }  // User *zmLoadTokenUser(std::string jwt_token_str, bool use_remote_addr)
  
+// The separators and the fixed width time give every hour its own text; as plain numbers,
+// 11:xx on 1 January and 01:xx on 11 January were the same. refs GHSA-993j-86fg-7859
+std::string authHashKey(const std::string &username, const std::string &password, const std::string &remote_addr, const tm &when) {
+  return stringtf("%s\x1f%s\x1f%s\x1f%s\x1f%04d%02d%02d%02d",
+                  config.auth_hash_secret,
+                  username.c_str(),
+                  password.c_str(),
+                  remote_addr.c_str(),
+                  when.tm_year + 1900,
+                  when.tm_mon + 1,
+                  when.tm_mday,
+                  when.tm_hour);
+}
+
 // Function to validate an authentication string
 User *zmLoadAuthUser(const char *auth, bool use_remote_addr) {
 #if HAVE_DECL_MD5 || HAVE_DECL_GNUTLS_FINGERPRINT
@@ -250,7 +264,6 @@ User *zmLoadAuthUser(const char *auth, bool use_remote_addr) {
   } else {
     Debug(1, "AUTH_HASH_TTL is %d, time is %" PRIi64, hours, static_cast<int64>(now));
   }
-  char auth_key[512] = "";
   char auth_md5[32+1] = "";
   constexpr size_t md5len = 16;
   uint8 md5sum[md5len];
@@ -265,20 +278,12 @@ User *zmLoadAuthUser(const char *auth, bool use_remote_addr) {
     for ( unsigned int i = 0; i < hours; i++, our_now -= 3600 ) {
       localtime_r(&our_now, &now_tm);
 
-      snprintf(auth_key, sizeof(auth_key)-1, "%s%s%s%s%d%d%d%d",
-        config.auth_hash_secret,
-        username,
-        password,
-        remote_addr,
-        now_tm.tm_hour,
-        now_tm.tm_mday,
-        now_tm.tm_mon,
-        now_tm.tm_year);
+      const std::string auth_key = authHashKey(username, password, remote_addr, now_tm);
 
 #if HAVE_DECL_MD5
-      MD5((unsigned char *)auth_key, strlen(auth_key), md5sum);
+      MD5(reinterpret_cast<const unsigned char *>(auth_key.data()), auth_key.size(), md5sum);
 #elif HAVE_DECL_GNUTLS_FINGERPRINT
-      gnutls_datum_t md5data = {(unsigned char *) auth_key, (unsigned int) strlen(auth_key)};
+      gnutls_datum_t md5data = {(unsigned char *) auth_key.data(), (unsigned int) auth_key.size()};
       size_t md5_len_tmp = md5len;
       gnutls_fingerprint(GNUTLS_DIG_MD5, &md5data, md5sum, &md5_len_tmp);
       assert(md5_len_tmp == md5len);

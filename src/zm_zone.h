@@ -38,8 +38,8 @@
 class Event;
 class Image;
 class Monitor;
-struct MotionConfig;
 struct MotionMask;
+struct MotionZone;
 
 //
 // This describes a 'zone', or an area of an image that has certain
@@ -132,6 +132,7 @@ class Zone {
   unsigned int width_;
   unsigned int height_;
   std::string diag_path;
+  uint64_t serial;
 
  protected:
   void Setup(
@@ -285,8 +286,10 @@ class Zone {
   };
 
   bool CheckAlarms(const Image *delta_image, const MotionMask *prepared = nullptr);
-  // Returns the reason the full-frame filter cannot be used, or nullptr on success.
-  const char *PrepareMotionConfig(MotionConfig &cfg) const;
+  // Changes when the zone is set up again, so a copy of its limits elsewhere can tell it is stale
+  uint64_t Serial() const { return serial; }
+  // The part of the checks a GPU can do. blanked are the inactive zones, whose pixels never count.
+  MotionZone GetMotionZone(const std::vector<const Zone *> &blanked) const;
   std::string DumpSettings(bool verbose) const;
 
   static bool ParsePolygonString( const char *polygon_string, Polygon &polygon );

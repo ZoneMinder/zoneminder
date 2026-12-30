@@ -28,6 +28,7 @@
 #include "zm_rgb.h"
 #include "zm_time.h"
 #include "zm_vector2.h"
+#include "zm_motion.h"
 
 #if HAVE_ZLIB_H
 #include <zlib.h>
@@ -273,7 +274,13 @@ class Image {
   static Image *Merge( unsigned int n_images, Image *images[], double weight );
   static Image *Highlight(unsigned int n_images, Image *images[], Rgb threshold = kRGBBlack, Rgb ref_colour = kRGBRed);
   //Image *Delta( const Image &image ) const;
-  bool Delta( const Image &image, Image* targetimage) const;
+  bool Delta(const Image &image, Image* targetimage) const;
+  // What Delta() and Blend() do to a pixel, for doing the same on a GPU.
+  // bytes is 0 for a format Delta() does not take.
+  MotionPixels DeltaPixels() const;
+  BlendTable MakeBlendTable(int transparency) const;
+  // Two images with the same blend make the same table
+  blend_fptr_t BlendFunction() const { return blend; }
 
   const Vector2 centreCoord(const char *text, const int size) const;
   void MaskPrivacy( const unsigned char *p_bitmask, const Rgb pixel_colour=0x00222222 );

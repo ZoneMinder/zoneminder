@@ -1,93 +1,188 @@
 #version 450
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Four Y samples per invocation, 128 pixels per group.
-// Pass 0 updates only the reference. Pass 1 also writes the raw mask.
-// Passes 2 and 3 erode and dilate it with a 3x3 box.
-layout(local_size_x=32) in;
-layout(push_constant) uniform Params {
-    uint stride, height, pass, low, high, threshold, ceiling;
-} p;
-layout(std430, binding=0) buffer State {
-    uint countRaw, sumDelta, countKept;
-    uint bounds[8]; // complemented minima, ordinary maxima, for each mask
-    // The reference occupies eight words for each 32-bit mask word.
-    uint data[];
-};
-layout(std430, binding=1) readonly buffer Input { uint pixels[]; };
-shared uvec2 totals[32];
-shared uint bits[32];
+// Each invocation handles 32 pixels of a row, one word of a mask.
+// Rows are padded to whole words, and the padding is never part of a mask.
+layout(local_size_x=8, local_size_y=4) in;
 
-void boundsFor(uint off, uint pos, uint word) {
-    if (word == 0u) return;
-    uint x = (pos % p.stride) * 32u;
-    uint y = pos / p.stride;
-    atomicMax(bounds[off], ~(x+uint(findLSB(word))));
-    atomicMax(bounds[off+1], ~y);
-    atomicMax(bounds[off+2], x+uint(findMSB(word)));
-    atomicMax(bounds[off+3], y);
+const uint BLEND = 0u;     // update the reference
+const uint COMPARE = 1u;   // and write the difference from it
+const uint THRESHOLD = 2u; // a zone's alarmed pixels
+// The filter keeps pixels inside an all white box: erode, then dilate
+const uint ERODE_X = 3u, ERODE_Y = 4u, DILATE_Y = 5u, DILATE_X = 6u;
+
+layout(push_constant) uniform Params {
+    uint pass, stride, width, height;
+    uint bytes, red, green, blue, rounding, bulk;
+    uint blendTable, blendShift;     // a shift of 0 uses the table
+    uint reference, delta;
+    uint x0, y0, x1, y1;             // the zone's words and rows, ends excluded
+    uint polygon, src, dst, counters;
+    uint low, high;                  // alarmed pixels the filter runs for
+    uint minDifference, maxDifference, boxX, boxY;
+} p;
+// Everything on the device, at the word offsets above
+layout(std430, binding=0) buffer State { uint data[]; };
+layout(std430, binding=1) readonly buffer Input { uint pixels[]; };
+
+// Match Counters in zm_vulkan.cpp. Minima are complemented so all start at 0.
+const uint RAW = 0u, SUM = 1u, FILTERED = 2u, RAW_BOX = 3u, FILTERED_BOX = 7u;
+
+shared uint groupHits[32];
+shared uint groupSum[32];
+
+uint blendWord(uint prior, uint pixel) {
+    if (p.blendShift != 0u) {
+        uint keep = 0x01010101u * (0xffu >> p.blendShift);
+        return prior - ((prior >> p.blendShift) & keep) + ((pixel >> p.blendShift) & keep);
+    }
+    uint result = 0u;
+    for (uint shift = 0u; shift < 32u; shift += 8u) {
+        uint at = ((prior >> shift) & 255u) * 256u + ((pixel >> shift) & 255u);
+        result |= ((data[p.blendTable + at / 4u] >> ((at & 3u) * 8u)) & 255u) << shift;
+    }
+    return result;
 }
 
-void compareBlend(uint i, uint words) {
-    uint k = gl_LocalInvocationID.x;
-    uint pixel = pixels[i], prior = data[i];
-    // Match SSE2 fastblend at 6%. No byte borrows or overflows.
-    data[i] = prior - ((prior >> 4) & 0x0f0f0f0fu) + ((pixel >> 4) & 0x0f0f0f0fu);
-    if (p.pass == 0u) return;
-    uvec4 shift = uvec4(0,8,16,24);
-    uvec4 d = uvec4(abs(ivec4((uvec4(prior) >> shift)&255u) - ivec4((uvec4(pixel) >> shift)&255u)));
-    uint packedHits=0, sum=0;
-    for (uint j=0; j<4; ++j) {
-        if (d[j] > p.threshold && d[j] <= p.ceiling) {
-            packedHits |= 1u << j;
-            sum += d[j];
+uint weigh(uint r, uint g, uint b) { return 2u*r + 5u*g + b; }
+
+void compare(uvec2 at) {
+    if (at.x >= p.stride || at.y >= p.height) return;
+    uint prior[32], pixel[32];
+    uint words = 8u * p.bytes;
+    uint base = (at.y * p.stride + at.x) * words;
+    for (uint i = 0u; i < words; ++i) {
+        pixel[i] = pixels[base + i];
+        prior[i] = data[p.reference + base + i];
+        data[p.reference + base + i] = blendWord(prior[i], pixel[i]);
+    }
+    if (p.pass == BLEND) return;
+
+    uint first = p.delta + (at.y * p.stride + at.x) * 8u;
+    const uvec4 lanes = uvec4(0, 8, 16, 24);
+    for (uint i = 0u; i < 8u; ++i) {
+        uvec4 d;
+        if (p.bytes == 1u) {
+            d = uvec4(abs(ivec4((uvec4(prior[i]) >> lanes) & 255u) - ivec4((uvec4(pixel[i]) >> lanes) & 255u)));
+        } else {
+            for (uint j = 0u; j < 4u; ++j) {
+                uint x = i * 4u + j;
+                uvec3 byteAt = x * p.bytes + uvec3(p.red, p.green, p.blue);
+                uvec3 shift = (byteAt & 3u) * 8u;
+                ivec3 a = ivec3((uvec3(prior[byteAt.x/4u], prior[byteAt.y/4u], prior[byteAt.z/4u]) >> shift) & 255u);
+                ivec3 b = ivec3((uvec3(pixel[byteAt.x/4u], pixel[byteAt.y/4u], pixel[byteAt.z/4u]) >> shift) & 255u);
+                if (p.rounding == 0u || at.x * 32u + x >= p.bulk) {
+                    uvec3 c = uvec3(abs(a - b));
+                    d[j] = weigh(c.r, c.g, c.b) >> 3;
+                } else if (p.rounding == 1u) {
+                    uvec3 c = uvec3(abs((a >> 3) - (b >> 3)));
+                    d[j] = weigh(c.r, c.g, c.b);
+                } else {
+                    uvec3 c = (uvec3(abs(a - b)) + 4u) >> 3;
+                    d[j] = weigh(c.r, c.g, c.b) & 255u;  // Neon adds in 8 bits
+                }
+            }
+        }
+        d <<= lanes;
+        data[first + i] = d.x | d.y | d.z | d.w;
+    }
+}
+
+bool inZone(uvec2 at) { return at.x < p.x1 && at.y < p.y1; }
+
+uint threshold(uvec2 at, out uint sum) {
+    sum = 0u;
+    uint pos = at.y * p.stride + at.x;
+    uint inside = data[p.polygon + pos];
+    uint hits = 0u;
+    if (inside != 0u) {
+        for (uint i = 0u; i < 8u; ++i) {
+            uint four = data[p.delta + pos * 8u + i];
+            for (uint j = 0u; j < 4u; ++j) {
+                uint bit = i * 4u + j;
+                uint d = (four >> (j * 8u)) & 255u;
+                if ((inside & (1u << bit)) != 0u && d > p.minDifference && d <= p.maxDifference) {
+                    hits |= 1u << bit;
+                    sum += d;
+                }
+            }
         }
     }
-    totals[k] = uvec2(bitCount(packedHits), sum);
-    bits[k] = packedHits << ((k&7u)*4u);
-    barrier();
-    // Reduce totals over the group and combine eight nibbles per mask word.
-    for (uint s=16u; s>0u; s>>=1) {
-        if (k < s) totals[k] += totals[k+s];
-        if (s < 8u && (k & 7u) < s) bits[k] |= bits[k+s];
-        barrier();
-    }
-    if ((k & 7u)==0u) {
-        data[8u*words+i/8u] = bits[k];
-        boundsFor(0u,i/8u,bits[k]);
-    }
-    if (k == 0u && totals[0].x != 0u) {
-        atomicAdd(countRaw, totals[0].x);
-        atomicAdd(sumDelta, totals[0].y);
-    }
+    return hits;
 }
 
-uint vertical(uint pos, uint y, bool dilate) {
-    uint a = y == 0u ? 0u : data[pos-p.stride];
-    uint b = data[pos];
-    uint c = y+1u == p.height ? 0u : data[pos+p.stride];
-    return dilate ? (a | b | c) : (a & b & c);
+// The mask is black outside the zone's words and rows
+uint word(int x, int y) {
+    if (x < int(p.x0) || y < int(p.y0) || x >= int(p.x1) || y >= int(p.y1)) return 0u;
+    return data[p.src + uint(y) * p.stride + uint(x)];
+}
+
+uint filtered(uvec2 position) {
+    ivec2 at = ivec2(position);
+    uint v = word(at.x, at.y);
+    if (p.pass == ERODE_X) {
+        for (uint k = 1u; k < p.boxX && v != 0u; ++k) {
+            int x = at.x + int(k / 32u);
+            uint bits = k % 32u;
+            v &= bits == 0u ? word(x, at.y) : (word(x, at.y) >> bits) | (word(x + 1, at.y) << (32u - bits));
+        }
+    } else if (p.pass == ERODE_Y) {
+        for (uint k = 1u; k < p.boxY && v != 0u; ++k) v &= word(at.x, at.y + int(k));
+    } else if (p.pass == DILATE_Y) {
+        for (uint k = 1u; k < p.boxY && v != 0xffffffffu; ++k) v |= word(at.x, at.y - int(k));
+    } else {
+        for (uint k = 1u; k < p.boxX && v != 0xffffffffu; ++k) {
+            int x = at.x - int(k / 32u);
+            uint bits = k % 32u;
+            v |= bits == 0u ? word(x, at.y) : (word(x, at.y) << bits) | (word(x - 1, at.y) >> (32u - bits));
+        }
+    }
+    return v;
+}
+
+// Adds this group's alarmed pixels to the zone's counters
+void count(uint total, uint box) {
+    uint hits = 0u, sum = 0u;
+    uvec4 bounds = uvec4(0u);
+    uvec2 origin = gl_WorkGroupID.xy * gl_WorkGroupSize.xy + uvec2(p.x0, p.y0);
+    for (uint i = 0u; i < 32u; ++i) {
+        uint bits = groupHits[i];
+        if (bits == 0u) continue;
+        uint x = (origin.x + i % 8u) * 32u, y = origin.y + i / 8u;
+        hits += uint(bitCount(bits));
+        sum += groupSum[i];
+        bounds = max(bounds, uvec4(~(x + uint(findLSB(bits))), ~y, x + uint(findMSB(bits)), y));
+    }
+    if (hits == 0u) return;
+    atomicAdd(data[p.counters + total], hits);
+    if (total == RAW) atomicAdd(data[p.counters + SUM], sum);
+    atomicMax(data[p.counters + box], bounds.x);
+    atomicMax(data[p.counters + box + 1u], bounds.y);
+    atomicMax(data[p.counters + box + 2u], bounds.z);
+    atomicMax(data[p.counters + box + 3u], bounds.w);
 }
 
 void main() {
-    uint i = gl_GlobalInvocationID.x;
-    uint words = p.stride*p.height;
-    if (p.pass < 2u) {
-        compareBlend(i, words);
+    if (p.pass <= COMPARE) {
+        compare(gl_GlobalInvocationID.xy);
         return;
     }
-    if (i >= words || countRaw < p.low || countRaw > p.high) return;
-    bool dilate = p.pass == 3u;
-    uint pos = (8u + p.pass - 2u)*words + i;
-    uint x = i % p.stride, y = i / p.stride;
-    uint mid = vertical(pos, y, dilate);
-    uint prev = x == 0u ? 0u : vertical(pos-1u, y, dilate);
-    uint next = x+1u == p.stride ? 0u : vertical(pos+1u, y, dilate);
-    uint left = (mid << 1) | (prev >> 31);
-    uint right = (mid >> 1) | (next << 31);
-    uint v = dilate ? (left | mid | right) : (left & mid & right);
-    data[pos+words] = v;
-    if (dilate && v != 0u) {
-        atomicAdd(countKept, uint(bitCount(v)));
-        boundsFor(4u,i,v);
+    uvec2 at = gl_GlobalInvocationID.xy + uvec2(p.x0, p.y0);
+    uint hits = 0u, sum = 0u;
+    if (inZone(at)) {
+        if (p.pass == THRESHOLD) {
+            hits = threshold(at, sum);
+        } else {
+            uint raw = data[p.counters + RAW];
+            if (raw >= p.low && raw <= p.high) hits = filtered(at);
+        }
+        data[p.dst + at.y * p.stride + at.x] = hits;
+    }
+    if (p.pass != THRESHOLD && p.pass != DILATE_X) return;
+    groupHits[gl_LocalInvocationIndex] = hits;
+    groupSum[gl_LocalInvocationIndex] = sum;
+    barrier();
+    if (gl_LocalInvocationIndex == 0u) {
+        if (p.pass == THRESHOLD) count(RAW, RAW_BOX);
+        else count(FILTERED, FILTERED_BOX);
     }
 }

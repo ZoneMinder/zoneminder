@@ -34,6 +34,9 @@ if ($action == 'save') {
       ZM\Warning('You do not have permission to edit this monitor');
       return;
     }
+    // The monitor being edited is mid, which was checked above. An Id in the form
+    // would save it over another monitor. refs GHSA-3hqq-jpvj-5m86
+    unset($_REQUEST['newMonitor']['Id']);
     if (ZM_OPT_X10) {
       $x10Monitor = dbFetchOne('SELECT * FROM TriggersX10 WHERE MonitorId=?', NULL, array($mid));
       if (!$x10Monitor) $x10Monitor = array();
@@ -61,6 +64,16 @@ if ($action == 'save') {
   }
 
   $monitor = new ZM\Monitor($mid);
+
+  // An edit request names an existing monitor. For a missing one the save fell
+  // through to the insert below and created a monitor with that Id, which needs
+  // Monitors create permission (and, for a restricted user, is not allowed at all).
+  // refs GHSA-3hqq-jpvj-5m86
+  if (!empty($_REQUEST['mid']) and !$monitor->Id()) {
+    $error_message .= 'Monitor '.validInt($mid).' no longer exists.<br/>';
+    ZM\Warning('Refused to save monitor '.$mid.': the monitor no longer exists');
+    return;
+  }
 
   // Define a field type for anything that's not simple text equivalent
   $types = array(

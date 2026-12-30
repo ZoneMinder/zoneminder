@@ -159,9 +159,9 @@ TEST_CASE("Monitor::DetectObjects redraws between inferences until one finds not
   auto first = TestFrame();
   CHECK(monitor.DetectObjects(first, cause, notes) == 90);
 
-  monitor.SetFrame(1);  // skipped: the last boxes are redrawn, but not scored again
+  monitor.SetFrame(1);  // skipped: the last boxes are redrawn and the last score carried
   auto between = TestFrame();
-  CHECK(monitor.DetectObjects(between, cause, notes) == 0);
+  CHECK(monitor.DetectObjects(between, cause, notes) == 90);
   CHECK(between->analysis_image != nullptr);
   CHECK(fake->calls == 1);
 
@@ -172,6 +172,37 @@ TEST_CASE("Monitor::DetectObjects redraws between inferences until one finds not
   auto after = TestFrame();
   CHECK(monitor.DetectObjects(after, cause, notes) == 0);
   CHECK(after->analysis_image == nullptr);
+}
+
+TEST_CASE("Monitor::DetectObjects carries the AI score across pending frames", "[Monitor][detector]") {
+  config.font_file_location = "data/fonts/04_valid.zmfnt";
+  DetectingMonitor monitor;
+  FakeDetector *fake = monitor.UseFake();
+  monitor.SetSkip(0);  // a result is due every frame
+  std::string cause;
+  Event::StringSetMap notes;
+
+  // A person is detected.
+  fake->results = {{Det("person", 0.9f)}};
+  monitor.SetFrame(0);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
+
+  // The backend is now slow: pending frames keep the person's score rather
+  // than resetting alarm progress to 0 while inference catches up.
+  fake->status = DetectStatus::Pending;
+  monitor.SetFrame(1);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
+  monitor.SetFrame(2);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
+
+  // A completed inference that finds nothing replaces the carried score with 0.
+  fake->status = DetectStatus::Done;
+  fake->results = {{}};
+  monitor.SetFrame(3);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 0);
+  fake->status = DetectStatus::Pending;
+  monitor.SetFrame(4);
+  CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 0);
 }
 
 TEST_CASE("Monitor::DetectObjects skips inference while behind and drops a failed backend", "[Monitor][detector]") {

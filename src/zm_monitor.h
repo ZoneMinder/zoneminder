@@ -681,10 +681,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   std::unique_ptr<zm::ai::Detector> detector_;
   SystemTimePoint detector_retry_at_;
   bool ai_behind_ = false;
-  // Redrawn on the frames between inferences, so boxes don't flicker. Replaced
-  // by every completed inference, including one that finds nothing.
+  // Redrawn on the frames between inferences, so boxes don't flicker, and its
+  // alarm score is carried on those frames so skipped inference doesn't clear
+  // AI alarm progress. Both are replaced by every completed inference,
+  // including one that finds nothing, and cleared when the backend is reset.
   std::vector<zm::ai::Detection> last_detections_;
-  int last_detections_frames_ = 0;
+  int last_ai_score_ = 0;
   bool            janus_enabled;      // Whether we set the h264/h265 stream up on janus
   bool            janus_audio_enabled;      // Whether we tell Janus to try to include audio.
   std::string     janus_profile_override;   // The Profile-ID to force the stream to use.

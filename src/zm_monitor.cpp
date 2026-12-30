@@ -1051,7 +1051,7 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
     detector_.reset();
     detector_retry_at_ = {};
     last_detections_.clear();
-    last_detections_frames_ = 0;
+    last_ai_score_ = 0;
   }
   if (ai_active_.backend == "none") return 0;
 
@@ -1101,7 +1101,6 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
         // that finds nothing; keeping the old boxes would show an object that
         // has left the scene.
         last_detections_ = fresh;
-        last_detections_frames_ = motion_frame_skip;
         break;
       case zm::ai::DetectStatus::Pending:
         break;
@@ -1114,18 +1113,15 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
         // every analysed frame builds a new backend and blocks on it.
         detector_retry_at_ = now + Seconds(30);
         last_detections_.clear();
-        last_detections_frames_ = 0;
+        last_ai_score_ = 0;
         return 0;
     }
   }
 
-  const std::vector<zm::ai::Detection> *draw = nullptr;
-  if (have_fresh) {
-    draw = &fresh;
-  } else if (last_detections_frames_ > 0) {
-    last_detections_frames_--;
-    draw = &last_detections_;
-  }
+  // Keep redrawing the last completed detections until a completed inference
+  // replaces them (an empty result clears them), so boxes don't vanish on the
+  // frames between inferences or while catching up.
+  const std::vector<zm::ai::Detection> *draw = have_fresh ? &fresh : &last_detections_;
   if (draw and !draw->empty() and packet->image) {
     if (!detector_->Annotate(*packet, *draw)) {
       if (!packet->analysis_image) packet->analysis_image = new Image(*packet->image);
@@ -1133,11 +1129,19 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
     }
   }
 
-  if (!have_fresh or fresh.empty()) return 0;
+  if (!have_fresh) {
+    // Not evaluated this frame (skipped to catch up, off the inference cadence,
+    // or still pending): carry the last completed result's alarm score rather
+    // than 0, so a run of skipped frames can't reset AI alarm progress.
+    return last_ai_score_;
+  }
+
 #if ZM_HAS_NLOHMANN_JSON
-  packet->detections = zm::ai::DetectionsToJson(fresh, packet->pts);
+  if (!fresh.empty()) packet->detections = zm::ai::DetectionsToJson(fresh, packet->pts);
 #endif
-  const int ai_score = zm::ai::AlarmScore(fresh, ai_active_.classes);
+  // A completed inference's score replaces the carried one, even when it is 0.
+  const int ai_score = fresh.empty() ? 0 : zm::ai::AlarmScore(fresh, ai_active_.classes);
+  last_ai_score_ = ai_score;
   if (ai_score) {
     const std::vector<std::string> labels = zm::ai::ReportedLabels(fresh, ai_active_.classes);
     if (!cause.empty()) cause += ", ";

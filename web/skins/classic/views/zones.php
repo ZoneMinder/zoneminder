@@ -43,6 +43,9 @@ if ( !($mids and count($mids)) ) {
 $monitors = ZM\ZM_Object::Objects_Indexed_By_Id('ZM\Monitor', array('Id'=>$mids));
 # A monitor the user may not view is left out, as a monitor that does not exist is.
 $mids = array_values(array_filter($mids, function($mid) use ($monitors): bool { return isset($monitors[$mid]) and $monitors[$mid]->canView(); }));
+# The page's script lists every monitor in $monitors, so it is cut down as well.
+# refs GHSA-q3p6-4jqx-r5x2
+$monitors = array_filter($monitors, function($monitor) use ($mids): bool { return in_array($monitor->Id(), $mids); });
 if ( !count($mids) ) {
   $view = 'error';
   return;

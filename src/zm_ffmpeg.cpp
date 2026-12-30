@@ -534,45 +534,48 @@ static enum AVPixelFormat find_fmt_by_hw_type(const enum AVHWDeviceType type) {
 //
 // x264-params and its like hold a list of the encoder library's own options. These are the ones
 // that neither name a file nor belong to the command line tool. A library that gains an option
-// that writes a file is safe until someone adds that here.
+// that writes a file is safe until someone adds that here. x264's opencl is left out because it
+// writes a cache of its compiled code.
 static const std::set<std::string> kX264Params = {
   "8x8dct", "alternative-transfer", "analyse", "annexb", "aq-mode", "aq-strength", "asm", "aud",
   "avcintra-class", "avcintra-flavor", "b-adapt", "b-bias", "b-pyramid", "bff", "bframes", "bitrate",
   "bluray-compat", "cabac", "cabac-idc", "chroma-me", "chroma-qp-offset", "chromaloc", "cll", "colormatrix",
-  "colorprim", "constrained-intra", "cplx-blur", "cplxblur", "cpu-independent", "cqm", "cqm4", "cqm4ic",
-  "cqm4p", "cqm8", "crf", "crf-max", "crop-rect", "dct-decimate", "deadzone-inter", "deadzone-intra",
-  "deblock", "direct", "direct-pred", "dpb-size", "fake-interlaced", "fast-pskip", "filler", "filter",
-  "force-cfr", "fps", "frame-packing", "frameref", "fullrange", "global-header", "intra-refresh", "ip-factor",
-  "ipratio", "keyint", "keyint-min", "level", "level-idc", "log", "lookahead-threads", "mastering-display",
-  "mbtree", "me", "me-range", "merange", "min-keyint", "mixed-refs", "mv-range", "mv-range-thread", "mvrange",
-  "mvrange-thread", "n-deterministic", "nal-hrd", "non-deterministic", "nr", "open-gop", "overscan",
-  "partitions", "pb-factor", "pbratio", "pic-struct", "psnr", "psy", "psy-rd", "qblur", "qcomp", "qp",
-  "qp-max", "qp-min", "qp-step", "qpmax", "qpmin", "qpstep", "range", "ratetol", "rc-lookahead", "ref",
-  "repeat-headers", "sar", "scenecut", "slice-max-mbs", "slice-max-size", "slice-min-mbs", "sliced-threads",
-  "slices", "slices-max", "sps-id", "ssim", "stitchable", "subme", "subq", "sync-lookahead", "tff",
-  "thread-input", "threads", "transfer", "trellis", "vbv-bufsize", "vbv-init", "vbv-maxrate", "videoformat",
-  "weight-b", "weightb", "weightp"};
+  "colorprim", "constrained-intra", "cplx-blur", "cplxblur", "cpu-independent", "cqm4", "cqm4ic", "cqm4p",
+  "cqm8", "crf", "crf-max", "crop-rect", "dct-decimate", "deadzone-inter", "deadzone-intra", "deblock",
+  "deterministic", "direct", "direct-pred", "dpb-size", "fake-interlaced", "fast-pskip", "filler", "filter",
+  "force-cfr", "fps", "frame-packing", "frameref", "fullrange", "global-header", "interlaced",
+  "intra-refresh", "ip-factor", "ipratio", "keyint", "keyint-min", "level", "level-idc", "log",
+  "lookahead-threads", "mastering-display", "mbtree", "me", "me-range", "merange", "min-keyint", "mixed-refs",
+  "mv-range", "mv-range-thread", "mvrange", "mvrange-thread", "n-deterministic", "nal-hrd", "nf",
+  "non-deterministic", "nr", "open-gop", "overscan", "partitions", "pb-factor", "pbratio", "pic-struct",
+  "psnr", "psy", "psy-rd", "qblur", "qcomp", "qp", "qp-max", "qp-min", "qp-step", "qpmax", "qpmin", "qpstep",
+  "range", "ratetol", "rc-lookahead", "ref", "repeat-headers", "sar", "scenecut", "slice-max-mbs",
+  "slice-max-size", "slice-min-mbs", "sliced-threads", "slices", "slices-max", "sps-id", "ssim", "stitchable",
+  "subme", "subq", "sync-lookahead", "tff", "thread-input", "threads", "transfer", "trellis", "vbv-bufsize",
+  "vbv-init", "vbv-maxrate", "videoformat", "weight-b", "weightb", "weightp"};
 static const std::set<std::string> kX265Params = {
   "allow-non-conformance", "amp", "analysis-load-reuse-level", "analysis-reuse-level",
-  "analysis-save-reuse-level", "analyze-src-pics", "aq-mode", "aq-motion", "aq-strength", "asm", "atc-sei",
-  "aud", "b-adapt", "b-intra", "b-pyramid", "bframe-bias", "bframes", "bitrate", "cbqpoffs", "chromaloc",
-  "chunk-end", "chunk-start", "cll", "colormatrix", "colorprim", "const-vbv", "constrained-intra", "copy-pic",
-  "cra-nal", "crf", "crf-max", "crf-min", "crqpoffs", "ctu", "ctu-info", "cu-lossless", "cutree", "deblock",
-  "display-window", "dither", "dolby-vision-profile", "dup-threshold", "dynamic-rd", "dynamic-refine",
-  "early-skip", "fades", "fast-intra", "field", "force-flush", "fps", "frame-dup", "frame-rc",
-  "frame-threads", "gop-lookahead", "hash", "hdr-opt", "hdr10", "hdr10-opt", "hevc-aq", "high-tier",
-  "hist-scenecut", "hme", "hme-range", "hme-search", "hrd", "idr-recovery-sei", "info", "input-csp",
-  "input-depth", "interlace", "intra-refresh", "ipratio", "keyint", "level", "level-idc", "limit-modes",
-  "limit-refs", "limit-sao", "limit-tu", "log", "log-level", "log2-max-poc-lsb", "lookahead-slices",
-  "lookahead-threads", "lossless", "lowpass-dct", "masking-strength", "master-display", "max-ausize-factor",
-  "max-cll", "max-luma", "max-merge", "max-tu-size", "max-vbv-fullness", "mcstf", "me", "merange",
-  "min-cu-size", "min-keyint", "min-luma", "min-vbv-fullness", "nr-inter", "nr-intra", "open-gop",
-  "opt-cu-delta-qp", "opt-qp-pps", "opt-ref-list-length-pps", "overscan", "pbratio", "pic-struct", "pme",
-  "pmode", "pools", "psnr", "psy-rd", "psy-rdoq", "qcomp", "qg-size", "qp", "qp-adaptation-range", "qpmax",
-  "qpmin", "qpstep", "radl", "range", "rc-grain", "rc-lookahead", "rd", "rd-refine", "rdoq-level",
-  "rdpenalty", "rect", "ref", "refine-analysis-type", "refine-ctu-distortion", "refine-inter", "refine-intra",
-  "refine-mv", "repeat-headers", "rskip", "rskip-edge-threshold", "sao", "sao-non-deblock", "sar", "sbrc",
-  "scale-factor", "scenecut", "scenecut-aware-qp", "scenecut-bias", "selective-sao", "signhide", "slices",
+  "analysis-save-reuse-level", "analyze-src-pics", "annexb", "aq-mode", "aq-motion", "aq-strength", "asm",
+  "atc-sei", "aud", "b-adapt", "b-intra", "b-pyramid", "bframe-bias", "bframes", "bitrate", "cbqpoffs",
+  "chromaloc", "chunk-end", "chunk-start", "cip", "cll", "colormatrix", "colorprim", "const-vbv",
+  "constrained-intra", "copy-pic", "cplxblur", "cra-nal", "crf", "crf-max", "crf-min", "crop-rect",
+  "crqpoffs", "ctu", "ctu-info", "cu-lossless", "cutree", "deblock", "display-window", "dither",
+  "dolby-vision-profile", "dup-threshold", "dynamic-rd", "dynamic-refine", "early-skip", "eob", "eos",
+  "fades", "fast-intra", "field", "force-flush", "fps", "frame-dup", "frame-rc", "frame-threads",
+  "gop-lookahead", "hash", "hdr", "hdr-opt", "hdr10", "hdr10-opt", "hevc-aq", "high-tier", "hist-scenecut",
+  "hme", "hme-range", "hme-search", "hrd", "hrd-concat", "idr-recovery-sei", "info", "input-csp",
+  "input-depth", "interlace", "intra-refresh", "ip-factor", "ipratio", "keyint", "level", "level-idc", "lft",
+  "limit-modes", "limit-refs", "limit-sao", "limit-tu", "log", "log-level", "log2-max-poc-lsb",
+  "lookahead-slices", "lookahead-threads", "lossless", "lowpass-dct", "masking-strength", "master-display",
+  "max-ausize-factor", "max-cll", "max-luma", "max-merge", "max-tu-size", "max-vbv-fullness", "mcstf", "me",
+  "merange", "min-cu-size", "min-keyint", "min-luma", "min-vbv-fullness", "nr-inter", "nr-intra",
+  "numa-pools", "open-gop", "opt-cu-delta-qp", "opt-qp-pps", "opt-ref-list-length-pps", "overscan",
+  "pb-factor", "pbratio", "pic-struct", "pme", "pmode", "pools", "psnr", "psy-rd", "psy-rdoq", "qblur",
+  "qcomp", "qg-size", "qp", "qp-adaptation-range", "qpmax", "qpmin", "qpstep", "radl", "range", "rc-grain",
+  "rc-lookahead", "rd", "rd-refine", "rdoq-level", "rdpenalty", "rect", "ref", "refine-analysis-type",
+  "refine-ctu-distortion", "refine-inter", "refine-intra", "refine-mv", "repeat-headers", "rskip",
+  "rskip-edge-threshold", "sao", "sao-non-deblock", "sar", "sbrc", "scale-factor", "scenecut",
+  "scenecut-aware-qp", "scenecut-bias", "selective-sao", "signhide", "single-sei", "slices", "slow-firstpass",
   "splitrd-skip", "ssim", "ssim-rd", "strict-cbr", "strong-intra-smoothing", "subme", "temporal-layers",
   "temporal-mvp", "total-frames", "transfer", "tskip", "tskip-fast", "tu-inter-depth", "tu-intra-depth",
   "uhd-bd", "vbv-bufsize", "vbv-end", "vbv-end-fr-adj", "vbv-init", "vbv-live-multi-pass", "vbv-maxrate",
@@ -649,6 +652,8 @@ static std::string zm_filter_option_list(const std::string &key, const std::stri
     if (name == "scaling-list") {
       ok = setting == "off" or setting == "none" or setting == "flat" or setting == "jvt" or setting == "default";
     }
+    // x264 opens anything but these as a file
+    if (name == "cqm" and &allowed == &kX264Params) ok = setting == "flat" or setting == "jvt";
     // libavcodec takes these out of the text, so what it reads is not what was checked. A quote
     // also hides a ':'.
     if (item.find_first_of("'\\") != std::string::npos or setting.find_first_of(" \t\r\n") != std::string::npos) ok = false;

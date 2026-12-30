@@ -1434,10 +1434,6 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
               <label><?php echo translate('Use Wallclock Timestamps'); echo makeHelpLink('OPTIONS_WALL_CLOCK_TIMESTAMPS') ?></label>
               <input type="checkbox" name="newMonitor[WallClockTimestamps]" value="1"<?php if ( $monitor->WallClockTimestamps() ) { ?> checked="checked"<?php } ?>/>
             </li>
-            <li class="CPUAffinity" title="<?php echo translate('Pin this monitor\'s threads to the CPUs sharing the capture CPU\'s cache. For cache locality on large/NUMA systems; of no benefit, and can cap throughput, on ordinary systems.') ?>">
-              <label><?php echo translate('CPU Affinity') ?></label>
-              <input type="checkbox" name="newMonitor[CPUAffinity]" value="1"<?php echo $monitor->CPUAffinity() ? ' checked="checked"' : '' ?>/>
-            </li>
             <li class="RecordAudio">
               <label><?php echo translate('RecordAudio') ?></label>
 <?php if ( $monitor->Type() == 'Ffmpeg' ) { ?>
@@ -2027,6 +2023,10 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
         <li class="StartupDelay">
           <label><?php echo translate('Startup Delay'); ?></label>
           <input type="number" min="0" max="65536" step="1" name="newMonitor[StartupDelay]" value="<?php echo validCardinal($monitor->StartupDelay()) ?>"/><?php echo translate('seconds') ?>
+        </li>
+        <li class="CPUAffinity" title="<?php echo translate('Pin this monitor\'s threads to the CPUs sharing the capture CPU\'s cache. For cache locality on large/NUMA systems; of no benefit, and can cap throughput, on ordinary systems.') ?>">
+          <label><?php echo translate('CPU Affinity') ?></label>
+          <input type="checkbox" name="newMonitor[CPUAffinity]" value="1"<?php echo $monitor->CPUAffinity() ? ' checked="checked"' : '' ?>/>
         </li>
 <?php
         break;

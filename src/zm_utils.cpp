@@ -988,6 +988,38 @@ std::string request_for_log(const std::string &request) {
   return out;
 }
 
+std::string message_for_log(const std::string &message) {
+  // ffmpeg logs the whole HTTP request it sends, and at trace level the RTSP one
+  for (const std::string request_prefix : {"request: ", "Sending:\n"}) {
+    if (message.compare(0, request_prefix.size(), request_prefix) == 0)
+      return request_prefix + request_for_log(message.substr(request_prefix.size()));
+  }
+
+  std::string out;
+  std::size_t done = 0;
+  std::size_t scheme_end;
+  while ((scheme_end = message.find("://", done)) != std::string::npos) {
+    std::size_t start = scheme_end;
+    while (start > done and (isalnum(static_cast<unsigned char>(message[start-1]))
+                             or strchr("+-.", message[start-1]))) start--;
+    // A quoted URL ends at the quote that closes it, not at one inside a
+    // password. Any other ends at white space.
+    const char quote = start > 0 ? message[start-1] : '\0';
+    std::size_t end = std::string::npos;
+    if (quote == '\'' or quote == '"') {
+      end = message.find(quote, scheme_end);
+      while (end != std::string::npos and end + 1 < message.size() and !strchr(" \t\r\n,.:;)", message[end+1]))
+        end = message.find(quote, end + 1);
+    } else {
+      end = message.find_first_of(" \t\r\n", scheme_end);
+    }
+    if (end == std::string::npos) end = message.size();
+    out += message.substr(done, start - done) + url_for_log(message.substr(start, end - start));
+    done = end;
+  }
+  return out + message.substr(done);
+}
+
 std::string options_for_log(const std::string &options) {
   std::string out;
   out.reserve(options.size());

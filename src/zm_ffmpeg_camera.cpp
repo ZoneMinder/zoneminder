@@ -80,8 +80,8 @@ FfmpegCamera::FfmpegCamera(
   stream_height(0),
   size_parser(nullptr),
   size_context(nullptr) {
-  mMaskedPath = remove_authentication(mPath);
-  mMaskedSecondPath = remove_authentication(mSecondPath);
+  mMaskedPath = url_for_log(mPath);
+  mMaskedSecondPath = url_for_log(mSecondPath);
 
   mLoop = false;
   mLoopVideoOffset = 0;

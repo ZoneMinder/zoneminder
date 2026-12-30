@@ -53,6 +53,8 @@ int FFmpeg_Input::Open(
 
 int FFmpeg_Input::Open(const char *filepath) {
   int error;
+  // The path can be a URL with a password in it
+  const std::string log_path = url_for_log(filepath);
 
   // Without a callback a network input that accepts the connection and never
   // answers blocks avformat_open_input() for good, past SIGTERM.
@@ -76,10 +78,10 @@ int FFmpeg_Input::Open(const char *filepath) {
   if ( error < 0 ) {
     if (std::string(filepath).find("incomplete") != std::string::npos) {
       Warning("Could not open input file '%s' (error '%s')",
-              filepath, av_make_error_string(error).c_str());
+              log_path.c_str(), av_make_error_string(error).c_str());
     } else {
       Error("Could not open input file '%s' (error '%s')",
-            filepath, av_make_error_string(error).c_str());
+            log_path.c_str(), av_make_error_string(error).c_str());
     }
     input_format_context = nullptr;
     return error;
@@ -123,16 +125,15 @@ int FFmpeg_Input::Open(const char *filepath) {
 
     // One thread and no hardware decoding, as this class has always decoded
     FFmpeg_Decoder::Options options;
-    // The path can be a URL with a password in it
-    options.label = mask_authentication(filepath);
+    options.label = log_path;
     options.codec_options = "thread_count=1";
     streams[i].decoder.Open(input_format_context->streams[i]->codecpar, options);
   } // end foreach stream
 
   if (video_stream_id == -1)
-    Debug(1, "Unable to locate video stream in %s", filepath);
+    Debug(1, "Unable to locate video stream in %s", log_path.c_str());
   if (audio_stream_id == -1)
-    Debug(3, "Unable to locate audio stream in %s", filepath);
+    Debug(3, "Unable to locate audio stream in %s", log_path.c_str());
 
   return 1;
 } // end int FFmpeg_Input::Open( const char * filepath )

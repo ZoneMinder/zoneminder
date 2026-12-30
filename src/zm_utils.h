@@ -235,6 +235,9 @@ std::string url_for_log(const std::string &url);
 // url_for_log() and the value of any Authorization or Proxy-Authorization
 // header (Basic carries user:password, only base64-encoded) replaced.
 std::string request_for_log(const std::string &request);
+// A message from a library such as ffmpeg as it may be logged: every URL in it
+// through url_for_log(), and a whole HTTP request through request_for_log().
+std::string message_for_log(const std::string &message);
 // A monitor's Options string as it may be logged: the values of headers,
 // cookies and http_proxy (which carry credentials) and any entry mentioning
 // authorization are replaced with "<not logged>".

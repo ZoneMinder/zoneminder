@@ -55,6 +55,15 @@ $g = new Group();
 $g->set($g->changes(array('Name' => "カメラ")));
 check('japanese name kept', $g->Name(), "カメラ");
 
+// Vowel and tone signs are combining marks, not letters: "kitchen" in Thai and Hindi.
+$g = new Group();
+$g->set($g->changes(array('Name' => "ห้องครัว")));
+check('thai name kept', $g->Name(), "ห้องครัว");
+
+$g = new Group();
+$g->set($g->changes(array('Name' => "रसोई घर")));
+check('hindi name kept', $g->Name(), "रसोई घर");
+
 $g = new Group();
 $g->set($g->changes(array('Name' => "a<b>")));
 check('disallowed punctuation stripped', $g->Name(), "ab");

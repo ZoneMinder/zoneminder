@@ -47,6 +47,13 @@ foreach ( getSkinIncludes('includes/control_functions.php') as $includeFile )
   require_once $includeFile;
 
 $monitor = new ZM\Monitor($mid);
+# The PTZ panel shows the requested monitor's control capabilities and preset
+# labels, so a monitor the user may not see gets the error view.
+# refs GHSA-q3p6-4jqx-r5x2
+if ( $mid and ( !$monitor->Id() or !visibleMonitor($mid) ) ) {
+  $view = 'error';
+  return;
+}
 
 $focusWindow = true;
 

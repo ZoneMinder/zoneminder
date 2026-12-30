@@ -1,9 +1,13 @@
 <?php
-if ( !canView('Control') ) return;
+// The settings of a monitor the user may see, not only the Control permission.
+// refs GHSA-q3p6-4jqx-r5x2
+$mid = (int)validCardinal(isset($_REQUEST['mid']) ? $_REQUEST['mid'] : '');
+if ( !$mid or !canView('Control', $mid) ) return;
 
-$monitor = ZM\Monitor::find_one(array('Id'=>$_REQUEST['mid']));
+$monitor = ZM\Monitor::find_one(array('Id'=>$mid));
+if ( !$monitor ) return;
 
-$zmuCommand = getZmuCommand(' -m '.escapeshellarg($_REQUEST['mid']).' -B -C -H -O');
+$zmuCommand = getZmuCommand(' -m '.escapeshellarg($mid).' -B -C -H -O');
 $zmuOutput = exec( $zmuCommand );
 if ( $zmuOutput ) {
   list($brightness, $contrast, $hue, $colour) = explode(' ', $zmuOutput);

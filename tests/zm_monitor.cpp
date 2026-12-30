@@ -40,8 +40,9 @@ class FakeDetector : public zm::ai::Detector {
  public:
   const char *Name() const override { return "fake"; }
   bool Setup(const zm::ai::DetectorConfig &) override { return true; }
-  DetectStatus Detect(ZMPacket &, std::vector<Detection> &out) override {
+  DetectStatus Detect(ZMPacket &packet, std::vector<Detection> &out) override {
     calls++;
+    last_image = packet.image;
     if (status != DetectStatus::Done) return status;
     out.clear();
     if (!results.empty()) {
@@ -53,6 +54,7 @@ class FakeDetector : public zm::ai::Detector {
   std::vector<std::vector<Detection>> results;
   DetectStatus status = DetectStatus::Done;
   int calls = 0;
+  const Image *last_image = nullptr;  // the frame the last Detect() call saw
 };
 
 class DetectingMonitor : public Monitor {
@@ -202,6 +204,33 @@ TEST_CASE("Monitor::DetectObjects scores only a completed inference, not pending
   fake->results = {{Det("person", 0.9f)}};
   monitor.SetFrame(3);
   CHECK(monitor.DetectObjects(TestFrame(), cause, notes) == 90);
+}
+
+TEST_CASE("Monitor::DetectObjects runs on a separate detection image when given one", "[Monitor][detector]") {
+  config.font_file_location = "data/fonts/04_valid.zmfnt";
+  DetectingMonitor monitor;
+  FakeDetector *fake = monitor.UseFake();
+  fake->results = {{Det("person", 0.9f)}};
+
+  auto packet = TestFrame();  // packet->image is 64x48
+  Image *const main_image = packet->image;
+  Image detect(32, 24, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+  detect.Clear();
+
+  std::string cause;
+  Event::StringSetMap notes;
+  CHECK(monitor.DetectObjects(packet, cause, notes, &detect) == 90);
+
+  // The backend ran on the detection frame, not the main frame.
+  CHECK(fake->last_image == &detect);
+  // packet->image is restored to the main frame on the way out, so event
+  // recording still writes the main image, not the detection frame.
+  CHECK(packet->image == main_image);
+  // The boxes are drawn on an analysis image the size of the detection frame,
+  // not the main frame, so they line up with what was detected.
+  REQUIRE(packet->analysis_image != nullptr);
+  CHECK(packet->analysis_image->Width() == 32);
+  CHECK(packet->analysis_image->Height() == 24);
 }
 
 TEST_CASE("Monitor::DetectObjects skips inference while behind and drops a failed backend", "[Monitor][detector]") {

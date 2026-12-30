@@ -1443,16 +1443,24 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool SendToDecoder(DecodingOption mode, bool keyframe, const DecodeDemand &demand);
   int FeedFramesDecoded() const;
   // Scores the feed frame that goes with this main packet. Returns the
-  // motion score, or -1 when no new frame was due.
-  int AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet);
+  // motion score, or -1 when no new frame was due. When detect_image is given
+  // and object detection is on, it is set to a colour copy of the feed frame
+  // for DetectObjects to run on, as the main stream is often not decoded here.
+  int AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet,
+                       std::unique_ptr<Image> *detect_image = nullptr);
   void BuildFeedZones(Zone::Dimensions size);
   void UpdateFeedSettings();
+  // Whether this analysed frame is on the inference cadence (every
+  // motion_frame_skip+1 frames).
+  bool OnDetectionCadence() const;
 
   // Runs object detection on the packet when it is due, draws and records the
   // detections, and returns the alarm score they add (0 when none reports).
-  // Appends to cause and noteSetMap for reported classes.
+  // Appends to cause and noteSetMap for reported classes. detect_image, when
+  // given, is the frame to run detection on instead of packet->image (the
+  // secondary-stream frame); packet->image is left for event recording.
   int DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string &cause,
-                    Event::StringSetMap &noteSetMap);
+                    Event::StringSetMap &noteSetMap, Image *detect_image = nullptr);
   // AI_Detection_Settings for this monitor, global rows overridden by the
   // monitor's own.
   static zm::ai::ClassSettings LoadAIDetectionSettings(unsigned int monitor_id);

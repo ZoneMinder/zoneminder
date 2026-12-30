@@ -1043,8 +1043,12 @@ zm::ai::ClassSettings Monitor::LoadAIDetectionSettings(unsigned int monitor_id) 
   return settings;
 }
 
+bool Monitor::OnDetectionCadence() const {
+  return !(analysis_image_count % (motion_frame_skip + 1));
+}
+
 int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string &cause,
-                           Event::StringSetMap &noteSetMap) {
+                           Event::StringSetMap &noteSetMap, Image *detect_image) {
   if (ai_config_changed_.exchange(false)) {
     std::lock_guard<std::mutex> lock(ai_config_mutex_);
     ai_active_ = ai_config_;
@@ -1053,6 +1057,21 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
     last_detections_.clear();
   }
   if (ai_active_.backend == "none") return 0;
+
+  // On the secondary-stream path the frame to run detection on is the small
+  // feed frame in detect_image, while packet->image holds the main frame that
+  // events record (often undecoded here). Point the packet at the detection
+  // frame for the rest of this call so the backend, the box drawing and the
+  // JSON all use it, and restore packet->image on the way out.
+  struct ImageForDetection {
+    Image *&slot;
+    Image *const saved;
+    const bool swapped;
+    ImageForDetection(Image *&s, Image *img) : slot(s), saved(s), swapped(img != nullptr) {
+      if (swapped) slot = img;
+    }
+    ~ImageForDetection() { if (swapped) slot = saved; }
+  } image_guard(packet->image, detect_image);
 
   const SystemTimePoint now = std::chrono::system_clock::now();
   if (!detector_) {
@@ -1091,7 +1110,7 @@ int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string 
 
   std::vector<zm::ai::Detection> fresh;
   bool have_fresh = false;
-  if (!ai_behind_ and !(analysis_image_count % (motion_frame_skip + 1))) {
+  if (!ai_behind_ and OnDetectionCadence()) {
     switch (detector_->Detect(*packet, fresh)) {
       case zm::ai::DetectStatus::Done:
         have_fresh = true;
@@ -2896,7 +2915,8 @@ bool Monitor::Analyse() {
             Event::StringSet zoneSet;
 
             if (use_feed) {
-              motion_score = AnalyseFeedFrame(packet, zoneSet);
+              std::unique_ptr<Image> detect_image;
+              motion_score = AnalyseFeedFrame(packet, zoneSet, &detect_image);
               if (motion_score > 0) {
                 if (!cause.empty()) cause += ", ";
                 cause += MOTION_CAUSE;
@@ -2905,6 +2925,10 @@ bool Monitor::Analyse() {
                 noteSetMap[MOTION_CAUSE] = zoneSet;
                 score += motion_score;
               }
+              // Object detection runs on the secondary frame too; the main
+              // stream is often not decoded while the feed is healthy.
+              if (detect_image)
+                score += DetectObjects(packet, cause, noteSetMap, detect_image.get());
             } else if (packet->image) {
               // decoder may not have been able to provide an image
               if (!ref_image.Buffer()) {
@@ -4781,7 +4805,8 @@ void Monitor::BuildFeedZones(Zone::Dimensions size) {
         feed_analysis.zones.size(), size.width, size.height);
 }
 
-int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet) {
+int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet,
+                              std::unique_ptr<Image> *detect_image) {
   // The newest frame not scored yet that was read by this packet's time, give
   // or take a main frame. The streams arrive with their own delays; the
   // pre-event buffer covers the difference.
@@ -4900,6 +4925,21 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
   }
   motion_frame_count += 1;
   last_motion_score = motion_score;
+
+  // Offer the feed frame in colour for object detection. The main stream is
+  // often only keyframe-decoded here (EffectiveDecoding), so packet->image
+  // can't be relied on; detection runs on this instead. Built on every
+  // analysed frame (not just the inference cadence) when a backend is
+  // configured, so DetectObjects can also redraw the last boxes on the frames
+  // between inferences, as it does on the main stream. The conversion is of a
+  // small secondary frame, so the cost is minor.
+  if (detect_image and ai_active_.backend != "none") {
+    std::unique_ptr<Image> colour =
+      analysis_feed->ColourImage(*frame, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+    if (colour and !feed_analysis.privacy_mask.empty())
+      colour->MaskPrivacy(feed_analysis.privacy_mask.data());
+    *detect_image = std::move(colour);
+  }
 
   if (hasAnalysisViewers()) {
     // The shared memory ring holds frames of the monitor's size. Scaling up

@@ -18,6 +18,9 @@ if ( empty($_REQUEST['mid']) ) {
   $message = 'Must specify a monitor Id';
 } else {
   $mid = validCardinal($_REQUEST['mid']);
+  // The Events permission does not look at monitors, so check this one as the
+  // watch view does. refs GHSA-269x-6q95-gqp5
+  if ( !visibleMonitor($mid) ) $message = 'Insufficient permissions for monitor '.$mid;
 }
 
 // Limit specifies the number of rows to return

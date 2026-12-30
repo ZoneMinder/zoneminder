@@ -5,6 +5,7 @@
 #include "BCrypt.hpp"
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 #include <random>
 
 #if HAVE_LIBJWT
@@ -52,6 +53,15 @@ std::pair <std::string, unsigned int> verifyToken(const std::string &jwt_token_s
   } else if (!isAllowedTokenType(std::string(c_type), allow_zmu)) {
     jwt_free(jwt);
     Error("Only access tokens are allowed. Please do not use refresh tokens");
+    return std::make_pair("", 0);
+  }
+
+  // jwt_decode() checks the signature only, so an expired token has to be refused here.
+  // jwt-cpp and libjwt 3 do it themselves. jwt_get_grant_int() sets errno.
+  const time_t expires_at = jwt_get_grant_int(jwt, "exp");
+  if (errno != ENOENT && expires_at <= time(nullptr)) {
+    jwt_free(jwt);
+    Error("Token has expired");
     return std::make_pair("", 0);
   }
 

@@ -52,7 +52,7 @@ namespace {
     $path = $argv[2];
     $system = isset($argv[4]);
     $served = array(); $view = 'files';
-    $_REQUEST = array('path' => $path);
+    $_REQUEST = array('path' => ($path === 'ARRAY') ? array($store.'/2/e/b.jpg') : $path);
     $GLOBALS['system'] = $system;
     try { include $root.'/skins/classic/views/files.php'; echo "RESULT ".($view == 'error' ? 'denied' : ($served ? 'served' : 'none'))."\n"; }
     // The page is reached for a listing and for the "Path is not valid" message; tell them apart.
@@ -96,6 +96,7 @@ namespace {
   check('System view is refused the sibling folder too', run($root, "{$store}2/1/e/c.jpg", true), 'invalid');
   check('a symlink from a viewable monitor into a denied monitor is refused', run($root, "$store/1/link2/e/b.jpg"), 'denied');
   check('a symlink from a viewable monitor out of the Storage area is refused', run($root, "$store/1/out/1/e/c.jpg"), 'invalid');
+  check('path[]=x shows the first Storage area, which is refused, and does not stop with an error', run($root, 'ARRAY'), 'denied');
   check('System view is refused a symlink out of the Storage area', run($root, "$store/1/out/1/e/c.jpg", true), 'invalid');
 
   shell_exec('rm -rf '.escapeshellarg($store).' '.escapeshellarg($store.'2'));

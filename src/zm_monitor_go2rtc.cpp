@@ -96,6 +96,16 @@ Monitor::Go2RTCManager::Go2RTCManager(Monitor *parent_)
     }
   }  // end if !user.empty
 
+  // The paths come from the monitor's settings, and go2rtc acts on a source's
+  // kind (ffmpeg:, exec:, ...), so only camera URLs are registered with it.
+  for (std::string *source : {&rtsp_path, &rtsp_second_path}) {
+    if (!source->empty() && !Go2RTCSourceAllowed(*source)) {
+      Warning("Go2RTC: Monitor %d: %s is not an rtsp, rtmp or http URL, not registering it with go2rtc",
+              parent->Id(), url_for_log(*source).c_str());
+      source->clear();
+    }
+  }
+
   Debug(1, "Go2RTC: Primary RTSP path: %s", url_for_log(rtsp_path).c_str());
   if (!rtsp_second_path.empty()) {
     Debug(1, "Go2RTC: Secondary RTSP path: %s", url_for_log(rtsp_second_path).c_str());
@@ -109,6 +119,13 @@ Monitor::Go2RTCManager::~Go2RTCManager() { remove_from_Go2RTC(); }
 
 int Monitor::Go2RTCManager::check_Go2RTC() {
   Debug(2, "Go2RTC: check_Go2RTC called for monitor %s (%d)", parent->Name(), parent->id);
+
+  // go2rtc keeps streams in its config file, and a zmc that was killed leaves its
+  // own behind. Their sources may differ from the settings now, or be refused.
+  if (!old_streams_removed) {
+    if (remove_from_Go2RTC() < 0) return -1;  // not reachable, try again at the next check
+    old_streams_removed = true;
+  }
 
   // Check if auth_hash needs refreshing (called periodically)
   if (refresh_auth_if_needed()) {
@@ -166,6 +183,7 @@ int Monitor::Go2RTCManager::check_Go2RTC() {
 
   // Check for the primary path (restream if enabled, otherwise direct camera path)
   const std::string &primary_path = Use_RTSP_Restream ? rtsp_restream_path : rtsp_path;
+  if (primary_path.empty()) return 1;  // nothing to register
 
   // The stream list holds every source URL, with camera credentials and auth hashes.
   Debug(2, "Go2RTC: Check response: %zu bytes", response.size());
@@ -224,6 +242,11 @@ bool Monitor::Go2RTCManager::refresh_auth_if_needed() {
 
 int Monitor::Go2RTCManager::add_to_Go2RTC() {
   Debug(1, "Go2RTC: add_to_Go2RTC called for monitor %s (%d)", parent->Name(), parent->Id());
+
+  if ((Use_RTSP_Restream ? rtsp_restream_path : rtsp_path).empty()) {
+    Debug(1, "Go2RTC: No source to register for monitor %d", parent->Id());
+    return -1;
+  }
 
   CURL *curl = curl_easy_init();
   if (!curl) {
@@ -292,7 +315,21 @@ int Monitor::Go2RTCManager::add_to_Go2RTC() {
 int Monitor::Go2RTCManager::remove_from_Go2RTC() {
   Debug(1, "Go2RTC: remove_from_Go2RTC called for monitor %s (%d)", parent->Name(), parent->Id());
 
-  std::string endpoint = Go2RTC_endpoint + "/streams?src="+std::to_string(parent->Id());
+  // add_to_Go2RTC() registers these names; deleting only the monitor id left the
+  // others, and the camera URLs they hold, behind in go2rtc.
+  const std::string id_str = std::to_string(parent->Id());
+  const std::vector<std::string> names = {
+    id_str + "_ZoneMinderPrimary", id_str + "_CameraDirectPrimary",
+    id_str + "_CameraDirectSecondary", id_str};
+
+  for (const std::string &name : names) {
+    if (delete_stream(name) < 0) return -1;  // not reachable, so the others would fail too
+  }
+  return 0;
+}
+
+int Monitor::Go2RTCManager::delete_stream(const std::string &name) {
+  std::string endpoint = Go2RTC_endpoint + "/streams?src=" + name;
   std::string response;
 
   Debug(2, "Go2RTC: DELETE request to: %s", url_for_log(endpoint).c_str());
@@ -341,7 +378,7 @@ int Monitor::Go2RTCManager::remove_from_Go2RTC() {
   }
 
   curl_easy_cleanup(curl);
-  return 0;
+  return res == CURLE_OK ? 0 : -1;
 }
 
 size_t Monitor::Go2RTCManager::ReadCallback(char *ptr, size_t size, size_t nmemb, void *data) {

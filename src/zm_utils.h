@@ -185,6 +185,10 @@ std::string UriEncode(const std::string &value);
 // The go2rtc API base for a ZM_GO2RTC_PATH. go2rtc serves its API under /api, so
 // "http://host:1984" and "http://host:1984/api" both give the latter.
 std::string Go2RTCApiEndpoint(std::string path);
+// Whether url may be given to go2rtc as a stream source. go2rtc reads the part
+// before the first ':' as the kind of source, and some kinds start programs, so
+// only camera URLs pass: rtsp, rtsps, rtmp, rtmps, http and https.
+bool Go2RTCSourceAllowed(const std::string &url);
 std::string UriDecode(const std::string &encoded);
 
 class QueryParameter {

@@ -436,6 +436,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
       bool Go2RTC_Healthy;
       bool Use_RTSP_Restream;
       mutable bool ssl_verification_failed = false;
+      bool old_streams_removed = false;     // Streams from before this manager are gone
       std::string Go2RTC_endpoint;
       std::string rtsp_restream_path;
       std::string rtsp_restream_base_path;  // Path without auth parameter
@@ -452,6 +453,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
       int add_to_Go2RTC();
       int check_Go2RTC();
       int remove_from_Go2RTC();
+      int delete_stream(const std::string &name);
       bool refresh_auth_if_needed();        // Refresh auth_hash if expired
   };
 

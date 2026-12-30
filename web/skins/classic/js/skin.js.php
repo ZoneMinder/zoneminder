@@ -41,8 +41,9 @@ const playerDisabledInMonitorSettings = '<?php echo translate('PlayerDisabledInM
 <?php
 /* We can't trust PHP_SELF on a path like /index.php/"%3E%3Cimg src=x onerror=prompt('1');%3E which
    will still load index.php but will include the arbitrary payload after `.php/`. To mitigate this,
-   try to avoid using PHP_SELF but here I try to replace everything after '.php'. */ ?>
-const thisUrl = '<?php echo preg_replace('/\.php.*$/i', '.php', $_SERVER['PHP_SELF']) ?>';
+   try to avoid using PHP_SELF but here I try to replace everything after '.php'.
+   The s modifier makes that include text after a newline (%0A). */ ?>
+const thisUrl = <?php echo json_encode(preg_replace('/\.php.*$/is', '.php', $_SERVER['PHP_SELF']), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
 const skinPath = '<?php echo ZM_SKIN_PATH ?>';
 const serverId = <?php echo defined('ZM_SERVER_ID') ? ZM_SERVER_ID : '0' ?>;
 const Servers = [];

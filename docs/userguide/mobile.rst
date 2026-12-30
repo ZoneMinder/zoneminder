@@ -5,7 +5,7 @@ Here are some options for using ZoneMinder on Mobile devices:
 
 Third party mobile clients
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-* zmNinja  (`source code <https://github.com/zoneminder/zmNinja>`__,  needs APIs to be installed to work)
+* zmNinja  (`source code <https://github.com/zoneminder/zmNinja>`__,  needs the ZoneMinder API, which **OPT_USE_API** turns on)
 	* Available in App Store, Play Store and for Desktops - `website <https://zmninja.zoneminder.com/>`__
 
 Using the existing web console

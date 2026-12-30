@@ -15,11 +15,39 @@ Monitor View
     - Thumbnail: Click on any available monitor thumbnail image to display a live feed.
 
 Cycle
-    The `Cycle`_ monitor view displays a rotating view for each selected monitor. Click on :guilabel:`Cycle` to open the Cycle view.
+    The `Cycle`_ monitor view displays a rotating view for each selected monitor. Click on :guilabel:`Cycle` to open the Monitor View with the cycle sidebar.
 Montage
     The `Montage`_ monitor view displays several monitors simultaneously. The Montage view is highly configurable and is useful for applications where a continuous monitor view is needed. Click on :guilabel:`Montage` to open the Montage view.
 Montage Review
     The `Montage Review`_ monitor view is similar to Montage view but provides access to viewing the available events captured by each monitor. Click on :guilabel:`Montage Review` to open the Montage Review view.
+
+Console
+-------
+
+The Console lists your monitors. Each row shows a status dot, what the monitor is doing, its source and its event counts. A monitor that has stopped reporting shows :guilabel:`Offline` and how long ago it last reported. The counts above the buttons show how many monitors are in each status.
+
+The buttons above the list act on the monitors you tick:
+
+:guilabel:`Scan Network`
+    Looks for cameras on your network.
+:guilabel:`Add`
+    Creates a new monitor.
+:guilabel:`Clone`
+    Makes a new monitor from the ticked one.
+:guilabel:`Edit`
+    Edits the ticked monitor. With several ticked, changes settings on all of them.
+:guilabel:`Delete`
+    Marks the ticked monitors as deleted after you confirm. This does not delete their events, which stay on disk until you or a purge filter delete them.
+:guilabel:`Restart`
+    Restarts the capture processes of the ticked monitors.
+:guilabel:`Select`
+    Limits the list to the ticked monitors.
+:guilabel:`Sort`
+    Lets you drag rows into a new order.
+
+The icons at the side of the table include :guilabel:`Export monitors as JSON`, which saves the monitors with their zones and groups to ``zm_monitors_export.json``, and :guilabel:`Default Sort`, which undoes any sorting you did in the columns. A user who cannot edit monitors gets the export without camera passwords. To see deleted monitors, choose :guilabel:`Deleted` in the Status filter.
+
+The filter bar above the list (Group, Name, Capturing, Analysing, Recording, Server, Storage, Status, Source and Monitor) is shared with other views. What you choose here also limits Montage, Montage Review and the event list.
 
 Monitor View
 ------------
@@ -28,40 +56,38 @@ Monitor View
 
     Monitor View
 
-The Monitor View is useful for continuous viewing of a single monitor live stream. The currently displayed monitor can be changed by selecting a new one in the Monitor input field of the Console Filter. By default, if the Monitor View window is minimized or other windows are in front, the Monitor View will move to the foreground if the monitor enters Alarm state. This behaviour can be disabled with the **WEB_POPUP_ON_ALARM** option. Additionally, a sound can be played when the monitor enters Alarm state. This can be enabled with the **WEB_SOUND_ON_ALARM** and **WEB_ALARM_SOUND** options. A list of events will be shown below the monitor live stream if the monitor has recording enabled. Please refer to the :doc:`viewevents` section for information about viewing events as this part of the Monitor View will not be discussed in this section.
+The Monitor View is useful for continuous viewing of a single monitor live stream. The currently displayed monitor can be changed by selecting a new one in the cycle sidebar. ZoneMinder can bring the Monitor View window to the front when the monitor enters Alarm state, which you can turn off with the **WEB_POPUP_ON_ALARM** option. It can also play a sound, set with the **WEB_SOUND_ON_ALARM** and **WEB_ALARM_SOUND** options. A list of events is shown below the monitor live stream. Please refer to the :doc:`viewevents` section for information about viewing events as this part of the Monitor View will not be discussed in this section.
 
-[A] Monitor View
-    Shows the selected monitor live view. The view can be adjusted using the mouse as follows. Use left mouse button :kbd:`LMB` to zoom in, use :kbd:`CTRL-LMB` to zoom out and use :kbd:`SHIFT-LMB` to pan.
-[B] Console Filter
-    The Console Filter is available in the Monitor view at the top of the display. However, the only relevant filter item while in Monitor View is Monitor which can be used to change the live view to another available monitor.
-[C] Scale
-    Sets the relative size of Monitor live view in the web interface. Scale factors from :guilabel:`1/8x` to :guilabel:`4x` are available. Note that the :guilabel:`Auto` scale will allow the Monitor live view to fill the screen when Fullscreen is activated.
-[D] Width/Height
-    Allows manual control of the individual width and height of Monitor live view. Various useful sizes based on pixel units are available. Note that this only applies for viewing and does not change the monitor setting.
-[E] Rate
-    Sets the rate at which monitor live view image is updated. This is useful for reducing the update frequency in order to reduce CPU resources. Rates from :guilabel:`1 fps` to :guilabel:`20 fps` are available. The default :guilabel:`Unlimited` sets the display rate to the monitor's defined frame rate. Note that this only applies for viewing. This does not change the frame rate of the monitor itself.
-[F] PTZ Controls Sidebar
-    Activates the PTZ Control Sidebar if the monitor is configured to use Controls. See :doc:`cameracontrol` for more information about Camera Control.
-[G] Cycle View Sidebar
-    Activates the Cycle View Sidebar. Essentially this changes viewing mode to `Cycle`_.
-[H] Force Alarm
-    Manually triggers an alarm for the monitor. Useful for setup and debug of monitors and events. Click once to trigger the alarm. Second click ends the alarm.
-[I] Disable Alarms
-    Manually disable alarms for the monitor. Note that this is only for viewing and does not change the monitor settings related to alarm triggering.
-[J] Local Monitor Settings
-    Access to local monitor settings. Only applies to Local (USB webcam) monitor types and is greyed out for all other monitor types.
-[K] Refresh
-    Refresh the Monitor View interface.
-[L] Back
-    Return to previous web interface page.
-[M] Monitor Status
-    Displays basic monitor status: alarm state, viewing FPS, capturing FPS and analysis FPS. The status has three states: ``Idle``, ``Alarm`` or ``Alert`` depending on the function of the Monitor and its defined zones. ``Idle`` is the default state when no activity is detected in the defined zones, ``Alarm`` means there is an alarm in progress and ``Alert`` means that an alarm has recently ended. If another alarm is generated during this time it will be appended to the event. The Monitor Status is colour coded in black for ``Idle``, red for ``Alarm`` and amber for ``Alert``.
-[N] Pause/Play
-    Pause live view of monitor by clicking pause icon. Note that this only for viewing and does not change the monitor setting. Play will restart live view streaming of monitor after Pause has been activated.
-[O] Zoom Out
-    Zoom Out the monitor live view. This is only useful if the view has previously been zoomed in. Zoom Out will stop when the full image size has been reached.
-[P] Fullscreen
-    Enter Fullscreen monitor display mode. Note that the monitor live stream will not utilize the entire screen as the Pause, Play, Zoom and Exit Fullscreen icons will always be placed at bottom of screen. The monitor event list may also be placed at bottom of screen if Scale or Width/Height is not set to :guilabel:`Auto`. Press :kbd:`ESC` or the Exit Fullscreen icon to exit Fullscreen mode.
+Live view
+    Shows the selected monitor. Zoom in with :kbd:`SHIFT` and the mouse wheel, with :kbd:`SHIFT-LMB` (left mouse button), or with the :guilabel:`+` button that appears when you point at the picture. :kbd:`CTRL-LMB` and the :guilabel:`-` button zoom out. With the ZMS MJPEG player you can tick :guilabel:`Use old ZoomPan`, and then :kbd:`LMB` zooms in, :kbd:`CTRL-LMB` zooms out and :kbd:`SHIFT-LMB` pans.
+Back, Refresh, Edit and Settings
+    :guilabel:`Back` returns to the previous page, :guilabel:`Refresh` reloads the view and :guilabel:`Edit` opens the monitor's settings. :guilabel:`Settings` opens the local monitor settings. It only applies to Local (USB webcam) monitor types and is greyed out for all other monitor types. You also need permission to view Control.
+Disable Alarms
+    Manually disable alarms for the monitor. Note that this is only for viewing and does not change the monitor settings related to alarm triggering. You need permission to edit Monitors.
+Force Alarm
+    Manually triggers an alarm for the monitor. Useful for setup and debug of monitors and events. Click once to trigger the alarm. Second click ends the alarm. You need permission to edit Monitors.
+Show Zones / Hide Zones
+    Draws the monitor's zones over the picture, or removes them. You need permission to view System.
+Toggle cycle sidebar
+    Shows the list of monitors and the cycle controls. See `Cycle`_.
+Toggle PTZ Controls
+    Shows the PTZ control sidebar if the monitor is configured to use Controls and you may view Control. See :doc:`cameracontrol` for more information about Camera Control.
+Rate
+    Sets how often the live view image is updated, to save CPU. The choices run from ``1/10 FPS`` to ``20 FPS``. :guilabel:`Unlimited` follows the monitor's own frame rate. This does not change the frame rate of the monitor itself.
+Scale
+    Sets the size of the live view: :guilabel:`Auto`, :guilabel:`Actual`, :guilabel:`Fit to width` or a maximum width in pixels.
+Stream quality
+    Chooses the stream channel and the picture quality of the live view.
+Player
+    Chooses how the live view is played. :guilabel:`Auto` picks for you. The other choices depend on the streaming services enabled for the monitor, such as ZMS MJPEG, Go2RTC, RTSP2Web and Janus.
+Show
+    Chooses video, audio visualization or both. It appears when audio visualization is available.
+
+Below the picture are the playback controls, :guilabel:`Show Analysis`, a fullscreen button, the volume control (sound starts muted) and an :guilabel:`All Events` button that opens the event list for this monitor. The line with the monitor's name shows the alarm state and the viewing, capturing and analysis frame rates. The state is ``Idle``, ``Alarm`` or ``Alert``. ``Idle`` is the default when nothing is detected in the zones, ``Alarm`` means an alarm is in progress and ``Alert`` means an alarm has recently ended. If another alarm starts during ``Alert`` it is added to the same event. The state is shown in black for ``Idle``, red for ``Alarm`` and amber for ``Alert``.
+
+With the cycle sidebar open or closed, the :kbd:`Left` and :kbd:`Right` arrow keys switch to the previous or next monitor.
+
+If you set a viewing timeout (**WEB_H_VIEWING_TIMEOUT**, **WEB_M_VIEWING_TIMEOUT** or **WEB_L_VIEWING_TIMEOUT**, for High, Medium and Low bandwidth), the stream pauses after that long and asks whether you are still watching.
 
 Cycle
 -----
@@ -70,14 +96,14 @@ Cycle
 
     Monitor Cycle View
 
-The Cycle view is essentially the same as the `Monitor View`_ except that it sequences through a list of monitors. The example above has monitors ``3``, ``6`` and ``7`` selected for a Cycle view. The list of monitors to include in a Cycle view are selectable as well as the display time for each monitor. Please note that the functions and control icons remain the same as `Monitor View`_ except for the ones listed below.
+The Cycle view is the `Monitor View`_ with the cycle sidebar open, so it moves through your monitors one after another. The monitors in the rotation are the ones the console filter bar leaves in the list, except those with Capturing set to None. The controls are the same as in the `Monitor View`_, plus these in the sidebar:
 
-[A] Display Time
-    Selects length of display time for each monitor before changing to next monitor. Display time can be set between :guilabel:`5 seconds` and :guilabel:`5 minutes`.
-[B] Pause/Play/Back/Forward
-    Pause the Cycle at the currently displayed monitor. Play icon re-starts the rotation of monitor views. Back and forward icons will immediately move to the previous or next monitor live stream.
-[C] Monitor
-    Currently displayed monitor live stream is highlighted in blue.
+Display time
+    How long each monitor is shown, from :guilabel:`5 seconds` to :guilabel:`5 minutes`.
+Previous, pause, play and next
+    Pause the cycle at the current monitor, start it again, or move to the previous or next monitor.
+Monitor list
+    The monitor on screen is highlighted. Click another name to switch to it.
 
 Montage
 -------
@@ -86,28 +112,38 @@ Montage
 
     Monitor Montage View
 
-The Montage view is similar to the `Monitor View`_ except that it displays several monitors simultaneously. The Console Filter is fully available and can be used to filter and select the monitors to be included in the Montage view. The example above has monitors ``3``, ``6`` and ``7`` selected for a Montage view. Please note that the functions and control icons remain the same as `Monitor View`_ except for the ones listed below.
+The Montage view shows several monitors at once. Use the filter bar to choose which monitors appear. The example above has monitors ``1``, ``2`` and ``3`` selected.
 
-[A] Layout
-    Select layout preset arrangement of monitor displays.
-[B] Edit Layout
-    Customized montage view settings can be edited and saved.
-[C] Show/Hide Zones
-    Enable or disable overlay of currently defined zone regions on each monitor live stream.
+Monitor status position
+    Where each monitor's status line goes: :guilabel:`Inside bottom`, :guilabel:`Outside bottom`, :guilabel:`Hidden` or :guilabel:`Show on hover`.
+Rate, Ratio, Stream quality and Show
+    Set the update rate, the shape of the pictures, the stream quality and whether audio is shown.
+Layout
+    Picks a preset arrangement or one that you saved.
+Edit Layout
+    Lets you move and resize the monitors. Type a name and click :guilabel:`Save` to keep the layout. You cannot change a built-in layout, or another user's layout unless you may edit System, so give yours a new name.
+Pause All / Resume All
+    Stops or restarts all the streams.
+Show Zones / Hide Zones
+    Draws the zones over every monitor, or removes them. You need permission to view System.
+Snapshot
+    Records a :doc:`snapshot <snapshots>` of the monitors on screen. It appears when snapshots are enabled and you may edit Snapshots.
+
+Point at a monitor for buttons that zoom in and out, open it full screen, open its `Monitor View`_ or edit it.
 
 Montage Review
 --------------
 
 .. figure:: viewmonitors/images/view-monitor-montage-review.png
 
-    Monitor Montage View
+    Montage Review View
 
-The Montage Review view builds upon the `Montage`_ view by adding access to saved events. The example above has monitors ``3``, ``6`` and ``7`` selected for a Montage Review view. The Montage Review provides flexible methods for reviewing saved events. The primary method to set the timeline for reviewing events is to use the timeline icons to set the scope of the timeline. The secondary method is to use the calendar pop-up function from the Start Date/Time entry box to set specific dates and times for the scope of the timeline.
+The Montage Review view builds upon the `Montage`_ view by adding access to saved events. The example above has monitors ``1``, ``2`` and ``3`` selected for a Montage Review view. It opens on the last hour. You can change the span with the timeline buttons or by setting the start and end Date/Time in the filter fields.
 
-[A] Speed
-    Adjusts the playback speed for the monitor views using a slider. Playback speed can be adjusted between :guilabel:`0.10x` and :guilabel:`50.00x`. To pause the display, select :guilabel:`0.00x`.
-[B] Archive Status
-    Selection to display only :guilabel:`Archived` or :guilabel:`Unarchived` events using a pull-down menu. Default setting is :guilabel:`All` which will display both Archived and Unarchived events in the timeline.
+Speed
+    Sets the playback speed with a slider, from :guilabel:`0x` (paused) to :guilabel:`50x`.
+Filter fields
+    Limit which events are shown, for example by :guilabel:`Archive Status`, :guilabel:`Tags` or :guilabel:`Notes`. :guilabel:`Archive Status` can be :guilabel:`All`, :guilabel:`Archived Only` or :guilabel:`Unarchived Only`.
 
 .. figure:: viewmonitors/images/view-monitor-datetime.png
     :align: right
@@ -115,18 +151,28 @@ The Montage Review view builds upon the `Montage`_ view by adding access to save
 
     Calendar Input for Date/Time
 
-[C] Start Date/Time >= and Start Date/Time <=
-    Displays the timeline span in terms of date and time. Default setting for the timeline is a one-hour span that ends with the current time. The start and end times for the span can be manually selected by clicking on the entry form. A calendar window will pop up to define the desired date and time.
-[D] Timeline Controls
-    Control functions are available to set the timeline span (:guilabel:`24 HOUR`, :guilabel:`8 HOUR`, :guilabel:`1 HOUR`, and :guilabel:`ALL EVENTS`) as well as pan and zoom (:guilabel:`< PAN`, :guilabel:`PAN >`, :guilabel:`IN +`, :guilabel:`OUT -`). Switch to monitor live-streaming view using :guilabel:`LIVE`.
-[D] Scale/Fit
-    Changes the display size of the monitor views using a slider when :guilabel:`SCALE` is clicked. Scale values of :guilabel:`0.10x` to :guilabel:`1.00x` are available. This is useful to either reduce or increase the relative size of the monitor views to fit better on the Montage Review view. Use the :guilabel:`FIT` button to automatically fit the monitor views to the Montage Review display. Note that the :guilabel:`FIT` button is only available after :guilabel:`SCALE` has been activated.
-[E] Download Video
-    Downloads the events shown in the timeline. A filename will be automatically generated. Select between ``tar`` and ``zip`` archive formats for the file export.
-[F] Timeline
-    Displays the events available in the currently selected span. Events for each monitor are indicated by a distinct colour band. The timeline pointer indicated by yellow box indicates the currently displayed events in the monitor views. If there are no events within the timeline pointer, a **No Event** overlay is shown in the monitor view. In this case, the monitor view may display the final frame of previously viewed event.
-[G] Monitor Display
-    Displays the currently selected event based on the timeline pointer. If there are no events within the timeline pointer, a **No Event** overlay is shown in the monitor view. In this case, the monitor view may display the final frame of previously played event.
+Scale
+    A slider that sets the size of the monitor pictures, from ``0.1`` to ``1.0``. :guilabel:`Fit` sizes them to the page.
+Timeline buttons
+    :guilabel:`24 Hour`, :guilabel:`8 Hour`, :guilabel:`1 Hour` and :guilabel:`All Events` set the span. :guilabel:`< Pan`, :guilabel:`Pan >`, :guilabel:`In +` and :guilabel:`Out -` move and zoom it. :guilabel:`Live` switches to live streams.
+Events
+    Lists the events in the current span for the monitors shown.
+Download Video
+    Saves the events in the current span. In the window that opens, set the :guilabel:`Download File Name`, choose mp4, Tar or Zip as the :guilabel:`Export File Format` (Zip is the default) and click :guilabel:`Generate Download`.
+Timeline
+    Shows the events in the span, with a coloured band for each monitor. The yellow box marks the time shown in the monitor pictures. A monitor with no event at that time shows **No Event**, sometimes over the last frame it played. A button shows or hides the timeline.
+Monitor pictures
+    Click a picture to open the event playing there (:kbd:`CTRL-LMB` opens it in a new tab), or the live view if there is no event. Click near the top left corner to zoom that picture in, or near the top right corner to zoom out.
+
+Groups
+------
+
+The :guilabel:`Groups` menu lists your groups and the monitors in each. Click :guilabel:`New` to create a group, give it a name, choose an optional parent group and pick its monitors. Click a group to edit it, or tick groups and click :guilabel:`Delete`. Creating and deleting groups needs permission to edit Groups. You can filter the views by :guilabel:`Group`, and clicking a group name on the Console opens Montage Review for that group.
+
+Map
+---
+
+The :guilabel:`Map` menu appears when **OPT_USE_GEOLOCATION** is enabled. It shows your monitors on a map at the latitude and longitude set on each monitor's :guilabel:`Location` tab, with bars for how many are connected and disconnected.
 
 Monitor Events
 --------------
@@ -135,21 +181,21 @@ Monitor Events
 
     Monitor View Events List
 
-If recorded events are available, they will be presented below the monitor images for both Monitor View and Cycle modes. This section will only introduce some of the features of the Monitor Events list. For a more in-depth description of Monitor Events, please see the :doc:`viewevents` section of the User Guide.
+If recorded events are available, they are listed below the monitor picture in Monitor View and Cycle mode. This section only introduces some of the features of the list. For more, see the :doc:`viewevents` section of the User Guide.
 
-[A] Refresh
-    Refresh the Monitor Events list.
-[B] Event Columns
-    Add or remove columns for the Monitor Events list.
-[C] Download Event Information
-    Download a file containing the monitor event list. Various file formats are available.
-[D] Delete Event
-    Delete individual event.
-[E] Display Event
-    Display event image stream by selecting either event Id or Name.
-[F] Display Frames
-    Display a list of frames for the event.
-[G] Max. Score
-    Display frame with maximum alarm score.
-[H] Thumbnail
-    Display event image stream by clicking on thumbnail image.
+Refresh
+    Refreshes the list.
+Delete
+    Click the trash icon in an event's row to delete that event. Hold :kbd:`SHIFT` while clicking to skip the confirmation.
+Event columns
+    Add or remove columns from the list.
+Export
+    Download the list in one of several file formats.
+Id and Name
+    Open the event.
+Frames
+    Shows the list of frames for the event.
+Max. Score
+    Shows the frame with the highest alarm score.
+Thumbnail
+    Plays the event.

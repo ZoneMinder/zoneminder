@@ -199,6 +199,11 @@ std::pair <std::string, unsigned int> verifyToken(const std::string &jwt_token_s
 }
 #endif // HAVE_LIBJWT
 
+std::string dummyBcryptHash(const std::string &stored_hash) {
+  // The salt and digest are fixed text, not the hash of any password.
+  return stored_hash.substr(0, 7) + ".TdkDgbHzYUj8DnjPs.8n.WdtW/UYm0Mfdz3TQ8/21YEZjNolRmPG";
+}
+
 bool verifyPassword(const char *username, const char *input_password, const char *db_password_hash) {
   using namespace zm::crypto;
 

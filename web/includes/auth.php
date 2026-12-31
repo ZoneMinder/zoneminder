@@ -166,6 +166,20 @@ function newPasswordProblem($new, $confirm) {
   return passwordProblem($new);
 }
 
+// A bcrypt hash no password matches, at the cost the accounts here use: that
+// of the first enabled account with a bcrypt hash, as most installs hash every
+// password at one cost. Null when no account has one: a wrong password is
+// then answered without a hash, and so is an unknown name. Accounts at another
+// cost (PHP 8.4 raised its default from 10 to 12), or on the MySQL or
+// plain-text formats next to bcrypt ones, answer in a different time than an
+// unknown name. DummyPasswordHash() in src/zm_user.cpp makes the same choice.
+function dummyPasswordHash() {
+  $stored = dbFetchOne('SELECT `Password` FROM `Users` WHERE `Enabled`=1'
+    .' AND `Password` LIKE \'$2_$__$%\' ORDER BY `Id` LIMIT 1', 'Password');
+  if (!is_string($stored)) return null;
+  return substr($stored, 0, 7).'.TdkDgbHzYUj8DnjPs.8n.WdtW/UYm0Mfdz3TQ8/21YEZjNolRmPG';
+}
+
 // core function used to load a User record by username and password
 //
 // A correct password that is the default one is refused: the result is
@@ -180,6 +194,11 @@ function validateUser($username='', $password='') {
   // local user, shouldn't affect the global user
   $user = dbFetchOne($sql, NULL, array($username)); // Not global
   if (!$user) {
+    // No such account, or a disabled one: spend what a wrong password for a
+    // real account costs, so how long the answer takes does not tell which
+    // names exist.
+    $dummy = dummyPasswordHash();
+    if ($dummy !== null) password_verify($password, $dummy);
     return array(false, 'Invalid username or password');
   }
 

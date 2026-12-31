@@ -941,6 +941,18 @@ function zmuCredentials($password = null) {
   return $credentials;
 }
 
+// Logs a failed password login, once per name and password in a request. The
+// API checks user= and pass= a second time, from places
+// zm_authenticate_request() does not read, and its error page runs both
+// checks again: each failure is one line for a log reader such as fail2ban.
+function logLoginFailure($name, $password, $text) {
+  static $logged = array();
+  $key = $name."\0".$password;
+  if (isset($logged[$key])) return;
+  $logged[$key] = true;
+  ZM\Warning($text);
+}
+
 // Authenticate the current request and populate the global $user.
 //
 // This used to run at file scope, so merely including auth.php authenticated
@@ -1011,7 +1023,7 @@ function zm_authenticate_request() {
         # The shortened versions are used in auth_relay = PLAIN
         $ret = validateUser($requestUser, $requestPass);
         if (!$ret[0]) {
-          ZM\Warning($ret[1]);
+          logLoginFailure($requestUser, $requestPass, $ret[1]);
           $user = null; // null, not unset: in a function unset() drops only the local binding
           return;
         }
@@ -1024,7 +1036,7 @@ function zm_authenticate_request() {
         # replaces it first; anywhere else it is refused like a wrong one.
         $mustReplaceDefault = (!$ret[0] and isset($ret[2]) and (requestString('action') === 'login'));
         if (!$ret[0] and !$mustReplaceDefault) {
-          ZM\Warning($ret[1]);
+          logLoginFailure($requestUsername, $requestPassword, $ret[1]);
           $user = null; // null, not unset: in a function unset() drops only the local binding
           return;
         }

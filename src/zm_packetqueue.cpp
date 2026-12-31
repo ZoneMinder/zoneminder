@@ -741,6 +741,23 @@ bool PacketQueue::increment_it(packetqueue_iterator *it, bool wait) {
   return false;
 }  // end bool PacketQueue::increment_it(packetqueue_iterator *it)
 
+bool PacketQueue::increment_it(packetqueue_iterator *it, const ZMPacket *expected) {
+  std::lock_guard<std::mutex> lck(mutex);
+  if (deleting or *it == pktQueue.end())
+    return false;
+  if ((*(*it)).get() != expected) {
+    // deletePacket() already advanced this iterator past the packet that was
+    // being analysed, so it points at the next packet to analyse. Stepping
+    // again would skip that packet and the event thread bumped onto it would
+    // wait for a score that never comes. Leave it where deletePacket() put it.
+    Debug(2, "Not stepping analysis_it; deletePacket already moved it to image_index %d",
+          (*(*it))->image_index);
+    return true;
+  }
+  ++(*it);
+  return *it != pktQueue.end();
+}  // end bool PacketQueue::increment_it(packetqueue_iterator *it, const ZMPacket *)
+
 // Increment it only considering packets for a given stream
 bool PacketQueue::increment_it(packetqueue_iterator *it, int stream_id) {
   std::lock_guard<std::mutex> lck(mutex);

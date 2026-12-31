@@ -4,6 +4,7 @@ namespace ZM;
 use PDOException;
 require_once('config.php');
 require_once(__DIR__.'/log_redact.php');
+require_once(__DIR__.'/Network.php');
 
 class Logger {
   private static ?self $instance = null;
@@ -372,9 +373,12 @@ class Logger {
 
     global $dateTimeFormatter;
     $time = gettimeofday();
+    // The client address is getRemoteAddr()'s: X-Forwarded-For is whatever the
+    // client sent unless a trusted proxy passed it on, and tools that act on
+    // this address, fail2ban for one, would ban whoever the client names.
     $message = sprintf('%s.%06d %s[%d].%s [%s] [%s]',
       $dateTimeFormatter->format($time['sec']), $time['usec'],
-      $this->id, getmypid(), $code, (!empty($_SERVER['HTTP_X_FORWARDED_FOR']) ? $_SERVER['HTTP_X_FORWARDED_FOR'] : $_SERVER['REMOTE_ADDR']), $string);
+      $this->id, getmypid(), $code, \getRemoteAddr(), $string);
 
     if ( is_null($file) ) {
       if ( $this->useErrorLog || ($this->databaseLevel > self::NOLOG) ) {
@@ -392,6 +396,12 @@ class Logger {
     if ( $this->useErrorLog ) {
       $message .= ' at '.$file.' line '.$line;
     }
+    // What an unlisted sender put in X-Forwarded-For, after the entry and
+    // never in the address field: unverified, but all a proxied install that
+    // has not listed its proxy has of the client. An audit entry has it in
+    // its own text (AuditAction()), so the Logs table keeps it too.
+    $xff = ($level == self::AUDIT) ? '' : \unverifiedForwardedFor();
+    if ( $xff !== '' ) $message .= " xff='".$xff."'";
 
     if ( $level <= $this->termLevel ) {
       if ( $this->hasTerm ) {
@@ -525,9 +535,11 @@ function Audit($string) {
 function AuditAction($action, $target_type, $target_id, $details) {
   global $user;
   $username = $user ? $user->Username() : 'system';
-  $ip = !empty($_SERVER['HTTP_X_FORWARDED_FOR'])
-    ? $_SERVER['HTTP_X_FORWARDED_FOR']
-    : ($_SERVER['REMOTE_ADDR'] ?? 'local');
+  // Not the X-Forwarded-For header as sent: see Logger::logPrint().
+  $ip = \getRemoteAddr();
+  if ($ip === '') $ip = 'local';
+  $xff = \unverifiedForwardedFor();
+  if ($xff !== '') $ip .= " xff='".$xff."'";
   Audit("user=$username action=$action target=$target_type"
     ." id=$target_id details=\"$details\" from=$ip");
 }

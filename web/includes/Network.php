@@ -42,6 +42,23 @@ function getRemoteAddr($trustedProxies=null) {
   // Every hop is a trusted proxy; the left-most is the origin.
   return count($hops) ? $hops[0] : $remoteAddr;
 }
+
+// The X-Forwarded-For header of a request whose address getRemoteAddr() did
+// not take from it: the sender is not a trusted proxy, so the value is
+// whatever the client wrote. For log lines only, beside the address and
+// marked as such, so an install behind a proxy that is not listed can still
+// see what the proxy passed on. Characters an address list does not have are
+// replaced, and only the last 128 are kept: proxies append, so the right end
+// is what the nearest proxy added and the left end what the client wrote.
+// '' when there is no header or it was used.
+// $trustedProxies is as for getRemoteAddr().
+function unverifiedForwardedFor($trustedProxies=null) {
+  $header = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+  if ($header === '') return '';
+  if (getRemoteAddr($trustedProxies) !== ($_SERVER['REMOTE_ADDR'] ?? '')) return '';
+  return preg_replace('/[^0-9A-Fa-f:., ]/', '?', substr($header, -128));
+}
+
 // Return the request's Origin if it may make credentialed cross-origin calls,
 // else ''. Allowed are pages on a server listed in the Servers table, matched
 // by its Hostname or Name, or, on a single server using streaming ports

@@ -88,6 +88,18 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
     chmod 0666, @files;
     system('setfacl', '-m', "g::rwx,u:$web_uid:rwx,d:u:$web_uid:rwx", @dirs) if $setfacl;
   }
+  # A file that only the web user could read, as people keep an event server's passwords, and one of root's.
+  mkdir "$etc/keys";
+  my %private = ("$etc/secrets.ini" => $uid, "$etc/keys/web.pem" => $uid, "$etc/roots.ini" => 0);
+  foreach my $file ( keys %private ) {
+    open(my $fh, '>', $file) or die "$file: $!";
+    print $fh "secret\n";
+    close($fh);
+    chmod 0600, $file;
+    chown $private{$file}, $gid, $file;
+  }
+  chown $uid, $gid, "$etc/keys";
+  chmod 0700, "$etc/keys";
   # A pipe that anyone can write to, and a folder where the link would be moved to.
   mkfifo("$etc/conf.d/pipe.conf", 0600) or die "mkfifo: $!";
   chmod 0666, "$etc/conf.d/pipe.conf";
@@ -114,6 +126,10 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
 
   check("$name: the web user can read the files", !grep { !can_read($_) } @files);
   check("$name: but not write to them", !grep { can_write($_) } @files);
+  check("$name: it can read a private file only if it could before",
+    !grep { !!can_read($_) != !!$private{$_} } keys %private);
+  check("$name: a private file can't be changed by it, nor read by others",
+    !grep { can_write($_) or (stat($_))[2] & 0007 } keys %private);
   check("$name: nor add or replace one", !grep { can_write("$_/new.conf") } @dirs);
   check("$name: other users can't read them", !grep { (stat($_))[2] & 0007 } @files);
   my ($mode, $owner) = (stat("$dir/other"))[2, 4];
@@ -131,7 +147,7 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
   }
   my @kept = map { open(my $fh, '<', $_) or die "$_: $!"; local $/; scalar <$fh> } @files;
   check("$name: a process that already had a file open can't change it", !grep { $_ ne "ZM_WEB_USER=www-data\n" } @kept);
-  check("$name: no copies are left behind", !grep { !/\.(?:conf|unsafe|d)$/ } glob("$etc/*.* $etc/conf.d/*.*"));
+  check("$name: no copies are left behind", !grep { !/\.(?:conf|ini|unsafe|d)$/ } glob("$etc/*.* $etc/conf.d/*.*"));
   check("$name: a link to a file that only root can change is kept",
     ((readlink("$etc/conf.d/admin.conf") // '') eq $admins and index($output, 'admin.conf') < 0));
   check("$name: and so is that file", join(',', @before) eq join(',', (stat($admins))[2, 4, 5]));

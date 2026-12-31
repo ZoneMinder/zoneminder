@@ -73,6 +73,10 @@ class FeedMonitor : public Monitor {
   void SetAnalysisSource(AnalysisSourceOption source) { analysis_source = source; }
   void SetFpsLimit(double fps) { analysis_fps_limit = fps; }
   void SetSaveJpegs(int value) { savejpegs = value; }
+  void SetDetectionBackend(const std::string &backend) {
+    ai_config_changed_ = false;
+    ai_active_.backend = backend;
+  }
 
  private:
   SharedData data_ = {};
@@ -484,6 +488,35 @@ TEST_CASE("Monitor scores main packets from the analysis feed's frames", "[Monit
   SECTION("in full colour too") {
     monitor->UseColour();
     REQUIRE(ScoreClip(*monitor, base, frames) > 0);
+  }
+
+  SECTION("a colour detection image is offered for object detection, at the feed's size") {
+    monitor->SetDetectionBackend("http");
+    std::unique_ptr<Image> detect;
+    bool got = false;
+    for (int i = 0; i < frames and !got; ++i) {
+      auto packet = PacketAt(base + std::chrono::milliseconds(40 * i));
+      Event::StringSet zones;
+      if (monitor->AnalyseFeedFrame(packet, zones, &detect) >= 0 and detect) {
+        got = true;
+        // In colour even though motion runs on luma, and at the feed's size so
+        // DetectObjects draws boxes on an image matching the detections.
+        CHECK(detect->Width() == 160);
+        CHECK(detect->Height() == 120);
+        CHECK(detect->Colours() == ZM_COLOUR_RGB24);
+      }
+    }
+    REQUIRE(got);
+  }
+
+  SECTION("no detection image is built when object detection is off") {
+    std::unique_ptr<Image> detect;
+    for (int i = 0; i < frames; ++i) {
+      auto packet = PacketAt(base + std::chrono::milliseconds(40 * i));
+      Event::StringSet zones;
+      monitor->AnalyseFeedFrame(packet, zones, &detect);
+      CHECK_FALSE(detect);
+    }
   }
 
   SECTION("AnalysisFPSLimit thins the frames scored") {

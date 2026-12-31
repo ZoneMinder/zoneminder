@@ -722,10 +722,21 @@ endif()
 find_package(nlohmann_json CONFIG)
 if(nlohmann_json_FOUND)
   set(ZM_HAS_NLOHMANN_JSON 1)
+  # Link the imported target so the JSON headers' include directory reaches zm
+  # even when nlohmann_json lives outside the compiler's default paths, and in
+  # builds without curl. It is header-only, so this only propagates usage flags.
+  list(APPEND ZM_BIN_LIBS nlohmann_json::nlohmann_json)
 else()
   set(ZM_HAS_NLOHMANN_JSON 0)
   message(AUTHOR_WARNING "nlohmann_json headers weren't found - AI results will not be available")
 endif()
+
+# Object detection backends compiled into zmc, for the web UI to offer.
+set(ZM_OBJECT_DETECTORS "")
+if(HAVE_LIBCURL AND ZM_HAS_NLOHMANN_JSON)
+  list(APPEND ZM_OBJECT_DETECTORS "http")
+endif()
+string(REPLACE ";" "," ZM_OBJECT_DETECTORS_CSV "${ZM_OBJECT_DETECTORS}")
 
 # Check for mmap and enable in all components
 set(ZM_MEM_MAPPED 0)

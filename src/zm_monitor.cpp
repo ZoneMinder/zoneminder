@@ -116,6 +116,7 @@ std::string load_monitor_sql =
   ", `StartupDelay`"
   ", `AudioDetection`, `AudioThreshold`, `AudioAlarmScore`, `DeviceClass`, `Go2RTCDisableBackChannel`"
   ", `CPUAffinity`"
+  ", `ObjectDetection`, `ObjectDetectionModel`, `ObjectDetectionObjectThreshold`, `ObjectDetectionNMSThreshold`"
   " FROM `Monitors`";
 
 // Indexed by Monitor::CameraType, which starts at 1, so entry 0 covers the
@@ -827,6 +828,28 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   cpu_affinity = dbrow[col] && atoi(dbrow[col]);
   col++;
 
+  {
+    AIConfig ai;
+    ai.backend = (dbrow[col] and *dbrow[col]) ? dbrow[col] : "none";
+    col++;
+    ai.model = dbrow[col] ? dbrow[col] : "";
+    col++;
+    ai.object_threshold = std::clamp(dbrow[col] ? strtof(dbrow[col], nullptr) : 0.4f, 0.0f, 1.0f);
+    col++;
+    ai.nms_threshold = std::clamp(dbrow[col] ? strtof(dbrow[col], nullptr) : 0.25f, 0.0f, 1.0f);
+    col++;
+    if (ai.backend != "none" and purpose == CAPTURE)
+      ai.classes = LoadAIDetectionSettings(id);
+    std::lock_guard<std::mutex> lock(ai_config_mutex_);
+    // Only signal a change when detection config actually changed, so a reload
+    // for some other setting doesn't make the analysis thread rebuild the
+    // detector (and, for model backends, reload the model) needlessly.
+    if (ai != ai_config_) {
+      ai_config_ = std::move(ai);
+      ai_config_changed_ = true;
+    }
+  }
+
   // How many frames we need to have before we start analysing.
   // Must account for the alarm frames because openEvent walks back
   // PreEventWalkBack() frames from the analysis point.
@@ -999,6 +1022,162 @@ void Monitor::LoadCamera() {
     break;
   }
   }
+}
+
+zm::ai::ClassSettings Monitor::LoadAIDetectionSettings(unsigned int monitor_id) {
+  zm::ai::ClassSettings settings;
+  // Global rows (MonitorId NULL) first, so the monitor's own rows replace them.
+  std::string sql = stringtf(
+      "SELECT oc.ClassName, ds.Enabled, ds.ReportDetection, ds.ConfidenceThreshold, ds.BoxColor"
+      " FROM AI_Detection_Settings ds JOIN AI_Object_Classes oc ON ds.ObjectClassId = oc.Id"
+      " WHERE ds.MonitorId = %u OR ds.MonitorId IS NULL"
+      " ORDER BY ds.MonitorId IS NOT NULL", monitor_id);
+  MYSQL_RES *result = zmDbFetch(sql);
+  if (!result) {
+    Warning("Could not read AI_Detection_Settings for monitor %u; detecting every class", monitor_id);
+    return settings;
+  }
+  while (MYSQL_ROW row = mysql_fetch_row(result)) {
+    if (!row[0]) continue;
+    zm::ai::ClassSetting setting;
+    setting.enabled = !row[1] or atoi(row[1]);
+    setting.report = !row[2] or atoi(row[2]);
+    setting.confidence_threshold = row[3] ? atoi(row[3]) : 50;
+    setting.box_color = zm::ai::ParseBoxColor(row[4] ? row[4] : "");
+    settings[row[0]] = setting;
+  }
+  mysql_free_result(result);
+  Debug(1, "Loaded %zu AI detection class settings for monitor %u", settings.size(), monitor_id);
+  return settings;
+}
+
+bool Monitor::OnDetectionCadence() const {
+  return !(analysis_image_count % (motion_frame_skip + 1));
+}
+
+int Monitor::DetectObjects(const std::shared_ptr<ZMPacket> &packet, std::string &cause,
+                           Event::StringSetMap &noteSetMap, Image *detect_image) {
+  if (ai_config_changed_.exchange(false)) {
+    std::lock_guard<std::mutex> lock(ai_config_mutex_);
+    ai_active_ = ai_config_;
+    detector_.reset();
+    detector_retry_at_ = {};
+    last_detections_.clear();
+  }
+  if (ai_active_.backend == "none") return 0;
+
+  // On the secondary-stream path the frame to run detection on is the small
+  // feed frame in detect_image, while packet->image holds the main frame that
+  // events record (often undecoded here). Point the packet at the detection
+  // frame for the rest of this call so the backend, the box drawing and the
+  // JSON all use it, and restore packet->image on the way out.
+  struct ImageForDetection {
+    Image *&slot;
+    Image *const saved;
+    const bool swapped;
+    ImageForDetection(Image *&s, Image *img) : slot(s), saved(s), swapped(img != nullptr) {
+      if (swapped) slot = img;
+    }
+    ~ImageForDetection() { if (swapped) slot = saved; }
+  } image_guard(packet->image, detect_image);
+
+  const SystemTimePoint now = std::chrono::system_clock::now();
+  if (!detector_) {
+    if (now < detector_retry_at_) return 0;
+    // Retry a backend that is missing or fails to set up, but not every frame.
+    detector_retry_at_ = now + Seconds(30);
+    detector_ = zm::ai::MakeDetector(ai_active_.backend);
+    if (!detector_) {
+      Error("Monitor %u: object detection backend '%s' is not available in this build (available: %s)",
+            id, ai_active_.backend.c_str(), Join(zm::ai::DetectorNames(), ", ").c_str());
+      return 0;
+    }
+    zm::ai::DetectorConfig config;
+    config.monitor_id = id;
+    config.model = ai_active_.model;
+    config.object_threshold = ai_active_.object_threshold;
+    config.nms_threshold = ai_active_.nms_threshold;
+    config.width = Width();
+    config.height = Height();
+    if (!detector_->Setup(config)) {
+      detector_.reset();
+      return 0;
+    }
+    Info("Monitor %u: object detection with the %s backend", id, detector_->Name());
+  }
+
+  // While inference has fallen behind real time, give frames away until it
+  // catches up rather than falling further behind.
+  const double lag = FPSeconds(now - packet->timestamp).count();
+  const bool was_behind = ai_behind_;
+  ai_behind_ = zm::ai::InferenceBehind(ai_behind_, lag);
+  if (ai_behind_ != was_behind) {
+    Debug(1, "Monitor %u: object detection %s (%.2fs behind)", id,
+          ai_behind_ ? "skipping frames to catch up" : "caught up", lag);
+  }
+
+  std::vector<zm::ai::Detection> fresh;
+  bool have_fresh = false;
+  if (!ai_behind_ and OnDetectionCadence()) {
+    switch (detector_->Detect(*packet, fresh)) {
+      case zm::ai::DetectStatus::Done:
+        have_fresh = true;
+        fresh = zm::ai::FilterDetections(fresh, ai_active_.classes, ai_active_.object_threshold);
+        // Every completed inference replaces what is redrawn, including one
+        // that finds nothing; keeping the old boxes would show an object that
+        // has left the scene.
+        last_detections_ = fresh;
+        break;
+      case zm::ai::DetectStatus::Pending:
+        break;
+      case zm::ai::DetectStatus::Failed:
+        Warning("Monitor %u: object detection backend %s failed; setting it up again in 30s",
+                id, detector_->Name());
+        detector_.reset();
+        // Hold off the rebuild for 30s; otherwise, when the failure comes more
+        // than 30s after setup, detector_retry_at_ is already in the past and
+        // every analysed frame builds a new backend and blocks on it.
+        detector_retry_at_ = now + Seconds(30);
+        last_detections_.clear();
+        return 0;
+    }
+  }
+
+  // Keep redrawing the last completed detections until a completed inference
+  // replaces them (an empty result clears them), so boxes don't vanish on the
+  // frames between inferences or while catching up.
+  const std::vector<zm::ai::Detection> *draw = have_fresh ? &fresh : &last_detections_;
+  if (draw and !draw->empty() and packet->image) {
+    if (!detector_->Annotate(*packet, *draw)) {
+      if (!packet->analysis_image) packet->analysis_image = new Image(*packet->image);
+      zm::ai::DrawDetections(*packet->analysis_image, *draw, ai_active_.classes, LabelSize());
+    }
+  }
+
+  if (!have_fresh) {
+    // Not evaluated this frame (off the inference cadence, skipped to catch up,
+    // or still pending): add nothing to the frame score, the same as motion,
+    // which simply isn't scored on a skipped frame. Carrying the last score here
+    // would make a single detection count towards AlarmFrameCount on every
+    // following frame and raise an alarm on its own. The boxes still redraw from
+    // last_detections_ above.
+    return 0;
+  }
+
+#if ZM_HAS_NLOHMANN_JSON
+  if (!fresh.empty()) packet->detections = zm::ai::DetectionsToJson(fresh, packet->pts);
+#endif
+  // Only a completed inference scores the frame; an empty result scores 0.
+  const int ai_score = fresh.empty() ? 0 : zm::ai::AlarmScore(fresh, ai_active_.classes);
+  if (ai_score) {
+    const std::vector<std::string> labels = zm::ai::ReportedLabels(fresh, ai_active_.classes);
+    if (!cause.empty()) cause += ", ";
+    cause += OBJECT_CAUSE;
+    cause += ':';
+    cause += Join(labels, ", ");
+    noteSetMap[OBJECT_CAUSE].insert(labels.begin(), labels.end());
+  }
+  return ai_score;
 }
 
 std::shared_ptr<Monitor> Monitor::Load(unsigned int p_id, bool load_zones, Purpose purpose) {
@@ -2748,7 +2927,8 @@ bool Monitor::Analyse() {
             Event::StringSet zoneSet;
 
             if (use_feed) {
-              motion_score = AnalyseFeedFrame(packet, zoneSet);
+              std::unique_ptr<Image> detect_image;
+              motion_score = AnalyseFeedFrame(packet, zoneSet, &detect_image);
               if (motion_score > 0) {
                 if (!cause.empty()) cause += ", ";
                 cause += MOTION_CAUSE;
@@ -2757,6 +2937,10 @@ bool Monitor::Analyse() {
                 noteSetMap[MOTION_CAUSE] = zoneSet;
                 score += motion_score;
               }
+              // Object detection runs on the secondary frame too; the main
+              // stream is often not decoded while the feed is healthy.
+              if (detect_image)
+                score += DetectObjects(packet, cause, noteSetMap, detect_image.get());
             } else if (packet->image) {
               // decoder may not have been able to provide an image
               if (!ref_image.Buffer()) {
@@ -2825,6 +3009,8 @@ bool Monitor::Analyse() {
                   Debug(1, "Skipped motion detection last motion score was %d", last_motion_score);
                   if (frame) BlendReference(*frame);
                 }
+
+                score += DetectObjects(packet, cause, noteSetMap);
 
                 if (hasAnalysisViewers()) {
                   // These extra copies are expensive, so only do it if we have viewers.
@@ -4684,7 +4870,8 @@ void Monitor::BuildFeedZones(Zone::Dimensions size) {
         feed_analysis.zones.size(), size.width, size.height);
 }
 
-int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet) {
+int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::StringSet &zoneSet,
+                              std::unique_ptr<Image> *detect_image) {
   // The newest frame not scored yet that was read by this packet's time, give
   // or take a main frame. The streams arrive with their own delays; the
   // pre-event buffer covers the difference.
@@ -4803,6 +4990,21 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
   }
   motion_frame_count += 1;
   last_motion_score = motion_score;
+
+  // Offer the feed frame in colour for object detection. The main stream is
+  // often only keyframe-decoded here (EffectiveDecoding), so packet->image
+  // can't be relied on; detection runs on this instead. Built on every
+  // analysed frame (not just the inference cadence) when a backend is
+  // configured, so DetectObjects can also redraw the last boxes on the frames
+  // between inferences, as it does on the main stream. The conversion is of a
+  // small secondary frame, so the cost is minor.
+  if (detect_image and ai_active_.backend != "none") {
+    std::unique_ptr<Image> colour =
+      analysis_feed->ColourImage(*frame, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+    if (colour and !feed_analysis.privacy_mask.empty())
+      colour->MaskPrivacy(feed_analysis.privacy_mask.data());
+    *detect_image = std::move(colour);
+  }
 
   if (hasAnalysisViewers()) {
     // The shared memory ring holds frames of the monitor's size. Scaling up

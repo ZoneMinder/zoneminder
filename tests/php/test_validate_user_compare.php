@@ -12,7 +12,8 @@
 // Run: php tests/php/test_validate_user_compare.php
 //
 // Including auth.php needs a database, so validateUser() and the functions and
-// constants it calls (password_type(), isDefaultPassword(), dummyPasswordHash(),
+// constants it calls (checkUserPassword(), password_type(), isDefaultPassword(),
+// dummyPasswordHash(),
 // ZM_DEFAULT_PASSWORD*)
 // are lifted out of the file, as test_auth_request_string.php does, and
 // evaluated in a namespace where the database and logger are stubs. Whatever
@@ -42,6 +43,12 @@ namespace ValidateUserTest {
     $GLOBALS['verified'][] = $hash;
     return \password_verify($password, $hash);
   }
+  // The login throttle (LoginThrottle.php) has its own test.
+  function loginThrottleAttempt($password = null) { return ''; }
+  function loginThrottleProxyHint() { return ''; }
+  function loginThrottleWait($username) { return 0; }
+  function loginThrottleFailure($username) {}
+  function loginThrottleSuccess($username) {}
 }
 
 namespace {
@@ -57,7 +64,7 @@ namespace {
     }
     eval($matches[0]);
   }
-  foreach (array('password_type', 'isDefaultPassword', 'validateUser', 'dummyPasswordHash') as $fn) {
+  foreach (array('password_type', 'isDefaultPassword', 'validateUser', 'checkUserPassword', 'dummyPasswordHash') as $fn) {
     if (!preg_match('/^function '.$fn.'\(.*?^}/ms', $auth_src, $matches)) {
       echo "FAIL $fn() not found in auth.php\n";
       exit(1);

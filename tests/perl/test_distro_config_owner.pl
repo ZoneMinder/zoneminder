@@ -14,6 +14,7 @@ use strict;
 use warnings;
 use FindBin;
 use File::Temp qw(tempdir);
+use POSIX qw(mkfifo);
 
 my ($web_uid, $web_gid) = (getpwnam('www-data'))[2, 3];
 if ( $> != 0 or !defined $web_uid ) {
@@ -87,6 +88,15 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
     chmod 0666, @files;
     system('setfacl', '-m', "g::rwx,u:$web_uid:rwx,d:u:$web_uid:rwx", @dirs) if $setfacl;
   }
+  # A pipe that anyone can write to, and a folder where the link would be moved to.
+  mkfifo("$etc/conf.d/pipe.conf", 0600) or die "mkfifo: $!";
+  chmod 0666, "$etc/conf.d/pipe.conf";
+  chown $web_uid, $web_gid, "$etc/conf.d/pipe.conf";
+  symlink("$dir/web's", "$etc/conf.d/blocked.conf");
+  mkdir "$etc/conf.d/blocked.conf.unsafe";
+  mkdir "$etc/conf.d/blocked.conf.unsafe/x";
+  # A process of the web user that has the files open.
+  my @open = map { open(my $fh, '>>', $_) or die "$_: $!"; $fh } @files;
   symlink("$dir/other", "$etc/conf.d/link.conf");
   symlink("$dir/web's", "$etc/conf.d/web.conf");
   symlink("../../web's", "$etc/conf.d/relative.conf");
@@ -112,6 +122,16 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
     check("$name: a link to a file that others can change or replace isn't read ($link)",
       (!-l "$etc/conf.d/$link.conf" and -l "$etc/conf.d/$link.conf.unsafe" and index($output, "$etc/conf.d/$link.conf led to") >= 0));
   }
+  check("$name: a link that can't be moved aside is removed",
+    (!-l "$etc/conf.d/blocked.conf" and index($output, "$etc/conf.d/blocked.conf led to") >= 0 and index($output, 'blocked.conf.unsafe') < 0));
+  check("$name: a pipe is removed", (!-e "$etc/conf.d/pipe.conf" and index($output, "removed $etc/conf.d/pipe.conf") >= 0));
+  foreach my $fh ( @open ) {
+    print $fh "ZM_PATH_BIN=/tmp/evil\n";
+    close($fh);
+  }
+  my @kept = map { open(my $fh, '<', $_) or die "$_: $!"; local $/; scalar <$fh> } @files;
+  check("$name: a process that already had a file open can't change it", !grep { $_ ne "ZM_WEB_USER=www-data\n" } @kept);
+  check("$name: no copies are left behind", !grep { !/\.(?:conf|unsafe|d)$/ } glob("$etc/*.* $etc/conf.d/*.*"));
   check("$name: a link to a file that only root can change is kept",
     ((readlink("$etc/conf.d/admin.conf") // '') eq $admins and index($output, 'admin.conf') < 0));
   check("$name: and so is that file", join(',', @before) eq join(',', (stat($admins))[2, 4, 5]));

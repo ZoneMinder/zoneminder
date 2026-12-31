@@ -28,8 +28,12 @@ if ( ('login' == $action) && isset($_REQUEST['username']) && ( ZM_AUTH_TYPE == '
 
   zm_session_start();
   if (!isset($user) ) {
-    # $ret is what validateUser() answered in auth.php. The view shows this reason.
-    $_SESSION['loginFailed'] = (isset($ret[1]) and $ret[1] === ZM_DEFAULT_PASSWORD_REFUSED) ? $ret[1] : true;
+    # A default password is not a failed login: the view asks for a new one.
+    if (empty($defaultPasswordChange)) {
+      $_SESSION['loginFailed'] = true;
+    } else {
+      unset($_SESSION['loginFailed']);
+    }
   } else {
     unset($_SESSION['loginFailed']);
     $view = 'postlogin';

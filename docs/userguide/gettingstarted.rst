@@ -18,8 +18,7 @@ Enabling Authentication
 We strongly recommend enabling authentication right away. There are some situations where certain users don't enable authentication, such as instances where the server is in a LAN not directly exposed to the Internet, and is only accessible via VPN etc., but in most cases, authentication should be enabled. So let's do that right away.
 
 * Click on the Options link on the top bar of the web interface
-* You will now be presented with a sidebar full of options. Click on the "Users" link, then on ``admin``, and set a new password. ZoneMinder refuses the default password ``admin``, so without this step you can't log in
-* Click on the "System" link
+* You will now be presented with a sidebar full of options. Click on the "System" link
 	
 .. image:: images/getting-started-enable-auth.png
 
@@ -38,7 +37,7 @@ We strongly recommend enabling authentication right away. There are some situati
 
 .. image:: images/getting-started-login.png
 
-.. note:: Log in as ``admin`` with the password you set above
+.. note:: The default login/password is "admin/admin". ZoneMinder then asks you to choose a new password before it logs you in
 
 
 Understanding the Web Console

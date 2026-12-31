@@ -280,15 +280,18 @@ Note that SELinux may cause errors other than those listed above. If you are in 
 
 How do I enable ZoneMinder's security?
 -------------------------------------------
-First give the ``admin`` user a new password: in the console, click on ``Options->Users``, then on ``admin``, and enter the new password twice. ZoneMinder refuses the password ``admin`` everywhere (the web interface, the API, stream URLs, ``zmu``), so with the default password you would be locked out.
-
-Then click on ``Options->System`` and check the box next to ``ZM_OPT_USE_AUTH``. You will be asked to log in with the new password.
+In the console, click on ``Options->System``. Check the box next to ``ZM_OPT_USE_AUTH``. You will immediately be asked to login. The default username is 'admin' and the password is 'admin'; at the first login ZoneMinder asks you to choose a new password. The password ``admin`` is refused everywhere else (the API, stream URLs, ``zmu``) for every account.
 
 To Manage Users:
 In main console, go to ``Options->Users``.
 
-I can't log in because my password is admin. How do I set a new one?
---------------------------------------------------------------------
+An app says that my password admin is not accepted. What do I do?
+-----------------------------------------------------------------
+Log in to the web interface with it. ZoneMinder asks you to choose a new password there. Then
+use the new one in the app too.
+
+I forgot my password. How do I set a new one?
+---------------------------------------------
 Turn the login off for a moment and use the web interface. Anyone who can reach the web
 interface has full access while it is off, so keep that short.
 

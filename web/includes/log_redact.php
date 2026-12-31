@@ -23,6 +23,15 @@
 
 namespace ZM;
 
+// A log message as one line, for the log file, syslog and the web server
+// log: a carriage return
+// or line feed inside it becomes the two characters \r or \n. Tools that read
+// the file line by line (fail2ban) would otherwise take the text after a line
+// break, which may come from the request, for a separate entry.
+function logOneLine($message) {
+  return strtr($message, array("\r" => '\\r', "\n" => '\\n'));
+}
+
 // A short, non-reversible tag for a credential such as an auth hash, a token
 // or a session id: "fp:" plus the first 8 hex digits of its SHA-256. Lets log
 // lines be matched up (zms and zm_rtsp_server log the same tag through

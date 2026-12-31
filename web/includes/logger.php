@@ -412,15 +412,18 @@ class Logger {
       }
     }
 
+    // A message can carry text from the request. Left as it is, a line break
+    // in it starts a new line in the file that reads like an entry of its own.
+    $file_message = logOneLine($message);
     if ( $level <= $this->fileLevel ) {
       if ( $this->useErrorLog ) {
-        if ( !error_log($message."\n", 3, $this->logPath.'/'.$this->logFile) ) {
+        if ( !error_log($file_message."\n", 3, $this->logPath.'/'.$this->logFile) ) {
           $error = error_get_last();
           $this->fileLevel = self::NOLOG;
           Error("Can't write to log file '".$this->logFile."': ".$error['message'].' @ '.$error['file'].'/'.$error['line'], E_USER_ERROR);
         }
       } else if ( $this->logFd ) {
-        fprintf($this->logFd, $message."\n");
+        fprintf($this->logFd, $file_message."\n");
       } else {
         $this->fileLevel = self::NOLOG;
         Error('No logFd but have fileLevel logging!?');
@@ -428,7 +431,7 @@ class Logger {
     }
 
     if ( $level <= $this->syslogLevel )
-      syslog(self::$syslogPriorities[$level], $message);
+      syslog(self::$syslogPriorities[$level], $file_message);
 
     $message = $code.' ['.$string.']';
     if ( $level <= $this->databaseLevel ) {
@@ -453,7 +456,7 @@ class Logger {
     // This has to be last as trigger_error can be fatal
     if ( $level <= $this->weblogLevel ) {
       if ( $this->useErrorLog ) {
-        error_log($message, 0);
+        error_log(logOneLine($message), 0);
       } else {
         trigger_error($message, self::$phpErrorLevels[$level]);
       }

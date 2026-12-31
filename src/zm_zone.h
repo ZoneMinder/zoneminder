@@ -25,6 +25,7 @@
 #include "zm_config.h"
 #include "zm_poly.h"
 #include "zm_rgb.h"
+#include "zm_time.h"
 #include "zm_utils.h"
 #include "zm_zone_stats.h"
 #include "zm_vector2.h"
@@ -127,6 +128,14 @@ class Zone {
 
   int         overload_count;
   int         extend_alarm_count;
+
+  // A badly tuned blob zone warns on nearly every frame; the 65535-blob cap can
+  // be hit on every frame of a noisy high-resolution camera. Rate limit those
+  // warnings per zone: emit at most one per kBlobWarnInterval and fold the rest
+  // into a suppressed count reported with the next one.
+  TimePoint   blob_warn_last_{};
+  bool        blob_warned_ = false;
+  uint64_t    blob_warn_suppressed_ = 0;
   // Size of the frames this zone is checked against: the monitor's, or the
   // secondary stream's when motion detection runs on that.
   unsigned int width_;
@@ -290,6 +299,14 @@ class Zone {
   uint64_t Serial() const { return serial; }
   // The part of the checks a GPU can do. blanked are the inactive zones, whose pixels never count.
   MotionZone GetMotionZone(const std::vector<const Zone *> &blanked) const;
+
+  // Minimum gap between a zone's blob warnings.
+  static constexpr Seconds kBlobWarnInterval = Seconds(60);
+
+  // Returns true when a blob warning should be logged at 'now', writing the
+  // number held back since the last one to *suppressed. 'now' is injected so
+  // the throttle can be driven deterministically from tests.
+  bool RateLimitBlobWarning(TimePoint now, uint64_t *suppressed);
   std::string DumpSettings(bool verbose) const;
 
   static bool ParsePolygonString( const char *polygon_string, Polygon &polygon );

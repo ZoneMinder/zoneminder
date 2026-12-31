@@ -372,6 +372,19 @@ MotionZone Zone::GetMotionZone(const std::vector<const Zone *> &blanked) const {
   return result;
 }
 
+bool Zone::RateLimitBlobWarning(TimePoint now, uint64_t *suppressed) {
+  if (blob_warned_ and (now - blob_warn_last_ < kBlobWarnInterval)) {
+    ++blob_warn_suppressed_;
+    *suppressed = 0;
+    return false;
+  }
+  *suppressed = blob_warn_suppressed_;
+  blob_warn_suppressed_ = 0;
+  blob_warn_last_ = now;
+  blob_warned_ = true;
+  return true;
+}
+
 bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
   ResetStats();
 
@@ -643,6 +656,7 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
 
       // Index 0 is "no blob", so the first real blob lands at 1.
       blob_stats.assign(1, BlobStats{});
+      bool blob_cap_hit = false;
       uint16_t last_x, last_y;
       BlobStats *bsx, *bsy;
       BlobStats *bsm, *bss;
@@ -779,9 +793,10 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
                 // limits, and gave up on the rest of the zone when it found
                 // none. Sizing is checked once, after every blob is known.
                 if (blob_stats.size() > std::numeric_limits<uint16_t>::max() - 1) {
-                  Warning("Zone %s: more than %zu blobs in one frame, ignoring the rest. "
-                          "Zone settings may be too sensitive.",
-                          label.c_str(), blob_stats.size());
+                  // Hit the 65535-blob cap: drop the rest. Note it once for the
+                  // frame and warn after the loop; warning here fires for every
+                  // excess pixel, which is millions of lines on a busy frame.
+                  blob_cap_hit = true;
                 } else {
                   BlobStats bs = {};
                   bs.tag = static_cast<uint16_t>(blob_stats.size());
@@ -872,10 +887,25 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
       // Count only blobs that pass the size limits: the old table recycled the
       // tag of a blob that had finished and failed them, so speckle below
       // MinBlobPixels never filled it, and counting raw blobs warned on nearly
-      // every frame of an ordinary noisy camera.
-      if (stats.alarm_blobs_ > kBlobSensitivityWarning) {
-        Warning("Zone %s: %d blobs in one frame. Zone settings may be too sensitive.",
-                label.c_str(), stats.alarm_blobs_);
+      // every frame of an ordinary noisy camera. A mistuned zone can warn on
+      // every frame, so the warnings are rate limited per zone and share one
+      // slot; within a frame that hits both, the cap message wins as the more
+      // serious case.
+      if (blob_cap_hit or (stats.alarm_blobs_ > kBlobSensitivityWarning)) {
+        uint64_t suppressed = 0;
+        if (RateLimitBlobWarning(std::chrono::steady_clock::now(), &suppressed)) {
+          std::string more = suppressed
+            ? stringtf(" (%" PRIu64 " more suppressed)", suppressed) : std::string();
+          if (blob_cap_hit) {
+            // Index 0 is the "no blob" sentinel, so the real cap is size - 1.
+            Warning("Zone %s: more than %zu blobs in one frame, ignoring the rest. "
+                    "Zone settings may be too sensitive.%s",
+                    label.c_str(), blob_stats.size() - 1, more.c_str());
+          } else {
+            Warning("Zone %s: %d blobs in one frame. Zone settings may be too sensitive.%s",
+                    label.c_str(), stats.alarm_blobs_, more.c_str());
+          }
+        }
       }
 
       Debug(5, "Got %d blob pixels, %d blobs, need %d -> %d, %d -> %d",

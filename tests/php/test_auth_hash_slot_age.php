@@ -50,6 +50,7 @@ define('ZM_OPT_USE_AUTH', true);
 define('ZM_AUTH_RELAY', 'hashed');
 define('ZM_AUTH_HASH_TTL', 2);
 define('ZM_AUTH_HASH_IPS', true);
+if (preg_match('/^define\(.ZM_AUTH_HASH_FORMAT.*$/m', $auth_src, $m)) eval($m[0]);
 
 $counter = 0;
 function calculateAuthHash($remoteAddr = '') {

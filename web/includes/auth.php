@@ -615,6 +615,9 @@ function sessionIsFor($username) {
     : ($_SESSION['username'] === $username);
 }
 
+// Raise this when calculateAuthHash() changes, so that hashes kept in sessions are made again.
+define('ZM_AUTH_HASH_FORMAT', 2);
+
 function generateAuthHash($useRemoteAddr, $force=false) {
   global $user;
   if (!isset($_SESSION['remoteAddr'])) $_SESSION['remoteAddr'] = '';
@@ -631,10 +634,13 @@ function generateAuthHash($useRemoteAddr, $force=false) {
     if (!sessionIsFor($user->Username())) return calculateAuthHash($remoteAddr);
     # The timestamp is per slot: regenerating one slot must not refresh another
     # slot's age, or a slot older than the TTL keeps being served from cache.
-    if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
+    # An earlier version made the hash another way, and zms refuses that one: make a new one.
+    $current = (isset($_SESSION['AuthHashFormat'.$remoteAddr]) and $_SESSION['AuthHashFormat'.$remoteAddr] === ZM_AUTH_HASH_FORMAT);
+    if ($force or !$current or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
       $auth = calculateAuthHash($remoteAddr);
       # Don't both regenerating Auth Hash if an hour hasn't gone by yet
       $_SESSION['AuthHash'.$remoteAddr] = $auth;
+      $_SESSION['AuthHashFormat'.$remoteAddr] = ZM_AUTH_HASH_FORMAT;
       $_SESSION['AuthHashGeneratedAt'.$remoteAddr] = $time;
       # Because we don't write out the session, it shouldn't actually get written out to disk.  However if it does, the GeneratedAt should protect us.
     } # end if AuthHash is not cached

@@ -23,10 +23,28 @@
 #include "zm_rtp_data.h"
 #include "zm_rtp_ctrl.h"
 #include "zm_db.h"
+#include "zm_utils.h"
 
 #include <algorithm>
+#include <functional>
 
 #if HAVE_LIBAVFORMAT
+
+namespace {
+// Runs a function when it goes out of scope. Run() uses it to stop an RtpSource and
+// drop it from mSources on every way out of a transport branch, early returns
+// included; the capture thread may still hold the source in getFrame(), which then
+// returns false. refs GHSA-8qf5-32q8-43g5
+class SourceRelease {
+ public:
+  explicit SourceRelease(std::function<void()> release) : release_(std::move(release)) {}
+  ~SourceRelease() { release_(); }
+  SourceRelease(const SourceRelease &) = delete;
+  SourceRelease &operator=(const SourceRelease &) = delete;
+ private:
+  std::function<void()> release_;
+};
+}  // namespace
 
 int RtspThread::smMinDataPort = 0;
 int RtspThread::smMaxDataPort = 0;
@@ -40,17 +58,17 @@ bool RtspThread::sendCommand(std::string message) {
   }
   message += stringtf("User-Agent: ZoneMinder/%s\r\n", ZM_VERSION);
   message += stringtf("CSeq: %d\r\n\r\n", ++mSeq);
-  Debug(2, "Sending RTSP message: %s", message.c_str());
+  Debug(2, "Sending RTSP message: %s", request_for_log(message).c_str());
   if ( mMethod == RTP_RTSP_HTTP ) {
     message = Base64Encode(message);
-    Debug(2, "Sending encoded RTSP message: %s", message.c_str());
+    Debug(2, "Sending encoded RTSP message: %zu bytes", message.size());
     if ( mRtspSocket2.send(message.c_str(), message.size()) != (int)message.length() ) {
-      Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+      Error("Unable to send encoded message of %zu bytes: %s", message.size(), strerror(errno));
       return false;
     }
   } else {
     if ( mRtspSocket.send(message.c_str(), message.size()) != (int)message.length() ) {
-      Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+      Error("Unable to send message '%s': %s", request_for_log(message).c_str(), strerror(errno));
       return false;
     }
   }
@@ -167,7 +185,7 @@ RtspThread::RtspThread(
 
   mSsrc = rand();
 
-  Debug(2, "RTSP Local SSRC is %x, url is %s", mSsrc, mUrl.c_str());
+  Debug(2, "RTSP Local SSRC is %x, url is %s", mSsrc, url_for_log(mUrl).c_str());
 
   if ( mMethod == RTP_RTSP_HTTP )
     mHttpSession = stringtf("%d", rand());
@@ -180,7 +198,30 @@ RtspThread::RtspThread(
   else
     mAuthenticator = new zm::Authenticator(parts[0], "");
 
-  mThread = std::thread(&RtspThread::Run, this);
+  // Run() has many ways out. Whichever it takes, leave the thread marked stopped,
+  // so that capture sees IsStopped() and reconnects instead of polling a session
+  // that is gone.
+  mThread = std::thread([this] { Run(); Stop(); });
+}
+
+void RtspThread::addSource(uint32_t ssrc, const std::shared_ptr<RtpSource> &source) {
+  std::lock_guard<std::mutex> lck(mSourcesMutex);
+  mSources[ssrc] = source;
+}
+
+void RtspThread::removeSources() {
+  std::lock_guard<std::mutex> lck(mSourcesMutex);
+  mSources.clear();
+}
+
+void RtspThread::Stop() {
+  mTerminate = true;
+  // Run() may be asleep in RtpSource::handlePacket() waiting for the capture thread
+  // to take a frame, and would never look at mTerminate. Wake it. Nothing takes
+  // mSourcesMutex while holding a source's own mutexes, so the order here is safe.
+  std::lock_guard<std::mutex> lck(mSourcesMutex);
+  for ( SourceMap::iterator iter = mSources.begin(); iter != mSources.end(); ++iter )
+    iter->second->Stop();
 }
 
 RtspThread::~RtspThread() {
@@ -243,9 +284,9 @@ void RtspThread::Run() {
         authTried = true;
       }
       message += "Accept: application/x-rtsp-tunnelled\r\n\r\n";
-      Debug(2, "Sending HTTP message: %s", message.c_str());
+      Debug(2, "Sending HTTP message: %s", request_for_log(message).c_str());
       if ( mRtspSocket.send(message.c_str(), message.size()) != (int)message.length() ) {
-        Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+        Error("Unable to send message '%s': %s", request_for_log(message).c_str(), strerror(errno));
         return;
       }
       if ( mRtspSocket.recv(response) < 0 ) {
@@ -292,9 +333,9 @@ void RtspThread::Run() {
     message += "Content-Length: 32767\r\n";
     message += "Content-Type: application/x-rtsp-tunnelled\r\n";
     message += "\r\n";
-    Debug(2, "Sending HTTP message: %s", message.c_str());
+    Debug(2, "Sending HTTP message: %s", request_for_log(message).c_str());
     if ( mRtspSocket2.send(message.c_str(), message.size()) != (int)message.length() ) {
-      Error("Unable to send message '%s': %s", message.c_str(), strerror(errno));
+      Error("Unable to send message '%s': %s", request_for_log(message).c_str(), strerror(errno));
       return;
     }
   }  // end if ( mMethod == RTP_RTSP_HTTP )
@@ -358,7 +399,7 @@ void RtspThread::Run() {
       // If the device sends us a url value for Content-Base in the response header, we should use that instead
       if ( ( lines[i].size() > 13 ) && ( lines[i].substr( 0, 13 ) == "Content-Base:" ) ) {
         mUrl = TrimSpaces(lines[i].substr(13));
-        Info("Received new Content-Base in DESCRIBE response header. Updated device Url to: '%s'", mUrl.c_str() );
+        Info("Received new Content-Base in DESCRIBE response header. Updated device Url to: '%s'", url_for_log(mUrl).c_str() );
         break;
       }
     } // end foreach line
@@ -385,7 +426,7 @@ void RtspThread::Run() {
 
   if ( av_open_input_file( &mFormatContext, authUrl.c_str(), nullptr, 0, nullptr ) != 0 )
   {
-    Error( "Unable to open input '%s'", authUrl.c_str() );
+    Error( "Unable to open input '%s'", url_for_log(authUrl).c_str() );
     return( -1 );
   }
 #endif
@@ -582,10 +623,13 @@ void RtspThread::Run() {
   switch( mMethod ) {
     case RTP_UNICAST :
     {
-      RtpSource *source = new RtpSource( mId, "", localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
-      mSources[ssrc] = source;
+      std::shared_ptr<RtpSource> source = std::make_shared<RtpSource>( mId, "", localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
+      addSource(ssrc, source);
       RtpDataThread rtpDataThread( *this, *source );
       RtpCtrlThread rtpCtrlThread( *this, *source );
+      // Declared after the RTP threads so it runs before they are joined. Stop() marks
+      // the thread stopped first, so capture does not spin while they are joined.
+      SourceRelease release([this] { Stop(); removeSources(); });
 
       while (!mTerminate) {
         now = time(nullptr);
@@ -623,8 +667,6 @@ void RtspThread::Run() {
       //rtpDataThread.kill( SIGTERM );
       //rtpCtrlThread.kill( SIGTERM );
 
-      delete mSources[ssrc];
-      mSources.clear();
 
       releasePorts( localPorts[0] );
 
@@ -633,11 +675,14 @@ void RtspThread::Run() {
     case RTP_RTSP :
     case RTP_RTSP_HTTP :
     {
-      RtpSource *source = new RtpSource( mId, "", remoteChannels[0], mHost, remoteChannels[0], ssrc, seq, rtpClock, rtpTime, codecId );
-      mSources[ssrc] = source;
+      std::shared_ptr<RtpSource> source = std::make_shared<RtpSource>( mId, "", remoteChannels[0], mHost, remoteChannels[0], ssrc, seq, rtpClock, rtpTime, codecId );
+      addSource(ssrc, source);
       // These never actually run
       RtpDataThread rtpDataThread( *this, *source );
       RtpCtrlThread rtpCtrlThread( *this, *source );
+      // Declared after the RTP threads so it runs before they are joined. Stop() marks
+      // the thread stopped first, so capture does not spin while they are joined.
+      SourceRelease release([this] { Stop(); removeSources(); });
 
       ZM::Select select( double(config.http_timeout)/1000.0 );
       select.addReader( &mRtspSocket );
@@ -654,6 +699,12 @@ void RtspThread::Run() {
 
         static char tempBuffer[ZM_NETWORK_BUFSIZ];
         ssize_t nBytes = mRtspSocket.recv( tempBuffer, sizeof(tempBuffer) );
+        if ( nBytes <= 0 ) {
+          // The camera closed the connection (or it failed). Readable with nothing to
+          // read would otherwise spin here.
+          Error( "RTSP connection closed" );
+          break;
+        }
         buffer.append( tempBuffer, nBytes );
         Debug( 4, "Read %zd bytes on sd %d, %d total", nBytes, mRtspSocket.getReadDesc(), buffer.size() );
 
@@ -740,17 +791,18 @@ void RtspThread::Run() {
       if ( !sendCommand( message ) )
         return;
 
-      delete mSources[ssrc];
-      mSources.clear();
 
       break;
     }
     case RTP_MULTICAST :
     {
-      RtpSource *source = new RtpSource( mId, localHost, localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
-      mSources[ssrc] = source;
+      std::shared_ptr<RtpSource> source = std::make_shared<RtpSource>( mId, localHost, localPorts[0], mHost, remotePorts[0], ssrc, seq, rtpClock, rtpTime, codecId );
+      addSource(ssrc, source);
       RtpDataThread rtpDataThread( *this, *source );
       RtpCtrlThread rtpCtrlThread( *this, *source );
+      // Declared after the RTP threads so it runs before they are joined. Stop() marks
+      // the thread stopped first, so capture does not spin while they are joined.
+      SourceRelease release([this] { Stop(); removeSources(); });
 
 
       while (!mTerminate) {
@@ -778,8 +830,6 @@ void RtspThread::Run() {
       rtpDataThread.Stop();
       rtpCtrlThread.Stop();
      
-      delete mSources[ssrc];
-      mSources.clear();
 
       releasePorts( localPorts[0] );
       break;

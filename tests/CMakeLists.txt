@@ -21,6 +21,7 @@ set(TEST_SOURCES
   zm_ffmpeg_options.cpp
   zm_font.cpp
   zm_logger_overflow.cpp
+  zm_mpeg.cpp
   zm_image_annotate.cpp
   zm_image_encodejpeg.cpp
   zm_user_token.cpp
@@ -28,10 +29,12 @@ set(TEST_SOURCES
   zm_poly.cpp
   zm_rtp_source.cpp
   zm_rtsp_auth.cpp
+  zm_rtsp_source_lifetime.cpp
   zm_rtsp_handshake.cpp
   zm_rtsp_server_requests.cpp
   zm_rtsp_server_request.cpp
   zm_stream.cpp
+  zm_stream_url_logging.cpp
   zm_utils.cpp
   zm_user_auth_hash.cpp
   zm_vector2.cpp)

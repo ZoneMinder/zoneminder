@@ -160,6 +160,9 @@ int SWScale::Convert(
 #endif
 
   int alignment = width % 32 ? 1 : 32;
+  // The output has its own width: at the input's alignment a narrower output
+  // gets padded lines, which do not fit a buffer sized for packed ones.
+  int out_alignment = new_width % 32 ? 1 : 32;
   /* Check the buffer sizes */
   size_t needed_insize = GetBufferSize(in_pf, width, height);
   if (needed_insize > in_buffer_size) {
@@ -210,7 +213,7 @@ int SWScale::Convert(
   }
 #if LIBAVUTIL_VERSION_CHECK(54, 6, 0, 6, 0)
   if (av_image_fill_arrays(output_avframe->data, output_avframe->linesize,
-                           out_buffer, out_pf, new_width, new_height, alignment) <= 0) {
+                           out_buffer, out_pf, new_width, new_height, out_alignment) <= 0) {
 #else
   if (avpicture_fill((AVPicture*) output_avframe, out_buffer, out_pf, new_width,
                      new_height) <= 0) {

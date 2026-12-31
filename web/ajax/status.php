@@ -134,6 +134,7 @@ $statusData = array(
   ),
   'event' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'table' => 'Events',
     'limit' => 1,
     'selector' => 'Events.Id',
@@ -180,6 +181,7 @@ $statusData = array(
   ),
   'frames' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'table' => 'Frames',
     'selector' => 'EventId',
     'elements' => array(
@@ -191,6 +193,7 @@ $statusData = array(
   ),
   'frame' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'table' => 'Frames',
     'limit' => 1,
     'selector' => array( array( 'table' => 'Events', 'join' => 'Events.Id = Frames.EventId', 'selector'=>'Events.Id' ), 'Frames.FrameId' ),
@@ -208,14 +211,17 @@ $statusData = array(
   ),
   'frameimage' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'func' => 'getFrameImage()'
   ),
   'nearframe' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'func' => 'getNearFrame()'
   ),
   'nearevents' => array(
     'permission' => 'Events',
+    'eventParam' => 'id',
     'func' => 'getNearEvents()'
   )
 );
@@ -245,6 +251,36 @@ function collectData() {
   if (!canView($entitySpec['permission'])) {
     ajaxError('Unrecognised action or insufficient permissions for '.$entity.' permission: '.$entitySpec['permission']);
     return;
+  }
+
+  # These entities name an event, so the monitor it belongs to must be viewable.
+  # The Events permission checked above does not look at monitors.
+  # refs GHSA-269x-6q95-gqp5
+  if ( !empty($entitySpec['eventParam']) ) {
+    $eventParam = $entitySpec['eventParam'];
+    if ( !isset($_REQUEST[$eventParam]) ) {
+      ajaxError('Event id required for '.$entity);
+      return;
+    }
+    # An id list is read by position below, so drop the keys the request gave it.
+    if ( is_array($_REQUEST[$eventParam]) )
+      $_REQUEST[$eventParam] = array_values($_REQUEST[$eventParam]);
+    $eventId = is_array($_REQUEST[$eventParam]) ? reset($_REQUEST[$eventParam]) : $_REQUEST[$eventParam];
+    $requestedEvent = new ZM\Event(validInt($eventId));
+    if ( !$requestedEvent->Id() ) {
+      ajaxError('Event not found');
+      return;
+    }
+    if ( !$requestedEvent->canView() ) {
+      ajaxError('Insufficient permissions for event '.$requestedEvent->Id());
+      return;
+    }
+    # The code below reads the id from the request again and may clean it another
+    # way, so give it the id of the event that was checked.
+    if ( is_array($_REQUEST[$eventParam]) )
+      $_REQUEST[$eventParam][0] = strval($requestedEvent->Id());
+    else
+      $_REQUEST[$eventParam] = strval($requestedEvent->Id());
   }
 
   if ( !empty($entitySpec['func']) ) {

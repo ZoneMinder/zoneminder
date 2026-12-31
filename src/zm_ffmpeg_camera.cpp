@@ -131,8 +131,8 @@ FfmpegCamera::FfmpegCamera(
   hwaccel_name(p_hwaccel_name),
   hwaccel_device(p_hwaccel_device)
 {
-  mMaskedPath = remove_authentication(mPath);
-  mMaskedSecondPath = remove_authentication(mSecondPath);
+  mMaskedPath = url_for_log(mPath);
+  mMaskedSecondPath = url_for_log(mSecondPath);
   if ( capture ) {
     FFMPEGInit();
   }
@@ -531,7 +531,7 @@ int FfmpegCamera::OpenFfmpeg() {
   zm_dump_codec(mVideoCodecContext);
 
   if (mAudioStreamId == -1 and !monitor->GetSecondPath().empty()) {
-    Debug(1, "Trying secondary stream at %s", mask_authentication(monitor->GetSecondPath()).c_str());
+    Debug(1, "Trying secondary stream at %s", mMaskedSecondPath.c_str());
     FFmpeg_Input *second_input = new FFmpeg_Input();
     if (second_input->Open(monitor->GetSecondPath().c_str()) > 0) {
       mSecondFormatContext = second_input->get_format_context();

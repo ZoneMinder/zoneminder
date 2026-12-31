@@ -22,6 +22,7 @@
 #include "zm_config.h"
 #include "zm_logger.h"
 #include <array>
+#include <cctype>
 #include <cstring>
 #include <fcntl.h> /* Definition of AT_* constants */
 #include <sstream>
@@ -412,16 +413,50 @@ std::string QueryString::parseValue(std::istream &input) {
   return UriDecode(url_encoded_value);
 }
 
+// Where the userinfo of url ends: the last '@' before the path, query or
+// fragment, or npos if there is none. ffmpeg and cameras split the authority
+// at its last '@', so a password with a raw '@' in it works; ending at the
+// first one would leave the rest of that password in the masked url. An '@'
+// in the path or query is not userinfo.
+// A password can also hold a raw '/', '?' or '#'. That is assumed when there is
+// no '@' before the first of them and user:... is not host:port, and the
+// userinfo then runs to the following '@'.
+static std::size_t userinfo_end(const std::string &url) {
+  std::size_t scheme_at = url.find("://");
+  std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
+  std::size_t end = url.find_first_of("/?#", start);
+  if (end == std::string::npos) end = url.size();
+  if (end == start) return std::string::npos;
+  std::size_t at_at = url.rfind('@', end - 1);
+  if (at_at != std::string::npos and at_at >= start) return at_at;
+
+  if (end == url.size() or url[start] == '[') return std::string::npos;
+  std::size_t colon_at = url.find(':', start);
+  if (colon_at >= end) return std::string::npos;
+  const std::size_t port_length = end - colon_at - 1;
+  if (scheme_at == std::string::npos and port_length == 0) return std::string::npos;
+  if (port_length >= 1 and port_length <= 5 and url.find_first_not_of("0123456789", colon_at + 1) >= end)
+    return std::string::npos;
+  at_at = url.find('@', end);
+  if (at_at == std::string::npos or url.find_first_of(" \t\r\n", start) < at_at) return std::string::npos;
+  // Further raw '@'s of the same password
+  std::size_t authority_end = url.find_first_of("/?# \t\r\n", at_at + 1);
+  if (authority_end == std::string::npos) authority_end = url.size();
+  at_at = url.rfind('@', authority_end - 1);
+  const unsigned char host = at_at + 1 < url.size() ? url[at_at + 1] : 0;
+  return (std::isalnum(host) or host == '[') ? at_at : std::string::npos;
+}
+
 std::string mask_authentication(const std::string &url) {
   std::string masked_url = url;
-  std::size_t at_at = masked_url.find("@");
+  std::size_t at_at = userinfo_end(masked_url);
   if (at_at == std::string::npos) {
     return masked_url;
   }
   std::size_t password_at = masked_url.rfind(":", at_at);
 
   if (password_at == std::string::npos) {
-    // no : means no http:// either so something liek username@192.168.1.1
+    // no : means no http:// either so something like username@192.168.1.1
     masked_url.replace(0, at_at, at_at, '*');
   } else if (masked_url[password_at+1] == '/') {
     // no password, something like http://username@192.168.1.1
@@ -442,28 +477,85 @@ std::string mask_authentication(const std::string &url) {
 }
 
 std::string remove_authentication(const std::string &url) {
-  std::size_t at_at = url.find("@");
+  std::size_t at_at = userinfo_end(url);
   if (at_at == std::string::npos) {
     return url;
   }
-  std::string result;
-  std::size_t password_at = url.rfind(":", at_at);
+  // Keep the scheme and everything after the userinfo
+  std::size_t scheme_at = url.find("://");
+  std::size_t start = (scheme_at == std::string::npos) ? 0 : scheme_at + 3;
+  return url.substr(0, start) + url.substr(at_at + 1);
+}
 
-  if (password_at == std::string::npos) {
-    // no : means no http:// either so something like username@192.168.1.1
-    result = url.substr(at_at+1);
-  } else if (url[password_at+1] == '/') {
-    // no password, something like http://username@192.168.1.1
-    result = url.substr(0, password_at+3) + url.substr(at_at+1);
-  } else {
-    std::size_t username_at = url.rfind("/", password_at);
-    if (username_at == std::string::npos) {
-      // Something like username:password@192.168.1.1
-      result = url.substr(at_at+1);
+std::string url_for_log(const std::string &url) {
+  // The userinfo goes first: a password with a raw '?' in it would be split there
+  const std::string bare = remove_authentication(url);
+  std::size_t query_at = bare.find('?');
+  if (query_at == std::string::npos) return bare;
+  return bare.substr(0, query_at) + "?...";
+}
+
+std::string request_for_log(const std::string &request) {
+  std::string out;
+  out.reserve(request.size());
+  std::size_t start = 0;
+  bool first = true;
+  while (start < request.size()) {
+    std::size_t eol = request.find('\n', start);
+    std::size_t next = (eol == std::string::npos) ? request.size() : eol + 1;
+    std::size_t end = next;
+    while (end > start and (request[end-1] == '\n' or request[end-1] == '\r')) end--;
+    std::string line = request.substr(start, end - start);
+    if (first) {
+      // METHOD SP target SP version
+      std::size_t sp1 = line.find(' ');
+      std::size_t sp2 = (sp1 == std::string::npos) ? sp1 : line.find(' ', sp1 + 1);
+      if (sp2 != std::string::npos)
+        line = line.substr(0, sp1 + 1) + url_for_log(line.substr(sp1 + 1, sp2 - sp1 - 1)) + line.substr(sp2);
+      first = false;
     } else {
-      // have username and password, something like http://username:password@192.168.1.1/
-      result = url.substr(0, username_at+1) + url.substr(at_at+1);
+      std::size_t colon = line.find(':');
+      if (colon != std::string::npos) {
+        std::string name = line.substr(0, colon);
+        std::transform(name.begin(), name.end(), name.begin(), ::tolower);
+        if (name == "authorization" or name == "proxy-authorization")
+          line = line.substr(0, colon) + ": <not logged>";
+      }
     }
+    out += line + request.substr(end, next - end);
+    start = next;
   }
-  return result;
+  return out;
+}
+
+std::string message_for_log(const std::string &message) {
+  // ffmpeg logs the whole HTTP request it sends, and at trace level the RTSP one
+  for (const std::string request_prefix : {"request: ", "Sending:\n"}) {
+    if (message.compare(0, request_prefix.size(), request_prefix) == 0)
+      return request_prefix + request_for_log(message.substr(request_prefix.size()));
+  }
+
+  std::string out;
+  std::size_t done = 0;
+  std::size_t scheme_end;
+  while ((scheme_end = message.find("://", done)) != std::string::npos) {
+    std::size_t start = scheme_end;
+    while (start > done and (isalnum(static_cast<unsigned char>(message[start-1]))
+                             or strchr("+-.", message[start-1]))) start--;
+    // A quoted URL ends at the quote that closes it, not at one inside a
+    // password. Any other ends at white space.
+    const char quote = start > 0 ? message[start-1] : '\0';
+    std::size_t end = std::string::npos;
+    if (quote == '\'' or quote == '"') {
+      end = message.find(quote, scheme_end);
+      while (end != std::string::npos and end + 1 < message.size() and !strchr(" \t\r\n,.:;)", message[end+1]))
+        end = message.find(quote, end + 1);
+    } else {
+      end = message.find_first_of(" \t\r\n", scheme_end);
+    }
+    if (end == std::string::npos) end = message.size();
+    out += message.substr(done, start - done) + url_for_log(message.substr(start, end - start));
+    done = end;
+  }
+  return out + message.substr(done);
 }

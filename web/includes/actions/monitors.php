@@ -25,6 +25,10 @@ if ( ! canEdit('Monitors') ) {
 }
 
 if ( $action == 'save' ) {
+  global $error_message;
+  // An Id in the form would pick the monitor that save() writes, past the
+  // permission check on each mid. refs GHSA-3hqq-jpvj-5m86
+  unset($_REQUEST['newMonitor']['Id']);
   foreach ( $_REQUEST['mids'] as $mid ) {
     $mid = ValidInt($mid);
     if ( ! canEdit('Monitors', $mid) ) {
@@ -32,6 +36,14 @@ if ( $action == 'save' ) {
       continue;
     }
     $Monitor = new ZM\Monitor($mid);
+    // Saving a monitor that failed to load would insert a new one, which a user
+    // limited to some monitors must not do.
+    // refs GHSA-3hqq-jpvj-5m86
+    if ( ! $Monitor->Id() ) {
+      ZM\Warning("Refused to save monitor $mid: the monitor no longer exists");
+      $error_message .= 'Monitor '.validHtmlStr($mid).' no longer exists.<br/>';
+      continue;
+    }
     if ( $Monitor->Type() != 'WebSite' ) {
       $Monitor->zmcControl('stop');
     }

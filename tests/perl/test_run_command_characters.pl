@@ -84,5 +84,35 @@ foreach my $command (
   unlink $proof;
 }
 
+# runCommand has to let quotes and spaces through, for the callers above. So Monitor.pm's
+# control() refuses a Local monitor's device that has any, whether the web checked it or not.
+my $monitor_source = do {
+  my $path = "$FindBin::Bin/../../scripts/ZoneMinder/lib/ZoneMinder/Monitor.pm";
+  open(my $fh, '<', $path) or die "Can't open $path: $!";
+  local $/;
+  <$fh>;
+};
+my ($control) = $monitor_source =~ /^(sub control \{.*?^\} # end sub control)/ms
+  or die 'Could not find control in Monitor.pm';
+sub Info {}
+sub zmDbFetchOne { return {Deleted => 0}; }
+my @commands;
+{
+  no warnings 'once';
+  *ZoneMinder::General::runCommand = sub { push @commands, $_[0]; };
+}
+eval $control;
+die $@ if $@;
+foreach my $command ( 'start', 'stop', 'restart' ) {
+  foreach my $device ( "/dev/x' y '", "/dev/video0 -m 2", "/dev/video0'" ) {
+    @errors = @commands = ();
+    control({Id => 1, Type => 'Local', Device => $device}, $command);
+    check("control() does not $command zmc for the device $device", scalar(@commands).' commands, '.scalar(@errors).' error', '0 commands, 1 error');
+  }
+  @errors = @commands = ();
+  control({Id => 1, Type => 'Local', Device => '/dev/video0'}, $command);
+  check("control() can $command zmc for /dev/video0", join('|', @commands, @errors), "zmdc.pl $command zmc -d '/dev/video0'");
+}
+
 print "\n", ($failures ? "$failures failed\n" : "all passed\n");
 exit($failures ? 1 : 0);

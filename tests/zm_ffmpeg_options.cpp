@@ -162,3 +162,94 @@ TEST_CASE("zm_parse_options keeps a built-in scaling-list preset and drops a sca
   o = parse("x264-params=scaling-list=/etc/passwd:keyint=30");
   REQUIRE(o["x264-params"] == "keyint=30");
 }
+
+// The value of an encoder's own option list, read the way libavcodec will read it.
+static std::map<std::string, std::string> parse_list(const std::string &text, const char *key) {
+  std::map<std::string, std::string> out;
+  auto o = parse(text);
+  if (!o.count(key)) return out;
+  AVDictionary *list = nullptr;
+  REQUIRE(av_dict_parse_string(&list, o[key].c_str(), "=", ":", 0) >= 0);
+  const AVDictionaryEntry *e = nullptr;
+  while ((e = av_dict_get(list, "", e, AV_DICT_IGNORE_SUFFIX))) out[e->key] = e->value;
+  av_dict_free(&list);
+  return out;
+}
+
+typedef std::map<std::string, std::string> Options;
+
+TEST_CASE("Encoder options: a file option in x264-params is dropped however it is written", "[ffmpeg]") {
+  // libavcodec takes spaces, quotes and backslashes out of the list, so the name it sees is
+  // not the text that is here. refs GHSA-c97m-v47p-8prc
+  for (const char *item : {"stats=/tmp/s", " stats=/tmp/s", "stats =/tmp/s", "\tstats=/tmp/s", "_stats=/tmp/s",
+        "\\\\stats=/tmp/s", "st\\\\ats=/tmp/s", "\\'stats\\'=/tmp/s", "st\\'\\'ats=/tmp/s", "--stats=/tmp/s",
+        "nostats=/tmp/s", "no-stats=/tmp/s", "dump-yuv=/tmp/s", "dump_yuv=/tmp/s", "qpfile=/tmp/s", "cqmfile=/tmp/s",
+        "opencl-clbin=/tmp/s", "opencl=1", "cqm=/tmp/s", "cqm=", "no-cqm=1", "cqm", "tcfile-out=/tmp/s", "output=/tmp/s", "log-file=/tmp/s", "pass=1"}) {
+    INFO(item);
+    REQUIRE(parse_list(std::string("x264-params=keyint=30:") + item + ":bframes=2", "x264-params")
+            == Options({{"keyint", "30"}, {"bframes", "2"}}));
+    REQUIRE(parse_list(std::string("x264opts=keyint=30:") + item, "x264opts") == Options({{"keyint", "30"}}));
+  }
+}
+
+TEST_CASE("Encoder options: a quote does not hide the rest of the list", "[ffmpeg]") {
+  auto o = parse_list("x264-params=keyint=\\'30:stats=/tmp/s\\':bframes=2", "x264-params");
+  REQUIRE(o == Options({{"bframes", "2"}}));
+}
+
+TEST_CASE("Encoder options: x265 options that name a file are dropped", "[ffmpeg]") {
+  for (const char *item : {"csv=/tmp/c", " csv=/tmp/c", "c\\\\sv=/tmp/c", "analysis-save=/tmp/c", "analysis-load=/tmp/c",
+        "analysis-reuse-file=/tmp/c", "recon=/tmp/c", "recon-y4m-exec=id", "lambda-file=/tmp/c", "zonefile=/tmp/c",
+        "dolby-vision-rpu=/tmp/c", "dhdr10-info=/tmp/c", "nalu-file=/tmp/c", "film-grain=/tmp/c", "aom-film-grain=/tmp/c",
+        "scenecut-qp-config=/tmp/c", "abr-ladder=/tmp/c", "scaling-list=/tmp/c", " scaling-list = /tmp/c"}) {
+    INFO(item);
+    REQUIRE(parse_list(std::string("x265-params=crf=20:") + item + ":no-sao=1", "x265-params")
+            == Options({{"crf", "20"}, {"no-sao", "1"}}));
+  }
+}
+
+TEST_CASE("Encoder options: AV1 options that name a file are dropped", "[ffmpeg]") {
+  for (const char *item : {"stat-file=/tmp/a", "stats=/tmp/a", "recon=/tmp/a", "fgs-table=/tmp/a", "roi-map-file=/tmp/a",
+        "qpfile=/tmp/a", "errlog=/tmp/a", "config=/tmp/a"}) {
+    INFO(item);
+    REQUIRE(parse_list(std::string("svtav1-params=tune=0:") + item, "svtav1-params") == Options({{"tune", "0"}}));
+  }
+  for (const char *item : {"partition-info-path=/tmp/a", "film-grain-table=/tmp/a", "rate-distribution-info=/tmp/a",
+        "vmaf-model-path=/tmp/a", "fpf=/tmp/a", "two-pass-output=/tmp/a"}) {
+    INFO(item);
+    REQUIRE(parse_list(std::string("aom-params=row-mt=1:") + item, "aom-params") == Options({{"row-mt", "1"}}));
+  }
+}
+
+TEST_CASE("Encoder options: the option list of an encoder we do not know is dropped", "[ffmpeg]") {
+  auto o = parse("rav1e-params=speed=5\nkvazaar-params=x=1\ncrf=30");
+  REQUIRE(o == Options({{"crf", "30"}}));
+}
+
+TEST_CASE("Encoder options: other names the encoders give their tuning options are kept", "[ffmpeg]") {
+  for (const char *item : {"interlaced=1", "deterministic=1", "nf=1", "no-deterministic=1", "cqm=flat", "cqm=jvt"}) {
+    INFO(item);
+    REQUIRE(parse(std::string("x264-params=") + item)["x264-params"] == item);
+  }
+  for (const char *item : {"numa-pools=2", "annexb=1", "eob=1", "eos=1", "single-sei=1", "hrd-concat=1",
+        "no-slow-firstpass=1", "pb-factor=1.3", "ip-factor=1.4", "qblur=0.5", "cplxblur=20", "crop-rect=0,0,0,0", "cip=1",
+        "lft=1", "hdr=1"}) {
+    INFO(item);
+    const std::string quoted = std::string("x265-params='") + item + "'";
+    REQUIRE(parse(quoted)["x265-params"] == item);
+  }
+}
+
+TEST_CASE("Encoder options: tuning options are kept", "[ffmpeg]") {
+  REQUIRE(parse("x264-params=keyint=30:min_keyint=30:8x8dct=1:no-cabac=1:nomixed-refs=1:rc-lookahead=10:aq-mode=3:nal-hrd=cbr:cqm=jvt")["x264-params"]
+          == "keyint=30:min_keyint=30:8x8dct=1:no-cabac=1:nomixed-refs=1:rc-lookahead=10:aq-mode=3:nal-hrd=cbr:cqm=jvt");
+  REQUIRE(parse("x265-params=log-level=error:no-open-gop=1:pools=2:hdr10-opt=1:aq-mode=2:rd=3:frame-threads=1")["x265-params"]
+          == "log-level=error:no-open-gop=1:pools=2:hdr10-opt=1:aq-mode=2:rd=3:frame-threads=1");
+  REQUIRE(parse("svtav1-params=tune=0:film-grain=8:lp=2:scd=1:fast-decode=1")["svtav1-params"]
+          == "tune=0:film-grain=8:lp=2:scd=1:fast-decode=1");
+  REQUIRE(parse("aom-params=enable-cdef=1:tune=ssim:aq-mode=1:film-grain-test=1")["aom-params"]
+          == "enable-cdef=1:tune=ssim:aq-mode=1:film-grain-test=1");
+  REQUIRE(parse("x264opts=no-cabac:keyint=30")["x264opts"] == "no-cabac:keyint=30");
+  // spaces that libavcodec would have ignored
+  REQUIRE(parse("x264-params=keyint = 30 : bframes=2")["x264-params"] == "keyint=30:bframes=2");
+}

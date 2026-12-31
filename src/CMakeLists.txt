@@ -5,10 +5,12 @@ configure_file(zm_config_data.h.in "${CMAKE_BINARY_DIR}/zm_config_data.h" @ONLY)
 
 # Group together all the source files that are used by all the binaries (zmc, zmu, zms etc)
 set(ZM_BIN_SRC_FILES
+  zm_analysis_feed.cpp
   zm_analysis_thread.cpp
   zm_audio_detector.cpp
   zm_poll_thread.cpp
   zm_buffer.cpp
+  zm_camera_clock.cpp
   zm_camera.cpp
   zm_comms.cpp
   zm_config.cpp
@@ -153,6 +155,21 @@ endif()
 
 # A fix for cmake recompiling the source files for every target.
 add_library(zm STATIC ${ZM_BIN_SRC_FILES})
+if(ZM_VULKAN)
+  find_package(Vulkan REQUIRED)
+  find_program(GLSLANG_VALIDATOR glslangValidator)
+  if(NOT GLSLANG_VALIDATOR)
+    message(FATAL_ERROR "Vulkan motion analysis requires glslangValidator")
+  endif()
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zm_motion_spv.inc"
+    COMMAND "${GLSLANG_VALIDATOR}" -V --vn zmvk_spv
+            -o "${CMAKE_CURRENT_BINARY_DIR}/zm_motion_spv.inc" "${CMAKE_CURRENT_SOURCE_DIR}/zm_motion.comp"
+    DEPENDS zm_motion.comp VERBATIM)
+  target_sources(zm PRIVATE zm_vulkan.cpp "${CMAKE_CURRENT_BINARY_DIR}/zm_motion_spv.inc")
+  target_include_directories(zm PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(zm PUBLIC ZM_VULKAN=1)
+  target_link_libraries(zm PRIVATE Vulkan::Vulkan)
+endif()
 
 target_include_directories(zm
   PUBLIC
@@ -224,6 +241,12 @@ if(TARGET V4L2::videodev2)
       V4L2::videodev2)
 endif()
 
+if(HAVE_LIBV4L2)
+  target_link_libraries(zm
+    PRIVATE
+      V4L2::libv4l2)
+endif()
+
 add_executable(zmc zmc.cpp)
 add_executable(zma zma.cpp)
 add_executable(zms zms.cpp)
@@ -272,9 +295,13 @@ target_link_libraries(zmbenchmark
 
 # Generate man files for the binaries destined for the bin folder
 if(BUILD_MAN)
-  foreach(CBINARY zmc zmu)
+  set(MAN_BINARIES zma zmc zmu)
+  if(HAVE_RTSP_SERVER)
+    list(APPEND MAN_BINARIES zm_rtsp_server)
+  endif()
+  foreach(CBINARY ${MAN_BINARIES})
     POD2MAN(${CMAKE_CURRENT_SOURCE_DIR}/${CBINARY}.cpp ${CBINARY} 8 ${ZM_MANPAGE_DEST_PREFIX})
-  endforeach(CBINARY zmc zmu)
+  endforeach()
 endif()
 
 install(TARGETS zmc zma zmu RUNTIME DESTINATION "${CMAKE_INSTALL_FULL_BINDIR}" PERMISSIONS OWNER_WRITE OWNER_READ OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

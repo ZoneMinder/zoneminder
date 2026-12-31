@@ -42,7 +42,7 @@ if ($action == 'delete') {
     foreach (ZM\Storage::find() as $storage) {
       # Must be the Storage path or below it: "/events2" is not below "/events".
       $base = realpath($storage->Path());
-      if ($base !== false and ($path === $base or strpos($path, rtrim($base, '/').'/') === 0)) {
+      if ($base !== false and ($path === $base or str_starts_with($path, rtrim($base, '/').'/'))) {
         $is_ok_path = true;
       }
     }

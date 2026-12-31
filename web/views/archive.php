@@ -25,7 +25,7 @@ if (!(canView('Events') or canView('Snapshots'))) {
   return;
 }
 
-$archivetype = isset($_REQUEST['type']) ? $_REQUEST['type'] : '';
+$archivetype = $_REQUEST['type'] ?? '';
 if ( !$archivetype ) {
   ZM\Error('No archive type given to archive.php. Please specify a tar or zip archive.');
   return;
@@ -54,7 +54,10 @@ if ( !$mimetype ) {
   return;
 }
 
-$connkey = isset($_REQUEST['connkey'])?$_REQUEST['connkey']:'';
+$connkey = $_REQUEST['connkey'] ?? '';
+# The default name below is built from connkey, so connkey must not be able
+# to add a path to it. Same filter as exportEvents(). refs GHSA-863f-vp6q-j9p4
+$connkey = preg_replace('/[^\w\-.]/', '', $connkey);
 # Must be a single path component, not a path. Stripping only '/' left '..'
 # intact (GHSA-fvx4-86xp-9v22).
 $filename = isset($_REQUEST['file']) ? safeExportComponent($_REQUEST['file']) : '';
@@ -77,7 +80,7 @@ if ( is_readable($filename_path) and pathWithinExportDir($filename_path, ZM_DIR_
   set_time_limit(0);
   # A client that disconnects mid-download aborts the script, so delete in a
   # shutdown function to keep the archive from being left behind.
-  register_shutdown_function(function() use ($filename_path) {
+  register_shutdown_function(function() use ($filename_path): void {
     @unlink($filename_path);
   });
   if ( !@readfile($filename_path) ) {

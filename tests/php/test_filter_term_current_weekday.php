@@ -49,7 +49,7 @@ $sql = make_term('CurrentWeekday', '=', '6')->sql();
 check('Sunday term compares weekday(NOW())', (bool)preg_match("/weekday\(NOW\(\)\)\s*=\s*'6'/", $sql), true);
 check('Sunday term has balanced parentheses', balanced($sql), true);
 
-foreach (array(array('0', 'string'), array(0, 'int')) as list($val, $type)) {
+foreach (array(array('0', 'string'), array(0, 'int')) as [$val, $type]) {
   $term = make_term('CurrentWeekday', '=', $val);
   check("Monday ($type 0) is a valid value", $term->valid(), true);
   check("Monday ($type 0) term compares against 0",

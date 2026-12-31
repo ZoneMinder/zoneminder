@@ -3,12 +3,10 @@ namespace ZM;
 $validConjunctionTypes = null;
 
 function getFilterQueryConjunctionTypes() {
-  if ( !isset($validConjunctionTypes ) ) {
-    $validConjunctionTypes = array(
-      'and' => translate('ConjAnd'),
-      'or'  => translate('ConjOr')
-    );
-  }
+  $validConjunctionTypes ??= array(
+    'and' => translate('ConjAnd'),
+    'or'  => translate('ConjOr')
+  );
   return $validConjunctionTypes;
 }
 
@@ -42,7 +40,7 @@ class FilterTerm {
   public $cbr;
   public $cookie;
   public $placeholder;
-  private $unparsable_date = false;
+  private bool $unparsable_date = false;
   public $collate;
   public $multiple;
   public $chosen;
@@ -55,17 +53,17 @@ class FilterTerm {
 
     $this->index = $index;
     if ($term) {
-      $this->attr = isset($term['attr']) ? $term['attr'] : '';
+      $this->attr = $term['attr'] ?? '';
       $this->attr = preg_replace('/[^A-Za-z0-9\.]/', '', $this->attr, -1, $count);
       if ($count) Error("Invalid characters removed from filter attr {$term['attr']}, possible hacking attempt.");
-      $this->op = isset($term['op']) ? $term['op'] : '=';
+      $this->op = $term['op'] ?? '=';
       $valid_ops = array('=', '!=', '>=', '<=', '>', '<', 'LIKE', 'NOT LIKE', '=~', '!~',
         '=[]', '![]', 'IN', 'NOT IN', 'EXISTS', 'IS', 'IS NOT');
       if (!in_array($this->op, $valid_ops)) {
         Warning('Invalid operator in filter term: ' . $this->op);
         $this->op = '=';
       }
-      $this->val = isset($term['val']) ? $term['val'] : '';
+      $this->val = $term['val'] ?? '';
       if (is_array($this->val)) $this->val = implode(',', $this->val);
       if ( isset($term['cnj']) ) {
         if ( array_key_exists($term['cnj'], $validConjunctionTypes) ) {
@@ -108,11 +106,11 @@ class FilterTerm {
           Warning('Invalid cbr ' . $term['cbr'] . ' in ' . print_r($term, true));
         }
       }
-      $this->cookie = isset($term['cookie']) ? $term['cookie'] : '';
-      $this->placeholder = isset($term['placeholder']) ? $term['placeholder'] : null;
+      $this->cookie = $term['cookie'] ?? '';
+      $this->placeholder = $term['placeholder'] ?? null;
       $this->collate = isset($term['collate']) ? preg_replace('/[^a-zA-Z0-9_]/', '', $term['collate']) : '';
-      $this->multiple = isset($term['multiple']) ? $term['multiple'] : '';
-      $this->chosen = isset($term['chosen']) ? $term['chosen'] : '';
+      $this->multiple = $term['multiple'] ?? '';
+      $this->chosen = $term['chosen'] ?? '';
 
     } else {
       Warning("No term in FilterTerm constructor".print_r(debug_backtrace(), true));
@@ -158,7 +156,7 @@ class FilterTerm {
         $vals = array($stripped);
       } else {
         // Trim quotes and spaces off each value and drop empty ones, so "a, b" and a trailing comma do not add values
-        $vals = array_values(array_filter(array_map(function($v) { return trim($v, "\"' \t\r\n"); }, explode(',', $stripped)), 'strlen'));
+        $vals = array_values(array_filter(array_map(function(string $v): string { return trim($v, "\"' \t\r\n"); }, explode(',', $stripped)), 'strlen'));
         if (!count($vals)) $vals = array('');
       }
     }
@@ -592,7 +590,7 @@ class FilterTerm {
     if ($op === 'IN' || $op === '=[]') {
       $ors = array();
       foreach ($values as $v) {
-        list($lo, $hi) = self::dateBounds($v);
+        [$lo, $hi] = self::dateBounds($v);
         $ors[] = "($column >= $lo AND $column < $hi)";
       }
       return '('.implode(' OR ', $ors).')';
@@ -600,13 +598,13 @@ class FilterTerm {
     if ($op === 'NOT IN' || $op === '![]') {
       $ands = array();
       foreach ($values as $v) {
-        list($lo, $hi) = self::dateBounds($v);
+        [$lo, $hi] = self::dateBounds($v);
         $ands[] = "($column < $lo OR $column >= $hi)";
       }
       return '('.implode(' AND ', $ands).')';
     }
 
-    list($lo, $hi) = self::dateBounds($values[0]);
+    [$lo, $hi] = self::dateBounds($values[0]);
     switch ($op) {
       case '=':       return "$column >= $lo AND $column < $hi";
       case '!=':      return "($column < $lo OR $column >= $hi)";

@@ -109,7 +109,7 @@ class ZM_Object {
           $fields[] = '`'.$field.'` IS NOT NULL';
         } else if ( is_array($value) ) {
           if ( count($value) ) {
-            $func = function(){return '?';};
+            $func = function(): string{return '?';};
             $fields[] = '`'.$field.'` IN ('.implode(',', array_map($func, $value)). ')';
             array_push($values, ...array_values($value));
           } else {
@@ -203,14 +203,16 @@ class ZM_Object {
 
   /* Whether a key in data passed to set()/changes() may be dispatched to the method of the
    * same name. That data is usually a request array, so its keys are attacker-chosen: only
-   * field accessors qualify, never methods like save(), delete() or execute(). */
+   * field accessors qualify, never methods like save(), delete() or execute().
+   * A key that is no field must not name a property the class declares for its own use
+   * either, such as $defaults or Filter's cached $_sql, which goes into a query as it is. */
   protected function isSetter($field) {
     return array_key_exists($field, $this->defaults) or in_array($field, static::$setters, true);
   }
 
   public function set($data) {
     foreach ($data as $field => $value) {
-      if (method_exists($this, $field) and !$this->isSetter($field)) {
+      if (!$this->isSetter($field) and (method_exists($this, $field) or property_exists(get_class($this), $field))) {
         Warning('Refusing to set '.get_class($this).'::'.$field.', it is not a field');
         continue;
       }
@@ -246,7 +248,7 @@ class ZM_Object {
           } else {
             $this->{$field} = $value;
           }
-        } else if (is_integer($value)) {
+        } else if (is_integer($value) or is_float($value)) {
           $this->{$field} = $value;
         } else if (is_bool($value)) {
           $this->{$field} = $value;
@@ -283,7 +285,7 @@ class ZM_Object {
     } # end if defaults
 
     foreach ($new_values as $field => $value) {
-      if (method_exists($this, $field) and !$this->isSetter($field)) {
+      if (!$this->isSetter($field) and (method_exists($this, $field) or property_exists(get_class($this), $field))) {
         Warning('Refusing to change '.get_class($this).'::'.$field.', it is not a field');
         continue;
       }
@@ -387,7 +389,7 @@ class ZM_Object {
 
     $fields = array_filter(
       $this->defaults,
-      function($v) {
+      function($v): bool {
         return !( 
           is_array($v)
           and
@@ -400,7 +402,7 @@ class ZM_Object {
 
     if ( $this->Id() ) {
       $fields = array_keys($fields);
-      $sql = 'UPDATE `'.$table.'` SET '.implode(', ', array_map(function($field) {return '`'.$field.'`=?';}, $fields)).' WHERE Id=?';
+      $sql = 'UPDATE `'.$table.'` SET '.implode(', ', array_map(function($field): string {return '`'.$field.'`=?';}, $fields)).' WHERE Id=?';
       $values = array_map(function($field){ return $this->$field;}, $fields);
       $values[] = $this->{'Id'};
       if (dbQuery($sql, $values)) return true;
@@ -409,12 +411,12 @@ class ZM_Object {
       $fields = array_keys($fields);
 
       $sql = 'INSERT INTO `'.$table.
-        '` ('.implode(', ', array_map(function($field) {return '`'.$field.'`';}, $fields)).
+        '` ('.implode(', ', array_map(function($field): string {return '`'.$field.'`';}, $fields)).
           ') VALUES ('.
-          implode(', ', array_map(function($field){return (($this->$field() === 'NOW()') ? 'NOW()' : '?');}, $fields)).')';
+          implode(', ', array_map(function($field): string{return (($this->$field() === 'NOW()') ? 'NOW()' : '?');}, $fields)).')';
 
       # For some reason comparing 0 to 'NOW()' returns false; So we do this.
-      $filtered = array_filter($fields, function($field){ return ( (!$this->$field()) or ($this->$field() != 'NOW()'));});
+      $filtered = array_filter($fields, function($field): bool{ return ( (!$this->$field()) or ($this->$field() != 'NOW()'));});
       $mapped = array_map(function($field){return $this->$field();}, $filtered);
       $values = array_values($mapped);
       if (dbQuery($sql, $values)) {
@@ -450,7 +452,7 @@ class ZM_Object {
 
     $fields = array_filter(
       $this->defaults,
-      function($v) {
+      function($v): bool {
         return !(
           is_array($v)
           and
@@ -466,9 +468,9 @@ class ZM_Object {
       unset($fields['Id']);
 
     $sql = 'INSERT INTO `'.$table.
-      '` ('.implode(', ', array_map(function($field) {return '`'.$field.'`';}, $fields)).
+      '` ('.implode(', ', array_map(function($field): string {return '`'.$field.'`';}, $fields)).
         ') VALUES ('.
-        implode(', ', array_map(function($field){return '?';}, $fields)).')';
+        implode(', ', array_map(function($field): string{return '?';}, $fields)).')';
 
     $values = array_map(function($field){return $this->$field();}, $fields);
     if ( dbQuery($sql, $values) ) {

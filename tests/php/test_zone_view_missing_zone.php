@@ -68,7 +68,7 @@ namespace {
     return array($view, $warnings);
   }
 
-  list($view, $warnings) = run_view('99');
+  [$view, $warnings] = run_view('99');
   check('zone that is not found shows the error view', $view, 'error');
   check('zone that is not found raises no warnings', $warnings, array());
 

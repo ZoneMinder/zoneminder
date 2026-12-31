@@ -149,81 +149,41 @@ get_/set_ methods:
 
 =item * DiscoveryResolve
 
- Indicates support for WS Discovery resolve requests.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * DiscoveryBye
-
- Indicates support for WS-Discovery Bye.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * RemoteDiscovery
 
- Indicates support for remote discovery.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * SystemBackup
-
- Indicates support for system backup through MTOM.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * SystemLogging
 
- Indicates support for retrieval of system logging through MTOM.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * FirmwareUpgrade
-
- Indicates support for firmware upgrade through MTOM.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * HttpFirmwareUpgrade
 
- Indicates support for system backup through MTOM.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * HttpSystemBackup
-
- Indicates support for system backup through HTTP.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * HttpSystemLogging
 
- Indicates support for retrieval of system logging through HTTP.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * HttpSupportInformation
-
- Indicates support for retrieving support information through HTTP.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 

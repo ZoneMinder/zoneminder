@@ -162,7 +162,7 @@ bool EventStream::loadEventData(uint64_t event_id) {
   std::string sql = stringtf(
                       "SELECT `MonitorId`, `StorageId`, `Frames`, unix_timestamp( `StartDateTime` ) AS StartTimestamp, "
                       "unix_timestamp( `EndDateTime` ) AS EndTimestamp, `Length`, "
-                      "`DefaultVideo`, `Scheme`, `SaveJPEGs`, `Orientation`+0 FROM `Events` WHERE `Id` = %" PRIu64, event_id);
+                      "`DefaultVideo`, `Scheme`, `SaveJPEGs`, `Orientation`+0, `Width`, `Height` FROM `Events` WHERE `Id` = %" PRIu64, event_id);
 
   MYSQL_RES *result = zmDbFetch(sql);
   if (!result) {
@@ -202,6 +202,8 @@ bool EventStream::loadEventData(uint64_t event_id) {
   }
   event_data->SaveJPEGs = dbrow[8] == nullptr ? 0 : atoi(dbrow[8]);
   event_data->Orientation = (Monitor::Orientation)(dbrow[9] == nullptr ? 0 : atoi(dbrow[9]));
+  event_data->width = dbrow[10] ? atoi(dbrow[10]) : 0;
+  event_data->height = dbrow[11] ? atoi(dbrow[11]) : 0;
   mysql_free_result(result);
 
   if (!monitor) {
@@ -1022,6 +1024,12 @@ Image * EventStream::getImage( ) {
   return image;
 }
 
+std::pair<int, int> EventStream::PlaybackSize(int event_width, int event_height,
+                                              int monitor_width, int monitor_height) {
+  if (event_width > 0 and event_height > 0) return {event_width, event_height};
+  return {monitor_width, monitor_height};
+}
+
 Image *EventStream::loadFrameImage(std::unique_ptr<Image> &owned_image, int &pre_scaled_by, bool &failed) {
   failed = false;
   if (!reuse_filepath_.empty()) {
@@ -1051,9 +1059,11 @@ Image *EventStream::loadFrameImage(std::unique_ptr<Image> &owned_image, int &pre
   // the same pass, so converting at full size and then scaling cost an
   // extra full frame conversion plus a full frame copy for every frame
   // streamed. refs #3681
-  int convert_width = monitor->Width();
-  int convert_height = monitor->Height();
-  pre_scaled_by = preScaleDimensions(monitor->Width(), monitor->Height(),
+  const auto [event_width, event_height] = PlaybackSize(
+      event_data->width, event_data->height, monitor->Width(), monitor->Height());
+  int convert_width = event_width;
+  int convert_height = event_height;
+  pre_scaled_by = preScaleDimensions(event_width, event_height,
                                      convert_width, convert_height);
   const AVPixelFormat frame_format = static_cast<AVPixelFormat>(frame->format);
   if (type == STREAM_JPEG and (frame_format == AV_PIX_FMT_YUV420P or frame_format == AV_PIX_FMT_YUVJ420P)) {
@@ -1219,7 +1229,9 @@ bool EventStream::sendFrame(Microseconds delta_us) {
       switch ( type ) {
       case STREAM_SINGLE :
       case STREAM_JPEG :
-        encodeJpeg(*send_image, img_buffer, &img_buffer_size);
+        if (!encodeJpeg(*send_image, img_buffer, temp_img_buffer_size, &img_buffer_size))
+          Debug(1, "Frame %d does not fit in %zu bytes as a JPEG, sending an empty part",
+                curr_frame_id, temp_img_buffer_size);
         fputs("Content-Type: image/jpeg\r\n", stdout);
         break;
       case STREAM_ZIP :
@@ -1604,6 +1616,9 @@ bool EventStream::send_buffer(uint8_t* buffer, int size) {
     Debug(1, "Unable to send raw frame %d: %s", curr_frame_id, strerror(errno));
     return false;
   }
+  // fwrite of 0 bytes returns 0, so an empty part (a JPEG that did not fit)
+  // would read as a failed write and end playback.
+  if (size <= 0) return true;
   int rc = fwrite(buffer, size, 1, stdout);
 
   if ( 1 != rc ) {

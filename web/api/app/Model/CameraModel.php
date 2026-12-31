@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class CameraModel extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Models';
@@ -23,8 +21,6 @@ class CameraModel extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

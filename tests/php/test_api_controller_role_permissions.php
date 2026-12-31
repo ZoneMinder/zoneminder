@@ -113,7 +113,18 @@ class AppController {
   public function beforeFilter() {}
   public function set($vars) {}
   protected function pinRequestId($model, $id) { $model->id = $id; }
-  protected function requestField($alias, $field) { return null; }
+  // As AppController's: ZonesController reads the MonitorId to check through it.
+  protected function requestField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) $data = is_array($data[$alias]) ? $data[$alias] : array();
+    return isset($data[$field]) ? $data[$field] : null;
+  }
+  // As AppController's: GroupsController asks whether a ParentId was sent at all.
+  protected function requestHasField($alias, $field) {
+    $data = $this->request->data;
+    if (!empty($data[$alias])) $data = is_array($data[$alias]) ? $data[$alias] : array();
+    return is_array($data) and array_key_exists($field, $data);
+  }
   protected function requestAssociatedIds($alias, $assoc, $refuseNonIds = false) { return null; }
   protected function requireMonitorEdit($monitorId) {}
   protected function requireEventsView($eventIds) {}
@@ -203,13 +214,13 @@ function run_write($class, $method, $user, $data, $id = null) {
 foreach ($controllers as $class => $info) {
   foreach (array('add' => null, 'edit' => 1, 'delete' => 1) as $method => $id) {
     $data = $info['action_data'];
-    list($result) = run_write($class, $method, $users['role Edit'], $data, $id);
+    [$result] = run_write($class, $method, $users['role Edit'], $data, $id);
     check("$class $method: role Edit is allowed", $result, 'ok');
-    list($result) = run_write($class, $method, make_user(20, array('Monitors' => 'Edit', 'Groups' => 'Edit', 'Snapshots' => 'Edit')), $data, $id);
+    [$result] = run_write($class, $method, make_user(20, array('Monitors' => 'Edit', 'Groups' => 'Edit', 'Snapshots' => 'Edit')), $data, $id);
     check("$class $method: own Edit is allowed", $result, 'ok');
-    list($result) = run_write($class, $method, $users['own None, role None'], $data, $id);
+    [$result] = run_write($class, $method, $users['own None, role None'], $data, $id);
     check("$class $method: role None is refused", $result, 'UnauthorizedException');
-    list($result) = run_write($class, $method, $users['no permission'], $data, $id);
+    [$result] = run_write($class, $method, $users['no permission'], $data, $id);
     check("$class $method: no permission is refused", $result, 'UnauthorizedException');
   }
 }

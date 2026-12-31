@@ -77,7 +77,7 @@ namespace {
   );
 
   foreach ($cases as $case) {
-    list($file, $param, $name) = $case;
+    [$file, $param, $name] = $case;
     $path = $views.'/'.$file;
 
     $view = run_view($path, array($param => 99));

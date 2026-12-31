@@ -13,6 +13,12 @@ Recording Tab
     - On Motion/Trigger/etc: Record only when motion is detected or otherwise triggered.
     - None: Do not record.
 
+    To record only when another system sends a trigger, as the old Nodect function did, set :guilabel:`Capturing` to Always on the Source tab, :guilabel:`Motion Detection` to None on the Analysis tab and :guilabel:`Recording` to On Motion/Trigger/etc. Then turn on :guilabel:`OPT_TRIGGERS` in :guilabel:`Options` -> :guilabel:`System` and restart ZoneMinder, which starts ``zmtrigger.pl`` listening on TCP port 6802. This command raises an alarm on monitor 3 with the cause Doorbell and cancels it after 30 seconds::
+
+        echo '3|on+30|10|Doorbell|Front door' | nc -w 1 localhost 6802
+
+    The fields are id, action, score, cause and text. See zmtrigger.pl in :doc:`/userguide/components` for the full format.
+
 - **Storage Area**: Where to store the recordings. If writing to this area fails, others will be tried.
 - **Save JPEGs**: Records video in individual JPEG frames. Storing JPEG frames requires more storage space than h.264 but it allows one to view an event anytime while it is being recorded.
 

@@ -26,7 +26,7 @@ namespace {
   class FakeCamera {
     public static $body = '';
     public $context;
-    private $pos = 0;
+    private int $pos = 0;
     function stream_open($path, $mode, $options, &$opened) { $this->pos = 0; return true; }
     function stream_read($n) { $r = substr(self::$body, $this->pos, $n); $this->pos += strlen($r); return $r; }
     function stream_eof() { return $this->pos >= strlen(self::$body); }

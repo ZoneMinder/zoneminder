@@ -8,8 +8,6 @@ App::uses('AppController', 'Controller');
  */
 class GroupsController extends AppController {
 /**
- * Components
- *
  * @var array
  */
 	public $components = array('Paginator', 'RequestHandler');
@@ -237,7 +235,9 @@ class GroupsController extends AppController {
         $seen[$ancestor] = true;
       }
       # Re-parenting moves every monitor of this group and its children between ancestors.
-      if (($parentId !== null) and ($parentId != $group->ParentId())) {
+      # A ParentId of null is a move too: it takes the group to the top level, out from
+      # under a parent whose permissions covered its monitors. refs GHSA-92wc-2pcv-rvxw
+      if ($this->requestHasField('Group', 'ParentId') and ($parentId != $group->ParentId())) {
         $moved = array_merge($moved, $group->MonitorIds());
       }
       $this->requireMembershipEdit($moved);

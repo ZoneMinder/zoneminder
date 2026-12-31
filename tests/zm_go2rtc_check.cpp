@@ -221,4 +221,46 @@ TEST_CASE("Go2RTCManager: a stream left for a Path that is refused now is remove
   monitor.Destroy();
 }
 
+TEST_CASE("Go2RTCManager: special characters in ZM_GO2RTC_PATH password reach the server", "[Go2RTC]") {
+  FakeHttpServer server([](const FakeHttpServer::Request &) {
+    return std::string("{}");
+  });
+
+  SECTION("raw special characters including stray percent") {
+    g_endpoint = "http://user:p@ss:w#rd%1@" + server.Url() + "/api";
+    config.go2rtc_path = g_endpoint.c_str();
+
+    Go2RTCMonitor monitor;
+    monitor.Create();
+    int check_result = monitor.Check();
+    size_t checks = server.Count("GET", "/api/streams?src=7");
+    auto requests = server.Requests();
+    monitor.Destroy();
+
+    REQUIRE(check_result == 0);
+    REQUIRE(checks == 1);
+    // base64("user:p@ss:w#rd%1")
+    // The first contact also removes streams left by an earlier zmc.
+    for (const auto &request : requests) REQUIRE(request.authorization == "Basic dXNlcjpwQHNzOncjcmQlMQ==");
+  }
+
+  SECTION("percent-encoded characters are decoded without touching plus") {
+    g_endpoint = "http://user:p%40ss+1@" + server.Url() + "/api";
+    config.go2rtc_path = g_endpoint.c_str();
+
+    Go2RTCMonitor monitor;
+    monitor.Create();
+    int check_result = monitor.Check();
+    size_t checks = server.Count("GET", "/api/streams?src=7");
+    auto requests = server.Requests();
+    monitor.Destroy();
+
+    REQUIRE(check_result == 0);
+    REQUIRE(checks == 1);
+    // base64("user:p@ss+1")
+    // The first contact also removes streams left by an earlier zmc.
+    for (const auto &request : requests) REQUIRE(request.authorization == "Basic dXNlcjpwQHNzKzE=");
+  }
+}
+
 #endif  // HAVE_LIBCURL

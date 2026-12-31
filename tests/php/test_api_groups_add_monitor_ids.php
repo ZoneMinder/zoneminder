@@ -97,13 +97,13 @@ function run_add($data) {
 }
 
 # A comma-separated string keeps working.
-list($r, $h, $w) = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => '3,4')));
+[$r, $h, $w] = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => '3,4')));
 check('string: saves', $r, 'ok');
 check('string: links the monitors', isset($h->Group->saved['Monitor']) ? $h->Group->saved['Monitor'] : null, array('Monitor' => array(3, 4)));
 check('string: checks the membership', $h->membershipChecked, array(array(3, 4)));
 
 # An array under Group links the monitors too.
-list($r, $h, $w) = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array(3, 4))));
+[$r, $h, $w] = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array(3, 4))));
 check('Group[MonitorIds] array: saves', $r, 'ok');
 check('Group[MonitorIds] array: links the monitors', isset($h->Group->saved['Monitor']) ? $h->Group->saved['Monitor'] : null, array('Monitor' => array(3, 4)));
 check('Group[MonitorIds] array: MonitorIds is not saved as a field', array_key_exists('MonitorIds', isset($h->Group->saved['Group']) ? $h->Group->saved['Group'] : array()), false);
@@ -112,25 +112,25 @@ check('Group[MonitorIds] array: answers Saved with the new id', array($h->vars['
 check('Group[MonitorIds] array: raises no PHP warning', $w, array());
 
 # So does a bare JSON body.
-list($r, $h, $w) = run_add(array('Name' => 'Front', 'MonitorIds' => array('5')));
+[$r, $h, $w] = run_add(array('Name' => 'Front', 'MonitorIds' => array('5')));
 check('bare array: links the monitors', isset($h->Group->saved['Monitor']) ? $h->Group->saved['Monitor'] : null, array('Monitor' => array(5)));
 check('bare array: checks the membership', $h->membershipChecked, array(array(5)));
 
 # Entries that are not ids are dropped, as edit() drops them.
-list($r, $h, $w) = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array(array(9), '1,2', 'x', 3))));
+[$r, $h, $w] = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array(array(9), '1,2', 'x', 3))));
 check('mixed array: links only the numeric ids', isset($h->Group->saved['Monitor']) ? $h->Group->saved['Monitor'] : null, array('Monitor' => array(3)));
 check('mixed array: raises no PHP warning', $w, array());
 
 # No ids, or an empty list, links nothing and checks nothing.
-list($r, $h, $w) = run_add(array('Group' => array('Name' => 'Front')));
+[$r, $h, $w] = run_add(array('Group' => array('Name' => 'Front')));
 check('no MonitorIds: saves', $r, 'ok');
 check('no MonitorIds: no Monitor list', isset($h->Group->saved['Monitor']), false);
-list($r, $h, $w) = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array())));
+[$r, $h, $w] = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array())));
 check('empty array: saves', $r, 'ok');
 check('empty array: checks no membership', $h->membershipChecked, array());
 
 # An explicit Monitor list wins over MonitorIds, as in edit().
-list($r, $h, $w) = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array(3)), 'Monitor' => array(6)));
+[$r, $h, $w] = run_add(array('Group' => array('Name' => 'Front', 'MonitorIds' => array(3)), 'Monitor' => array(6)));
 check('Monitor list wins: links that list', isset($h->Group->saved['Monitor']) ? $h->Group->saved['Monitor'] : null, array('Monitor' => array(6)));
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";

@@ -51,7 +51,7 @@ function forwardControlRequest($url) {
   }
   $meta = stream_get_meta_data($fp);
   fclose($fp);
-  $status = isset($meta['wrapper_data'][0]) ? $meta['wrapper_data'][0] : null;
+  $status = $meta['wrapper_data'][0] ?? null;
   // ignore_errors=true returns the body even on a 4xx/5xx; treat anything but a
   // 2xx (e.g. a login redirect's HTML when the auth relay was rejected) as a
   // failure rather than relaying it to the browser as a control reply.
@@ -278,22 +278,10 @@ function buildControlCommand($monitor) {
     }
   } elseif ( isset($_REQUEST['x']) && isset($_REQUEST['y']) ) {
     if ( $_REQUEST['control'] == 'moveMap' ) {
-      $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
-      $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
-      switch ( $monitor->Orientation() ) {
-      case 'ROTATE_0' :
-      case 'ROTATE_180' :
-      case 'FLIP_HORI' :
-      case 'FLIP_VERT' :
-        $width = $monitor->Width();
-        $height = $monitor->Height();
-        break;
-      case 'ROTATE_90' :
-      case 'ROTATE_270' :
-        $width = $monitor->Height();
-        $height = $monitor->Width();
-        break;
-      }
+      $x = deScale( intval($_REQUEST['x']), $_REQUEST['scale'] );
+      $y = deScale( intval($_REQUEST['y']), $_REQUEST['scale'] );
+      $width = $monitor->ViewWidth();
+      $height = $monitor->ViewHeight();
       switch ( $monitor->Orientation() ) {
       case 'ROTATE_90' :
         $tempY = $y;
@@ -319,8 +307,8 @@ function buildControlCommand($monitor) {
       //$ctrlCommand .= " --xcoord=$x --ycoord=$y --width=$width --height=$height";
       $ctrlCommand .= " --xcoord=$x --ycoord=$y";
     } elseif ( $_REQUEST['control'] == 'movePseudoMap' ) {
-      $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
-      $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
+      $x = deScale( intval($_REQUEST['x']), $_REQUEST['scale'] );
+      $y = deScale( intval($_REQUEST['y']), $_REQUEST['scale'] );
 
       $halfWidth = $monitor->ViewWidth() / 2;
       $halfHeight = $monitor->ViewHeight() / 2;
@@ -418,8 +406,8 @@ function buildControlCommand($monitor) {
         }
       }
     } elseif ( $_REQUEST['control'] == 'moveConMap' ) {
-      $x = deScale( $_REQUEST['x'], $_REQUEST['scale'] );
-      $y = deScale( $_REQUEST['y'], $_REQUEST['scale'] );
+      $x = deScale( intval($_REQUEST['x']), $_REQUEST['scale'] );
+      $y = deScale( intval($_REQUEST['y']), $_REQUEST['scale'] );
 
       $halfWidth = $monitor->ViewWidth() / 2;
       $halfHeight = $monitor->ViewHeight() / 2;

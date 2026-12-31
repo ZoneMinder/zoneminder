@@ -18,7 +18,7 @@ chmod(ZM_DIR_EXPORTS, 0700);
 
 $eid = isset($_REQUEST['eid']) ? validCardinal($_REQUEST['eid']) : '';
 $eids = (isset($_REQUEST['eids']) and is_array($_REQUEST['eids'])) ? $_REQUEST['eids'] : array();
-$generated = isset($_REQUEST['generated']) ? $_REQUEST['generated'] : '';
+$generated = $_REQUEST['generated'] ?? '';
 $exportFileName = 'zmDownload';
 
 $filter = null;
@@ -30,7 +30,7 @@ if (isset($_REQUEST['filter'])) {
 
 if ($filter) {
   if (isset($_REQUEST['MonitorId']) and is_array($_REQUEST['MonitorId'])) {
-    $monitor_ids = array_filter($_REQUEST['MonitorId'], function($id) { return is_scalar($id) and trim($id) !== ''; });
+    $monitor_ids = array_filter($_REQUEST['MonitorId'], function($id): bool { return is_scalar($id) and trim($id) !== ''; });
     $filter->addTerm(array('attr' => 'Monitor', 'op' => 'IN', 'val' => count($monitor_ids) ? implode(',', $monitor_ids) : '0', 'cnj' => 'and'));
   }
   if (isset($_REQUEST['GroupId']) and is_array($_REQUEST['GroupId'])) {

@@ -3,6 +3,11 @@
 // the user may view it, so a user denied a monitor could list its zones. It now
 // leaves such a monitor out, and shows the error view when none is left.
 //
+// The page's script (js/zones.js.php) writes the name, stream URLs and Janus PIN
+// of every monitor in $monitors, so a denied monitor has to be gone from there
+// too when it is asked for next to an allowed one. A rendered case reports the
+// ids left in $monitors. refs GHSA-q3p6-4jqx-r5x2
+//
 // Run as: php tests/php/test_zones_view_monitor_acl.php [root]
 
 namespace ZM {
@@ -37,9 +42,10 @@ namespace {
   function xhtmlHeaders() { throw new ReachedRender(); }
 
   $cases = array(
-    'mid5' => array(array('mid' => '5'), 'render'),
+    'mid5' => array(array('mid' => '5'), 'render 5'),
     'mid6' => array(array('mid' => '6'), 'error'),
-    'mids56' => array(array('mids' => array('5', '6')), 'render'),
+    'mids56' => array(array('mids' => array('5', '6')), 'render 5'),
+    'mids65' => array(array('mids' => array('6', '5')), 'render 5'),
     'mids6' => array(array('mids' => array('6')), 'error'),
   );
 
@@ -51,7 +57,7 @@ namespace {
       include $root.'/web/skins/classic/views/zones.php';
       echo $view;
     } catch (ReachedRender $e) {
-      echo 'render';
+      echo 'render '.implode(',', array_keys($monitors));
     }
     exit(0);
   }

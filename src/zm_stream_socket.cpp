@@ -128,10 +128,20 @@ void StreamSocket::ApplyPermissions() {
             config_.group.c_str(), path_.c_str(), strerror(errno));
 }
 
+namespace {
+// A uid list restricts peers when it was set, also when none of its entries parsed.
+bool UidsRestricted(const StreamSocket::Config &config) {
+  return config.uids_configured or !config.allowed_uids.empty();
+}
+}  // namespace
+
 StreamSocket::Config StreamSocket::ConfigFromStatic() {
   Config config;
   config.group = staticConfig.STREAM_SOCKET_GROUP;
-  config.allowed_uids = ParseAllowedUids(staticConfig.STREAM_SOCKET_ALLOWED_UIDS);
+  config.allowed_uids = ParseAllowedUids(staticConfig.STREAM_SOCKET_ALLOWED_UIDS, &config.uids_configured);
+  if (config.uids_configured and config.allowed_uids.empty())
+    Warning("StreamSocket: no usable uid in ZM_STREAM_SOCKET_ALLOWED_UIDS,"
+            " only uid %u may connect", static_cast<unsigned int>(geteuid()));
   if (staticConfig.STREAM_SOCKET_MAX_CLIENTS > 0)
     config.max_clients = staticConfig.STREAM_SOCKET_MAX_CLIENTS;
   if (staticConfig.STREAM_SOCKET_QUEUE_BYTES > 0)
@@ -143,12 +153,16 @@ StreamSocket::Config StreamSocket::ConfigFromStatic() {
   return config;
 }
 
-std::vector<uid_t> StreamSocket::ParseAllowedUids(const std::string &value) {
+std::vector<uid_t> StreamSocket::ParseAllowedUids(const std::string &value, bool *configured) {
   std::vector<uid_t> uids;
+  if (configured)
+    *configured = false;
   for (const std::string &token : Split(value, ',')) {
     std::string trimmed = Trim(token, " \t");
     if (trimmed.empty())
       continue;
+    if (configured)
+      *configured = true;
     errno = 0;
     char *end = nullptr;
     unsigned long uid = strtoul(trimmed.c_str(), &end, 10);
@@ -175,7 +189,7 @@ bool StreamSocket::CheckPeer(int fd, uid_t &uid, pid_t &pid) const {
   socklen_t len = sizeof(cred);
   if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
     Warning("StreamSocket: SO_PEERCRED failed on %s: %s", path_.c_str(), strerror(errno));
-    return config_.allowed_uids.empty();
+    return !UidsRestricted(config_);
   }
   uid = cred.uid;
   pid = cred.pid;
@@ -183,20 +197,24 @@ bool StreamSocket::CheckPeer(int fd, uid_t &uid, pid_t &pid) const {
   gid_t gid = 0;
   if (getpeereid(fd, &uid, &gid) != 0) {
     Warning("StreamSocket: getpeereid failed on %s: %s", path_.c_str(), strerror(errno));
-    return config_.allowed_uids.empty();
+    return !UidsRestricted(config_);
   }
   pid = 0;
 #else
-  if (!config_.allowed_uids.empty()) {
+  if (UidsRestricted(config_)) {
     Warning("StreamSocket: peer credentials unavailable on this platform,"
             " ZM_STREAM_SOCKET_ALLOWED_UIDS is not enforced on %s", path_.c_str());
   }
   return true;
 #endif
-  if (config_.allowed_uids.empty() or uid == geteuid())
+  return UidAllowed(config_, uid);
+}
+
+bool StreamSocket::UidAllowed(const Config &config, uid_t uid) {
+  if (!UidsRestricted(config) or uid == geteuid())
     return true;
-  return std::find(config_.allowed_uids.begin(), config_.allowed_uids.end(), uid)
-         != config_.allowed_uids.end();
+  return std::find(config.allowed_uids.begin(), config.allowed_uids.end(), uid)
+         != config.allowed_uids.end();
 }
 
 namespace {

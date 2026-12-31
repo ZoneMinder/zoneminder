@@ -41,8 +41,9 @@ const playerDisabledInMonitorSettings = '<?php echo translate('PlayerDisabledInM
 <?php
 /* We can't trust PHP_SELF on a path like /index.php/"%3E%3Cimg src=x onerror=prompt('1');%3E which
    will still load index.php but will include the arbitrary payload after `.php/`. To mitigate this,
-   try to avoid using PHP_SELF but here I try to replace everything after '.php'. */ ?>
-const thisUrl = '<?php echo preg_replace('/\.php.*$/i', '.php', $_SERVER['PHP_SELF']) ?>';
+   try to avoid using PHP_SELF but here I try to replace everything after '.php'.
+   The s modifier makes that include text after a newline (%0A). */ ?>
+const thisUrl = <?php echo json_encode(preg_replace('/\.php.*$/is', '.php', $_SERVER['PHP_SELF']), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
 const skinPath = '<?php echo ZM_SKIN_PATH ?>';
 const serverId = <?php echo defined('ZM_SERVER_ID') ? ZM_SERVER_ID : '0' ?>;
 const Servers = [];
@@ -166,9 +167,14 @@ if ($user) {
       } else {
         // An option that holds a URL (ZM_GO2RTC_PATH, ZM_RTSP2WEB_PATH, ...) may carry
         // user:password@ for the server side (zmc); every logged-in user gets this file,
-        // whatever their permissions, so the browser gets the URL without it.
+        // whatever their permissions, so the browser gets the URL without it. The stream
+        // servers' URLs lose credentials given as parameters too; other options keep them,
+        // because the browser needs the key in ZM_OPT_GEOLOCATION_TILE_PROVIDER.
         $value = $c['Value'];
-        if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value)) $value = ZM\removeUserinfo($value);
+        if (in_array($name, array('ZM_GO2RTC_PATH', 'ZM_RTSP2WEB_PATH', 'ZM_JANUS_PATH')))
+          $value = ZM\configValueWithoutCredentials($value);
+        else if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
+          $value = ZM\removeUserinfo($value);
         echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
       }
     }

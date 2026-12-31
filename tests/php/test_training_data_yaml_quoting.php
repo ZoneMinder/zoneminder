@@ -50,6 +50,12 @@ $_SERVER['REQUEST_METHOD'] = 'POST';
 
 // training.php declares functions, so each save runs in a child process (argv[2] = label).
 if (isset($argv[2])) {
+  if ($argv[2] === '--labels') {
+    $_REQUEST = array('action' => 'save');
+    try { include $file; } catch (Done $e) {}
+    echo json_encode(getClassLabels());
+    exit(0);
+  }
   $_REQUEST = array('action' => 'save', 'eid' => '7', 'fid' => 'alarm', 'width' => '100', 'height' => '100',
     'annotations' => json_encode(array(array('x1' => 10, 'y1' => 20, 'x2' => 30, 'y2' => 60, 'label' => $argv[2]))));
   try { include $file; } catch (Done $e) {}
@@ -60,6 +66,12 @@ function save($label) {
   global $root, $argv;
   shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[0]).' '.escapeshellarg($root).' '.
     escapeshellarg($label).' 2>/dev/null');
+}
+
+function read_labels() {
+  global $root, $argv;
+  $out = shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[0]).' '.escapeshellarg($root).' --labels 2>/dev/null');
+  return json_decode((string)$out, true);
 }
 
 function names() {
@@ -88,6 +100,34 @@ file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all
 save('cat');
 check('a bare data.yaml is read and rewritten quoted',
   names(), "  0: \"person\"\n  1: \"dog\"\n  2: \"cat\"\n");
+
+// A hand-edited data.yaml with single-quoted names keeps the bare name without adding quotes.
+file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: 'person'\n  1: \"dog\"\n");
+save('cat');
+check('a single-quoted data.yaml is read without its quotes',
+  names(), "  0: \"person\"\n  1: \"dog\"\n  2: \"cat\"\n");
+
+// Special characters in an existing double-quoted entry round-trip via json_decode/json_encode.
+file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: \"a\\\"b\\\\c\"\n  1: \"a/b\"\n");
+check('getClassLabels() decodes escaped quotes, backslashes and slashes',
+  read_labels(), array("a\"b\\c", "a/b"));
+save('cat');
+check('escaped quotes, backslashes and slashes round-trip cleanly',
+  names(), "  0: \"a\\\"b\\\\c\"\n  1: \"a/b\"\n  2: \"cat\"\n");
+
+// Single-quoted YAML escapes an apostrophe by doubling it ('it''s' -> it's).
+file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: 'it''s'\n");
+check('getClassLabels() unescapes doubled single quotes',
+  read_labels(), array("it's"));
+save('cat');
+check('single-quoted apostrophe is rewritten quoted cleanly',
+  names(), "  0: \"it's\"\n  1: \"cat\"\n");
+
+// Invalid UTF-8 bytes in a hand-edited data.yaml do not make json_encode() drop the class name.
+file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: \"caf\xe9\"\n");
+save('cat');
+check('invalid UTF-8 is substituted instead of dropping the class name',
+  names(), "  0: \"caf\xef\xbf\xbd\"\n  1: \"cat\"\n");
 
 exec('rm -rf '.escapeshellarg($tmp));
 exit($failures ? 1 : 0);

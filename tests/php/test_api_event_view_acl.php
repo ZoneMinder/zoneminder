@@ -127,16 +127,16 @@ namespace {
     return array('ok', $c->viewVars['event']['Event']);
   }
 
-  list($r, $e) = view(1);
+  [$r, $e] = view(1);
   check('viewable event is returned', $r, 'ok');
   check('viewable event keeps its own Id', $e['Id'], 1);
   check('viewable event has its neighbours', $e['Next'], 2);
 
-  list($r, $e) = view(2);
+  [$r, $e] = view(2);
   check('event on a denied monitor is refused with 401', $r, 'UnauthorizedException');
   check('no stub body for an event on a denied monitor', $e, null);
 
-  list($r, $e) = view(99);
+  [$r, $e] = view(99);
   check('missing event is still a 404', $r, 'NotFoundException');
 
   echo "\n$passes passed, $failures failed\n";

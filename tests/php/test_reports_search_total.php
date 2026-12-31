@@ -30,7 +30,7 @@ $_REQUEST = array('task'=>'query', 'search'=>'Alp');
 include __DIR__.'/../../web/ajax/reports.php';
 
 $fail = array();
-list($sql, $params) = $queries[0];
+[$sql, $params] = $queries[0];
 if (strpos($sql, 'LIKE') === false) $fail[] = "search not applied to query: $sql";
 if ($params !== array('%Alp%')) $fail[] = 'search value not bound: '.json_encode($params);
 if ($response['total'] !== 7 || strpos($counts[count($counts)-1][0], 'LIKE') === false) $fail[] = 'total is not the filtered count: '.json_encode($response['total']);

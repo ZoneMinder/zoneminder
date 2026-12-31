@@ -23,7 +23,7 @@ Common Source Parameters
 - **Capturing**
 
     - **None**: The ZoneMinder Capture daemon (zmc) is disabled. Event recording is not possible.
-    - **On Demand**: The ZoneMinder Capture daemon (zmc) is enabled but will wait for a viewer to start the stream capture. Viewer is defined as either a live view, thumbnail or RTSP server connection.
+    - **On Demand**: The ZoneMinder Capture daemon (zmc) is enabled but will wait for a viewer to start the stream capture. Viewer is defined as either a live view, thumbnail or RTSP server connection. An alarm on a linked monitor also starts capture. A trigger sent through ``zmtrigger.pl`` does not, so use **Always** for a monitor that records on triggers.
     - **Always**: This is the normal mode of operation.  A ZoneMinder Capture daemon (zmc) will run and constantly capture video.
 
 - **Decoding**
@@ -41,6 +41,8 @@ Common Source Parameters
     - **8 bit greyscale**: For non-color streams. This can reduce both CPU and storage requirements.
 
 - **Capture Resolution**: Resolution is the dimensions in bits of the video stream provided by camera. It is important that the entered capture resolution matches the camera stream. The pulldown menu contains most commonly used resolutions up to 4K and is the recommended way to enter resolution. Resolution can also be entered manually if necessary.
+
+  *Ffmpeg* monitors can leave this to ZoneMinder. With **Auto** chosen in the pulldown, as it is for a new monitor, ``zmc`` takes the resolution from the camera the first time it connects, and again if the camera's resolution changes later. Such a change ends the current event and starts a new one at the new resolution. To record at a lower resolution than the camera sends, choose a size from the pulldown, or **Custom** and enter the size you want. A size entered by hand never changes by itself. While **Auto** is chosen the size fields are empty, and show the last resolution the camera sent in grey. Until the camera has been reached, the monitor has no resolution and its zones can't be edited.
 - **Preserve Aspect Ratio**: Enable this checkbox to ensure that the width preserves ratio to the height, or vice versa. Enter either width or height and the other dimension will be calculated. The default ratio is 4:3 but can be amended globally via the :guilabel:`Options` -> :guilabel:`Config` -> :guilabel:`DEFAULT_ASPECT_RATIO` setting.
 - **Orientation**: Use this option if the camera stream is not oriented as desired and cannot be changed directly in the camera firmware. Usually this is needed when the camera is not installed with correct physical orientation. This incurs an additional processing overhead in ZoneMinder. Remember to swap the height and width fields so that they apply correctly after rotation.
 - **Deinterlacing**: Only required for processing streams from interlaced sources so that the video is converted to progressive frames. Select the desired deinterlacing type from the dropdown menu.
@@ -84,6 +86,19 @@ Listed below are the parameters unique to FFmpeg Source. Please also see :ref:`c
 
     Note that the **SourceSecondPath** feature was added in ZoneMinder 1.37 and is not yet fully supported. Use at your own risk with expectation that functionality may change in the future.
 
+- **Analysis Source**: *Primary* (the default) runs motion detection on the main stream. *Secondary* runs it on the **SourceSecondPath** stream while events still record the main stream, with the same pre and post event buffers. Decoding a low resolution sub stream costs much less CPU than decoding a high resolution main stream. ``zmc`` keeps the secondary stream open while the monitor is analysing.
+
+    - Set **Decoding** to *On Demand* or *Keyframes On Demand*. The main stream is then decoded in full only while someone watches it live, and at keyframes otherwise, which still gives full resolution snapshot and alarm images. With *Always* the main stream is decoded anyway and little is saved.
+    - Zones keep their place in the picture: they are scaled to the secondary stream's size, and the statistics stored with events are scaled back to the monitor's. A zone drawn in pixels is scaled the same way. The smaller frames show less detail and blobs merge sooner, so thresholds may need adjusting.
+    - The secondary stream should show the same view as the main stream. ZoneMinder warns in the log when its shape differs from the monitor's; a cropped sub stream puts zones in the wrong place. A secondary stream larger than the monitor is not used.
+    - Privacy zones apply to the secondary stream too.
+    - Analysis images (with SaveJPEGs) are at the secondary stream's size.
+    - If the secondary stream stops sending frames, motion detection moves to the main stream, which is then decoded in full from its next keyframe, and returns to the secondary stream once it is back. Both changes are logged. The move is immediate when the stream closes and takes up to 3 seconds when it stays open and goes quiet.
+    - The setting takes effect when the monitor is saved. It needs a monitor with source type FFmpeg and a **SourceSecondPath**; without them ``zmc`` logs a warning and analyses the main stream.
+    - Earlier versions stored this setting and ignored it. A monitor that already has it set to *Secondary* starts analysing its secondary stream after the upgrade.
+    - Secondary frames are matched to main stream packets by the time they arrived. When both RTSP streams carry the camera's own clock in their RTCP sender reports, and the two agree, ``zmc`` matches by the camera's time instead, so a main stream that arrives later than the secondary stream still lines up. It falls back to arrival time when that clock is missing or unreliable and logs each change; the camera's date does not need to be right. Some cameras ship with RTCP turned off and send no sender reports until it is turned on for each stream (on Hikvision cameras it is a setting of each stream channel). Matching then stays on arrival time, which ``zmc`` notes once in its debug log.
+    - A zone's filter size (*Filter Width* and *Filter Height*) is in pixels and is scaled with the frame. At less than half the monitor's width the usual 3x3 filter becomes 1x1 and no longer removes anything. Each pixel of the smaller frame already stands for several of the monitor's, so single-pixel noise is averaged away before it is compared.
+
 - **Decoder**: Selection of the FFmpeg decoder. In most cases leave at default Auto setting. The pulldown menu lists the available decoders.
 - **DecoderHWAccelName**: Option to support GPU hardware acceleration. This is equivalent to the ``ffmpeg -hwaccels <device>`` command line option. With Intel graphics support, use ``vaapi``. For NVIDIA cuda support use ``cuda``. To check for support, run ``ffmpeg -hwaccels`` on the command line.
 - **DecoderHWAccelDevice**: Option to support GPU hardware acceleration. This is equivalent to the ``ffmpeg -hwaccels <device>`` command line option. You should only have to specify this if you have multiple GPUs. A typical value for Intel VAAPI would be ``/dev/dri/renderD128``.
@@ -108,7 +123,7 @@ Then add a monitor with Source Type ``FFmpeg`` and:
 - **Username** and **Password**: the camera's own login. ZoneMinder writes them into neolink's configuration, which only the web server user can read. They are not placed in a URL. Credentials can also be given in the path as ``neolink://user:password@camera``; there a ``/``, ``?``, ``#`` or ``%`` in them must be percent-encoded (``%2F``, ``%3F``, ``%23``, ``%25``). The Username and Password fields need no encoding and keep the password out of the path.
 - **Secondary Path**: optionally the camera's other stream, for example ``neolink://camera/sub`` when the Source Path is the main stream. Both come from the same neolink.
 
-The stream is chosen in the path; there is no separate setting for it. ``/main`` is the full resolution stream, ``/sub`` the low resolution one. Set the monitor's width and height to match the stream.
+The stream is chosen in the path; there is no separate setting for it. ``/main`` is the full resolution stream, ``/sub`` the low resolution one. Choose **Auto** in the Capture Resolution pulldown, or set the monitor's width and height to match the stream.
 
 Each neolink listens on the loopback address only, on ``ZM_NEOLINK_PORT`` (default 8654) plus the monitor's Id. ZoneMinder restarts it when the monitor is changed, when it exits, when it loses the camera and when the capture process cannot open its stream for 90 seconds. Its messages are in the ZoneMinder log under the ``zmneolink`` component.
 

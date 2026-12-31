@@ -23,11 +23,13 @@ set(TEST_SOURCES
   zm_monitor_decoder_queue.cpp
   zm_box.cpp
   zm_buffer.cpp
+  zm_camera_clock.cpp
   zm_audio_detector.cpp
   zm_comms.cpp
   zm_crypt.cpp
   zm_event_hardlink.cpp
   zm_event_score.cpp
+  zm_event_snapshot.cpp
   zm_ffmpeg.cpp
   zm_ffmpeg_avdevice.cpp
   zm_fifo_debug_format.cpp
@@ -44,6 +46,7 @@ set(TEST_SOURCES
   zm_image_overlay_offset.cpp
   zm_monitor_shm.cpp
   zm_monitor_capture_failure.cpp
+  zm_monitor_resolution.cpp
   zm_monitor_shared_value.cpp
   zm_monitor_check_action.cpp
   zmu_helpers.cpp
@@ -81,6 +84,7 @@ set(TEST_SOURCES
   zm_pixformat.cpp
   zm_rgb_luma.cpp
   zm_rtsp_auth.cpp
+  zm_rtsp_server_request.cpp
   zm_rtsp_deprecation.cpp
   zm_rtsp_server_keyframe.cpp
   zm_rtsp_server_main.cpp
@@ -88,14 +92,18 @@ set(TEST_SOURCES
   zm_rtsp_server_pts_tracker.cpp
   zm_rtsp_server_marker.cpp
   zm_rtsp_server_nal_split.cpp
+  zm_rtsp_server_requests.cpp
   zm_rtsp_server_session_tracker.cpp
   zm_signal.cpp
   zm_stream.cpp
+  zm_stream_url_logging.cpp
   zm_stream_races.cpp
   zm_swscale_range.cpp
   zm_poly.cpp
   zm_poll_thread.cpp
   zm_secondary_stream.cpp
+  zm_analysis_feed.cpp
+  zm_monitor_feed.cpp
   zm_stream_socket.cpp
   zm_stream_socket_bench.cpp
   zm_stream_socket_client.cpp
@@ -106,10 +114,12 @@ set(TEST_SOURCES
   zm_eventstream_frame.cpp
   zm_time.cpp
   zm_user_default_password.cpp
+  zm_user_auth_hash.cpp
   zm_user_group.cpp
   zm_remote_camera.cpp
   zm_remote_camera_response_cap.cpp
   zm_remote_camera_stall.cpp
+  zm_remote_camera_rgbz.cpp
   zm_uri.cpp
   zm_utils.cpp
   zm_mem_utils.cpp
@@ -127,6 +137,7 @@ set(TEST_SOURCES
   zm_zone_percent.cpp
   zm_zone_scoring.cpp
   zm_zone_load_row.cpp
+  zm_zone_scaling.cpp
   zm_zma_main.cpp
   zm_image_linesize.cpp
   zm_image_blend.cpp
@@ -135,6 +146,8 @@ set(TEST_SOURCES
   zm_logger_throttle.cpp
   zm_logger_rotate.cpp
   zm_logger_reload.cpp
+  zm_logger_fetch.cpp
+  zm_logger_fatal_init.cpp
   zm_ffmpeg_camera.cpp
   zm_ffmpeg_codec_tag.cpp
   zm_ffmpeg_decoder.cpp
@@ -157,6 +170,9 @@ set(TEST_SOURCES
   zm_storage_fallback.cpp
   zm_zone_blobs.cpp)
 
+if(ZM_VULKAN)
+  list(APPEND TEST_SOURCES zm_vulkan.cpp)
+endif()
 add_executable(tests ${TEST_SOURCES})
 
 target_link_libraries(tests

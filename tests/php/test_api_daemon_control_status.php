@@ -127,6 +127,7 @@ class StubMonitorModel extends Monitor {
 }
 
 class AppController {
+  protected function requireOwnRequest() {} // see test_api_own_request.php
   public $Monitor;
   public $request;
   public $viewVars = array();

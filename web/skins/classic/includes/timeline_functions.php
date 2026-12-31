@@ -2,7 +2,7 @@
 
 function getDateScale($scales, $range, $minLines, $maxLines) {
 	foreach ( $scales as $scale ) {
-		$align = isset($scale['align'])?$scale['align']:1;
+		$align = $scale['align'] ?? 1;
 		$scaleRange = (int)($range/($scale['factor']*$align));
 		//echo "S:".$scale['name'].", A:$align, SR:$scaleRange<br>";
 		if ( $scaleRange >= $minLines ) {
@@ -43,7 +43,7 @@ function getYScale($range, $minLines, $maxLines) {
 }
 
 function getSlotFrame($slot) {
-	$slotFrame = isset($slot['frame']['FrameId'])?$slot['frame']['FrameId']:1;
+	$slotFrame = $slot['frame']['FrameId'] ?? 1;
   # FIXME what's with this false?
 	if ( false && $slotFrame ) {
 		$slotFrame -= $monitor['PreEventCount'];

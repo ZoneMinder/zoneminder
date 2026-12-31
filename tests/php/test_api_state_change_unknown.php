@@ -15,6 +15,7 @@ foreach (array('BadRequestException','UnauthorizedException','NotFoundException'
 if (!function_exists('__')) { function __($s) { return $s; } }
 class Configure { static function read($k) { return '/bin'; } }
 class AppController {
+  protected function requireOwnRequest() {} // see test_api_own_request.php
   public $request; public $vars;
   function beforeFilter() {}
   function set($v) { $this->vars = $v; }

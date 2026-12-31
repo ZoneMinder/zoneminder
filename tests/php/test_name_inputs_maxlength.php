@@ -39,7 +39,7 @@ function check($ok, $label, $detail = '') {
 }
 
 foreach ($cases as $case) {
-  list($file, $needle, $want, $label) = $case;
+  [$file, $needle, $want, $label] = $case;
   $path = $root.'/'.$file;
 
   if (!is_file($path)) {

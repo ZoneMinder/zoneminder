@@ -19,15 +19,35 @@
 #define ZM_SECONDARY_STREAM_H
 
 #include "zm_ffmpeg.h"
+#include "zm_time.h"
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
 class StreamSocket;
+
+// Receives the secondary stream's video as it is relayed, so zmc can decode it
+// for motion detection (Analysis Source = Secondary). Called on the relay
+// thread.
+class SecondaryStreamSink {
+ public:
+  virtual ~SecondaryStreamSink() = default;
+  // The relay opened the camera stream, or announced it again after the
+  // camera's clock jumped. par is only valid during the call.
+  virtual void StreamOpened(const AVCodecParameters *par, AVRational time_base) = 0;
+  // A video packet and the wall-clock time it was read. Only valid during the
+  // call; a sink that keeps it takes its own reference.
+  virtual void StreamPacket(const AVPacket *packet, SystemTimePoint received) = 0;
+  virtual void StreamClosed() = 0;
+  // While true the relay keeps the camera stream open with no consumer
+  // connected to the socket.
+  virtual bool Wanted(std::chrono::steady_clock::time_point now) const = 0;
+};
 
 // A monitor's SecondPath (usually the camera's low-resolution sub stream),
 // relayed as the camera sends it on a stream socket of its own, so a consumer
@@ -38,6 +58,9 @@ class StreamSocket;
 // nothing. It opens the camera stream when the first consumer connects to the
 // socket and closes it once the socket has had no consumer for `linger`, so a
 // monitor nobody watches at low resolution costs no camera session.
+//
+// With a sink, the video goes to the sink as well, and the sink wanting it
+// counts as demand just as a connected consumer does.
 class SecondaryStream {
  public:
   struct Config {
@@ -60,7 +83,8 @@ class SecondaryStream {
   };
 
   // socket must outlive this object.
-  SecondaryStream(unsigned int monitor_id, Config config, StreamSocket *socket);
+  SecondaryStream(unsigned int monitor_id, Config config, StreamSocket *socket,
+                  std::shared_ptr<SecondaryStreamSink> sink = nullptr);
   ~SecondaryStream();
   SecondaryStream(const SecondaryStream &) = delete;
   SecondaryStream &operator=(const SecondaryStream &) = delete;
@@ -70,6 +94,8 @@ class SecondaryStream {
   void Stop();
   bool IsRunning() const { return thread_.joinable(); }
   const Config &GetConfig() const { return config_; }
+  // Its video is handed to a sink as well as the socket.
+  bool HasSink() const { return sink_ != nullptr; }
 
   // The camera stream is open and being relayed.
   bool IsOpen() const { return open_; }
@@ -83,6 +109,8 @@ class SecondaryStream {
   enum class Ended { Stopped, Idle, Failed };
 
   void Run();
+  // A consumer is connected or the sink wants the stream.
+  bool Wanted() const;
   bool Open();
   void Close();
   // Reads until an error, EOF, Stop() or the socket has been idle for linger.
@@ -102,12 +130,14 @@ class SecondaryStream {
   Config config_;
   std::string masked_path_;
   StreamSocket *socket_;
+  std::shared_ptr<SecondaryStreamSink> sink_;
 
   std::thread thread_;
   std::atomic<bool> stop_{false};
   std::atomic<bool> open_{false};
   std::atomic<uint64_t> opens_{0};
   std::atomic<int64_t> deadline_ns_{0};  // steady_clock, for the interrupt callback
+  std::atomic<bool> timed_out_{false};   // the callback ended a read at the deadline
   std::mutex wait_mutex_;
   std::condition_variable wait_cv_;
 

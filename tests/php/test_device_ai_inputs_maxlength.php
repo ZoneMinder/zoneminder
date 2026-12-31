@@ -20,7 +20,7 @@ $cases = array(
 $failures = 0;
 
 foreach ($cases as $case) {
-  list($file, $name, $expected, $schemaFile, $table, $column) = $case;
+  [$file, $name, $expected, $schemaFile, $table, $column] = $case;
   $label = $file . ' ' . $name;
   $path = $root . '/' . $file;
   $schemaPath = $root . '/' . $schemaFile;

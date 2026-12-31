@@ -39,6 +39,47 @@ function monitorStreamNamedScaleSize(scale, baseWidth, baseHeight, fit) {
   };
 }
 
+// The browser sends the ZoneMinder login only to the host it was set for, so a
+// go2rtc behind the login check refuses a page opened under another host name,
+// and live view falls back without saying why. Say so, once per page.
+let go2rtcHostWarned = false;
+function warnGo2rtcHostMismatch() {
+  if (go2rtcHostWarned || !ZM_GO2RTC_PATH) return;
+  let host;
+  try {
+    host = go2rtcApiUrl(ZM_GO2RTC_PATH).hostname;
+  } catch {
+    return;
+  }
+  const pageHost = window.location.hostname;
+  if (host === pageHost) return;
+  go2rtcHostWarned = true;
+  zmWarning(`go2rtc live view failed: ZM_GO2RTC_PATH is on ${host} but this page is on ${pageHost}. ` +
+      'If go2rtc is behind the ZoneMinder login, the browser does not send that login to another host, ' +
+      `so live view falls back to another player. Open ZoneMinder on ${host}, or set ZM_GO2RTC_PATH to the host users open.`);
+}
+
+// Live view gave up on go2rtc without its websocket ever opening. The browser doesn't
+// tell scripts why it was refused, so name the usual reasons, once per page. Not when
+// go2rtc answered and only the stream failed.
+let go2rtcUnreachableWarned = false;
+function warnGo2rtcUnreachable(monitorStream) {
+  if (go2rtcUnreachableWarned || !ZM_GO2RTC_PATH) return;
+  if (!monitorStream.Go2RTCEnabled || monitorStream.go2rtcConnected) return;
+  if (monitorStream.player.indexOf('go2rtc') !== 0) return;
+  let origin;
+  try {
+    origin = go2rtcApiUrl(ZM_GO2RTC_PATH).origin;
+  } catch {
+    return;
+  }
+  go2rtcUnreachableWarned = true;
+  zmWarning(`go2rtc live view failed: could not connect to ${origin} (ZM_GO2RTC_PATH). ` +
+      'Check that go2rtc is running and that this browser can reach it. Reached directly, go2rtc refuses browsers if it asks ' +
+      'for a password (they are not sent the one in ZM_GO2RTC_PATH), and by default pages from another address or port. ' +
+      'Behind the web server, check the login and the proxy setup. See "go2rtc behind the web server" in the installation guide.');
+}
+
 function MonitorStream(monitorData) {
   this.id = monitorData.id;
   this.name = monitorData.name;
@@ -386,6 +427,10 @@ function MonitorStream(monitorData) {
       height = 'auto';
     }
 
+    // A new monitor has no size until its camera has been seen. Leave the picture to
+    // CSS until then; setSize() scales it once the size is known.
+    if (!this.hasSize()) return;
+
     // Scale the frame
     const monitor_frame = $j('#monitor'+this.id);
     if (!monitor_frame) {
@@ -486,6 +531,7 @@ function MonitorStream(monitorData) {
       return;
     }
     const stream_frame = $j('#monitor'+this.id);
+    if (!this.hasSize() && !(newscale > 0)) newscale = 100;
     if (monitorStreamIsNamedScale(newscale)) {
       const fit = scaleToFit(this.width, this.height, $j(stream), $j(this.bottomElement), $j('#wrapperMonitor'));
       if (fit) {
@@ -956,10 +1002,6 @@ function MonitorStream(monitorData) {
     this.streamCmdTimer = clearInterval(this.streamCmdTimer);
     // A pending reconnect would otherwise start a new zms on the stopped stream.
     this.authRefreshTimer = clearTimeout(this.authRefreshTimer);
-    this.mediaStream = this.audioTrack = this.videoTrack = null;
-    this.audioPossible = false;
-    // The montage toolbar control follows what is still playing
-    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     if (-1 !== this.activePlayer.indexOf('zms')) {
       // Icon: My current thought is to just tell zms to stop. Don't go to single.
@@ -1021,7 +1063,7 @@ function MonitorStream(monitorData) {
     this.mediaStream = this.audioTrack = this.videoTrack = null;
     this.audioPossible = false;
     // The montage toolbar control follows what is still playing
-    if (currentView == 'montage' && typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
+    if (typeof updateMontageGlobalVolumeControls === 'function') updateMontageGlobalVolumeControls();
 
     // ZMS MJPEG uses <img>, which doesn't implement pause() or load()
     stream.pause?.();
@@ -1152,6 +1194,7 @@ function MonitorStream(monitorData) {
       }, delay, this);
     } else {
       if (this.selectedPlayer) {
+        warnGo2rtcUnreachable(this);
         if (typeof updatePlayerControls === 'function') {
           // Let's set the correct state for the player control buttons (for example, on the Watch page)
           updatePlayerControls("stop");
@@ -1271,6 +1314,29 @@ function MonitorStream(monitorData) {
   this.onplay = null;
   this.setup_onplay = function(func) {
     this.onplay = func;
+  };
+  this.onresize = null; // Called with the new width and height
+
+  this.hasSize = function() {
+    return parseInt(this.width) > 0 && parseInt(this.height) > 0;
+  };
+
+  /* The size of the monitor's picture, after rotation. It comes with each status, as
+   * the camera may be seen for the first time, or change size, while the page is open.
+   */
+  this.setSize = function(width, height) {
+    width = parseInt(width);
+    height = parseInt(height);
+    if (!(width > 0 && height > 0)) return;
+    if (width == this.width && height == this.height) return;
+    console.log(`Monitor ID=${this.id} is now ${width}x${height}, was ${this.width}x${this.height}`);
+    this.width = width;
+    this.height = height;
+    if (this.onresize) {
+      this.onresize(width, height);
+    } else {
+      this.setStreamScale();
+    }
   };
 
   this.getVolumeControls = function() {
@@ -1510,6 +1576,7 @@ function MonitorStream(monitorData) {
       this.noSocketSince = 0;
       if (respObj.status) {
         const streamStatus = this.status = respObj.status;
+        this.setSize(streamStatus.width, streamStatus.height);
 
         if (this.type != 'WebSite') {
           const viewingFPSValue = $j('#viewingFPSValue'+this.id);
@@ -1707,6 +1774,12 @@ function MonitorStream(monitorData) {
       const viewingFPSValue = $j('#viewingFPSValue'+this.id);
       const monitor = respObj.monitor;
 
+      if (monitor.Orientation == 'ROTATE_90' || monitor.Orientation == 'ROTATE_270') {
+        this.setSize(monitor.Height, monitor.Width);
+      } else {
+        this.setSize(monitor.Width, monitor.Height);
+      }
+
       if (monitor.FrameRate) {
         const fpses = monitor.FrameRate.split(',');
         fpses.forEach(function(fps) {
@@ -1785,7 +1858,7 @@ function MonitorStream(monitorData) {
   }; // this.getStatusCmdResponse
 
   this.statusCmdQuery = function() {
-    $j.getJSON(zmAuth.appendTo(this.url + '?view=request&request=status&entity=monitor&element[]=Status&element[]=CaptureFPS&element[]=AnalysisFPS&element[]=Analysing&element[]=Recording&id='+this.id))
+    $j.getJSON(zmAuth.appendTo(this.url + '?view=request&request=status&entity=monitor&element[]=Status&element[]=CaptureFPS&element[]=AnalysisFPS&element[]=Analysing&element[]=Recording&element[]=Width&element[]=Height&element[]=Orientation&id='+this.id))
         .done(this.getStatusCmdResponse.bind(this))
         .fail(logAjaxFail);
 
@@ -2107,6 +2180,12 @@ function MonitorStream(monitorData) {
       webrtcUrl.protocol = (url.protocol=='https:') ? 'wss:' : 'ws';
       webrtcUrl.pathname += "/ws";
       webrtcUrl.search = 'src=' + streamName;
+      // Browsers reject a WebSocket URL that carries credentials -- the WebSocket
+      // constructor throws "URL contains embedded credentials" and never connects --
+      // so drop any userinfo that ZM_GO2RTC_PATH carried through go2rtcApiUrl(). The
+      // credentials are for zmc; the browser is authorised by the web server instead.
+      webrtcUrl.username = '';
+      webrtcUrl.password = '';
       if (!this.isActive) {
         this.kill();
         return;
@@ -2509,6 +2588,12 @@ function MonitorStream(monitorData) {
       currentPlayer = this.defaultPlayer;
     }
 
+    const switchTo = (name) => {
+      if (name.indexOf('go2rtc') !== 0) warnGo2rtcUnreachable(this);
+      this.player = name;
+      this.restart(this.currentChannelStream);
+    };
+
     let foundNextPlayer = false;
     for (const key in this.playerPriority) {
       if (-1 !== currentPlayer.indexOf(this.playerPriority[key]['name'])) {
@@ -2526,8 +2611,7 @@ function MonitorStream(monitorData) {
           if (nextName.indexOf('janus') !== -1 && !this.janusEnabled) continue;
           if (this.selectedPlayer === 'go2rtc' && nextName.indexOf('go2rtc') === -1 && nextName.indexOf('zms') === -1 ) continue;
           if (parseInt(this.playerPriority[nextKey]['countErrors'], 10) === 0) {
-            this.player = nextName;
-            this.restart(this.currentChannelStream);
+            switchTo(nextName);
             foundNextPlayer = true;
             return;
           }
@@ -2541,20 +2625,19 @@ function MonitorStream(monitorData) {
           return;
         }
 
-        this.player = 'zms';
-        this.restart(this.currentChannelStream);
+        switchTo('zms');
         foundNextPlayer = true;
         return;
       }
     }
     if (!foundNextPlayer) {
-      this.player = 'zms';
-      this.restart(this.currentChannelStream);
+      switchTo('zms');
     }
   };
 
   this.streamErrorRegistration = function(fatal = false) {
     const currentPlayer = this.player;
+    if (currentPlayer.indexOf('go2rtc') === 0) warnGo2rtcHostMismatch();
     // Go2RTC Auto is plain 'go2rtc' until a mode reports itself, and no name
     // below is contained in it. Count the error against every go2rtc mode, or
     // a failure before the mode is known never reaches the limit.

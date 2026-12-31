@@ -18,6 +18,7 @@
 #include "zm_catch2.h"
 
 #include "zm_utils.h"
+#include <future>
 #include <sstream>
 
 TEST_CASE("Trim") {
@@ -565,11 +566,17 @@ TEST_CASE("authentication with a raw @ in the password") {
   SECTION("remove_authentication") {
     REQUIRE(remove_authentication("rtsp://admin:p@ss@192.168.1.1:554/s") == "rtsp://192.168.1.1:554/s");
     REQUIRE(remove_authentication("admin:p@ss@192.168.1.1") == "192.168.1.1");
+    REQUIRE(remove_authentication("http://u:p@host:/x") == "http://host:/x");
+    REQUIRE(remove_authentication("http://u:p@host:123456/x") == "http://host:123456/x");
+    REQUIRE(remove_authentication("rtsp://admin:pw@cam:abc/s") == "rtsp://cam:abc/s");
   }
   SECTION("mask_authentication") {
     std::string masked = mask_authentication("rtsp://admin:p@ss@192.168.1.1:554/s");
     REQUIRE(masked.find("ss") == std::string::npos);
     REQUIRE(masked.find("@192.168.1.1:554/s") != std::string::npos);
+    REQUIRE(mask_authentication("http://u:p@host:/x").find(":p@") == std::string::npos);
+    REQUIRE(mask_authentication("http://u:p@host:123456/x").find(":p@") == std::string::npos);
+    REQUIRE(mask_authentication("rtsp://admin:pw@cam:abc/s").find("pw") == std::string::npos);
   }
   SECTION("url_for_log") {
     REQUIRE(url_for_log("rtsp://admin:p@ss@192.168.1.1/s?x=1") == "rtsp://192.168.1.1/s?...");
@@ -578,6 +585,38 @@ TEST_CASE("authentication with a raw @ in the password") {
     REQUIRE(remove_authentication("http://192.168.1.1/a@b") == "http://192.168.1.1/a@b");
     REQUIRE(remove_authentication("http://192.168.1.1/x?mail=a@b") == "http://192.168.1.1/x?mail=a@b");
     REQUIRE(mask_authentication("http://192.168.1.1/x?mail=a@b") == "http://192.168.1.1/x?mail=a@b");
+  }
+  SECTION("split_url_authentication") {
+    std::string clean, user, pass;
+    REQUIRE(split_url_authentication("http://user:p@ss:word@host:1984/api", clean, user, pass));
+    REQUIRE(clean == "http://host:1984/api");
+    REQUIRE(user == "user");
+    REQUIRE(pass == "p@ss:word");
+
+    REQUIRE(split_url_authentication("http://user:p#ss/w?rd%1@host:1984/api", clean, user, pass));
+    REQUIRE(clean == "http://host:1984/api");
+    REQUIRE(user == "user");
+    REQUIRE(pass == "p#ss/w?rd%1");
+
+    REQUIRE(split_url_authentication("http://user:p@ss:w#rd%1@host:1984/api", clean, user, pass));
+    REQUIRE(clean == "http://host:1984/api");
+    REQUIRE(user == "user");
+    REQUIRE(pass == "p@ss:w#rd%1");
+
+    REQUIRE(split_url_authentication("demo:demo@127.0.0.1:1984", clean, user, pass));
+    REQUIRE(clean == "127.0.0.1:1984");
+    REQUIRE(user == "demo");
+    REQUIRE(pass == "demo");
+
+    REQUIRE(split_url_authentication("http://user@host:1984/api", clean, user, pass));
+    REQUIRE(clean == "http://host:1984/api");
+    REQUIRE(user == "user");
+    REQUIRE(pass.empty());
+
+    REQUIRE_FALSE(split_url_authentication("http://host:1984/api", clean, user, pass));
+    REQUIRE(clean == "http://host:1984/api");
+    REQUIRE(user.empty());
+    REQUIRE(pass.empty());
   }
 }
 
@@ -747,6 +786,118 @@ TEST_CASE("UrlHost") {
   REQUIRE(UrlHost("") == "");
 }
 
+TEST_CASE("parse_cpu_list") {
+  REQUIRE(parse_cpu_list("0") == std::vector<int>{0});
+  REQUIRE(parse_cpu_list("0,2,4") == std::vector<int>({0, 2, 4}));
+  REQUIRE(parse_cpu_list("0-3") == std::vector<int>({0, 1, 2, 3}));
+  REQUIRE(parse_cpu_list("0-2,8,10-11") == std::vector<int>({0, 1, 2, 8, 10, 11}));
+  // sysfs lists carry a trailing newline and may have stray whitespace.
+  REQUIRE(parse_cpu_list(" 0 - 1 ,  3 \n") == std::vector<int>({0, 1, 3}));
+  REQUIRE(parse_cpu_list("").empty());
+  // A malformed token is skipped, the rest still parse.
+  REQUIRE(parse_cpu_list("0,x,2") == std::vector<int>({0, 2}));
+}
+
+TEST_CASE("cpu_set_for_pinning") {
+  // A set that spans more than one CPU (a genuinely shared last-level cache)
+  // is returned unchanged.
+  REQUIRE(cpu_set_for_pinning({0, 1}) == std::vector<int>({0, 1}));
+  REQUIRE(cpu_set_for_pinning({4, 5, 6, 7}) == std::vector<int>({4, 5, 6, 7}));
+  // A single-CPU set means the cache is private to that core (e.g. AmpereOne,
+  // where every cache level is per-core): there is nothing shared to exploit,
+  // so do not pin rather than serialize the threads onto one core.
+  REQUIRE(cpu_set_for_pinning({0}).empty());
+  REQUIRE(cpu_set_for_pinning({}).empty());
+}
+
+TEST_CASE("capture_pin_cpus intersects the cache set with the allowed mask") {
+  // The whole cache set is allowed: pin to all of it.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {0, 1, 2, 3, 4, 5}) ==
+          std::vector<int>({0, 1, 2, 3}));
+  // An administrator restricted the thread to a subset (taskset / systemd
+  // CPUAffinity=): pin only to the intersection, never widening past it.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {2, 3}) == std::vector<int>({2, 3}));
+  // Only the CPUs that are both in the cache set and allowed survive, in cache
+  // order.
+  REQUIRE(capture_pin_cpus({4, 5, 6, 7}, {0, 4, 6, 8}) ==
+          std::vector<int>({4, 6}));
+
+  // No-ops: the result must be empty, not a widened or single-CPU mask.
+  // The restriction leaves only one eligible CPU -- nothing shared to exploit.
+  REQUIRE(capture_pin_cpus({0, 1}, {1, 5}).empty());
+  // The restriction is disjoint from the cache set.
+  REQUIRE(capture_pin_cpus({0, 1}, {4, 5}).empty());
+  // Nothing shared to begin with.
+  REQUIRE(capture_pin_cpus({}, {0, 1, 2, 3}).empty());
+  // No allowed CPUs at all.
+  REQUIRE(capture_pin_cpus({0, 1, 2, 3}, {}).empty());
+}
+
+// RecordCaptureCpu() records the calling thread's CPU in our_cpu, and
+// PinToCaptureCpuSet() pins a thread to the set of CPUs sharing that CPU's
+// last-level cache, so a monitor's workers stay cache-local to capture.
+#if defined(__linux__)
+TEST_CASE("PinToCaptureCpuSet pins a thread to the capture CPU's cache set") {
+  const int cpu = RecordCaptureCpu();
+  REQUIRE(cpu == our_cpu);
+  REQUIRE(cpu >= 0);  // sched_getcpu should succeed in the test environment
+
+  // Keep the worker blocked until we have pinned it and read its affinity back,
+  // so the inspection never races the thread's exit.
+  std::promise<void> release;
+  std::future<void> released = release.get_future();
+  std::thread t([&released] { released.wait(); });
+
+  // The outcome depends on this machine's cache topology: where the capture
+  // CPU's last-level cache is shared by more than one core it pins and returns
+  // true; where that cache is private to the core (no shared cache to exploit)
+  // it is a correct no-op returning false. Accept both, and check that a pin
+  // that did happen is to a genuinely shared set that includes the capture CPU.
+  // Collect the results into locals and assert only after the thread is joined:
+  // a failing REQUIRE while t is joinable would unwind into std::terminate.
+  const bool pinned = PinToCaptureCpuSet(t);
+  bool got_affinity = false, includes_capture_cpu = false;
+  int cpu_count = 0;
+  if (pinned) {
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    got_affinity = pthread_getaffinity_np(t.native_handle(), sizeof(cpuset), &cpuset) == 0;
+    if (got_affinity) {
+      includes_capture_cpu = CPU_ISSET(our_cpu, &cpuset);
+      cpu_count = CPU_COUNT(&cpuset);
+    }
+  }
+
+  release.set_value();
+  t.join();
+
+  if (pinned) {
+    REQUIRE(got_affinity);
+    REQUIRE(includes_capture_cpu);
+    REQUIRE(cpu_count > 1);
+  }
+}
+
+TEST_CASE("PinToCaptureCpuSet is a no-op when the capture CPU is unknown") {
+  const int saved = our_cpu;
+  our_cpu = -1;
+  std::thread t([] {});
+  // Collect the result and join before asserting: a failing REQUIRE while t is
+  // still joinable would unwind into std::terminate.
+  const bool pinned = PinToCaptureCpuSet(t);
+  t.join();
+  our_cpu = saved;
+  REQUIRE(pinned == false);
+}
+#else
+TEST_CASE("PinToCaptureCpuSet reports failure where it is unsupported") {
+  std::thread t([] {});
+  const bool pinned = PinToCaptureCpuSet(t);
+  t.join();
+  REQUIRE(pinned == false);
+}
+#endif
+
 TEST_CASE("IsNeolinkUrl") {
   REQUIRE(IsNeolinkUrl("neolink://192.168.1.60"));
   REQUIRE(IsNeolinkUrl("NEOLINK://cam"));
@@ -873,5 +1024,44 @@ TEST_CASE("ParseUint: bounded unsigned number", "[utils]") {
   SECTION("rejects an overflowing value") {
     REQUIRE_FALSE(ParseUint("99999999999", kMax, parsed));
     REQUIRE(parsed == 7);
+  }
+}
+
+TEST_CASE("message_for_log") {
+  SECTION("a message with no URL is unchanged") {
+    REQUIRE(message_for_log("") == "");
+    REQUIRE(message_for_log("non monotonically increasing dts: 5 >= 5") == "non monotonically increasing dts: 5 >= 5");
+    REQUIRE(message_for_log("mail a@b, ratio 4:3") == "mail a@b, ratio 4:3");
+  }
+  SECTION("a quoted URL") {
+    REQUIRE(message_for_log("Opening 'http://camuser:CamPw1@10.0.0.2/a' for reading")
+            == "Opening 'http://10.0.0.2/a' for reading");
+    REQUIRE(message_for_log("HLS request for url 'http://10.0.0.2/s.ts?user=u&password=p', offset 0, playlist 0")
+            == "HLS request for url 'http://10.0.0.2/s.ts?...', offset 0, playlist 0");
+  }
+  SECTION("a password with a quote in it") {
+    REQUIRE(message_for_log("Opening 'http://camuser:Cam'Pw1@10.0.0.2/a' for reading")
+            == "Opening 'http://10.0.0.2/a' for reading");
+  }
+  SECTION("a URL with no quotes, and more than one") {
+    REQUIRE(message_for_log("Connection to tcp://10.0.0.2:554?timeout=0 failed: Connection refused")
+            == "Connection to tcp://10.0.0.2:554?... failed: Connection refused");
+    REQUIRE(message_for_log("from rtsp://u:p1@10.0.0.2/a to rtsp://u:p2@10.0.0.3/b")
+            == "from rtsp://10.0.0.2/a to rtsp://10.0.0.3/b");
+  }
+  SECTION("a URL cut off by the log buffer") {
+    REQUIRE(message_for_log("Opening 'http://camuser:CamPw1@10.0.0.2/a?pass") == "Opening 'http://10.0.0.2/a?...");
+    REQUIRE(message_for_log("://") == "://");
+  }
+  SECTION("the HTTP request ffmpeg sends") {
+    REQUIRE(message_for_log("request: GET /a?user=camuser&password=CamPw1 HTTP/1.1\r\n"
+                            "Host: 10.0.0.2\r\nAuthorization: Basic Y2FtdXNlcjpDYW1QdzE=\r\n\r\n")
+            == "request: GET /a?... HTTP/1.1\r\nHost: 10.0.0.2\r\nAuthorization: <not logged>\r\n\r\n");
+  }
+  SECTION("the RTSP request ffmpeg sends") {
+    REQUIRE(message_for_log("Sending:\nDESCRIBE rtsp://10.0.0.2:554/a?user=camuser&password=CamPw1 RTSP/1.0\r\n"
+                            "CSeq: 2\r\nAuthorization: Basic Y2FtdXNlcjpDYW1QdzE=\r\n\r\n--\n")
+            == "Sending:\nDESCRIBE rtsp://10.0.0.2:554/a?... RTSP/1.0\r\n"
+               "CSeq: 2\r\nAuthorization: <not logged>\r\n\r\n--\n");
   }
 }

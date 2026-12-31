@@ -37,7 +37,7 @@ namespace ZM {
   class Event {
     public function Archived() { return 0; }
     // Object::__construct() takes an array as the row itself, without loading it.
-    private $row = null;
+    private ?array $row = null;
     public function __construct($id) { if (is_array($id)) $this->row = $id; }
     public function Id() {
       if ($this->row !== null) return $this->row['Id'] ?? null;

@@ -186,7 +186,10 @@ function initPage() {
     el.addEventListener('input', window['updateMonitorDimensions'].bind(el, el));
   });
   document.querySelectorAll('select[name="dimensions_select"]').forEach(function(el) {
-    el.onchange = window['updateMonitorDimensions'].bind(el, el);
+    el.onchange = function() {
+      if (this.value != 'auto') updateMonitorDimensions(this);
+      updateAutoResolution();
+    };
   });
   document.querySelectorAll('select[name="newMonitor[ControlId]"]').forEach(function(el) {
     el.onchange = window['loadLocations'].bind(el, el);
@@ -215,7 +218,7 @@ function initPage() {
   document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('change', window['buffer_setting_oninput'].bind(el));
   });
-  update_estimated_ram_use();
+  updateAutoResolution();
 
   document.querySelectorAll('select[name="newMonitor[VideoWriter]"]').forEach(function(el) {
     el.onchange = function() {
@@ -851,13 +854,56 @@ function buffer_setting_oninput(e) {
   }
   update_estimated_ram_use();
 }
+
+// Whether the size comes from the camera: Auto is chosen in the resolution list. Only
+// types that support it have that choice.
+function autoResolution(form) {
+  const dimensions = form.elements['dimensions_select'];
+  return !!dimensions && dimensions.value == 'auto';
+}
+
+function offersAutoResolution(form) {
+  const dimensions = form.elements['dimensions_select'];
+  return !!dimensions && Array.from(dimensions.options).some((option) => option.value == 'auto');
+}
+
+// Auto is saved as no size, so choosing it empties the size fields. They show the
+// last size the camera sent, and start from it when another choice is made.
+function updateAutoResolution() {
+  const form = document.getElementById('contentForm');
+  if (offersAutoResolution(form)) {
+    const auto = autoResolution(form);
+    const fields = [form.elements['newMonitor[Width]'], form.elements['newMonitor[Height]']];
+    for (const field of fields) {
+      const last = field.dataset.last > 0 ? field.dataset.last : '';
+      if (auto) {
+        if (field.value) field.dataset.typed = field.value;
+        field.value = '';
+      } else if (!field.value) {
+        field.value = field.dataset.typed || last;
+      }
+      field.readOnly = auto;
+      field.placeholder = auto ? (last || resolutionPlaceholder) : '';
+    }
+  }
+  update_estimated_ram_use();
+}
+
 function update_estimated_ram_use() {
   const form = document.getElementById('contentForm');
   if (form.elements['newMonitor[Type]'].value == 'WebSite') return;
 
-  const width = document.querySelectorAll('input[name="newMonitor[Width]"]')[0].value;
-  const height = document.querySelectorAll('input[name="newMonitor[Height]"]')[0].value;
+  const auto = autoResolution(form);
+  const widthField = form.elements['newMonitor[Width]'];
+  const heightField = form.elements['newMonitor[Height]'];
+  const width = auto ? widthField.dataset.last : widthField.value;
+  const height = auto ? heightField.dataset.last : heightField.value;
   const colours = document.querySelectorAll('select[name="newMonitor[Colours]"]')[0].value;
+
+  if (auto && !(width > 0 && height > 0)) {
+    document.getElementById('estimated_ram_use').innerHTML = ramAfterDetection;
+    return;
+  }
 
   let min_buffer_count = parseInt(document.querySelectorAll('input[name="newMonitor[ImageBufferCount]"]')[0].value);
   min_buffer_count += parseInt(document.getElementById('newMonitor[PreEventCount]').value);
@@ -913,7 +959,7 @@ function Analysing_onChange(e) {
   // When motion detection is None there is no analysis, so hide the
   // analysis image, analysis fps and ref/alarm blend fields.
   const show = (e.value != 'None');
-  $j('#AnalysisImage, li.AnalysisFPS, li.RefBlendPerc, li.AlarmRefBlendPerc, li.AlarmRefImageBlendPct').toggle(show);
+  $j('#MotionDetectionBackend, #AnalysisImage, li.AnalysisFPS, li.RefBlendPerc, li.AlarmRefBlendPerc, li.AlarmRefImageBlendPct').toggle(show);
   // Audio detection is scored by the same analysis pass, so it cannot fire
   // either. Hiding it stops the settings looking configured but inert.
   $j('li.AudioDetection, li.settingsGroup.AudioGroup').toggle(show);

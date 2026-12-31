@@ -42,7 +42,7 @@ $cases = array(
   array('', 'asc', null),
 );
 foreach ($cases as $case) {
-  list($sort, $order, $want) = $case;
+  [$sort, $order, $want] = $case;
   $sql = shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(__FILE__).' child '.escapeshellarg($stub).' '.escapeshellarg($sort).' '.escapeshellarg($order).' 2>&1');
   $got = (($pos = strpos($sql, 'ORDER BY')) === false) ? null : trim(substr($sql, $pos, strpos($sql, ' LIMIT') - $pos));
   if ($got !== $want) $fail[] = "sort '$sort' $order: got ".var_export($got, true).', want '.var_export($want, true).' in '.$sql;

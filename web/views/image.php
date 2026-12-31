@@ -96,7 +96,7 @@ if (!empty($_REQUEST['proxy'])) {
     return;
   }
 
-  $host = isset($url_parts['host']) ? $url_parts['host'] : '';
+  $host = $url_parts['host'] ?? '';
   if ($host === '') {
     ZM\Warning('Image proxy requires a host in the url');
     return;
@@ -142,13 +142,13 @@ if (!empty($_REQUEST['proxy'])) {
   if (isset($url_parts['user'])) {
     $fetch_url .= $url_parts['user'].(isset($url_parts['pass']) ? ':'.$url_parts['pass'] : '').'@';
   }
-  $fetch_url .= (strpos($connect_ip, ':') !== false ? '['.$connect_ip.']' : $connect_ip);
+  $fetch_url .= (str_contains($connect_ip, ':') ? '['.$connect_ip.']' : $connect_ip);
   if (isset($url_parts['port'])) $fetch_url .= ':'.$url_parts['port'];
-  $fetch_url .= isset($url_parts['path']) ? $url_parts['path'] : '/';
+  $fetch_url .= $url_parts['path'] ?? '/';
   if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];
 
-  $username = isset($url_parts['user']) ? $url_parts['user'] : '';
-  $password = isset($url_parts['pass']) ? $url_parts['pass'] : '';
+  $username = $url_parts['user'] ?? '';
+  $password = $url_parts['pass'] ?? '';
 
   $method = 'GET';
   // preparing http options:
@@ -229,12 +229,17 @@ if (!empty($_REQUEST['proxy'])) {
         $request_header = array($request);
         $opts['http']['header'] = array($host_header, $request);
         $context = stream_context_create($opts);
+        // Close the first connection: a camera can allow only one at a time
+        fclose($fp);
         $fp = @fopen($fetch_url, 'r', false, $context);
+        if (!$fp) break;
         $meta_data = stream_get_meta_data($fp);
         ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
       } # end if have auth
     } # end foreach header
+  }
 
+  if ($fp) {
     # Read in until we either stop reading or have a second Content-Length
     $r = '';
     while (substr_count($r, 'Content-Length') != 2) {
@@ -628,17 +633,28 @@ if ( $errorText ) {
     ZM\Debug("Doing a scaled image: scale($scale) width($width) height($height)");
     $i = null;
     if ( ! ( $width && $height ) ) {
-      $i = imagecreatefromjpeg($path);
-      if ( !$i ) {
-        # Not decodable (e.g. zmc has not finished writing it): the error image below needs a size
+      # Only the header is read: the full decode is left to the cache miss below
+      $dimensions = getimagesize($path);
+      # The header can give a zero side for a corrupt file that would not decode either
+      if ( !$dimensions || !$dimensions[0] || !$dimensions[1] ) {
+        # Not readable (e.g. zmc has not finished writing it): the error image below needs a size
         if ( !$width ) $width = 320;
         if ( !$height ) $height = 240;
       } else {
-        $oldWidth = imagesx($i);
-        $oldHeight = imagesy($i);
+        $oldWidth = $dimensions[0];
+        $oldHeight = $dimensions[1];
         if ( $width == 0 && $height == 0 ) { // scale has to be set to get here with both zero
-          $width = intval($oldWidth  * $scale / 100.0);
-          $height= intval($oldHeight * $scale / 100.0);
+          // An analysis image from the smaller secondary stream is scaled as a
+          // percentage of the event's size, like the frames around it, not of
+          // its own.
+          $baseWidth = $oldWidth;
+          $baseHeight = $oldHeight;
+          if ( $Event and $Event->Width() > $oldWidth and $Event->Height() > 0 ) {
+            $baseWidth = $Event->Width();
+            $baseHeight = $Event->Height();
+          }
+          $width = intval($baseWidth  * $scale / 100.0);
+          $height= intval($baseHeight * $scale / 100.0);
         } elseif ( $width == 0 && $height != 0 ) {
           $width = intval(($height * $oldWidth) / $oldHeight);
         } elseif ( $width != 0 && $height == 0 ) {
@@ -658,8 +674,9 @@ ZM\Debug("Figuring out height using width: $height = ($width * $oldHeight) / $ol
       header('Content-Disposition: inline; filename="' . $filename . '"');
     }
 
-    // snapshot.jpg is rewritten while the event runs, so a cached scale of an older one is stale
-    if (!file_exists($scaled_path) || filemtime($scaled_path) < filemtime($path)) {
+    // snapshot.jpg is rewritten while the event runs, so a cached scale of an older one is stale.
+    // File times are whole seconds: one from the same second may be of the older picture.
+    if (!file_exists($scaled_path) || filemtime($scaled_path) <= filemtime($path)) {
       ZM\Debug("Cached scaled image missing or older than the source at $scaled_path. Creating it");
 
       if (!$i) {
@@ -837,7 +854,7 @@ function create_frame_from_video($file_path, $path, $frame_time) {
 
   # Get video packet PTS values from 2 seconds before to 2 seconds after the requested timestamp.
   # This bounded 4-second window avoids scanning the entire video file.
-  list($before_pts, $after_pts) = find_video_packet_pts(
+  [$before_pts, $after_pts] = find_video_packet_pts(
     $ffprobe,
     $file_path,
     $frame_time,
@@ -878,7 +895,7 @@ function create_frame_from_video($file_path, $path, $frame_time) {
   $lookback = 4;
 
   while ($lookback > 0) {
-    list($before_pts, $after_pts) = find_video_packet_pts(
+    [$before_pts, $after_pts] = find_video_packet_pts(
       $ffprobe,
       $file_path,
       $frame_time,

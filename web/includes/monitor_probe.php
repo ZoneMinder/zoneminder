@@ -265,7 +265,7 @@ function curl($method, $url, $username, $password) {
     $ch = curl_init();
     #curl_setopt($ch, CURLOPT_FORBID_REUSE, 1);
     #curl_setopt($ch, CURLOPT_FRESH_CONNECT, 1);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
     curl_setopt($ch, CURLOPT_USERPWD, "$username:$password");
     curl_setopt($ch, CURLOPT_URL, $url);
@@ -288,12 +288,12 @@ function curl($method, $url, $username, $password) {
       // Note: CURLE_PEER_FAILED_VERIFICATION (51) may not be defined in all PHP versions
       if ($errno == CURLE_SSL_CACERT || $errno == CURLE_SSL_PEER_CERTIFICATE || 
           $errno == CURLE_SSL_CACERT_BADFILE || $errno == CURLE_SSL_CERTPROBLEM ||
-          $errno == 51 || strpos($error, 'SSL') !== false) {
+          $errno == 51 || str_contains($error, 'SSL')) {
         ZM\Warning('SSL certificate verification failed for '.ZM\urlForLog($url)." ($error), retrying without verification");
         
         // Retry without SSL verification
         $ch = curl_init();
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
         curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
         curl_setopt($ch, CURLOPT_USERPWD, "$username:$password");
         curl_setopt($ch, CURLOPT_URL, $url);
@@ -315,6 +315,29 @@ function curl($method, $url, $username, $password) {
     $headerSize = curl_getinfo( $ch , CURLINFO_HEADER_SIZE );
     $headerStr = substr( $res , 0 , $headerSize );
     $bodyStr = substr( $res , $headerSize );
+
+    // Follow a redirect only to the camera's own host, so a device on the LAN
+    // cannot send the probe on to another host.
+    $location = curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+    if (is_string($location) and $location !== '') {
+      static $redirects = 0;
+      $from = parse_url($url);
+      $to = parse_url($location);
+      if ($redirects >= 5 or !isset($to['scheme'], $to['host'], $from['host']) or
+          !in_array(strtolower($to['scheme']), ['http', 'https']) or
+          strcasecmp($to['host'], $from['host'])) {
+        ZM\Warning('Not following the redirect from '.ZM\urlForLog($url).' to '.ZM\urlForLog($location));
+      } else {
+        $args = func_get_args();
+        $args[1] = $location;
+        $redirects++;
+        try {
+          return curl(...$args);
+        } finally {
+          $redirects--;
+        }
+      }
+    }
     return $bodyStr;
   } else {
     ZM\Error("php-curl is not installed. Cannot use curl functions.");
@@ -611,7 +634,7 @@ function probeUbiquiti($ip, $username, $password) {
 }
 
 function probeFoscam($ip, $username, $password) {
-  if ($username === null) $username = 'admin';
+  $username ??= 'admin';
 
   $rtsp_port = 0;
   $http_port = 0;
@@ -647,8 +670,8 @@ function probeFoscam($ip, $username, $password) {
 }
 
 function probeDLinkInternational($ip, $username, $password) {
-  if ($username === null) $username = 'admin';
-  if ($password === null) $password = '';
+  $username ??= 'admin';
+  $password ??= '';
   $cameras = [];
   $camera = array(
     'ip'      => $ip,
@@ -671,8 +694,8 @@ function probeDLinkInternational($ip, $username, $password) {
 }
 
 function probeHanwhaTechwinSecurityVietnam($ip, $username, $password) {
-  if ($username === null) $username = 'admin';
-  if ($password === null) $password = '';
+  $username ??= 'admin';
+  $password ??= '';
   $cameras = [];
   $camera = array(
     'ip'      => $ip,
@@ -695,8 +718,8 @@ function probeHanwhaTechwinSecurityVietnam($ip, $username, $password) {
 }
 
 function probeVivotek($ip, $username, $password) {
-  if ($username === null) $username = 'root';
-  if ($password === null) $password = '';
+  $username ??= 'root';
+  $password ??= '';
 
   $control = ZM\Control::find_one(['Name'=>'Vivotek ePTZ']);
 
@@ -840,7 +863,8 @@ function get_arp_scan_results($network) {
     ZM\Error('arp-scan compatible binary not found or not executable by the web user account. Verify ZM_PATH_ARP_SCAN points to a valid arp-scan tool.');
     return $results;
   }
-  $arp_scan_command = '/usr/bin/pkexec '.ZM_PATH_ARP_SCAN.' '.$network;
+  # The polkit rule allows only this call, see misc/com.zoneminder.arp-scan.rules.in
+  $arp_scan_command = '/usr/bin/pkexec '.ZM_PATH_ARP_SCAN.' --quiet '.$network;
   $result = exec(escapeshellcmd($arp_scan_command), $output, $status);
   if ($status) {
     ZM\Error("Unable to probe network cameras, command was $arp_scan_command, status is '$status' output: ".implode(PHP_EOL, $output));
@@ -888,9 +912,9 @@ function probeKnownMonitors() {
 function probeNetwork() {
   $username = empty($_REQUEST['probe_username']) ? null : $_REQUEST['probe_username'];
   $password = empty($_REQUEST['probe_password']) ? null : $_REQUEST['probe_password'];
-  $interface = isset($_REQUEST['interface']) ? $_REQUEST['interface'] : null;
-  $filter_ip = isset($_REQUEST['ip']) ? $_REQUEST['ip'] : null;
-  $filter_manufacturer = isset($_REQUEST['probe_Manufacturer']) ? $_REQUEST['probe_Manufacturer'] : null;
+  $interface = $_REQUEST['interface'] ?? null;
+  $filter_ip = $_REQUEST['ip'] ?? null;
+  $filter_manufacturer = $_REQUEST['probe_Manufacturer'] ?? null;
   #$filter_manufacturer = $filter_manufacturer_id > 0 ? (new ZM\Manufacturer($filter_manufacturer_id))->Name() : '';
   #ZM\Debug("$filter_manufacturer_id, $filter_manufacturer");
 
@@ -911,7 +935,7 @@ function probeNetwork() {
       ZM\Warning('No content from /usr/share/arp-scan/ieee-oui.txt');
     } else {
       foreach (explode(PHP_EOL, $oui_txt) as $line) {
-        if (false === strpos($line , '#')) {
+        if (!str_contains($line , '#')) {
           $record = explode("\t", $line);
           if (count($record) < 2) continue;
           $mac = strtolower($record[0]);
@@ -979,7 +1003,7 @@ function probeNetwork() {
           continue;
         }
         $macRoot = str_replace(':', '', substr($mac, 0, 8));
-        if (!isset($cameras[$mac])) $cameras[$mac] = [];
+        $cameras[$mac] ??= [];
         #ZM\Debug("Got $macRoot from $mac");
         if (isset($macBases[$macRoot])) {
           ZM\Debug("Have match for $macRoot $ip ".$macBases[$macRoot]['type']);
@@ -1022,7 +1046,7 @@ function probeNetwork() {
     foreach ($cams as $camera) {
     if (isset($camera['monitor']))  {
       # Remote cameras only have a relative path, so the host is part of the key.
-      $url_key = (isset($camera['monitor']['Host']) ? $camera['monitor']['Host'] : '').$camera['monitor']['Path'];
+      $url_key = ($camera['monitor']['Host'] ?? '').$camera['monitor']['Path'];
       if (isset($url_filter[$url_key])) continue;
       $url_filter[$url_key] = 1;
     }

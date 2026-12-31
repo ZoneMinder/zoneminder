@@ -178,6 +178,12 @@ if (!empty($_REQUEST['probe']) and is_string($_REQUEST['probe'])) {
   }
 } # end if apply probe settings
 
+# A size found by a probe, or one from a preset, is only a guess at what the camera sends
+if ($thisNewMonitor and $monitor->Type() == 'Ffmpeg' and (!empty($_REQUEST['preset']) or !empty($_REQUEST['probe']))) {
+  $monitor->Width(0);
+  $monitor->Height(0);
+}
+
 $sourceTypes = array(
     'Local'  => translate('Local'),
     'Remote' => translate('Remote'),
@@ -536,7 +542,7 @@ if (canEdit('Monitors')) {
 <?php if (isset($_REQUEST['dupId']) and canView('Monitors', validCardinal($_REQUEST['dupId']))) { ?>
         <input type="hidden" name="dupId" value="<?php echo validCardinal($_REQUEST['dupId']) ?>"/>
 <?php } ?>
-        <input type="hidden" name="mid" value="<?php echo $monitor->Id() ? $monitor->Id() : $mid ?>"/>
+        <input type="hidden" name="mid" value="<?php echo $monitor->Id() ?: $mid ?>"/>
         <input type="hidden" name="origMethod" value="<?php echo (null !== $monitor->Method())?validHtmlStr($monitor->Method()):'' ?>"/>
         <div class="tab-content" id="pills-tabContent">
 <?php
@@ -982,19 +988,16 @@ $decoders = array(
   'h264_qsv' => 'h264_qsv',
   'h264_vaapi' => 'h264_vaapi',
   'h264_v4l2m2m' => 'h264_v4l2m2m',
-  'libx265' => 'libx265',
   'hevc' => 'hevc',
   'hevc_cuvid' => 'hevc_cuvid',
   'hevc_nvmpi' => 'hevc_nvmpi',
   'hevc_qsv' => 'hevc_qsv',
-  'hevc_vaapi' => 'hevc_vaapi',
   'vp8_nvmpi' => 'vp8_nvmpi',
   'libvpx-vp9' => 'libvpx-vp9',
   'vp9_qsv' => 'vp9-qsv',
   'vp9_cuvid' => 'vp9_cuvid',
   'vp9_nvmpi' => 'vp9_nvmpi',
   'vp9_v4l2m2m' => 'vp9_v4l2m2m',
-  'libsvtav1' => 'libsvtav1',
   'libaom-av1'  => 'libaom-av1',
   'libdav1d'    => 'libdav1d',
   'av1' => 'av1',
@@ -1032,10 +1035,13 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo validHtmlStr($monitor->Width()) ?>" min="1" step="1"/>
-            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo validHtmlStr($monitor->Height()) ?>" min="1" step="1"/>
+            <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastWidth()) ?>"/>
+            <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastHeight()) ?>"/>
 <?php 
-        $resolutions =  
+        // Auto is not saved itself: it empties the size fields, and a monitor with no size
+        // takes it from the camera. Only types whose camera reports its size offer it.
+        $autoResolution = $monitor->Type() == 'Ffmpeg';
+        $resolutions = ($autoResolution ? array('auto'=>translate('AutoResolution')) : array()) +
           array(
             ''=>translate('Custom'),
             '176x120'=>'176x120 QCIF',
@@ -1067,7 +1073,7 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
             '3072x2048'=>'3072x2048 6MP',
             '3840x2160'=>'3840x2160 4K UHD',
           );
-        $selected = '';
+        $selected = $autoResolution ? 'auto' : '';
         if ( $monitor->Width() and $monitor->Height() ) {
           $selected = $monitor->Width().'x'.$monitor->Height();
           if ( ! isset($resolutions[$selected]) ) {
@@ -1160,6 +1166,14 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
       // nothing when it is set to None.
       if ( $monitor->DeviceClass() != 'Speaker' ) {
 ?>
+            <li id="MotionDetectionBackend" class="MotionDetectionBackend">
+              <label><?php echo translate('Motion Detection Backend') ?><?php echo makeHelpLink('MOTION_DETECTION_BACKEND') ?></label>
+<?php
+        echo htmlSelect('newMonitor[MotionDetectionBackend]',
+            ZM\Monitor::getMotionDetectionBackendOptions($monitor->MotionDetectionBackend()),
+            $monitor->MotionDetectionBackend());
+?>
+            </li>
             <li id="AnalysisImage" class="AnalysisImage">
               <label><?php echo translate('Analysis Image') ?></label>
               
@@ -1573,7 +1587,7 @@ echo htmlSelect('newMonitor[DefaultPlayer]', $players, $monitor->DefaultPlayer()
   $defaultRate = $monitor->DefaultRate();
   if (!is_scalar($defaultRate) or !isset($rates[(string)$defaultRate]) or $defaultRate < 0)
     $defaultRate = $monitor->getDefaults()['DefaultRate'];
-  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate) { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
+  echo htmlSelect('newMonitor[DefaultRate]', array_filter($rates, function($rate): bool { return $rate >= 0; }, ARRAY_FILTER_USE_KEY), $defaultRate);
 ?>
             </li>
             <li>
@@ -1602,7 +1616,7 @@ $codecs = array(
 
   $ratio_factor = $monitor->ViewWidth() ? $monitor->ViewHeight() / $monitor->ViewWidth() : 1;
   $options['width'] = ZM_WEB_LIST_THUMB_WIDTH;
-  $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ? ZM_WEB_LIST_THUMB_HEIGHT : ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
+  $options['height'] = ZM_WEB_LIST_THUMB_HEIGHT ?: ZM_WEB_LIST_THUMB_WIDTH*$ratio_factor;
   $options['scale'] = $monitor->ViewWidth() ? max(1, (int)round(100*ZM_WEB_LIST_THUMB_WIDTH / $monitor->ViewWidth())) : 100;
   $options['mode'] = 'jpeg';
   $options['frames'] = 1;
@@ -2004,6 +2018,10 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
         <li class="StartupDelay">
           <label><?php echo translate('Startup Delay'); ?></label>
           <input type="number" min="0" max="65536" step="1" name="newMonitor[StartupDelay]" value="<?php echo validCardinal($monitor->StartupDelay()) ?>"/><?php echo translate('seconds') ?>
+        </li>
+        <li class="CPUAffinity" title="<?php echo translate('Pin this monitor\'s threads to the CPUs sharing the capture CPU\'s cache. For cache locality on large/NUMA systems; of no benefit, and can cap throughput, on ordinary systems.') ?>">
+          <label><?php echo translate('CPU Affinity') ?></label>
+          <input type="checkbox" name="newMonitor[CPUAffinity]" value="1"<?php echo $monitor->CPUAffinity() ? ' checked="checked"' : '' ?>/>
         </li>
 <?php
         break;

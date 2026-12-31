@@ -59,7 +59,7 @@ OPT_USE_GOOG_RECAPTCHA - This option allows you to include a google reCaptcha va
      ``/etc/zm/zm.conf`` (``zm`` and ``zmuser`` by default):
      ``mysql -u zmuser -p zm -e "UPDATE Config SET Value='0' WHERE Name='ZM_OPT_USE_GOOG_RECAPTCHA'"``
 
-SYSTEM_SHUTDOWN - this option puts a poweroff icon in the header of the ZM UI for users with System privilege accessi. This icon will allow the user to shutdown the full system via the ZM UI. The system will need to have sudo installed and the following added to /etc/sudoers:
+SYSTEM_SHUTDOWN - this option puts a poweroff icon in the header of the ZM UI for users with System privilege access. This icon will allow the user to shutdown the full system via the ZM UI. The system will need to have sudo installed and the following added to /etc/sudoers:
 
 :: 
   

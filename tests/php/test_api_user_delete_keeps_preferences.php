@@ -131,7 +131,7 @@ function prefs_for($userId) {
 
 // (1) A delete that works: the user and their preferences go, nobody else's do.
 reset_rows();
-list($result, $h) = run_delete(5, true);
+[$result, $h] = run_delete(5, true);
 check('a working delete is not an exception', $result, 'ok');
 check('a working delete answers the message', isset($h->vars['message']) ? $h->vars['message'] : null, 'The user has been deleted.');
 check('the user row is gone', array_key_exists(5, $users), false);
@@ -140,7 +140,7 @@ check('another user keeps their preferences', prefs_for(6), array(12));
 
 // (2) A delete that fails: the exception is the same, and the preference rows are put back.
 reset_rows();
-list($result, $h, $message) = run_delete(5, false);
+[$result, $h, $message] = run_delete(5, false);
 check('a failed delete throws InternalErrorException', $result, 'InternalErrorException');
 check('a failed delete keeps the same message', $message, 'The user could not be deleted.');
 check('the user row is still there', array_key_exists(5, $users), true);

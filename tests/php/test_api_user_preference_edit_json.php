@@ -55,14 +55,14 @@ function run($ok, $errors = array()) {
   return array($c->response->status, $c->vars, $warned);
 }
 
-list($status, $vars, $warned) = run(true);
+[$status, $vars, $warned] = run(true);
 check('a saved edit answers 200', $status, 200);
 check('a saved edit answers a Saved message', $vars, array('message' => 'Saved', '_serialize' => array('message')));
 check('a saved edit raises no warning', $warned, false);
-list($status, $vars, $warned) = run(false, array('Value' => array('too long')));
+[$status, $vars, $warned] = run(false, array('Value' => array('too long')));
 check('a refused edit answers 400', $status, 400);
 check('a refused edit answers the validation errors', $vars, array('message' => array('Value' => array('too long')), '_serialize' => array('message')));
-list($status, $vars) = run(false);
+[$status, $vars] = run(false);
 check('a refused edit without errors answers Error', $vars['message'], 'Error');
 
 // The body must not pick the row written or its owner. save() here follows the rule of CakePHP's

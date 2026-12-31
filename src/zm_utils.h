@@ -27,6 +27,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <thread>
 #include "span.hpp"
 #include <stdexcept>
 #include <string>
@@ -130,6 +131,41 @@ std::string TimevalToString(timeval tv);
 
 extern unsigned int sse_version;
 extern unsigned int neonversion;
+
+// The CPU the capture process was running on when RecordCaptureCpu() was last
+// called, or -1 if it could not be determined.
+extern int our_cpu;
+// Record the calling thread's current CPU in our_cpu and return it (-1 on
+// failure, or where CPU affinity is unsupported).
+int RecordCaptureCpu();
+// Parse a Linux cpu list such as "0-3,8,10-11" into CPU indices. Exposed for
+// testing.
+std::vector<int> parse_cpu_list(const std::string &list);
+// The subset of a last-level-cache CPU set that is worth pinning to. A set
+// that spans more than one CPU is returned unchanged; a set of one CPU (or
+// empty) means the capture CPU's last-level cache is private to that core, so
+// there is no shared cache to exploit and pinning there would only serialize a
+// monitor's threads onto one core. Returns empty in that case, i.e. "do not
+// pin". Pure and exposed for testing. (On e.g. AmpereOne, where every cache
+// level is per-core, this makes CPU affinity a correct no-op.)
+std::vector<int> cpu_set_for_pinning(const std::vector<int> &shared_set);
+// The CPUs to pin to: the cache-sharing set intersected with the CPUs the thread
+// is already allowed to run on, so pinning never widens an administrator's
+// restriction (taskset, systemd CPUAffinity=) onto CPUs reserved for other
+// workloads. Returns empty (do not pin) when fewer than two CPUs remain, since a
+// single core offers no shared cache to exploit and would only serialize the
+// threads. Pure and exposed for testing.
+std::vector<int> capture_pin_cpus(const std::vector<int> &cache_cpus,
+                                  const std::vector<int> &allowed_cpus);
+// Pin thread to the set of CPUs that share the capture CPU's last-level cache,
+// so a monitor's worker threads stay cache-local to capture without being
+// capped on a single core. No-op returning false when the capture CPU is
+// unknown, when that cache is private to a single core (nothing shared to
+// exploit), or on platforms without CPU affinity.
+bool PinToCaptureCpuSet(std::thread &thread);
+// As PinToCaptureCpuSet, but for the calling thread (the capture thread).
+bool PinSelfToCaptureCpuSet();
+
 void HwCapsDetect();
 void *sse2_aligned_memcpy(void *dest, const void *src, size_t bytes);
 
@@ -192,6 +228,10 @@ constexpr std::size_t size(const T(&)[N]) noexcept { return N; }
 
 std::string mask_authentication(const std::string &url);
 std::string remove_authentication(const std::string &url);
+// Splits raw userinfo (user[:pass]@) from url using the same authority rules
+// as remove_authentication(). Returns true when credentials were found.
+bool split_url_authentication(const std::string &url, std::string &clean_url,
+                              std::string &user, std::string &pass);
 // A URL as it may be logged: no user:password@ and no query string (which may
 // carry an auth hash, a token or a password). "?..." marks a removed query.
 std::string url_for_log(const std::string &url);
@@ -199,6 +239,9 @@ std::string url_for_log(const std::string &url);
 // url_for_log() and the value of any Authorization or Proxy-Authorization
 // header (Basic carries user:password, only base64-encoded) replaced.
 std::string request_for_log(const std::string &request);
+// A message from a library such as ffmpeg as it may be logged: every URL in it
+// through url_for_log(), and a whole HTTP request through request_for_log().
+std::string message_for_log(const std::string &message);
 // A monitor's Options string as it may be logged: the values of headers,
 // cookies and http_proxy (which carry credentials) and any entry mentioning
 // authorization are replaced with "<not logged>".

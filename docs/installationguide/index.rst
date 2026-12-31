@@ -8,6 +8,7 @@ Contents:
 .. toctree::
    :maxdepth: 2
 
+   requirements
    packpack
    ubuntu
    debian
@@ -17,4 +18,5 @@ Contents:
    windows_wsl
    multiserver
    go2rtc
+   vulkan
    dedicateddrive

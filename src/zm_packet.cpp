@@ -360,7 +360,7 @@ AVFrame *ZMPacket::get_out_frame(int width, int height, AVPixelFormat format) {
 
     codec_imgsize = av_image_get_buffer_size(format, width, height, alignment);
     Debug(1, "buffer size %u from %s %dx%d", codec_imgsize, av_get_pix_fmt_name(format), width, height);
-    out_frame->buf[0] = av_buffer_alloc(codec_imgsize);
+    out_frame->buf[0] = av_buffer_alloc(codec_imgsize + kImageBufferPadding);
     if (!out_frame->buf[0]) {
       Error("Unable to allocate a frame buffer");
       out_frame = nullptr;

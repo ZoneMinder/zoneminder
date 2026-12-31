@@ -107,30 +107,30 @@ function runIndex($named, $query, $editable) {
 $credential = array('User', 'Pass', 'ONVIF_Username', 'ONVIF_Password', 'Host', 'Path', 'SecondPath', 'ONVIF_URL');
 
 // A viewer: can edit neither monitor.
-list(, $c) = runIndex(array('Name' => 'x'), array(), array());
+[, $c] = runIndex(array('Name' => 'x'), array(), array());
 $f = $c->Components->f->fields['Monitor'];
 check('viewer: Name stays filterable', in_array('Name', $f), true);
 foreach ($credential as $col) check("viewer: $col is not filterable", in_array($col, $f), false);
-list(, $c) = runIndex(array(), array('Pass' => 'x'), array());
+[, $c] = runIndex(array(), array('Pass' => 'x'), array());
 check('viewer: Pass is not filterable from the query string', in_array('Pass', $c->Components->f->fields['Monitor']), false);
 
 foreach ($credential as $col) {
-  list($state) = runIndex(array(), array('sort' => $col), array());
+  [$state] = runIndex(array(), array('sort' => $col), array());
   check("viewer: sort by $col is refused", $state, '400');
 }
-list($state, $c) = runIndex(array(), array('sort' => 'Name'), array());
+[$state, $c] = runIndex(array(), array('sort' => 'Name'), array());
 check('viewer: sort by Name is allowed', $state, 'ok');
 
 // Can edit one of the two monitors they can view: still a viewer for the other.
-list(, $c) = runIndex(array('Name' => 'x'), array(), array(1));
+[, $c] = runIndex(array('Name' => 'x'), array(), array(1));
 check('partial editor: Pass is not filterable', in_array('Pass', $c->Components->f->fields['Monitor']), false);
-list($state) = runIndex(array(), array('sort' => 'Pass'), array(1));
+[$state] = runIndex(array(), array('sort' => 'Pass'), array(1));
 check('partial editor: sort by Pass is refused', $state, '400');
 
 // An editor of every monitor they can view keeps both.
-list(, $c) = runIndex(array('Name' => 'x'), array(), array(1, 2));
+[, $c] = runIndex(array('Name' => 'x'), array(), array(1, 2));
 check('editor: Pass is filterable', in_array('Pass', $c->Components->f->fields['Monitor']), true);
-list($state) = runIndex(array(), array('sort' => 'Pass', 'direction' => 'desc'), array(1, 2));
+[$state] = runIndex(array(), array('sort' => 'Pass', 'direction' => 'desc'), array(1, 2));
 check('editor: sort by Pass is allowed', $state, 'ok');
 
 // Groups: the Monitor rows of each group.

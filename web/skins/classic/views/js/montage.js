@@ -337,15 +337,21 @@ function setRatioForMonitor(objStream, id=null) {
     return;
   }
 
+  // Auto gives the tiles one shape; alone on the screen the picture keeps its camera's
+  const seen = currentMonitor.width > 0 && currentMonitor.height > 0;
+  const fullscreen = !!document.fullscreenElement && document.fullscreenElement.id == 'monitor'+id;
   var ratio;
-  if (value == 'real') {
+  if (value == 'real' || (value == 'auto' && fullscreen && seen)) {
     ratio = (currentMonitor.width / currentMonitor.height > 1) ? currentMonitor.width / currentMonitor.height : currentMonitor.height / currentMonitor.width;
   } else {
     const partsRatio = value.split(':');
     ratio = (value == 'auto') ? averageMonitorsRatio : partsRatio[0]/partsRatio[1];
   }
 
-  const height = ((currentMonitor.width / currentMonitor.height > 1) ? (objStream.clientWidth / ratio) /* landscape */ : (objStream.clientWidth * ratio)).toFixed(0);
+  // A camera that has not been seen yet gets a landscape box
+  const landscape = !seen || (currentMonitor.width / currentMonitor.height > 1);
+  fitFeedToFullscreen(objStream, id, landscape ? ratio : 1 / ratio);
+  const height = (landscape ? (objStream.clientWidth / ratio) /* landscape */ : (objStream.clientWidth * ratio)).toFixed(0);
   const numericHeight = Number(height);
   if (!Number.isFinite(numericHeight) || numericHeight <= 0) {
     console.log("0 height from ", currentMonitor.width, currentMonitor.height, (currentMonitor.width / currentMonitor.height > 1), objStream.clientWidth / ratio);
@@ -353,6 +359,32 @@ function setRatioForMonitor(objStream, id=null) {
     //console.log('good height', height, objStream);
     objStream.style['height'] = (objStream.naturalHeight === undefined || objStream.naturalHeight > 20) ? height + 'px' : 'auto';
     objStream.parentNode.style['height'] = height + 'px';
+  }
+}
+
+// The stream's height follows its width. When one monitor is fullscreen on a screen wider
+// than the picture, the full width would make it taller than the screen: narrow the feed
+// so the picture fits both ways. Outside fullscreen the feed takes the tile's width again.
+function fitFeedToFullscreen(objStream, id, widthToHeight) {
+  const monitorDiv = document.getElementById('monitor'+id);
+  const feed = objStream.closest('.imageFeed');
+  if (!monitorDiv || !feed) return;
+  if (document.fullscreenElement !== monitorDiv || !(widthToHeight > 0)) {
+    feed.style.width = '';
+    feed.style.margin = '';
+    return;
+  }
+  let otherHeight = 0; // the status line, unless it is laid over the picture
+  for (const child of monitorDiv.children) {
+    if (child !== feed && getComputedStyle(child).position !== 'absolute') otherHeight += child.offsetHeight;
+  }
+  const borderX = feed.offsetWidth - feed.clientWidth;
+  const borderY = feed.offsetHeight - feed.clientHeight;
+  const availHeight = monitorDiv.clientHeight - otherHeight - borderY;
+  const width = Math.floor(Math.min(monitorDiv.clientWidth - borderX, availHeight * widthToHeight));
+  if (width > 0) {
+    feed.style.width = (width + borderX) + 'px';
+    feed.style.margin = '0 auto';
   }
 }
 
@@ -610,6 +642,9 @@ function buildRatioSelect(objSelect) {
 
 function fullscreenchanged(event) {
   const objBtn = $j('.btn-fullscreen');
+  // Size the monitor to the screen it entered or the tile it went back to
+  const monitorId = stringToNumber(event.target.id);
+  if (monitorId) setTriggerChangedMonitors(monitorId);
   if (document.fullscreenElement) {
     //console.log(`Element: ${document.fullscreenElement.id} entered fullscreen mode.`);
     if (objBtn) {
@@ -622,7 +657,6 @@ function fullscreenchanged(event) {
       objBtn.children('.material-icons').html('fullscreen');
     }
     //Sometimes the positioning is not correct, so it is better to reset Pan & Zoom
-    const monitorId = stringToNumber(event.target.id);
     if (monitorId && zmPanZoom.panZoom[monitorId]) {
       zmPanZoom.panZoom[monitorId].reset();
     } else {
@@ -630,6 +664,12 @@ function fullscreenchanged(event) {
     }
   }
 } // end function fullscreenchanged(event)
+
+// The feed of a fullscreen monitor has a width of its own, so it doesn't follow the screen when that turns or resizes
+function resizeFullscreenMonitor() {
+  const monitorId = document.fullscreenElement ? stringToNumber(document.fullscreenElement.id) : 0;
+  if (monitorId) setTriggerChangedMonitors(monitorId);
+}
 
 function calculateAverageMonitorsRatio(arrRatioMonitors) {
   // Ignore monitors without a usable size (0, NaN, Infinity), e.g. WebSite monitors with no width/height
@@ -657,17 +697,7 @@ function initPage() {
     buildRatioSelect($j(this).find("#ratio"+stringToNumber(this.id))[0]); //For each monitor
   });
 
-  $j("#hdrbutton").click(function() {
-    $j("#flipMontageHeader").slideToggle("slow");
-    $j("#hdrbutton").toggleClass('glyphicon-menu-down').toggleClass('glyphicon-menu-up');
-    setCookie('zmMontageHeaderFlip', $j('#hdrbutton').hasClass('glyphicon-menu-up') ? 'up' : 'down');
-  });
   setupPauseAllMonitors();
-  if (getCookie('zmMontageHeaderFlip') == 'down') {
-    // The chosen dropdowns require the selects to be visible, so once chosen has initialized, we can hide the header
-    $j("#flipMontageHeader").slideToggle("fast");
-    $j("#hdrbutton").toggleClass('glyphicon-menu-down').toggleClass('glyphicon-menu-up');
-  }
   //if (getCookie('zmMontageLayout')) { //This is implemented in montage.php And the cookies may contain the number of a non-existent Layouts!!!
   //  $j('#zmMontageLayout').val(getCookie('zmMontageLayout'));
   //}
@@ -705,6 +735,12 @@ function initPage() {
     const monitor = monitors[i] = new MonitorStream(monitorData[i]);
     monitor.controlMute('on'); // Default to no audio. User can toggle audio for individual streams manually
     monitor.setGridStack(objGridStack);
+    monitor.onresize = (width, height) => {
+      monitorData[i].width = width;
+      monitorData[i].height = height;
+      calculateAverageMonitorsRatio(monitors.map((m) => Math.max(m.width / m.height, m.height / m.width)));
+      setTriggerChangedMonitors(monitor.id);
+    };
     //Create a Ratio array for each monitor
     const r = monitor.width / monitor.height;
     arrRatioMonitors.push(r > 1 ? r : 1/r); //landscape or portret orientation
@@ -813,6 +849,7 @@ function initPage() {
   updateMontageGlobalVolumeControls();
   controlMute(null, 'on');
   window.addEventListener('resize', on_scroll);
+  window.addEventListener('resize', resizeFullscreenMonitor);
 } // end initPage
 
 // Updating GridStack resizeToContent, Scale & Ratio

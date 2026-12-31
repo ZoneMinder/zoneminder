@@ -51,6 +51,9 @@ $statusData = array(
     'table' => 'Monitors',
     'limit' => 1,
     'selector' => 'Monitors.Id',
+    # statusHideMonitorCredentials() takes the credentials out of these, and the
+    # order of the rows would show them again.
+    'unsortable' => array('host', 'path', 'controladdress', 'controldevice'),
     'elements' => array(
       'Id' => array( 'sql' => 'Monitors.Id' ),
       'Name' => array( 'sql' => 'Monitors.Name' ),
@@ -67,8 +70,9 @@ $statusData = array(
       'Host' => true,
       'Port' => true,
       'Path' => true,
-      'Width' => array( 'sql' => 'Monitors.Width' ),
-      'Height' => array( 'sql' => 'Monitors.Height' ),
+      // The size zmc captures at: the last one it saw when none is set
+      'Width' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Width, Monitors.LastWidth)' ),
+      'Height' => array( 'sql' => 'IF(Monitors.Width AND Monitors.Height, Monitors.Height, Monitors.LastHeight)' ),
       'Palette' => true,
       'Orientation' => true,
       'Brightness' => true,
@@ -87,6 +91,7 @@ $statusData = array(
       'AlarmFrameCount' => true,
       'SectionLength' => true,
       'MotionFrameSkip' => true,
+      'MotionDetectionBackend' => true,
       'MaxFPS' => true,
       'AlarmMaxFPS' => true,
       'FPSReportInterval' => true,
@@ -108,7 +113,7 @@ $statusData = array(
       'MaxEventId' => array( 'sql' => '(SELECT max(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       'TotalEvents' => array( 'sql' => '(SELECT count(Events.Id) FROM Events WHERE Events.MonitorId = Monitors.Id)' ),
       // Read from shared memory, as zmu -s does, rather than starting zmu on every poll
-      'Status' => (isset($_REQUEST['id'])?array( 'func' => function() {
+      'Status' => (isset($_REQUEST['id'])?array( 'func' => function(): string {
         $monitor = ZM\Monitor::find_one(['Id'=>validInt($_REQUEST['id'])]);
         $state = $monitor ? $monitor->GetState() : false;
         return ($state === false) ? '' : (string)$state;
@@ -124,6 +129,8 @@ $statusData = array(
     'table' => 'Events',
     'defaultLimit' => 100,
     'selector' => 'Events.MonitorId',
+    # A list of events: only those on monitors the user can view, see collectData().
+    'monitorFilter' => 'Events.MonitorId',
     'elements' => array(
       'Id' => true,
       'MonitorId' => true,
@@ -256,13 +263,17 @@ $statusData = array(
   )
 );
 
-// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part, and no ControlDevice.
+// Camera credentials are for users who can edit the monitor. A viewer gets Host, Path and ControlAddress without the user:password@ part or credentials given as URL parameters, and no ControlDevice.
 function statusHideMonitorCredentials(array $row) {
   if (!isset($row['Id']) || editableMonitor($row['Id'])) return $row;
-  foreach (array('Host', 'Path', 'ControlAddress') as $field) {
-    if (isset($row[$field]) && $row[$field] !== '') $row[$field] = ZM\removeUserinfo($row[$field]);
+  // The request may name an element in any case, and the row has the name as requested.
+  foreach ($row as $field=>$value) {
+    if ($value === null or $value === '') continue;
+    $name = strtolower($field);
+    if ($name == 'controldevice') $row[$field] = '';
+    else if (in_array($name, array('host', 'path', 'controladdress')))
+      $row[$field] = ZM\removeUrlCredentials($value);
   }
-  if (isset($row['ControlDevice'])) $row['ControlDevice'] = '';
   return $row;
 }
 
@@ -289,9 +300,10 @@ function collectData() {
       ajaxError('Event id required for '.$entity);
       return;
     }
-    $eventParam = $_REQUEST[$entitySpec['eventParam']];
-    if (is_array($eventParam)) $eventParam = reset($eventParam);
-    # Check the same cleaned id that the query binds (validInt).
+    $param = $entitySpec['eventParam'];
+    # An id list is read by position below, so drop the keys the request gave it.
+    if (is_array($_REQUEST[$param])) $_REQUEST[$param] = array_values($_REQUEST[$param]);
+    $eventParam = is_array($_REQUEST[$param]) ? reset($_REQUEST[$param]) : $_REQUEST[$param];
     $requestedEvent = new ZM\Event(validInt($eventParam));
     if (!$requestedEvent->Id()) {
       ajaxError('Event not found');
@@ -300,6 +312,13 @@ function collectData() {
     if (!$requestedEvent->canView()) {
       ajaxError('Insufficient permissions for event '.$requestedEvent->Id());
       return;
+    }
+    # The code below reads the id from the request again and cleans it another way
+    # (validJsStr strips tags, so 7<5 checks event 75 but reads 7). Give it the checked id.
+    if (is_array($_REQUEST[$param])) {
+      $_REQUEST[$param][0] = strval($requestedEvent->Id());
+    } else {
+      $_REQUEST[$param] = strval($requestedEvent->Id());
     }
   }
 
@@ -339,6 +358,21 @@ function collectData() {
     if (!$object->canView()) {
       ajaxError('Insufficient permissions for '.$entity.' id '.$id[0]);
       return;
+    }
+  }
+
+  # An entity that lists rows of many monitors keeps to the monitors the user can
+  # view: a monitor named by id must be viewable, and the query is limited to the
+  # viewable ones. The global permission checked above does not look at monitors.
+  $viewableMonitorIds = null;
+  if (!empty($entitySpec['monitorFilter'])) {
+    global $user;
+    if ($user and count($user->unviewableMonitorIds())) {
+      if ($id and !visibleMonitor(validInt($id[0]))) {
+        ajaxError('Insufficient permissions for monitor '.validInt($id[0]));
+        return;
+      }
+      $viewableMonitorIds = array_map('intval', $user->viewableMonitorIds());
     }
   }
 
@@ -391,9 +425,9 @@ function collectData() {
     $sql = 'SELECT '.join(', ', $fieldSql).' FROM '.$entitySpec['table'];
     if ( $joinSql )
       $sql .= ' '.join(' ', array_unique($joinSql));
+    $where = array();
     if ( $id && !empty($entitySpec['selector']) ) {
       $index = 0;
-      $where = array();
       foreach ( $entitySpec['selector'] as $selIndex => $selector ) {
         $selectorParamName = ':selector' . $selIndex;
         if ( is_array($selector) ) {
@@ -405,8 +439,21 @@ function collectData() {
         }
         $index++;
       }
-      $sql .= ' WHERE '.join(' AND ', $where);
     }
+    if ( $viewableMonitorIds !== null ) {
+      if ( count($viewableMonitorIds) ) {
+        $params = array();
+        foreach ( $viewableMonitorIds as $index => $monitorId ) {
+          $params[] = ':viewable'.$index;
+          $values[':viewable'.$index] = $monitorId;
+        }
+        $where[] = $entitySpec['monitorFilter'].' IN ('.join(',', $params).')';
+      } else {
+        $where[] = '0 = 1'; # no viewable monitor, so no rows
+      }
+    }
+    if ( $where )
+      $sql .= ' WHERE '.join(' AND ', $where);
     if ( $groupSql )
       $sql .= ' GROUP BY '.join(',', array_unique($groupSql));
     if ( !empty($_REQUEST['sort']) && is_string($_REQUEST['sort']) ) {
@@ -431,6 +478,10 @@ function collectData() {
         }
         if (!$found) {
           ZM\Error('Sort field '.$field.' from '.$sort_field.' not in SQL Fields: '.join(',', $fieldSql));
+          continue;
+        }
+        if (in_array(strtolower($field), $entitySpec['unsortable'] ?? array(), true)) {
+          ZM\Error('Sorting '.$entity.' by '.$field.' is not allowed');
           continue;
         }
         $clause = '`'.$field.'`';
@@ -670,7 +721,7 @@ function getNearEvents() {
     LEFT JOIN Events_Tags AS ET ON E.Id = ET.EventId
     LEFT JOIN Tags AS T ON T.Id = ET.TagId
     WHERE ';
-    list($where, $values) = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
+    [$where, $values] = nearEventWhere($sortColumn, $cmp, $idCmp, $sortValue, $eventId);
     $sql .= $where;
     if ($filter->sql()) {
       $sql .= ' AND ('.$filter->sql().')';

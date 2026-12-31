@@ -110,7 +110,7 @@ namespace {
   run_action($action_file, array('gid' => '3', 'newGroup' => array('Name' => 'Front', 'MonitorIds' => array('2', '5'))), array());
   check('plain monitor ids become members', inserted(), array(2, 5));
 
-  list($msg, $redirect) = run_action($action_file, array('gid' => '3', 'newGroup' => array('Name' => 'Front', 'MonitorIds' => array('2', array('x')))), array());
+  [$msg, $redirect] = run_action($action_file, array('gid' => '3', 'newGroup' => array('Name' => 'Front', 'MonitorIds' => array('2', array('x')))), array());
   check('a nested list is not a member', inserted(), array(2));
   check('the save still redirects', $redirect, '?view=groups');
 

@@ -88,10 +88,10 @@ function run_delete($fail) {
   return array($error_message, $redirect, ZM\Zone::$monitor->restarts, $GLOBALS['audits']);
 }
 
-list($err, $redir, $restarts, $audits) = run_delete(false);
+[$err, $redir, $restarts, $audits] = run_delete(false);
 check('a delete that works redirects back to the zones', $redir, '?view=zones&mids[]=1');
 check('a delete that works restarts the monitor', $restarts, 1);
-list($err, $redir, $restarts, $audits) = run_delete(true);
+[$err, $redir, $restarts, $audits] = run_delete(true);
 check('a failed delete is reported', strpos($err, 'Error deleting zone 3') !== false, true);
 check('a failed delete does not redirect', $redir, null);
 check('a failed delete does not restart the monitor', $restarts, 0);

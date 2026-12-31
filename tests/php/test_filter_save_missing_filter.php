@@ -13,7 +13,7 @@ namespace ZM {
   class Filter {
     public static $saves = array();
     private $id = null;
-    private $data = array('Name' => 'MyFilter', 'Background' => 0, 'AutoExecute' => 0);
+    private array $data = array('Name' => 'MyFilter', 'Background' => 0, 'AutoExecute' => 0);
 
     // Filter 5 is the only one that exists; any other id fails to load, as ZM_Object does.
     public function __construct($id = null) {
@@ -87,23 +87,23 @@ namespace {
     return array(ZM\Filter::$saves, $error_message, $redirect, $_REQUEST['Id']);
   }
 
-  list($saves, $err, $redir, $id) = run_action('Save', '9');
+  [$saves, $err, $redir, $id] = run_action('Save', '9');
   check('Save on a deleted filter inserts nothing', $saves, array());
   check('Save on a deleted filter is not audited', $GLOBALS['audits'], array());
   check('Save on a deleted filter reports that it is gone', $err, 'Filter not found.<br/>');
   check('Save on a deleted filter does not redirect', $redir, null);
   check('Save on a deleted filter keeps the requested Id', (string)$id, '9');
 
-  list($saves, $err, $redir, $id) = run_action('SaveAs', '9');
+  [$saves, $err, $redir, $id] = run_action('SaveAs', '9');
   check('SaveAs still writes a copy from the form', $saves, array('insert'));
   check('SaveAs reports no error', $err, '');
 
-  list($saves, $err, $redir, $id) = run_action('Save', '5');
+  [$saves, $err, $redir, $id] = run_action('Save', '5');
   check('Save on an existing filter updates nothing when unchanged', $saves, array());
   check('Save on an existing filter reports no error', $err, '');
   check('Save on an existing filter stays on it', $redir, '?view=filter&Id=5');
 
-  list($saves, $err, $redir, $id) = run_action('Save', '');
+  [$saves, $err, $redir, $id] = run_action('Save', '');
   check('Save without an Id inserts a new filter', $saves, array('insert'));
   check('Save without an Id selects the new filter', (string)$id, '6');
   check('Save without an Id reports no error', $err, '');

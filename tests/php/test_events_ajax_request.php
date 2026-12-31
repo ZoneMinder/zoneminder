@@ -31,7 +31,7 @@ namespace ZM {
     public function sort_field() { return 'StartDateTime'; }
   }
   class Event {
-    private $row;
+    private ?array $row = null;
     public function __construct($row) { $this->row = is_array($row) ? $row : array('Id' => $row); }
     public function remove_from_cache() {}
     public function Id() { return $this->row['Id']; }

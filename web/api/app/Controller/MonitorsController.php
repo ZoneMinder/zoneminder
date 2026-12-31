@@ -9,8 +9,6 @@ App::uses('AppController', 'Controller');
 class MonitorsController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
   public $components = array('Paginator', 'RequestHandler');
@@ -194,8 +192,7 @@ class MonitorsController extends AppController {
     require_once __DIR__ .'/../../../includes/Monitor.php';
     $fields = array();
     foreach (ZM\Monitor::$commandFields as $field) {
-      $value = $this->requestField('Monitor', $field);
-      if ($value !== null) $fields[$field] = $value;
+      if ($this->requestHasField('Monitor', $field)) $fields[$field] = $this->requestField('Monitor', $field);
     }
     return $fields;
   }
@@ -212,13 +209,15 @@ class MonitorsController extends AppController {
       throw new UnauthorizedException(__('Insufficient privileges'));
       return;
     }
+    // Before the command check: taking the Id out can leave the Monitor entry empty, and save()
+    // then reads the bare top level fields, which the check had not looked at.
+    $this->pinRequestId($this->Monitor, null);
     // A new monitor's command fields start empty, so any value is a change.
     require_once __DIR__ .'/../../../includes/Monitor.php';
     $new_monitor = new ZM\Monitor();
     if (count($new_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
       throw new UnauthorizedException(__('Setting the event commands requires System edit permission'));
     }
-    $this->pinRequestId($this->Monitor, null);
     $this->Monitor->create();
     $id = null;
     if ($this->Monitor->save($this->request->data) ) {
@@ -281,13 +280,14 @@ class MonitorsController extends AppController {
       throw new UnauthorizedException(__('Insufficient Privileges'));
       return;
     }
-    if (count($zm_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
-      throw new UnauthorizedException(__('Changing the event commands requires System edit permission'));
-    }
 
     $message = '';
     if ($this->request->is(array('post', 'put'))) {
       $this->pinRequestId($this->Monitor, $id);
+      // After the Id is out, as in add().
+      if (count($zm_monitor->commandFieldChangesNotAllowed($this->requestCommandFields()))) {
+        throw new UnauthorizedException(__('Changing the event commands requires System edit permission'));
+      }
       # A Group list read back from the API is the associated rows (Id), which save() cannot
       # read as a join; leave it unchanged rather than clearing every Groups_Monitors row.
       $this->requestAssociatedIds('Monitor', 'Group', true);
@@ -339,11 +339,14 @@ class MonitorsController extends AppController {
   // rotated, rescale the pixel thresholds of a zone that is not in percent, and turn a legacy
   // pixel zone (integer coordinates, which zmc reads as pixels of the old size) into percent.
   private function resizeZones($id, $old, $new) {
-    $oldW = intval($old['Width']);
-    $oldH = intval($old['Height']);
+    // An old size of 0 was automatic, so the picture was the last size zmc saw. A new size of 0
+    // is automatic from now on: zmc changes it, and only percentages follow that.
+    $auto = (!intval($old['Width']) or !intval($old['Height']));
+    $oldW = intval($old[$auto ? 'LastWidth' : 'Width']);
+    $oldH = intval($old[$auto ? 'LastHeight' : 'Height']);
     $newW = intval($new['Width']);
     $newH = intval($new['Height']);
-    if (($oldW == $newW and $oldH == $newH) or $oldW <= 0 or $oldH <= 0 or $newW <= 0 or $newH <= 0) return;
+    if (($old['Width'] == $newW and $old['Height'] == $newH) or $oldW <= 0 or $oldH <= 0) return;
     require_once __DIR__ .'/../../../includes/functions.php';
     require_once __DIR__ .'/../../../includes/Zone.php';
 
@@ -365,7 +368,7 @@ class MonitorsController extends AppController {
         convertZoneThresholdsToPercent($row, getPolyArea($points) / 10000.0 * $oldA, true);
         foreach ($fields as $field) $changes[$field] = $row[$field];
         $changes['Units'] = 'Percent';
-      } else if (!$rotated and $row['Units'] != 'Percent') {
+      } else if (!$rotated and $newA > 0 and $row['Units'] != 'Percent') {
         foreach ($fields as $field) {
           if ($row[$field] === null) continue;
           $changes[$field] = intval(round(($row[$field]*$newA)/$oldA));
@@ -511,6 +514,7 @@ class MonitorsController extends AppController {
       default :
         throw new BadRequestException(__('Invalid command'));
     }
+    if ($cmd != 'status') $this->requireOwnRequest();
 
     // zmu only checks that the user can see the monitor, so a monitor the user may only
     // view could have its alarms forced or disabled. Changing alarm state needs edit.
@@ -694,6 +698,7 @@ class MonitorsController extends AppController {
 
   public function daemonControl($id, $command, $daemon=null) {
     $this->assertDaemonAndCommand($daemon, $command);
+    if (!in_array($command, array('status', 'check'), true)) $this->requireOwnRequest();
     $this->monitorForDaemonAction($id, true);
     $status_text = $this->runDaemonControl($id, $command, $daemon);
 

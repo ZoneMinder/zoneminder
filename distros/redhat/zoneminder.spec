@@ -9,7 +9,7 @@
 %global ceb_version 1.0-zm
 
 # RtspServer is configured as a git submodule
-%global rtspserver_commit     a8781ec608d0252d4752b64fe2b199b35bcc1695
+%global rtspserver_commit     6ab49e6c3ea3107cff6a86671e6fe09fb8ccbe91
 
 # CxxUrl is configured as a git submodule
 %global CxxUrl_version     eaf46c0207df24853a238d4499e7f4426d9d234c
@@ -374,7 +374,7 @@ ln -sf %{_sysconfdir}/zm/www/zoneminder.nginx.conf %{_sysconfdir}/zm/www/zonemin
 # nothing
 
 %files common
-%license COPYING
+%license COPYING COPYRIGHT
 %doc README.md distros/redhat/readme/README distros/redhat/readme/README.httpd distros/redhat/readme/README.nginx distros/redhat/readme/README.https
 
 # We want these two folders to have "normal" read permission

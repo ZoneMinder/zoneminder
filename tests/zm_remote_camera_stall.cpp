@@ -17,7 +17,7 @@
 
 #include "zm_catch2.h"
 
-#include "zm_config.h"
+#include "zm_http_camera_config.h"
 #include "zm_remote_camera.h"
 #include "zm_remote_camera_http.h"
 #include "zm_signal.h"
@@ -80,10 +80,7 @@ class PausingServer {
 
 // GetResponse() result for the simple parser, with a watchdog that sets zm_terminate if it never returns.
 int ResponseFor(const std::vector<std::pair<int, std::string>> &chunks, bool &watchdog_fired) {
-  config.http_timeout = 300;
-  config.watch_max_delay = 1;
-  config.http_version = "1.0";
-  config.http_ua = "test";
+  HttpCameraConfig http_camera_config;
   PausingServer server(chunks);
   RemoteCameraHttp camera(nullptr, "simple", "127.0.0.1", server.Port(), "/", "", "",
                           4, 4, 3, 0, 0, 0, 0, false, false);

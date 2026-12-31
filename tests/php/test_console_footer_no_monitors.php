@@ -52,6 +52,7 @@ function canView($a, $id = null) { return false; }
 function visibleMonitor($id) { return true; }
 function human_filesize($b) { return (string)$b; }
 function validHtmlStr($s) { return htmlspecialchars((string)$s); }
+function translate($s) { return $s; }
 define('ZM_WEB_LIST_THUMBS', false);
 // The filter helpers the footer builds its links with; querystring is the terms, readable.
 $fn = file_get_contents($root.'/web/includes/functions.php');
@@ -67,7 +68,11 @@ function mon($id) {
     'Width' => 1, 'Height' => 1, 'TotalEvents' => 2, 'HourEvents' => 0, 'DayEvents' => 0, 'WeekEvents' => 0, 'MonthEvents' => 0, 'ArchivedEvents' => 0);
 }
 if ($case == 'one') $rows = array(mon(5));
-if ($case == 'two') $rows = array(mon(5), mon(7));
+if ($case == 'two') {
+  // No Monitor_Status row for 7: the status breakdown counts it as NotRunning.
+  $rows = array(mon(5), mon(7));
+  $rows[1]['Status'] = null;
+}
 function dbFetchAll($sql, $col = null, $params = null) { return $GLOBALS['rows']; }
 
 $Servers = array();
@@ -106,4 +111,9 @@ foreach (array('Total', 'Hour', 'Day', 'Week', 'Month', 'Archived') as $period) 
   }
 }
 if ($case == 'none') check('the footer still counts no monitors', $data['footer']['monitor_count'], 0);
+if ($case == 'none') check('the status breakdown is empty', $data['statusCounts'], array());
+if ($case == 'two') check('the status breakdown counts each status, in a fixed order', $data['statusCounts'], array(
+  array('status' => 'Running', 'label' => 'StatusRunning', 'count' => 1),
+  array('status' => 'NotRunning', 'label' => 'StatusNotRunning', 'count' => 1),
+));
 exit($failures ? 1 : 0);

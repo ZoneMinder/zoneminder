@@ -57,7 +57,7 @@ function password_type($password) {
     return 'mysql';
   } else if (preg_match('/^\$2[ayb]\$.+$/', $password)) {
     return 'bcrypt';
-  } else if (substr($password, 0, 4) == '-ZM-') {
+  } else if (str_starts_with($password, '-ZM-')) {
   // zmupdate.pl adds a '-ZM-' prefix to overlay encrypted passwords
   // this is done so that we don't spend cycles doing two bcrypt password_verify calls
   // for every wrong password entered. This will only be invoked for passwords zmupdate.pl has
@@ -103,7 +103,7 @@ function isDefaultPassword($password) {
 // reCAPTCHA, so its POST doesn't need to pass it again.
 function isDefaultPasswordChangePost() {
   $nonce = requestString('password_change_nonce');
-  $expected = isset($_SESSION['passwordChangeNonce']) ? $_SESSION['passwordChangeNonce'] : null;
+  $expected = $_SESSION['passwordChangeNonce'] ?? null;
   return ($nonce !== null) and is_string($expected) and hash_equals($expected, $nonce);
 }
 
@@ -116,7 +116,7 @@ function passwordProblem($password) {
   if (!is_string($password) or ($password === '')) return 'NewPasswordRequired';
   if (isDefaultPassword($password)) return 'NewPasswordIsDefault';
   // password_hash() throws on a NUL byte
-  if (strpos($password, "\0") !== false) return 'PasswordHasNull';
+  if (str_contains($password, "\0")) return 'PasswordHasNull';
   if (mb_strlen($password, 'UTF-8') < passwordMinLength()) return 'PasswordTooShort';
   return null;
 }
@@ -125,7 +125,7 @@ function passwordProblem($password) {
 // hash fail here while zms and zmu (zm_user.cpp) treat 0 as 2; use 2 as they do.
 function authHashTtl($ttl = null) {
   static $warned = false;
-  if ($ttl === null) $ttl = defined('ZM_AUTH_HASH_TTL') ? ZM_AUTH_HASH_TTL : 2;
+  $ttl ??= defined('ZM_AUTH_HASH_TTL') ? ZM_AUTH_HASH_TTL : 2;
   $ttl = intval($ttl);
   if ($ttl < 1) {
     if (!$warned) {
@@ -154,7 +154,7 @@ function passwordProblemText($problem) {
   if (function_exists('translate')) {
     $text = translate($problem);
   } else {
-    $text = isset($english[$problem]) ? $english[$problem] : $problem;
+    $text = $english[$problem] ?? $problem;
   }
   return ($problem === 'PasswordTooShort') ? sprintf($text, passwordMinLength()) : $text;
 }
@@ -231,7 +231,7 @@ function replaceDefaultPassword($account) {
 
   $new = requestString('new_password');
   $nonce = requestString('password_change_nonce');
-  $expected = isset($_SESSION['passwordChangeNonce']) ? $_SESSION['passwordChangeNonce'] : null;
+  $expected = $_SESSION['passwordChangeNonce'] ?? null;
   unset($_SESSION['passwordChangeNonce']);
 
   $problem = null;
@@ -308,7 +308,7 @@ function applyFirstRunSetup() {
   global $firstRunProblem;
 
   $nonce = requestString('first_run_nonce');
-  $expected = isset($_SESSION['firstRunNonce']) ? $_SESSION['firstRunNonce'] : null;
+  $expected = $_SESSION['firstRunNonce'] ?? null;
   unset($_SESSION['firstRunNonce']);
   $account = firstRunAccount();
   if (!$account or ($nonce === null) or !is_string($expected) or !hash_equals($expected, $nonce)) {
@@ -385,7 +385,9 @@ function validateToken($token, $allowed_token_type='access') {
   } catch (Throwable $e) {
     // Throwable, not Exception: php-jwt throws TypeError on a malformed header (a non-string kid).
     ZM\Error("Unable to authenticate user. error decoding JWT token:".$e->getMessage());
-    return array(false, $e->getMessage());
+    // The caller gets php-jwt's own reason (Expired token, Signature verification failed).
+    // An Error's text names a source file and line, which is for the log only.
+    return array(false, ($e instanceof Exception) ? $e->getMessage() : 'Invalid token');
   }
 
   // convert from stdclass to array
@@ -460,11 +462,18 @@ function authHashSessionAddrs() {
   }
   return authHashCandidateAddrs(
     getRemoteAddr(),
-    isset($_SESSION['prevRemoteAddr']) ? $_SESSION['prevRemoteAddr'] : '',
-    isset($_SESSION['prevRemoteAddrAt']) ? $_SESSION['prevRemoteAddrAt'] : 0,
+    $_SESSION['prevRemoteAddr'] ?? '',
+    $_SESSION['prevRemoteAddrAt'] ?? 0,
     time(),
     authHashTtl()
   );
+}
+
+// The text an auth hash is the MD5 of. The separators and the fixed width time give every
+// hour its own text; as plain numbers, 11:xx on 1 January and 01:xx on 11 January were the
+// same. authHashKey() in src/zm_user.cpp must build the same text. refs GHSA-993j-86fg-7859
+function authHashKey($username, $password, $remoteAddr, $time) {
+  return implode("\x1f", array(ZM_AUTH_HASH_SECRET, $username, $password, $remoteAddr, date('YmdH', $time)));
 }
 
 function getAuthUser($auth) {
@@ -488,8 +497,8 @@ function getAuthUser($auth) {
     // page-internal calls that don't carry user= on the URL.
     $requestedUser = requestString('user');
     if ($requestedUser === '') $requestedUser = null;
-    $sessionUser = isset($_SESSION['username']) ? $_SESSION['username'] : null;
-    $filterUser = $requestedUser !== null ? $requestedUser : $sessionUser;
+    $sessionUser = $_SESSION['username'] ?? null;
+    $filterUser = $requestedUser ?? $sessionUser;
 
     // The hash is a credential: log its fingerprint (zms logs the same tag).
     ZM\Debug("getAuthUser: validating auth ".ZM\logFingerprint($auth)." filterUser='".($filterUser ?? '')."' liveAddr='$liveAddr' candidateAddrs='".implode(',', $candidateAddrs)."' session_username='".($sessionUser ?? '')."'");
@@ -512,9 +521,8 @@ function getAuthUser($auth) {
     foreach ($rows as $user) {
       $now = time();
       for ($i = 0; $i < authHashTtl(); $i++, $now -= 3600) { // Try for last TTL hours
-        $time = localtime($now);
         foreach ($candidateAddrs as $remoteAddr) {
-          $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
+          $authKey = authHashKey($user['Username'], $user['Password'], $remoteAddr, $now);
           if (hash_equals(md5($authKey), $auth)) {
             return new ZM\User($user);
           } // end if the hash matches
@@ -535,9 +543,8 @@ function getAuthUser($auth) {
       foreach ($altRows as $user) {
         $now = time();
         for ($i = 0; $i < authHashTtl(); $i++, $now -= 3600) { // Try for last TTL hours
-          $time = localtime($now);
           foreach ($candidateAddrs as $remoteAddr) {
-            $authKey = ZM_AUTH_HASH_SECRET.$user['Username'].$user['Password'].$remoteAddr.$time[2].$time[3].$time[4].$time[5];
+            $authKey = authHashKey($user['Username'], $user['Password'], $remoteAddr, $now);
             if (hash_equals(md5($authKey), $auth)) {
               ZM\Debug("getAuthUser: matched user '".$user['Username']."' from fallback (filter was '$filterUser')");
               return new ZM\User($user);
@@ -560,9 +567,7 @@ function getAuthUser($auth) {
 // a coordinated update of all components that generate/validate auth hashes.
 function calculateAuthHash($remoteAddr='') {
   global $user;
-  $local_time = localtime();
-  $authKey = ZM_AUTH_HASH_SECRET.$user->Username().$user->Password().$remoteAddr.$local_time[2].$local_time[3].$local_time[4].$local_time[5];
-  #ZM\Debug("Generated using hour:".$local_time[2] . ' mday:' . $local_time[3] . ' month:'.$local_time[4] . ' year: ' . $local_time[5] );
+  $authKey = authHashKey($user->Username(), $user->Password(), $remoteAddr, time());
   return md5($authKey);
 }
 
@@ -611,9 +616,7 @@ function visibleMonitor($mid) {
   global $monitor_permissions;
 
   # First check for direct monitor permission
-  if ($monitor_permissions === null) {
-    $monitor_permissions = array_to_hash_by_key('MonitorId', $user->Monitor_Permissions());
-  }
+  $monitor_permissions ??= array_to_hash_by_key('MonitorId', $user->Monitor_Permissions());
 
   if (isset($monitor_permissions[$mid])) {
     $permission = $monitor_permissions[$mid]->Permission();
@@ -624,8 +627,7 @@ function visibleMonitor($mid) {
   }
 
   global $group_permissions;
-  if ($group_permissions === null)
-    $group_permissions = $user->Group_Permissions();
+  $group_permissions ??= $user->Group_Permissions();
 
   # Check user's group permissions
   $group_permission_value = 'Inherit';
@@ -644,9 +646,7 @@ function visibleMonitor($mid) {
   $role = $user->Role();
   if ($role) {
     global $role_monitor_permissions;
-    if ($role_monitor_permissions === null) {
-      $role_monitor_permissions = array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
-    }
+    $role_monitor_permissions ??= array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
 
     if (isset($role_monitor_permissions[$mid])) {
       $permission = $role_monitor_permissions[$mid]->Permission();
@@ -657,8 +657,7 @@ function visibleMonitor($mid) {
     }
 
     global $role_group_permissions;
-    if ($role_group_permissions === null)
-      $role_group_permissions = $role->Group_Permissions();
+    $role_group_permissions ??= $role->Group_Permissions();
 
     # Check role's group permissions
     $role_group_permission_value = 'Inherit';
@@ -728,9 +727,7 @@ function editableMonitor($mid) {
   global $monitor_permissions;
 
   # First check for direct monitor permission
-  if ($monitor_permissions === null) {
-    $monitor_permissions = array_to_hash_by_key('MonitorId', ZM\Monitor_Permission::find(array('UserId'=>$user->Id())));
-  }
+  $monitor_permissions ??= array_to_hash_by_key('MonitorId', ZM\Monitor_Permission::find(array('UserId'=>$user->Id())));
   if (isset($monitor_permissions[$mid])) {
     $permission = $monitor_permissions[$mid]->Permission();
     if ($permission == 'None' or $permission == 'View') {
@@ -741,8 +738,7 @@ function editableMonitor($mid) {
   }
 
   global $group_permissions;
-  if ($group_permissions === null)
-    $group_permissions = ZM\Group_Permission::find(array('UserId'=>$user->Id()));
+  $group_permissions ??= ZM\Group_Permission::find(array('UserId'=>$user->Id()));
 
   # Check user's group permissions
   foreach ($group_permissions as $permission) {
@@ -756,9 +752,7 @@ function editableMonitor($mid) {
   $role = $user->Role();
   if ($role) {
     global $role_monitor_permissions;
-    if ($role_monitor_permissions === null) {
-      $role_monitor_permissions = array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
-    }
+    $role_monitor_permissions ??= array_to_hash_by_key('MonitorId', $role->Monitor_Permissions());
 
     if (isset($role_monitor_permissions[$mid])) {
       $permission = $role_monitor_permissions[$mid]->Permission();
@@ -770,8 +764,7 @@ function editableMonitor($mid) {
     }
 
     global $role_group_permissions;
-    if ($role_group_permissions === null)
-      $role_group_permissions = $role->Group_Permissions();
+    $role_group_permissions ??= $role->Group_Permissions();
 
     # Check role's group permissions
     foreach ($role_group_permissions as $permission) {
@@ -911,7 +904,7 @@ function get_auth_relay() {
       }
       return $relay;
     } else if (ZM_AUTH_RELAY == 'plain') {
-      return 'username='.urlencode(isset($_SESSION['username']) ? $_SESSION['username'] : '').'&password='.urlencode(isset($_SESSION['password']) ? $_SESSION['password'] : '');
+      return 'username='.urlencode($_SESSION['username'] ?? '').'&password='.urlencode($_SESSION['password'] ?? '');
     } else if (ZM_AUTH_RELAY == 'none') {
       if (isset($_SESSION['username'])) {
         return 'username='.urlencode($_SESSION['username']);
@@ -945,7 +938,7 @@ function zmuCredentials($password = null) {
   if (ZM_AUTH_RELAY == 'hashed') {
     $credentials .= ' -A '.generateAuthHash(false, true);
   } else if (ZM_AUTH_RELAY == 'plain') {
-    if ($password === null or $password === '') $password = isset($_SESSION['password']) ? $_SESSION['password'] : '';
+    if ($password === null or $password === '') $password = $_SESSION['password'] ?? '';
     $credentials .= ' -P '.escapeshellarg($password);
   }
   return $credentials;
@@ -993,7 +986,7 @@ function zm_authenticate_request() {
       if ((requestString('action') === 'setup') and ($_SERVER['REQUEST_METHOD'] === 'POST')) {
         $setup = applyFirstRunSetup();
         if ($setup) {
-          list($requestUsername, $requestPassword) = $setup;
+          [$requestUsername, $requestPassword] = $setup;
           $firstRunLogin = true;
         }
       }

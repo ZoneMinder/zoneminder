@@ -88,23 +88,23 @@ foreach (array('ZonePresets' => 'ZonePreset', 'Logs' => 'Log') as $name => $mode
     function pinRequestId($model, $id) { $model->id = $id; }
     '.$add.' '.$edit.' }');
 
-  list($r, $h) = run($class, $model, 'add', 'POST', true);
+  [$r, $h] = run($class, $model, 'add', 'POST', true);
   check("$name add: POST save answers Saved", isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check("$name add: POST save returns the new id", isset($h->vars['id']) ? $h->vars['id'] : null, 42);
   check("$name add: POST save serializes message and id", isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message', 'id'));
   check("$name add: POST save does not flash an HTML page", $h->flashed, array());
-  list($r, $h) = run($class, $model, 'add', 'POST', false);
+  [$r, $h] = run($class, $model, 'add', 'POST', false);
   check("$name add: failed save returns a null id", array_key_exists('id', $h->vars) ? $h->vars['id'] : 'missing', null);
-  list($r, $h) = run($class, $model, 'add', 'GET', true);
+  [$r, $h] = run($class, $model, 'add', 'GET', true);
   check("$name add: GET is a BadRequestException", $r, 'BadRequestException');
 
-  list($r, $h) = run($class, $model, 'edit', 'PUT', true);
+  [$r, $h] = run($class, $model, 'edit', 'PUT', true);
   check("$name edit: PUT save answers Saved", isset($h->vars['message']) ? $h->vars['message'] : null, 'Saved');
   check("$name edit: PUT save serializes message", isset($h->vars['_serialize']) ? $h->vars['_serialize'] : null, array('message'));
   check("$name edit: PUT save does not flash an HTML page", $h->flashed, array());
-  list($r, $h) = run($class, $model, 'edit', 'PUT', false);
+  [$r, $h] = run($class, $model, 'edit', 'PUT', false);
   check("$name edit: failed save answers the errors", isset($h->vars['message']) ? $h->vars['message'] : null, array('Name' => array('required')));
-  list($r, $h) = run($class, $model, 'edit', 'GET', true);
+  [$r, $h] = run($class, $model, 'edit', 'GET', true);
   check("$name edit: GET is a BadRequestException", $r, 'BadRequestException');
 }
 

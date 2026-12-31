@@ -157,30 +157,30 @@ namespace {
 
   // A valid command for a controllable monitor reaches the sender unchanged.
   $GLOBALS['control_view'] = true;
-  list($r, $sent, $vars) = run('POST', 1, array('control' => 'moveConUp'));
+  [$r, $sent, $vars] = run('POST', 1, array('control' => 'moveConUp'));
   check('valid command is accepted', $r, 'ok');
   check('valid command is passed to sendControlCommand()', $sent, array(' --command=moveConUp'));
   check('valid command answers Success', isset($vars['message']) ? $vars['message'] : null, 'Success');
 
   // An unknown command must not reach the sender.
-  list($r, $sent, $vars) = run('POST', 1, array('control' => 'definitelyNotACommand'));
+  [$r, $sent, $vars] = run('POST', 1, array('control' => 'definitelyNotACommand'));
   check('unknown command is refused', $r, 'BadRequestException');
   check('unknown command is not sent', $sent, array());
 
   // A monitor with Controllable off cannot be driven.
-  list($r, $sent, $vars) = run('POST', 2, array('control' => 'moveConUp'));
+  [$r, $sent, $vars] = run('POST', 2, array('control' => 'moveConUp'));
   check('non-controllable monitor is refused', $r, 'BadRequestException');
   check('non-controllable monitor is not sent', $sent, array());
 
   // A user without Control permission cannot drive any monitor.
   $GLOBALS['control_view'] = false;
-  list($r, $sent, $vars) = run('POST', 1, array('control' => 'moveConUp'));
+  [$r, $sent, $vars] = run('POST', 1, array('control' => 'moveConUp'));
   check('user without Control permission is refused', $r, 'UnauthorizedException');
   check('user without Control permission sends nothing', $sent, array());
 
   // The command is a mutation, so a GET is refused before anything else.
   $GLOBALS['control_view'] = true;
-  list($r, $sent, $vars) = run('GET', 1, array('control' => 'moveConUp'));
+  [$r, $sent, $vars] = run('GET', 1, array('control' => 'moveConUp'));
   check('GET is refused', $r, 'MethodNotAllowedException');
   check('GET sends nothing', $sent, array());
 

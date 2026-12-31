@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class Monitor extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Monitors';
@@ -23,8 +21,6 @@ class Monitor extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';
@@ -64,11 +60,11 @@ class Monitor extends AppModel {
        ),
     ),
     'Width' => array(
-      'rule' => array('comparison', '>', 0),
+      'rule' => array('validSize'),
       'message' => 'Width must be greater than 0',
     ),
     'Height' => array(
-      'rule' => array('comparison', '>', 0),
+      'rule' => array('validSize'),
       'message' => 'Height must be greater than 0',
     ),
     'ServerId' => array(
@@ -179,6 +175,31 @@ class Monitor extends AppModel {
       return true;
     }
     return strpos($value, '://') !== false or substr($value, 0, 1) === '/' or stripos($value, 'v4l2:') === 0;
+  }
+
+  // 0 means that zmc takes the size from the camera, which it does for Ffmpeg only.
+  public function validSize($check) {
+    $value = reset($check);
+    if (!is_numeric($value)) return false;
+    if ($value > 0) return true;
+    $type = isset($this->data['Monitor']['Type']) ? $this->data['Monitor']['Type'] : ($this->id ? $this->field('Type') : null);
+    return ($value == 0 and $type === 'Ffmpeg');
+  }
+
+  public function beforeValidate($options = array()) {
+    if (isset($this->data['Monitor']) and is_array($this->data['Monitor'])) {
+      // zmc writes these. A client that sends back a row it read earlier would undo a newer size.
+      unset($this->data['Monitor']['LastWidth'], $this->data['Monitor']['LastHeight']);
+      foreach (array('Width', 'Height') as $field) {
+        if (!array_key_exists($field, $this->data['Monitor'])) {
+          // Rules only run on fields that are sent, and another type may not do without a size
+          if ($this->id and isset($this->data['Monitor']['Type']) and !$this->field($field)) $this->data['Monitor'][$field] = 0;
+        } else if ($this->data['Monitor'][$field] === '' or $this->data['Monitor'][$field] === null) {
+          $this->data['Monitor'][$field] = 0;
+        }
+      }
+    }
+    return parent::beforeValidate($options);
   }
 
   // MariaDB reports the default of the tinytext Device column as the two characters '', which

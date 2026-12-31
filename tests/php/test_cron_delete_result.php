@@ -45,12 +45,12 @@ namespace {
     return array($cron_error, $redirect);
   };
 
-  list($err, $redirect) = $run(array('3', '4'), array());
+  [$err, $redirect] = $run(array('3', '4'), array());
   $check('a good delete reports no error', $err === '');
   $check('a good delete rebuilds the crontab', $GLOBALS['rebuilt'] === true);
   $check('a good delete returns to the list', $redirect === '?view=cron');
 
-  list($err, $redirect) = $run(array('3', '4'), array(4));
+  [$err, $redirect] = $run(array('3', '4'), array(4));
   $check('a failed delete is reported', strpos($err, 'Unable to delete scheduled task 4') !== false);
   $check('the database error is included', strpos($err, 'db down') !== false);
   $check('a failed delete shows the error on the page', strpos((string)$redirect, 'error=') !== false);

@@ -67,7 +67,10 @@ class Monitor extends ZM_Object {
     'control_state'    => [ 'type'=>'uint8[256]', 'offset'=>168, 'size'=>256 ],
     'alarm_cause'      => [ 'type'=>'int8[256]', 'offset'=>424, 'size'=>256 ],
     'stream_socket_path' => [ 'type'=>'int8[64]', 'offset'=>680, 'size'=>64 ], // was video_fifo; now the media stream socket path
-    'reserved_path2'   => [ 'type'=>'int8[64]', 'offset'=>744, 'size'=>64 ], // retired audio_fifo; kept reserved at this offset/size, free for future reuse
+    // Size of the pictures zmc writes, in the first 8 bytes of the retired audio_fifo slot
+    'width'            => [ 'type'=>'uint32', 'offset'=>744, 'size'=>4 ],
+    'height'           => [ 'type'=>'uint32', 'offset'=>748, 'size'=>4 ],
+    'reserved_path2'   => [ 'type'=>'int8[56]', 'offset'=>752, 'size'=>56 ],
     'janus_pin'        => [ 'type'=>'int8[64]', 'offset'=>808, 'size'=>64 ],
     // Analysis image ring counters, appended at the end of SharedData followed
     // by 8 bytes of padding (kept for the 16-byte-multiple layout invariant),
@@ -92,24 +95,20 @@ class Monitor extends ZM_Object {
 
   protected static $CapturingOptions = null;
   public static function getCapturingOptions() {
-    if (!isset($CapturingOptions)) {
-      $CapturingOptions = array(
-        'None'=>translate('None'),
-        'Ondemand'  =>  translate('On Demand'),
-        'Always'    =>  translate('Always'),
-      );
-    }
+    $CapturingOptions ??= array(
+      'None'=>translate('None'),
+      'Ondemand'  =>  translate('On Demand'),
+      'Always'    =>  translate('Always'),
+    );
     return $CapturingOptions;
   }
 
   protected static $AnalysingOptions = null;
   public static function getAnalysingOptions() {
-    if (!isset($AnalysingOptions)) {
-      $AnalysingOptions = array(
-        'None'   => translate('None'),
-        'Always' => translate('Always'),
-      );
-    }
+    $AnalysingOptions ??= array(
+      'None'   => translate('None'),
+      'Always' => translate('Always'),
+    );
     return $AnalysingOptions;
   }
   public static function getAnalysingString($option) {
@@ -119,35 +118,39 @@ class Monitor extends ZM_Object {
 
   protected static $AnalysisSourceOptions = null;
   public static function getAnalysisSourceOptions() {
-    if (!isset($AnalysisSourceOptions)) {
-      $AnalysisSourceOptions = array(
-        'Primary'   => translate('Primary'),
-        'Secondary' => translate('Secondary'),
-      );
-    }
+    $AnalysisSourceOptions ??= array(
+      'Primary'   => translate('Primary'),
+      'Secondary' => translate('Secondary'),
+    );
     return $AnalysisSourceOptions;
+  }
+
+  // What motion detection can run on. $current is the monitor's saved value: it stays
+  // listed on a build without Vulkan, so saving the form does not change it.
+  public static function getMotionDetectionBackendOptions($current = 'CPU') {
+    $options = array('CPU' => translate('CPU'));
+    if ((defined('ZM_HAVE_VULKAN') and ZM_HAVE_VULKAN) or ($current == 'Vulkan')) {
+      $options['Vulkan'] = translate('Vulkan (GPU)');
+    }
+    return $options;
   }
 
   protected static $AnalysisImageOptions = null;
   public static function getAnalysisImageOptions() {
-    if (!isset($AnalysisImageOptions)) {
-      $AnalysisImageOptions = array(
-        'FullColour'   => translate('Full Colour'),
-        'YChannel' => translate('Y-Channel (Greyscale)'),
-      );
-    }
+    $AnalysisImageOptions ??= array(
+      'FullColour'   => translate('Full Colour'),
+      'YChannel' => translate('Y-Channel (Greyscale)'),
+    );
     return $AnalysisImageOptions;
   }
 
   protected static $RecordingOptions = null;
   public static function getRecordingOptions() {
-    if (!isset($RecordingOptions)) {
-      $RecordingOptions = array(
-        'None'     => translate('None'),
-        'OnMotion' => translate('On Motion / Trigger / etc'),
-        'Always'   => translate('Always'),
-      );
-    }
+    $RecordingOptions ??= array(
+      'None'     => translate('None'),
+      'OnMotion' => translate('On Motion / Trigger / etc'),
+      'Always'   => translate('Always'),
+    );
     return $RecordingOptions;
   }
 
@@ -158,41 +161,35 @@ class Monitor extends ZM_Object {
 
   protected static $RecordingSourceOptions = null;
   public static function getRecordingSourceOptions() {
-    if (!isset($RecordingSourceOptions)) {
-      $RecordingSourceOptions = array(
-        'Primary'   => translate('Primary'),
-        'Secondary' => translate('Secondary'),
-        'Both'      => translate('Both'),
-      );
-    }
+    $RecordingSourceOptions ??= array(
+      'Primary'   => translate('Primary'),
+      'Secondary' => translate('Secondary'),
+      'Both'      => translate('Both'),
+    );
     return $RecordingSourceOptions;
   }
 
   protected static $DecodingOptions = null;
   public static function getDecodingOptions() {
-    if (!isset($DecodingOptions)) {
-      $DecodingOptions = array(
-        'None'      =>  translate('None'),
-        'Ondemand'  =>  translate('On Demand'),
-        'KeyFrames' =>  translate('KeyFrames Only'),
-        'KeyFrames+Ondemand' => translate('Keyframes + Ondemand'),
-        'Always'    =>  translate('Always'),
-      );
-    }
+    $DecodingOptions ??= array(
+      'None'      =>  translate('None'),
+      'Ondemand'  =>  translate('On Demand'),
+      'KeyFrames' =>  translate('KeyFrames Only'),
+      'KeyFrames+Ondemand' => translate('Keyframes + Ondemand'),
+      'Always'    =>  translate('Always'),
+    );
     return $DecodingOptions;
   }
 
   protected static $Statuses = null;
   public static function getStatuses() {
-    if (!isset($Statuses)) {
-      $Statuses = array(
-        0 => 'Unknown',
-        1 => 'Idle',
-        2 => 'PreAlarm',
-        3 => 'Alarm',
-        4 => 'Alert',
-      );
-    }
+    $Statuses ??= array(
+      0 => 'Unknown',
+      1 => 'Idle',
+      2 => 'PreAlarm',
+      3 => 'Alarm',
+      4 => 'Alert',
+    );
     return $Statuses;
   }
 
@@ -205,13 +202,11 @@ class Monitor extends ZM_Object {
 
   protected static $StreamChannelOptions = null;
   public static function getStreamChannelOptions() {
-    if (!isset($StreamChannelOptions)) {
-      $StreamChannelOptions = array(
-        'Restream' => translate('Restream'),
-        'CameraDirectPrimary' => translate('Camera Direct Primary'),
-        'CameraDirectSecondary' => translate('Camera Direct Secondary')
-      );
-    }
+    $StreamChannelOptions ??= array(
+      'Restream' => translate('Restream'),
+      'CameraDirectPrimary' => translate('Camera Direct Primary'),
+      'CameraDirectSecondary' => translate('Camera Direct Secondary')
+    );
     return $StreamChannelOptions;
   }
 
@@ -240,6 +235,7 @@ class Monitor extends ZM_Object {
     'StreamChannel'   => 'Restream',
     'Go2RTCEnabled'   => array('type'=>'integer','default'=>0),
     'Go2RTCDisableBackChannel'   => array('type'=>'boolean','default'=>1),
+    'CPUAffinity'   => array('type'=>'boolean','default'=>0),
     'JanusEnabled'   => array('type'=>'boolean','default'=>0),
     'JanusAudioEnabled'   => array('type'=>'boolean','default'=>0),
     'Janus_Profile_Override'   => '',
@@ -274,9 +270,13 @@ class Monitor extends ZM_Object {
     'Options' =>  null,
     'User'  =>  null,
     'Pass'  =>  null,
-    // These are NOT NULL default 0 in the db, but 0 is not a valid value. FIXME
+    // NOT NULL default 0 in the db. For Ffmpeg 0 means that zmc takes the size from the
+    // camera; it is not a valid value for the other types. FIXME
     'Width' => null,
     'Height' => null,
+    // The last size zmc took from the camera. Only zmc writes these.
+    'LastWidth' => array('type'=>'integer', 'default'=>0, 'do_not_update'=>1),
+    'LastHeight' => array('type'=>'integer', 'default'=>0, 'do_not_update'=>1),
     'Colours' => 4,
     'Palette' =>  '0',
     'Orientation' => 'ROTATE_0',
@@ -319,6 +319,7 @@ class Monitor extends ZM_Object {
     'MinSectionLength'    =>  10,
     'EventCloseMode'    => 'system',
     'MotionFrameSkip'     =>  0,
+    'MotionDetectionBackend' => 'CPU',
     'AnalysisFPSLimit'  =>  [ 'default'=>null, 'initial_default'=>2, 'type'=>'float' ],
     'AnalysisUpdateDelay'  =>  0,
     'MaxFPS' => null,
@@ -597,8 +598,8 @@ class Monitor extends ZM_Object {
         // instead of iterating all users to validate the auth hash
         if (!empty($_SESSION['username'])) $args['user'] = $_SESSION['username'];
       } elseif ( ZM_AUTH_RELAY == 'plain' ) {
-        $args['user'] = isset($_SESSION['username']) ? $_SESSION['username'] : '';
-        $args['pass'] = isset($_SESSION['password']) ? $_SESSION['password'] : '';
+        $args['user'] = $_SESSION['username'] ?? '';
+        $args['pass'] = $_SESSION['password'] ?? '';
       } elseif ( ZM_AUTH_RELAY == 'none' ) {
         $args['user'] = $_SESSION['username'] ?? '';
       }
@@ -638,25 +639,33 @@ class Monitor extends ZM_Object {
 		return $this->ViewWidth() < $this->ViewHeight();
 	}
 
+  // The size zmc captures at, before rotation. Width and Height are 0 when it takes the
+  // size from the camera, and this is then the last one it saw, or 0 before the first.
+  public function CaptureWidth() {
+    return ($this->Width() and $this->Height()) ? $this->Width() : $this->LastWidth();
+  }
+
+  public function CaptureHeight() {
+    return ($this->Width() and $this->Height()) ? $this->Height() : $this->LastHeight();
+  }
+
+  private function isRotated() {
+    return ($this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270');
+  }
+
   public function ViewWidth($new = null) {
     if ($new)
       $this->{'Width'} = $new;
 
-    $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ? 'Height' : 'Width';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Width
+    return $this->isRotated() ? $this->CaptureHeight() : $this->CaptureWidth();
+  } // end function ViewWidth
 
   public function ViewHeight($new=null) {
     if ($new)
       $this->{'Height'} = $new;
 
-    $field = ( $this->Orientation() == 'ROTATE_90' or $this->Orientation() == 'ROTATE_270' ) ?  'Width' : 'Height';
-    if (property_exists($this, $field))
-      return $this->{$field};
-    return $this->defaults[$field];
-  } // end function Height
+    return $this->isRotated() ? $this->CaptureWidth() : $this->CaptureHeight();
+  } // end function ViewHeight
 
   public function SignalCheckColour($new=null) {
     $field = 'SignalCheckColour';
@@ -866,7 +875,9 @@ class Monitor extends ZM_Object {
         $source .= ':'.$this->{'Port'};
       }
     } else if ($this->{'Type'} == 'File' || $this->{'Type'} == 'cURL') {
-      $source = preg_replace('/^.*\//', '', (string)$this->{'Path'});
+      // A cURL snapshot URL often ends in ?user=..&pwd=.., and a password may hold a /, so
+      // they go before the cut.
+      $source = preg_replace('/^.*\//', '', removeUrlCredentials($this->{'Path'}));
     } else if ($this->{'Type'} == 'Ffmpeg' || $this->{'Type'} == 'WebSite') {
       if ($this->{'Path'}) {
         $url_parts = parse_url($this->{'Path'});
@@ -875,7 +886,7 @@ class Monitor extends ZM_Object {
           if (isset($url_parts['host'])) {
             $source = $url_parts['host'];
           } else {
-            $source = $this->{'Path'};
+            $source = removeUrlCredentials($this->{'Path'});
           }
         } else if (ZM_WEB_FILTER_SOURCE == 'NoCredentials') {
           # Filter out sensitive and common items
@@ -886,7 +897,8 @@ class Monitor extends ZM_Object {
           #unset($url_parts['path']);
           if (isset($url_parts['port']) and ($url_parts['port'] == '80' or $url_parts['port'] == '554'))
             unset($url_parts['port']);
-          $source = unparse_url($url_parts);
+          # Some cameras take them in the path: /user=admin&password=..
+          $source = removeUrlCredentials(unparse_url($url_parts));
         } else { # Don't filter anything
           $source = $this->{'Path'};
         }
@@ -913,7 +925,7 @@ class Monitor extends ZM_Object {
     # Convert from a command line params to an option array
     foreach (explode(' ', $command) as $option) {
       if (preg_match('/--([^=]+)(?:=(.+))?/', $option, $matches)) {
-        $options[$matches[1]] = isset($matches[2]) ? $matches[2] : 1;
+        $options[$matches[1]] = $matches[2] ?? 1;
       } else if ($option != '' and $option != 'quit' and $option != 'start' and $option != 'stop') {
         Warning("Ignored command for zmcontrol $option in $command");
       }
@@ -989,7 +1001,7 @@ class Monitor extends ZM_Object {
     $options = array();
     foreach (explode(' ', $command) as $option) {
       if (preg_match('/--([^=]+)(?:=(.+))?/', $option, $matches)) {
-        $options[$matches[1]] = isset($matches[2]) ? $matches[2] : 1;
+        $options[$matches[1]] = $matches[2] ?? 1;
       }
     }
     if (!count($options))
@@ -1306,14 +1318,14 @@ class Monitor extends ZM_Object {
     }
     $dataNotDisplayVideo = 'false';
 
-    if (false !== strpos($whatDisplay, 'default')) { // Default monitor settings
+    if (str_contains($whatDisplay, 'default')) { // Default monitor settings
       if (false === (strpos(strtolower($this->WhatDisplay()), 'video'))) $dataNotDisplayVideo = 'true';
     } else {
       if (false === (strpos(strtolower($whatDisplay), 'video'))) $dataNotDisplayVideo = 'true';
     }
 
     if (isset($options['scale']) and $options['scale'] != '' and $options['scale'] != 'fixed') {
-      if ($options['scale'] != 'auto' && $options['scale'] != '0') {
+      if ($options['scale'] != 'auto' && $options['scale'] != '0' && $this->ViewWidth() && $this->ViewHeight()) {
         $options['width'] = reScale($this->ViewWidth(), $options['scale']).'px';
         $options['height'] = reScale($this->ViewHeight(), $options['scale']).'px';
       } else if (!(isset($options['width']) or isset($options['height']))) {
@@ -1377,10 +1389,11 @@ class Monitor extends ZM_Object {
             <div
               id="imageFeed'. $this->Id() .'"
               class="monitorStream imageFeed"
-              data-monitor-id="'. $this->Id() .'"
-              data-width="'. $this->ViewWidth() .'"
-              data-not-display-video="'. $dataNotDisplayVideo .'"
-              data-height="'.$this->ViewHeight() .'" style="'.
+              data-monitor-id="'. $this->Id() .'"'.
+              // Left out until the camera has been seen, rather than 0
+              ($this->ViewWidth() ? ' data-width="'.$this->ViewWidth().'"' : '').
+              ($this->ViewHeight() ? ' data-height="'.$this->ViewHeight().'"' : '').'
+              data-not-display-video="'. $dataNotDisplayVideo .'" style="'.
 #(($options['width'] and ($options['width'] != '0px')) ? 'width: '.$options['width'].';' : '').
 #(($options['height'] and ($options['height'] != '0px')) ? 'height: '.$options['height'].';' : '').
             '">';
@@ -1396,20 +1409,21 @@ class Monitor extends ZM_Object {
                 </div>
                 <div class="zoompan">';
 
-    $player = isset($options['player']) ? $options['player'] : $this->DefaultPlayer();
+    $player = $options['player'] ?? $this->DefaultPlayer();
 
     if ($this->Type() == 'WebSite') {
+      // A viewer keeps the URL's parameters: the browser loads this page and may need them.
       $html .= getWebSiteUrl(
         'liveStream'.$this->Id(), $this->canEdit() ? $this->Path() : removeUserinfo($this->Path()),
-        ( isset($options['width']) ? $options['width'] : NULL ),
-        ( isset($options['height']) ? $options['height'] : NULL ),
+        ( $options['width'] ?? NULL ),
+        ( $options['height'] ?? NULL ),
         $this->Name()
       );
       //FIXME, the width and height of the image need to be scaled.
     } else if ((ZM_WEB_STREAM_METHOD == 'mpeg') && ZM_MPEG_LIVE_FORMAT) {
       $streamSrc = $this->getStreamSrc( array(
         'mode'   => 'mpeg',
-        'scale'  => (isset($options['scale'])?$options['scale']:100),
+        'scale'  => ($options['scale'] ?? 100),
         'bitrate'=> ZM_WEB_VIDEO_BITRATE,
         'maxfps' => ZM_WEB_VIDEO_MAXFPS,
         'format' => ZM_MPEG_LIVE_FORMAT
@@ -1441,8 +1455,8 @@ class Monitor extends ZM_Object {
       $options['mode'] = 'single';
       $streamSrc = $this->getStreamSrc($options);
       $html .= getImageStill('liveStream'.$this->Id(), $streamSrc,
-        (isset($options['width']) ? $options['width'] : null),
-        (isset($options['height']) ? $options['height'] : null),
+        ($options['width'] ?? null),
+        ($options['height'] ?? null),
         $this->Name());
     }
 
@@ -1543,7 +1557,7 @@ class Monitor extends ZM_Object {
   }
 
   public function link_to($text='') {
-    return '<a href="?view=monitor&mid='.$this->Id().'">'.($text ? $text : $this->Name()).'</a>';
+    return '<a href="?view=monitor&mid='.$this->Id().'">'.($text ?: $this->Name()).'</a>';
   }
 
   public function connect() {

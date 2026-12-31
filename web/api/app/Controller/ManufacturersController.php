@@ -9,8 +9,6 @@ App::uses('AppController', 'Controller');
 class ManufacturersController extends AppController {
 
 /**
- * Components
- *
  * @var array
  */
   public $components = array('Paginator', 'RequestHandler');

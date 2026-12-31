@@ -140,6 +140,7 @@ mark_as_advanced(
 
 option(ENABLE_WERROR "Fail the build if a compiler warning is emitted" 0)
 option(BUILD_TEST_SUITE "Build the test suite" 0)
+option(ZM_VULKAN "Build the Vulkan motion detection path" OFF)
 option(BUILD_MAN "Build man pages" 1)
 option(ASAN "DEBUGGING: Build with AddressSanitizer (ASan) support" 0)
 option(TSAN "DEBUGGING: Build with ThreadSanitizer (TSan) support" 0)
@@ -276,6 +277,8 @@ set(ZM_NO_PCRE "OFF" CACHE BOOL
   "Set to ON to skip libpcre2 checks and force building ZM without libpcre2. default: OFF")
 set(ZM_NO_RTSPSERVER "OFF" CACHE BOOL
   "Set to ON to skip building ZM with rtsp server support. default: OFF")
+set(ZM_NO_LIBV4L2 "OFF" CACHE BOOL
+  "Set to ON to build local camera support without libv4l2 even when it is installed. default: OFF")
 set(ZM_NO_MQTT "OFF" CACHE BOOL
   "Set to ON to skip MQTT (Mosquitto) checks and force building ZM without MQTT support. default: OFF")
 set(ZM_PERL_SEARCH_PATH "" CACHE PATH
@@ -692,12 +695,22 @@ if((NOT HAVE_LIBJWT) AND (NOT HAVE_LIBOPENSSL))
   message(FATAL_ERROR "Using the jwt-cpp backend requires OpenSSL as crypto backend.")
 endif()
 
-find_package(V4L2)
+find_package(V4L2 OPTIONAL_COMPONENTS libv4l2)
 if(TARGET V4L2::videodev2)
   set(ZM_HAS_V4L2 1)
 else()
   set(ZM_HAS_V4L2 0)
   message(AUTHOR_WARNING "Video 4 Linux headers weren't found - Analog and USB camera support will not be available")
+endif()
+# libv4l2 converts the formats of cameras whose own formats ZoneMinder can't decode, such as
+# gspca webcams. Without it local cameras talk to the driver directly.
+if(ZM_HAS_V4L2 AND TARGET V4L2::libv4l2 AND NOT ZM_NO_LIBV4L2)
+  set(HAVE_LIBV4L2 1)
+else()
+  set(HAVE_LIBV4L2 0)
+  if(ZM_HAS_V4L2)
+    message(STATUS "Building local camera support without libv4l2")
+  endif()
 endif()
 
 # Check for PCRE and enable ZM_PCRE accordingly
@@ -1042,6 +1055,11 @@ if(NOT (CMAKE_BINARY_DIR STREQUAL CMAKE_SOURCE_DIR))
 endif()
 
 # Generate files from the .in files
+if(ZM_VULKAN)
+  set(HAVE_VULKAN 1)
+else()
+  set(HAVE_VULKAN 0)
+endif()
 configure_file(zm.conf.in "${CMAKE_CURRENT_BINARY_DIR}/zm.conf" @ONLY)
 configure_file(conf.d/01-system-paths.conf.in "${CMAKE_CURRENT_BINARY_DIR}/conf.d/01-system-paths.conf" @ONLY)
 configure_file(conf.d/03-stream-socket.conf.in "${CMAKE_CURRENT_BINARY_DIR}/conf.d/03-stream-socket.conf" @ONLY)

@@ -9,8 +9,6 @@ App::uses('AppModel', 'Model');
 class Group extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Groups';
@@ -23,8 +21,6 @@ class Group extends AppModel {
 	public $primaryKey = 'Id';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'Name';

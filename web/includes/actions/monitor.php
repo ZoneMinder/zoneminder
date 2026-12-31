@@ -120,7 +120,7 @@ if ($action == 'save') {
     # Model names are only unique per manufacturer, so look under this one.
     $newModel = ZM\Model::find_one(array(
       'Name'=>$newMonitor['Model'],
-      'ManufacturerId'=>$newMonitor['ManufacturerId'] ? $newMonitor['ManufacturerId'] : null
+      'ManufacturerId'=>$newMonitor['ManufacturerId'] ?: null
     ));
     if (!$newModel) {
       $newModel = new ZM\Model();
@@ -157,11 +157,11 @@ if ($action == 'save') {
   # avformat_open_input with "Protocol not found" and zmdc restarts zmc in a
   # loop without pointing at the field. Absolute paths and ffmpeg's scheme-less
   # v4l2: form are valid, so allow those.
-  $type = isset($newMonitor['Type']) ? $newMonitor['Type'] : $monitor->Type();
+  $type = $newMonitor['Type'] ?? $monitor->Type();
   if ($type == 'Ffmpeg') {
     $path = array_key_exists('Path', $newMonitor) ? $newMonitor['Path'] : $monitor->Path();
-    if ($path !== null and $path !== '' and strpos($path, '://') === false and
-        substr($path, 0, 1) !== '/' and stripos($path, 'v4l2:') !== 0) {
+    if ($path !== null and $path !== '' and !str_contains($path, '://') and
+        !str_starts_with($path, '/') and stripos($path, 'v4l2:') !== 0) {
       $error_message .= translate('BadFfmpegPathProtocol').'</br>';
       ZM\Warning('Refused to save monitor '.$mid.': Source Path must start with a protocol such as rtsp://');
       return;
@@ -181,6 +181,13 @@ if ($action == 'save') {
       $newMonitor[$field] = $value;
     }
   } # end foreach type
+
+  if ($type == 'Ffmpeg') {
+    # No size means that zmc takes it from the camera
+    foreach (array('Width', 'Height') as $field) {
+      if (empty($newMonitor[$field]) and (isset($newMonitor[$field]) or !$monitor->Id())) $newMonitor[$field] = 0;
+    }
+  }
 
   if (isset($newMonitor['ServerId']) and ($newMonitor['ServerId'] == 'auto')) {
     $newMonitor['ServerId'] = dbFetchOne(
@@ -285,21 +292,22 @@ if ($action == 'save') {
           // on resolution change. Only handle rotation (swap x/y) and rescale
           // threshold pixel counts.
           $newA = $newW * $newH;
-          $oldA = $oldMonitor->Width() * $oldMonitor->Height();
+          $oldA = $oldMonitor->CaptureWidth() * $oldMonitor->CaptureHeight();
 
           // Coordinates without a decimal point are pixels to zmc. Turn those
           // zones into percentage zones at the old size first, otherwise the
           // rotation below writes them with decimals, which zmc reads as
           // percentages, and a resize leaves them covering the wrong area.
           foreach ( $zones as &$zone ) {
-            if ( $oldA <= 0 or strpos($zone['Coords'], '.') !== false ) continue;
+            if ( $oldA <= 0 or str_contains($zone['Coords'], '.') ) continue;
             $points = coordsToPoints($zone['Coords']);
             if ( !$points ) continue;
-            convertPixelPointsToPercent($points, $oldMonitor->Width(), $oldMonitor->Height(), true);
+            convertPixelPointsToPercent($points, $oldMonitor->CaptureWidth(), $oldMonitor->CaptureHeight(), true);
             $zonePixelArea = getPolyArea($points) / 10000.0 * $oldA;
             $newZone = $zone;
             $newZone['Units'] = 'Percent';
             $newZone['Coords'] = pointsToCoords($points);
+            $newZone['Area'] = getPolyArea($points);
             convertZoneThresholdsToPercent($newZone, $zonePixelArea, true);
             $zoneChanges = getFormChanges($zone, $newZone, $types);
             if ( count($zoneChanges) ) {
@@ -312,7 +320,7 @@ if ($action == 'save') {
           }
           unset($zone);
 
-          if ( ($newW == $oldMonitor->Height()) and ($newH == $oldMonitor->Width()) ) {
+          if ( ($newW == $oldMonitor->CaptureHeight()) and ($newH == $oldMonitor->CaptureWidth()) ) {
             // Rotation: swap x,y percentage coords
             foreach ( $zones as $zone ) {
               $newZone = $zone;
@@ -332,7 +340,7 @@ if ($action == 'save') {
                 }
               }
             } # end foreach zone
-          } else if ($oldA > 0 && $newA != $oldA) {
+          } else if ($oldA > 0 && $newA > 0 && $newA != $oldA) {
             // Non-rotation resize: coords stay the same (percentages),
             // but rescale threshold pixel counts by area ratio
             foreach ( $zones as $zone ) {
@@ -405,7 +413,7 @@ if ($action == 'save') {
         ZM\AuditAction('create', 'monitor', $mid, 'Name: '.($newMonitor['Name'] ?? ''));
       } else {
         $dbError = $monitor->get_last_error();
-        $error_message .= 'Error saving new Monitor: '.($dbError ? $dbError : 'unknown database error').'<br/>';
+        $error_message .= 'Error saving new Monitor: '.($dbError ?: 'unknown database error').'<br/>';
         ZM\Error('Error saving new Monitor: '.$dbError);
         return;
       }
@@ -450,7 +458,8 @@ if ($action == 'save') {
   }
 
   if ( ZM_OPT_X10 ) {
-    $x10Changes = getFormChanges($x10Monitor, $_REQUEST['newX10Monitor']);
+    $x10Columns = array('Activation'=>1, 'AlarmInput'=>1, 'AlarmOutput'=>1);
+    $x10Changes = getFormChanges($x10Monitor, $_REQUEST['newX10Monitor'], false, $x10Columns);
 
     if ( count($x10Changes) ) {
       if ( $x10Monitor && isset($_REQUEST['newX10Monitor']) ) {

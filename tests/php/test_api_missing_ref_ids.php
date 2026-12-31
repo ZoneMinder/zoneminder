@@ -72,7 +72,7 @@ foreach (array(
   array('UserPreference', 'UserId', 'userExists', array('1', '2'), '77'),
   array('Notification', 'UserId', 'userExists', array('1', '2'), '77'),
 ) as $case) {
-  list($class, $field, $method, $existing, $missing) = $case;
+  [$class, $field, $method, $existing, $missing] = $case;
   $m = new $class();
   $rule = null;
   foreach ((array)(isset($m->validate[$field]) ? $m->validate[$field] : array()) as $name => $def) {
@@ -139,7 +139,7 @@ $controller = "$root/web/api/app/Controller/GroupsController.php";
 $app = "$root/web/api/app/Controller/AppController.php";
 $parts = '';
 foreach (array(array($controller, 'add'), array($controller, 'edit'), array($controller, 'requireMembershipEdit'),
-    array($app, 'requestField'), array($app, 'requestAssociatedIds'), array($app, 'pinRequestId')) as $p) {
+    array($app, 'requestField'), array($app, 'requestHasField'), array($app, 'requestAssociatedIds'), array($app, 'pinRequestId')) as $p) {
   $m = extract_method($p[0], $p[1]);
   if ($m === null) { echo "not ok - no $p[1]() in $p[0]\n"; exit(1); }
   $parts .= $m."\n";
@@ -163,30 +163,30 @@ function run($action, $data, $method) {
   return array('ok', $h);
 }
 
-list($r, $h) = run('add', array('Name' => 'Front', 'Monitor' => array(3, 4)), 'POST');
+[$r, $h] = run('add', array('Name' => 'Front', 'Monitor' => array(3, 4)), 'POST');
 check('add: monitors that exist are saved', array($r, $h->Group->saved['Monitor']), array('ok', array('Monitor' => array(3, 4))));
-list($r, $h) = run('add', array('Name' => 'Front', 'Monitor' => array(3, 99)), 'POST');
+[$r, $h] = run('add', array('Name' => 'Front', 'Monitor' => array(3, 99)), 'POST');
 check('add: a monitor that does not exist answers 404 and saves nothing', array($r, $h->Group->saved), array('NotFoundException: Invalid monitor', null));
-list($r, $h) = run('add', array('Group' => array('Name' => 'Front', 'MonitorIds' => '4,99')), 'POST');
+[$r, $h] = run('add', array('Group' => array('Name' => 'Front', 'MonitorIds' => '4,99')), 'POST');
 check('add: MonitorIds with a monitor that does not exist answers 404 and saves nothing', array($r, $h->Group->saved), array('NotFoundException: Invalid monitor', null));
-list($r, $h) = run('add', array('Name' => 'Front', 'Monitor' => array(0)), 'POST');
+[$r, $h] = run('add', array('Name' => 'Front', 'Monitor' => array(0)), 'POST');
 check('add: monitor 0 answers 404 and saves nothing', array($r, $h->Group->saved), array('NotFoundException: Invalid monitor', null));
-list($r, $h) = run('add', array('Name' => 'Front', 'Monitor' => array(3, 3)), 'POST');
+[$r, $h] = run('add', array('Name' => 'Front', 'Monitor' => array(3, 3)), 'POST');
 check('add: a monitor named twice is one monitor', $r, 'ok');
-list($r, $h) = run('add', array('Name' => 'Front'), 'POST');
+[$r, $h] = run('add', array('Name' => 'Front'), 'POST');
 check('add: no monitors saves', array($r, $h->Group->Monitor->counted), array('ok', array()));
-list($r, $h) = run('add', array('Name' => 'Front', 'Monitor' => array()), 'POST');
+[$r, $h] = run('add', array('Name' => 'Front', 'Monitor' => array()), 'POST');
 check('add: an empty monitor list saves', array($r, $h->Group->Monitor->counted), array('ok', array()));
 
-list($r, $h) = run('edit', array('Monitor' => array(5)), 'PUT');
+[$r, $h] = run('edit', array('Monitor' => array(5)), 'PUT');
 check('edit: a monitor that exists is saved', array($r, $h->Group->saved['Monitor']), array('ok', array('Monitor' => array(5))));
-list($r, $h) = run('edit', array('Monitor' => array(5, 99)), 'PUT');
+[$r, $h] = run('edit', array('Monitor' => array(5, 99)), 'PUT');
 check('edit: a monitor that does not exist answers 404 and saves nothing', array($r, $h->Group->saved), array('NotFoundException: Invalid monitor', null));
-list($r, $h) = run('edit', array('Group' => array('MonitorIds' => array(99))), 'PUT');
+[$r, $h] = run('edit', array('Group' => array('MonitorIds' => array(99))), 'PUT');
 check('edit: MonitorIds with a monitor that does not exist answers 404 and saves nothing', array($r, $h->Group->saved), array('NotFoundException: Invalid monitor', null));
-list($r, $h) = run('edit', array('Monitor' => array()), 'PUT');
+[$r, $h] = run('edit', array('Monitor' => array()), 'PUT');
 check('edit: an empty monitor list saves', $r, 'ok');
-list($r, $h) = run('edit', array('Name' => 'Back'), 'PUT');
+[$r, $h] = run('edit', array('Name' => 'Back'), 'PUT');
 check('edit: no monitors saves', array($r, $h->Group->saved), array('ok', array('Name' => 'Back')));
 
 echo "\n$passes passed, $failures failed\n";

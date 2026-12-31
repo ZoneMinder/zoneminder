@@ -20,8 +20,8 @@ class Storage extends ZM_Object {
 
   protected $defaults = array(
     'Id'        => null,
-    'Path'      => array('type'=>'text','filter_regexp'=>array('/[^\w\-\.\(\)\:\/ ]/u','/\/$/'), 'default'=>''),
-    'Name' => array('type'=>'text','filter_regexp'=>'/[^\w\-\.\(\)\:\/ ]/u', 'default'=>'Storage'),
+    'Path'      => array('type'=>'text','filter_regexp'=>array('/[^\w\p{L}\p{M}\p{N}\-\.\(\)\:\/ ]/u','/\/$/'), 'default'=>''),
+    'Name' => array('type'=>'text','filter_regexp'=>'/[^\w\p{L}\p{M}\p{N}\-\.\(\)\:\/ ]/u', 'default'=>'Storage'),
     'Type'      => 'local',
     'Url'       => '',
     'DiskSpace' => null,
@@ -68,9 +68,7 @@ class Storage extends ZM_Object {
     if ( $this->{'Id'} and ! isset($this->{'Events'}) ) {
       $this->{'Events'} = Event::find(array('StorageId'=>$this->{'Id'}));
     }
-    if ( ! isset($this->{'Events'}) ) {
-      $this->{'Events'} = array();
-    }
+    $this->{'Events'} ??= array();
     return $this->{'Events'};
   }
 

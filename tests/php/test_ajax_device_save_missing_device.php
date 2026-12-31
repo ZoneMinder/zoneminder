@@ -56,12 +56,12 @@ namespace {
 
   $newDevice = array('Name' => 'Porch', 'KeyString' => 'A1');
 
-  list($msg, $calls) = runDevice(array('action' => 'device', 'did' => '9',
+  [$msg, $calls] = runDevice(array('action' => 'device', 'did' => '9',
     'newDevice' => $newDevice), false);
   check('a deleted device answers that it is gone', $msg, 'Device not found');
   check('a deleted device runs no write', $calls, array());
 
-  list($msg, $calls) = runDevice(array('action' => 'device', 'did' => '4',
+  [$msg, $calls] = runDevice(array('action' => 'device', 'did' => '4',
     'newDevice' => $newDevice), true);
   check('an existing device still answers ok', $msg, 'ok');
   check('an existing device runs one UPDATE', count($calls), 1);
@@ -70,7 +70,7 @@ namespace {
     array('UPDATE Devices SET Name=?, KeyString=? WHERE Id=?',
       array('Porch', 'A1', '4')));
 
-  list($msg, $calls) = runDevice(array('action' => 'device',
+  [$msg, $calls] = runDevice(array('action' => 'device',
     'newDevice' => $newDevice), false);
   check('a new device still answers ok', $msg, 'ok');
   check('a new device runs one INSERT', count($calls), 1);

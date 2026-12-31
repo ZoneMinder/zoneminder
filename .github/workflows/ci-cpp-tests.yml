@@ -15,14 +15,59 @@ on:
       - '*'
   pull_request:
     branches: [ master ]
+    # Skip the job when nothing it uses has changed. The last pattern that matches
+    # decides, so the ones without a ! bring back files the build or the tests read.
+    # tests/python/test_ci_workflow_filters.py checks this list.
+    paths:
+      - '**'
+      - '!.github/**'
+      - '!distros/**'
+      - '!docs/**'
+      - '!misc/**'
+      - '!onvif/**'
+      - '!scripts/**'
+      - '!tests/js/**'
+      - '!tests/perl/**'
+      - '!tests/php/**'
+      - '!tests/python/**'
+      - '!utils/**'
+      - '!web/**'
+      - '!**/*.md'
+      - '**/CMakeLists.txt'
+      - 'scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in'
+      - 'web/ajax/status.php'
+      - '.github/workflows/ci-cpp-tests.yml'
+
+# A newer push to a pull request cancels the run for the old commit. Branch pushes
+# get a group each (run_id), so they always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   cpp-tests:
-    name: Catch2 suite (gcc, Debug)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Catch2 suite (gcc, Debug)
+            vulkan: 'OFF'
+            filter: '~[notCI]'
+          - name: Catch2 suite (gcc, Debug, Vulkan with Lavapipe)
+            vulkan: 'ON'
+            filter: '[Vulkan],[Zone]'
+
+    env:
+      # CMake uses ccache when it is installed. Compare the compiler by its content, as
+      # a new runner image can carry a different one with the same date.
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 250M
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -34,7 +79,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake pkg-config gcc-multilib g++-multilib \
-            catch2 \
+            catch2 ccache \
             libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
             libswresample-dev libswscale-dev \
             default-libmysqlclient-dev \
@@ -44,15 +89,44 @@ jobs:
             libmosquitto-dev libmosquittopp-dev \
             gsoap libgsoap-dev
 
+      - name: Set up Vulkan with Mesa Lavapipe
+        if: matrix.vulkan == 'ON'
+        run: |
+          sudo apt-get install -y --no-install-recommends libvulkan-dev glslang-tools mesa-vulkan-drivers
+          echo "ZM_VK_DEVICE_TYPE=cpu" >> "$GITHUB_ENV"
+          echo "ZM_TEST_VULKAN=1" >> "$GITHUB_ENV"
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-cpp-tests-${{ matrix.vulkan }}-${{ github.sha }}
+          restore-keys: ccache-cpp-tests-${{ matrix.vulkan }}-
+
       - name: Configure
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DZM_VULKAN=${{ matrix.vulkan }} \
             -DBUILD_TEST_SUITE=ON \
             -DBUILD_MAN=0
 
       - name: Build
-        run: cmake --build build --target tests -j"$(nproc)"
+        id: build
+        run: |
+          ccache --zero-stats
+          cmake --build build --target tests -j"$(nproc)"
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" {print $2}')" >> "$GITHUB_OUTPUT"
+
+      # Pull requests can read master's cache but not each other's, so only master
+      # saves one, and only when it compiled something new.
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/master' && steps.build.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .ccache
+          key: ccache-cpp-tests-${{ matrix.vulkan }}-${{ github.sha }}
 
       # Run the binary rather than ctest. Two reasons: the [notCI] tag marks the
       # cases that need a reachable database or a listening socket, and
@@ -62,4 +136,22 @@ jobs:
       # copied tests/data into.
       - name: Run the tests
         working-directory: build/tests
-        run: ./tests "~[notCI]"
+        env:
+          TEST_FILTER: ${{ matrix.filter }}
+        run: |
+          # Catch2 splits the tests into one part per CPU, and each part runs in a
+          # process of its own. Print each part's output when it ends.
+          parts="$(nproc)"
+          pids=()
+          for ((i = 0; i < parts; i++)); do
+            ./tests "$TEST_FILTER" --shard-count "$parts" --shard-index "$i" > "part-$i.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for ((i = 0; i < parts; i++)); do
+            rc=0; wait "${pids[$i]}" || rc=$?
+            echo "--- part $((i + 1)) of $parts: exit $rc"
+            cat "part-$i.log"
+            [ $rc -eq 0 ] || failed=1
+          done
+          exit $failed

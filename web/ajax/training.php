@@ -8,7 +8,7 @@ if (!defined('ZM_OPT_TRAINING') or !ZM_OPT_TRAINING) {
   return;
 }
 
-$action = isset($_REQUEST['action']) ? $_REQUEST['action'] : '';
+$action = $_REQUEST['action'] ?? '';
 ZM\Debug('Training: action='.validHtmlStr($action).(isset($_REQUEST['eid']) ? ' eid='.validHtmlStr($_REQUEST['eid']) : ''));
 
 require_once('includes/Event.php');
@@ -77,9 +77,18 @@ function getClassLabels() {
     }
     if ($inNames) {
       if (preg_match('/^\s+(\d+):\s*(.+)$/', $line, $m)) {
-        // Labels are written double-quoted so YAML keeps `on`, `no`, `null` and `123` as strings.
-        // A file written before that has them bare.
-        $labels[intval($m[1])] = trim(trim($m[2]), '"\'');
+        // Names are written as JSON double-quoted strings (valid YAML); older
+        // or hand-edited files may be bare or single-quoted.
+        $label = trim($m[2]);
+        if (strlen($label) >= 2 && $label[0] === '"' && $label[strlen($label) - 1] === '"') {
+          $decoded = json_decode($label);
+          $label = is_string($decoded) ? $decoded : trim($label, '"');
+        } else if (strlen($label) >= 2 && $label[0] === "'" && $label[strlen($label) - 1] === "'") {
+          $label = str_replace("''", "'", substr($label, 1, -1));
+        } else {
+          $label = trim($label, '"\'');
+        }
+        $labels[intval($m[1])] = $label;
       } else {
         break; // End of names block
       }
@@ -99,7 +108,7 @@ function resolveTrainingPath($reqPath) {
   $clean = detaintPath($reqPath);
   $full = realpath($base.'/'.$clean);
   $baseReal = rtrim(realpath($base), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
-  if ($full === false || strpos($full, $baseReal) !== 0 || !is_file($full)) return false;
+  if ($full === false || !str_starts_with($full, $baseReal) || !is_file($full)) return false;
   return $full;
 }
 
@@ -247,7 +256,9 @@ function writeDataYaml($labels) {
   $yaml .= "val: images/all\n";
   $yaml .= "names:\n";
   foreach ($labels as $i => $label) {
-    $yaml .= "  $i: \"$label\"\n";
+    // Quote names as JSON strings so YAML keeps them as strings (e.g. "no", "on", "null", "123", "-")
+    // and escapes quotes, backslashes, and control characters.
+    $yaml .= "  $i: ".json_encode((string)$label, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)."\n";
   }
   if (file_put_contents($base.'/data.yaml', $yaml, LOCK_EX) === false) {
     ZM\Error('Training: failed to write '.$base.'/data.yaml');
@@ -308,7 +319,7 @@ function getTrainingStats() {
   foreach ($labels as $i => $label) {
     $stats['images_per_class'][$label] = $classCounts[$i];
   }
-  $stats['total_classes'] = count(array_filter($classCounts, function($c) { return $c > 0; }));
+  $stats['total_classes'] = count(array_filter($classCounts, function($c): bool { return $c > 0; }));
 
   return $stats;
 }
@@ -482,7 +493,7 @@ switch ($action) {
       $cy = floatval($parts[2]);
       $bw = floatval($parts[3]);
       $bh = floatval($parts[4]);
-      $label = isset($labels[$classId]) ? $labels[$classId] : 'class_'.$classId;
+      $label = $labels[$classId] ?? 'class_'.$classId;
       // Order the corners and clip them to the image, matching save, so a label
       // whose box overhangs an edge does not show a box outside the frame
       $ax = ($cx - $bw / 2) * $imgW;
@@ -691,7 +702,7 @@ switch ($action) {
     $hadImage = file_exists($paths['img']);
     $oldImage = $hadImage ? file_get_contents($paths['img']) : false;
     $oldLabel = is_file($paths['lbl']) ? file_get_contents($paths['lbl']) : false;
-    $discardSave = function() use ($paths, $hadImage, $oldImage, $oldLabel) {
+    $discardSave = function() use ($paths, $hadImage, $oldImage, $oldLabel): void {
       if ($hadImage and $oldImage !== false) {
         file_put_contents($paths['img'], $oldImage, LOCK_EX);
       } else if (!$hadImage and file_exists($paths['img'])) {
@@ -985,13 +996,13 @@ switch ($action) {
 
     // Parse output: "PREFIX detected:labels--SPLIT--{JSON}"
     $detections = [];
-    if (strpos($output, '--SPLIT--') !== false) {
+    if (str_contains($output, '--SPLIT--')) {
       $parts = explode('--SPLIT--', $output, 2);
       $json = json_decode(trim($parts[1]), true);
       if ($json && isset($json['labels']) && isset($json['boxes'])) {
         for ($i = 0; $i < count($json['labels']); $i++) {
-          $box = isset($json['boxes'][$i]) ? $json['boxes'][$i] : [0,0,0,0];
-          $conf = isset($json['confidences'][$i]) ? $json['confidences'][$i] : 0;
+          $box = $json['boxes'][$i] ?? [0,0,0,0];
+          $conf = $json['confidences'][$i] ?? 0;
           $detections[] = [
             'label' => $json['labels'][$i],
             'confidence' => $conf,

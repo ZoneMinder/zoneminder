@@ -179,129 +179,65 @@ get_/set_ methods:
 
 =item * TLS1.0
 
- Indicates support for TLS 1.0.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * TLS1.1
-
- Indicates support for TLS 1.1.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * TLS1.2
 
- Indicates support for TLS 1.2.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * OnboardKeyGeneration
-
- Indicates support for onboard key generation.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * AccessPolicyConfig
 
- Indicates support for access policy configuration.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * DefaultAccessPolicy
-
- Indicates support for the ONVIF default access policy.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * Dot1X
 
- Indicates support for IEEE 802.1X configuration.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * RemoteUserHandling
-
- Indicates support for remote user configuration. Used when accessing another device.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * X.509Token
 
- Indicates support for WS-Security X.509 token.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * SAMLToken
-
- Indicates support for WS-Security SAML token.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * KerberosToken
 
- Indicates support for WS-Security Kerberos token.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * UsernameToken
-
- Indicates support for WS-Security Username token.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * HttpDigest
 
- Indicates support for WS over HTTP digest authenticated communication layer.
-
-
-
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * RELToken
-
- Indicates support for WS-Security REL token.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::boolean|SOAP::WSDL::XSD::Typelib::Builtin::boolean>.
 
 =item * SupportedEAPMethods
 
- IANA EAP Registry.
-
-
-
 This attribute is of type L<ONVIF::Device::Types::EAPMethodTypes|ONVIF::Device::Types::EAPMethodTypes>.
 
 =item * MaxUsers
-
- The maximum number of users that the device supports.
-
-
 
 This attribute is of type L<SOAP::WSDL::XSD::Typelib::Builtin::int|SOAP::WSDL::XSD::Typelib::Builtin::int>.
 

@@ -109,7 +109,7 @@ if (!is_string($css) or !preg_match('/^[\w.-]+$/', $css) or $css === '.' or $css
 }
 
 global $navbar_type;
-$navbar_type = isset($_SESSION['navbar_type']) ? $_SESSION['navbar_type'] : '';
+$navbar_type = $_SESSION['navbar_type'] ?? '';
 $valid_navbar_types = ['normal'=>1, 'collapsed'=>1, 'left'=>1];
 
 # Cookie overrides session
@@ -237,6 +237,7 @@ if ( (!$view and !$request) or ($view == 'console') ) {
 }
 
 ZM\Debug("View: $view Request: $request Action: $action User: " . ( isset($user) ? $user->Username() : 'none' ));
+$csrf_checked = false;
 if (
   ZM_ENABLE_CSRF_MAGIC &&
   ( $action != 'login' ) &&
@@ -252,6 +253,20 @@ if (
   require_once('includes/csrf/csrf-magic.php');
   #ZM\Debug("Calling csrf_check with the following values: \$request = \"$request\", \$view = \"$view\", \$action = \"$action\"");
   csrf_check();
+  $csrf_checked = ($_SERVER['REQUEST_METHOD'] == 'POST'); // it lets every GET through
+}
+
+# Ajax requests change things too, some by GET. Links from other sites to a page still work.
+if (
+  !$csrf_checked and
+  ($request or ($_SERVER['REQUEST_METHOD'] == 'POST')) and
+  ($request or ($view != 'login')) and
+  # With a bad token there is no user, whoever the web server says it is, and the check below refuses it.
+  mayBeForgedRequest(!empty($_REQUEST['token']))
+) {
+  ZM\Warning("Refused a request that may have been sent by a page on another site. view: $view request: $request action: $action");
+  header('HTTP/1.1 403 Forbidden');
+  exit;
 }
 
 # If I put this here, it protects all views and popups, but it has to go after actions.php because actions.php does the actual logging in.
@@ -322,7 +337,10 @@ if (!$view) {
 # Add CSP Headers
 $cspNonce = bin2hex(zm_random_bytes(16));
 
-if ( $includeFiles = getSkinIncludes('views/'.$view.'.php', true, true) ) {
+# A file whose name starts with _ is part of a view, which includes it after its own
+# permission checks. It makes none itself, so it is not a view to ask for.
+$includeFiles = (strpos(basename($view), '_') === 0) ? array() : getSkinIncludes('views/'.$view.'.php', true, true);
+if ( $includeFiles ) {
   ob_start();
   CSPHeaders($view, $cspNonce);
   foreach ( $includeFiles as $includeFile ) {

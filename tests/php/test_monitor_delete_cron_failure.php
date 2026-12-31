@@ -134,13 +134,13 @@ STUB
   }
 
   echo "delete with a writable crontab\n";
-  list($result, $error, $calls) = run('delete', true);
+  [$result, $error, $calls] = run('delete', true);
   check('delete returns true', $result, true);
   check('delete rebuilds the crontab', $calls, 1);
   check('delete reports no error', $error, null);
 
   echo "\ndelete when the crontab cannot be written\n";
-  list($result, $error, $calls, $errors) = run('delete', false);
+  [$result, $error, $calls, $errors] = run('delete', false);
   check('delete still reports the delete that happened', $result, true);
   check('delete still rebuilds the crontab once', $calls, 1);
   check('delete records why the crontab was not updated',
@@ -148,14 +148,14 @@ STUB
   check('delete logs the crontab failure', count($errors) > 0, true);
 
   echo "\ndestroy when the crontab cannot be written\n";
-  list($result, $error, $calls) = run('destroy', false);
+  [$result, $error, $calls] = run('destroy', false);
   check('destroy reports failure instead of success', $result, false);
   check('destroy still rebuilds the crontab once', $calls, 1);
   check('destroy records why the crontab was not updated',
     strpos((string)$error, 'crontab') !== false, true);
 
   echo "\ndestroy with a writable crontab\n";
-  list($result, $error) = run('destroy', true);
+  [$result, $error] = run('destroy', true);
   check('destroy returns true', $result, true);
   check('destroy reports no error', $error, null);
 

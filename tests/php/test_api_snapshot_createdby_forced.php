@@ -38,13 +38,13 @@ function run($id, $data, $u) {
 }
 
 $old = '2000-01-01 00:00:00';
-list($r, $d) = run(false, array('Snapshot' => array('CreatedBy' => 99, 'CreatedOn' => $old)), new FakeUser());
+[$r, $d] = run(false, array('Snapshot' => array('CreatedBy' => 99, 'CreatedOn' => $old)), new FakeUser());
 check('a client CreatedBy is replaced by the user', $d['Snapshot']['CreatedBy'], 5);
 check('a client CreatedOn is replaced', $d['Snapshot']['CreatedOn'] !== $old, true);
 check('beforeSave lets a new snapshot save', $r, true);
-list($r, $d) = run(false, array('Snapshot' => array('CreatedBy' => 99)), null);
+[$r, $d] = run(false, array('Snapshot' => array('CreatedBy' => 99)), null);
 check('without a user a client CreatedBy is dropped', isset($d['Snapshot']['CreatedBy']), false);
-list($r, $d) = run(3, array('Snapshot' => array('CreatedBy' => 99, 'CreatedOn' => $old)), new FakeUser());
+[$r, $d] = run(3, array('Snapshot' => array('CreatedBy' => 99, 'CreatedOn' => $old)), new FakeUser());
 check('an edit cannot change CreatedBy', isset($d['Snapshot']['CreatedBy']), false);
 check('an edit cannot change CreatedOn', isset($d['Snapshot']['CreatedOn']), false);
 check('beforeSave lets an edit save', $r, true);

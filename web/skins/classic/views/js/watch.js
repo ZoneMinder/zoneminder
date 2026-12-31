@@ -980,6 +980,15 @@ function streamStart(monitor = null) {
   }
   monitorStream.setup_onpause(onPause);
   monitorStream.setup_onplay(onPlay);
+  monitorStream.onresize = (width, height) => {
+    // Clicks are turned into camera positions with these
+    const data = monitorData.find((m) => m.id == monitorStream.id);
+    if (data) {
+      data.width = data.monitorWidth = width;
+      data.height = data.monitorHeight = height;
+    }
+    monitorsSetScale(monitorId);
+  };
   monitorStream.setup_onalarm(refresh_events_table);
 
   monitorStream.setButton('enableAlarmButton', enableAlmBtn);

@@ -110,17 +110,24 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
       $_REQUEST['newZone']['ObjectCoords'] = '';
     }
 
-    // The zone's monitor and id come from mid and zid, which were checked
-    // above; taken from the form they would move or renumber the row.
-    unset($_REQUEST['newZone']['MonitorId'], $_REQUEST['newZone']['Id']);
-
     # convert these fields to integer e.g. NULL -> 0
     $types = array(
         'OverloadFrames' => 'integer',
         'ExtendAlarmFrames' => 'integer',
         );
 
-    $changes = getFormChanges($zone, $_REQUEST['newZone'], $types);
+    // Only a zone's own settings are taken from the form. Its monitor and id come
+    // from mid and zid, which were checked above; column names are not case
+    // sensitive in SQL, so this names what may be saved, not what may not.
+    $columns = array_flip(array(
+        'Name', 'Type', 'Units', 'NumCoords', 'Coords', 'Area', 'AlarmRGB', 'CheckMethod',
+        'MinPixelThreshold', 'MaxPixelThreshold', 'MinAlarmPixels', 'MaxAlarmPixels',
+        'FilterX', 'FilterY', 'MinFilterPixels', 'MaxFilterPixels', 'MinBlobPixels',
+        'MaxBlobPixels', 'MinBlobs', 'MaxBlobs', 'OverloadFrames', 'ExtendAlarmFrames',
+        'ObjectCoords',
+        ));
+
+    $changes = getFormChanges($zone, $_REQUEST['newZone'], $types, $columns);
 
     if ( count($changes) ) {
       if ( $zid > 0 ) {
@@ -148,7 +155,7 @@ if ( !empty($_REQUEST['mid']) && canEdit('Monitors', $_REQUEST['mid']) ) {
     # this action's $zone, which has no Points. The form fills it from the
     # Referer its page was loaded with, which can be another site, so only go
     # back to it when it is on this server.
-    $redirect = localRedirectUrl(isset($_REQUEST['REFERER']) ? $_REQUEST['REFERER'] : '', '?view=zones&mid='.$mid);
+    $redirect = localRedirectUrl($_REQUEST['REFERER'] ?? '', '?view=zones&mid='.$mid);
   } // end if action 
 
   if ( $action == 'save_preset' ) {

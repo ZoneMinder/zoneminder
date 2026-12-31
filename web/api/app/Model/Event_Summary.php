@@ -7,8 +7,6 @@ App::uses('AppModel', 'Model');
 class Event_Summary extends AppModel {
 
 /**
- * Use table
- *
  * @var mixed False or table name
  */
 	public $useTable = 'Event_Summaries';
@@ -21,8 +19,6 @@ class Event_Summary extends AppModel {
 	public $primaryKey = 'MonitorId';
 
 /**
- * Display field
- *
  * @var string
  */
 	public $displayField = 'MonitorId';

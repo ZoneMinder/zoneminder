@@ -28,6 +28,7 @@ function extractFunction(source, name, file) {
 }
 
 const setRatioSrc = extractFunction(src, 'setRatioForMonitor', 'montage.js');
+const fitFeedSrc = extractFunction(src, 'fitFeedToFullscreen', 'montage.js');
 const getSelectedSrc = extractFunction(src, 'getSelected', 'montage.js');
 const stringToNumberSrc = extractFunction(skin, 'stringToNumber', 'skin.js');
 
@@ -67,6 +68,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(getSelectedSrc, sandbox, {filename: 'montage.js'});
 vm.runInContext(stringToNumberSrc, sandbox, {filename: 'skin.js'});
+vm.runInContext(fitFeedSrc, sandbox, {filename: 'montage.js'});
 vm.runInContext(setRatioSrc, sandbox, {filename: 'montage.js'});
 assert.strictEqual(typeof sandbox.setRatioForMonitor, 'function',
     'montage.js should define setRatioForMonitor()');
@@ -82,6 +84,7 @@ function run(width, height, value) {
     naturalHeight: 100,
     style: {},
     parentNode: {style: {}},
+    closest: () => null,
   };
   sandbox.objStream = objStream;
   sandbox.setRatioForMonitor(objStream);
@@ -118,6 +121,14 @@ test('640x0 monitor with "real" ratio leaves both heights unset', () => {
   const stream = run(640, 0, 'real');
   assertHeightUnset(stream.style, 'stream style.height');
   assertHeightUnset(stream.parentNode.style, 'parentNode style.height');
+});
+
+test('a monitor without a size gets a landscape box for a chosen ratio', () => {
+  for (const [width, height] of [[0, 0], [NaN, NaN], [640, 0], [0, 480]]) {
+    const stream = run(width, height, '4:3');
+    assertHeight(stream.style, '300px', `${width}x${height} stream style.height`);
+    assertHeight(stream.parentNode.style, '300px', `${width}x${height} parentNode style.height`);
+  }
 });
 
 test('640x480 monitor with "real" ratio gets 300px in both heights', () => {

@@ -49,10 +49,10 @@ namespace {
     return array($result, $html);
   }
 
-  list($result, $html) = modal('5');
+  [$result, $html] = modal('5');
   check('a monitor the user may control renders the modal', strpos($html, 'ctrlPresetModal') !== false, true);
 
-  list($result, $html) = modal('6');
+  [$result, $html] = modal('6');
   check('a monitor without Control permission returns a blank string', $result, ' ');
   check('a monitor without Control permission renders no modal', strpos($html, 'ctrlPresetModal') === false, true);
   check('a monitor without Control permission leaks no preset label', strpos($html, 'secret door') === false, true);

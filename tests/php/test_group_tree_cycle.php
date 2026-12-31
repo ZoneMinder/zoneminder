@@ -110,40 +110,40 @@ namespace {
 
   $find_limit = 500;
 
-  list($ids, $error) = guarded(function() { return ZM\Group::get_group_ids(4); });
+  [$ids, $error] = guarded(function() { return ZM\Group::get_group_ids(4); });
   check('a group of the subtree keeps every descendant', $error === null and $ids === array(4, 5, 6));
 
-  list($ids, $error) = guarded(function() { return ZM\Group::get_group_ids(1); });
+  [$ids, $error] = guarded(function() { return ZM\Group::get_group_ids(1); });
   check('a loop in the group tree is not followed forever', $error === null and $ids === array(1, 2));
 
-  list($depth, $error) = guarded(function() { return (new ZM\Group(array('Id'=>6, 'ParentId'=>5)))->depth(); });
+  [$depth, $error] = guarded(function() { return (new ZM\Group(array('Id'=>6, 'ParentId'=>5)))->depth(); });
   check('depth counts every ancestor', $error === null and $depth === 2);
 
-  list($depth, $error) = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->depth(); });
+  [$depth, $error] = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->depth(); });
   check('depth stops at a loop', $error === null and is_int($depth) and $depth >= 0 and $depth < 10);
 
-  list($monitors, $error) = guarded(function() { return (new ZM\Group(array('Id'=>4, 'ParentId'=>null)))->MonitorIds(); });
+  [$monitors, $error] = guarded(function() { return (new ZM\Group(array('Id'=>4, 'ParentId'=>null)))->MonitorIds(); });
   if (is_array($monitors)) sort($monitors);
   check('MonitorIds includes every descendant', $error === null and $monitors === array(40, 50, 60));
 
-  list($monitors, $error) = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->MonitorIds(); });
+  [$monitors, $error] = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->MonitorIds(); });
   if (is_array($monitors)) sort($monitors);
   check('MonitorIds stops at a loop', $error === null and $monitors === array(10, 11));
 
-  list($monitors, $error) = guarded(function() {
+  [$monitors, $error] = guarded(function() {
     return array_map(function($m) { return $m->Id(); }, (new ZM\Group(array('Id'=>4, 'ParentId'=>null)))->Monitors());
   });
   if (is_array($monitors)) sort($monitors);
   check('Monitors includes every descendant', $error === null and $monitors === array(40, 50, 60));
 
-  list($count, $error) = guarded(function() { return count((new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->Monitors()); });
+  [$count, $error] = guarded(function() { return count((new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->Monitors()); });
   check('Monitors stops at a loop', $error === null and $count === 2);
 
   $user = null;
-  list($view, $error) = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->canView(); });
+  [$view, $error] = guarded(function() { return (new ZM\Group(array('Id'=>1, 'ParentId'=>2)))->canView(); });
   check('canView returns for a group in a loop', $error === null and $view === true);
 
-  list($options, $error) = guarded(function() { return ZM\Group::get_dropdown_options(); });
+  [$options, $error] = guarded(function() { return ZM\Group::get_dropdown_options(); });
   check('the group dropdown is built with a looped pair present', $error === null and is_array($options));
 
   echo "\n$tests tests, $failures failures\n";

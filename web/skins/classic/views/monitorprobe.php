@@ -33,6 +33,11 @@ if (!function_exists('get_networks')) {
   }
 }
 
+// The monitor that already uses a camera, named only to a user who may view it
+function probeMonitorName($monitor) {
+  return canView('Monitors', $monitor['Id']) ? ' ('.$monitor['Name'].')' : '';
+}
+
 // Probe Local Cameras
 function probeV4L() {
 
@@ -125,7 +130,7 @@ function probeV4L() {
             $inputMonitor['SignalCheckColour'] = '#000023';
           }
           $inputDesc = base64_encode(json_encode($inputMonitor));
-          $inputString = $deviceMatches[1].', chan '.$i.($input['free']?(' - '.translate('Available')):(' ('.$monitors[$input['id']]['Name'].')'));
+          $inputString = $deviceMatches[1].', chan '.$i.($input['free']?(' - '.translate('Available')):probeMonitorName($monitors[$input['id']]));
           $inputs[] = $input;
           $cameras[$inputDesc] = $inputString;
         }
@@ -391,7 +396,7 @@ function probeNetwork() {
       $sourceString = $camera['model'].' @ '.$ip;
       if ( isset($monitors[$ip]) ) {
         $monitor = $monitors[$ip];
-        $sourceString .= ' ('.$monitor['Name'].')';
+        $sourceString .= probeMonitorName($monitor);
       } else {
         $sourceString .= ' - '.translate('Available');
       }
@@ -414,7 +419,7 @@ function probeNetwork() {
           $sourceString = $camera['model'].' @ '.$ip;
           if (isset($monitors[$ip])) {
             $monitor = $monitors[$ip];
-            $sourceString .= ' ('.$monitor['Name'].')';
+            $sourceString .= probeMonitorName($monitor);
           } else {
             $sourceString .= ' - '.translate('Available');
           }

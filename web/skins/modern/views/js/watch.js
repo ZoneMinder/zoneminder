@@ -558,7 +558,12 @@ function controlCmd(event) {
   const button = event.target;
 
   console.log(event);
-  const control = (event.type != 'mouseup') ? button.getAttribute('value') : 'moveStop';
+  let control = button.getAttribute('value');
+  if (event.type == 'mouseup') {
+    // A released continuous zoom/focus/iris button stops its own axis.
+    const lens = /^(zoom|focus|iris)Con/.exec(control);
+    control = lens ? lens[1] + 'Stop' : 'moveStop';
+  }
   const xtell = button.getAttribute('data-xtell');
   const ytell = button.getAttribute('data-ytell');
 

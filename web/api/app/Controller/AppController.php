@@ -74,12 +74,15 @@ class AppController extends Controller {
       return; 
     } 
 
-    # For use throughout the app. If not logged in, this will be null.
+    # For use throughout the app.
     global $user;
-   
+    # With authentication off, auth.php makes this one $user. The actions need it, and the
+    # functions in auth.php, either way.
+    global $defaultUser;
+    # This will auto-login if username=&password= are set, or auth=
+    require_once __DIR__ .'/../../../includes/auth.php';
+
     if ( ZM_OPT_USE_AUTH ) {
-      # This will auto-login if username=&password= are set, or auth=
-      require_once __DIR__ .'/../../../includes/auth.php';
 
       if ( ZM_OPT_USE_LEGACY_API_AUTH or !strcasecmp($this->params->action, 'login') ) {
         # This is here because historically we allowed user=&pass= in the api. web-ui auth uses username=&password=

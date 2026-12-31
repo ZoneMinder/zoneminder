@@ -88,6 +88,17 @@ zm_protect_config () {
   find /etc/zm -type d -exec chmod u=rwx,g=rx,o-w {} +
   find /etc/zm/zm.conf /etc/zm/conf.d -type f -exec chmod 640 {} +
 
+  # A pipe keeps a mode that lets others write to it, and what they write is read as settings.
+  find /etc/zm ! -type d ! -type f ! -type l -exec rm -f {} \; -exec echo "WARNING: removed {}, which was not a file, folder or link." \;
+
+  # A process that opened a file before now can still write to it. So put a copy in its place.
+  find /etc/zm -type f -exec sh -c '
+    for zm_file do
+      zm_copy=$(mktemp "$zm_file.XXXXXX") && cp -p "$zm_file" "$zm_copy" && mv -fT "$zm_copy" "$zm_file" && continue
+      echo "WARNING: could not replace $zm_file with a copy. A process that had it open can still change it."
+      [ -z "$zm_copy" ] || rm -f "$zm_copy"
+    done' sh {} +
+
   for zm_link in /etc/zm/zm.conf /etc/zm/conf.d /etc/zm/conf.d/*; do
     [ -L "$zm_link" ] || continue
     zm_target=$(readlink "$zm_link")
@@ -96,9 +107,14 @@ zm_protect_config () {
       *) zm_target=$(dirname "$zm_link")/$zm_target ;;
     esac
     zm_only_root_can_change "$zm_target" && continue
-    mv -fT "$zm_link" "$zm_link.unsafe"
     echo "WARNING: $zm_link led to $zm_target, which users other than root can change."
-    echo "ZoneMinder no longer reads it. It is now $zm_link.unsafe. To use it again, make the file and its folders root's and rename it back."
+    # A folder with the new name stops the rename.
+    if mv -fT "$zm_link" "$zm_link.unsafe" 2>/dev/null; then
+      echo "ZoneMinder no longer reads it. It is now $zm_link.unsafe. To use it again, make the file and its folders root's and rename it back."
+    else
+      rm -f "$zm_link"
+      echo "The link has been removed. To use it again, make the file and its folders root's and make the link again."
+    fi
   done
 }
 

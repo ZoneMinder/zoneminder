@@ -66,16 +66,13 @@ if ( defined('ZM_FORCE_SKIN_DEFAULT') ) {
   $skin = $_GET['skin'];
 } else if ( isset($_COOKIE['zmSkin']) ) {
   $skin = $_COOKIE['zmSkin'];
-} else if ( defined('ZM_SKIN_DEFAULT') ) {
-  $skin = ZM_SKIN_DEFAULT;
 } else {
-  $skin = 'classic';
+  $skin = defaultSkin();
 }
 
-$skins = array_map('basename', glob('skins/*', GLOB_ONLYDIR));
-if (!is_string($skin) or !in_array($skin, $skins, true)) {
-  ZM\Error('Invalid skin '.(is_string($skin) ? "'$skin'" : '(not a string)').' setting to '.$skins[0]);
-  $skin = $skins[0];
+if (!is_string($skin) or !in_array($skin, enabledSkins(), true)) {
+  ZM\Error('Invalid or disabled skin '.(is_string($skin) ? "'$skin'" : '(not a string)').' setting to '.defaultSkin());
+  $skin = defaultSkin();
 }
 global $css;
 if (defined('ZM_FORCE_CSS_DEFAULT')) {

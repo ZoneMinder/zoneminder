@@ -280,20 +280,26 @@ Note that SELinux may cause errors other than those listed above. If you are in 
 
 How do I enable ZoneMinder's security?
 -------------------------------------------
-In the console, click on ``Options->System``. Check the box next to ``ZM_OPT_USE_AUTH``. You will immediately be asked to login. The default username is 'admin' and the password is 'admin'. ZoneMinder refuses the password ``admin`` as a credential everywhere (the web interface, the API, stream URLs, ``zmu``), so you must set a new password before you can log in.
+First give the ``admin`` user a new password: in the console, click on ``Options->Users``, then on ``admin``, and enter the new password twice. ZoneMinder refuses the password ``admin`` everywhere (the web interface, the API, stream URLs, ``zmu``), so with the default password you would be locked out.
+
+Then click on ``Options->System`` and check the box next to ``ZM_OPT_USE_AUTH``. You will be asked to log in with the new password.
 
 To Manage Users:
 In main console, go to ``Options->Users``.
 
-How do I set the admin password without the web interface?
-----------------------------------------------------------------
-Because the password ``admin`` is refused, a fresh install needs a real password set
-another way before the first login. The account lives in the database. Make a bcrypt
-hash and store it, for example
-``php -r 'echo password_hash("your new password", PASSWORD_BCRYPT), "\n";'`` and then
-``UPDATE Users SET Password='<the hash>' WHERE Username='admin';`` -- or use
-``zmupdate.pl`` to set it. Choose anything other than ``admin``, which is refused however
-it is set.
+I can't log in because my password is admin. How do I set a new one?
+--------------------------------------------------------------------
+Turn the login off for a moment and use the web interface. Anyone who can reach the web
+interface has full access while it is off, so keep that short.
+
+1. As root, make the file ``/etc/zm/conf.d/99-login-off.conf`` with the line ``ZM_OPT_USE_AUTH=0``.
+2. In the web interface, click on ``Options->Users``, then on the user, and set a new password.
+3. Delete the file.
+
+Or store the password in the database. Make a bcrypt hash, for example with
+``php -r 'echo password_hash("your new password", PASSWORD_BCRYPT), "\n";'``, and then run
+``UPDATE Users SET Password='<the hash>' WHERE Username='admin';``. Choose anything other
+than ``admin``, which is refused however it is set.
 
 You may also consider to use the web server security, for example, htaccess files under Apache scope; You may even use this as an additional/redundant security on top of Zoneminders built-in security features. Note that if you choose to enable webserver auth, zmNinja may have issues. Please read the `zmNinja FAQ on basic authentication <https://zmninja.readthedocs.io/en/latest/guides/FAQ.html#i-can-t-see-streams-i-use-basic-auth>`__ for more information. Also please note that zmNinja does not support digest authentication.
 

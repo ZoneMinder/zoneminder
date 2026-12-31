@@ -60,7 +60,7 @@ function migrateHash($username, $password) {
 // states it. Every install starts with it, so a login with it proves nothing:
 // it is refused as a credential everywhere. zmLoadUser() in src/zm_user.cpp
 // does the same for zms, zmu and the RTSP server. Set a new password to log in
-// (see the FAQ: it can be done with SQL or zmupdate.pl).
+// (see the FAQ).
 define('ZM_DEFAULT_PASSWORD', 'admin');
 define('ZM_DEFAULT_PASSWORD_REFUSED', 'This account uses the password admin, which ZoneMinder does not accept. Set a new password (see the FAQ) to log in.');
 

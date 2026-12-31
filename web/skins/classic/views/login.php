@@ -21,7 +21,8 @@ if ( defined('ZM_OPT_USE_AUTH') and ZM_OPT_USE_AUTH ) {
 
 			<div id="loginError" class="hidden alarm" role="alert">
 				<span class="glyphicon glyphicon-exclamation-sign" aria-hidden="true"></span>
-				Invalid username or password.
+				<?php echo (isset($_SESSION['loginFailed']) and is_string($_SESSION['loginFailed'])) ? validHtmlStr($_SESSION['loginFailed']) : 'Invalid username or password.' ?>
+
 			</div>
 
 			<div id="loginform">

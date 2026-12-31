@@ -116,9 +116,10 @@ TEST_CASE("JWT validation") {
     REQUIRE(result.second == 0);
   }
 
-  SECTION("Token that expires in 2100") {
+  // Before 2038, as libjwt 1.x gives the time as a long, which is 32 bits on some systems.
+  SECTION("Token that expires in 2033") {
     std::string token =
-        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiYWNjZXNzIiwiaWF0IjoxMjM0LCJleHAiOjQxMDI0NDQ4MDB9.3VyMt_lCxL6spuCRjOEpX1x5HYxCnaGRShSr6vkGlak";
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJab25lTWluZGVyIiwidXNlciI6ImpvaG5kb2UiLCJ0eXBlIjoiYWNjZXNzIiwiaWF0IjoxMjM0LCJleHAiOjIwMDAwMDAwMDB9.L5tTuGdN10LwtKREuFvqgwf6dw55cu8qaFRXAyJQFiw";
     std::pair<std::string, unsigned int> result = verifyToken(token, key);
     REQUIRE(result.first == "johndoe");
     REQUIRE(result.second == 1234);

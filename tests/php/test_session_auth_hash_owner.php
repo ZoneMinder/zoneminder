@@ -26,6 +26,7 @@ define('ZM_AUTH_RELAY', 'hashed');
 define('ZM_AUTH_HASH_LOGINS', true);
 define('ZM_AUTH_HASH_IPS', false);
 define('ZM_AUTH_HASH_TTL', 2);
+if (preg_match('/^define\(.ZM_AUTH_HASH_FORMAT.*$/m', $src, $m)) eval($m[0]);
 define('ZM_AUTH_HASH_SECRET', 'a-secret-of-this-test-0123456789abcdef');
 define('ZM_CASE_INSENSITIVE_USERNAMES', false);
 
@@ -79,6 +80,17 @@ check("low's own session logs low in", $from ? $from['Username'] : null, 'low');
 
 $_SESSION['AuthHash'] = hashOf($admin);
 check("a session of low holding admin's hash logs nobody in", userFromSession(), null);
+
+// A new version can make the hash another way, or with another secret. A session kept
+// through the upgrade then hands out a hash that zms refuses, until it is old enough to
+// be made again.
+$_SESSION = array('remoteAddr' => '', 'username' => 'low', 'AuthHash' => 'from-the-old-version',
+  'AuthHashGeneratedAt' => time() - 10);
+$user = $low;
+check('a hash from an earlier version is not handed out', generateAuthHash(false), hashOf($low));
+check('and it is replaced in the session', $_SESSION['AuthHash'], hashOf($low));
+$_SESSION['AuthHash'] = 'kept';
+check('one from this version is', generateAuthHash(false), 'kept');
 
 exit($failures ? 1 : 0);
 }

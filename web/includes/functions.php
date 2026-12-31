@@ -2662,15 +2662,13 @@ function homeViewDisabled($view) {
 
 function getHomeView() {
   global $user;
-  global $skin;
   if ($user and is_object($user) and $user->HomeView()) {
     $view = detaintPath($user->HomeView());
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
-      $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
-      if (file_exists($path)) {
+      if (getSkinFile('views/'.$matches[1].'.php')) { # the skin's own or one it inherits
         if (!homeViewDisabled($matches[1])) return $view;
       } else {
-        ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist at '.$path);
+        ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist');
       }
     } else {
       ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not match regexp');
@@ -2679,11 +2677,10 @@ function getHomeView() {
   if (defined('ZM_WEB_HOMEVIEW') and ZM_WEB_HOMEVIEW) {
     $view = detaintPath(ZM_WEB_HOMEVIEW);
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
-      $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
-      if (file_exists($path)) {
+      if (getSkinFile('views/'.$matches[1].'.php')) { # the skin's own or one it inherits
         if (!homeViewDisabled($matches[1])) return $view;
       } else {
-        ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist at '.$path);
+        ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist');
       }
     } else {
       ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not match regexp');

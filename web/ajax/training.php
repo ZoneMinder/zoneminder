@@ -247,6 +247,96 @@ function rebuildDataYaml() {
 }
 
 /**
+ * Extract the set of class IDs (as array keys) present in YOLO label content.
+ */
+function parseLabelClassIds($content) {
+  $ids = [];
+  if (!is_string($content) || $content === '') return $ids;
+  foreach (preg_split('/\r?\n/', $content, -1, PREG_SPLIT_NO_EMPTY) as $line) {
+    $parts = explode(' ', trim($line));
+    if (count($parts) >= 5) {
+      $ids[intval($parts[0])] = true;
+    }
+  }
+  return $ids;
+}
+
+/**
+ * Remove only class IDs in $droppedIds that are no longer used by any label
+ * file, leaving untouched classes (including prepared/unused ones) alone.
+ * Re-indexes remaining class IDs and label files if a middle class is removed.
+ */
+function pruneDroppedClasses(array $droppedIds) {
+  if (empty($droppedIds)) return true;
+  $base = getTrainingDataDir();
+  if ($base === '') return true;
+  $labelsDir = $base.'/labels/all';
+  $yamlFile = $base.'/data.yaml';
+
+  $currentLabels = getClassLabels();
+  if (empty($currentLabels)) return true;
+
+  // Check which dropped IDs are still referenced by any label file
+  $stillUsed = [];
+  $files = is_dir($labelsDir) ? glob($labelsDir.'/*.txt') : [];
+  foreach ($files as $file) {
+    $content = file_get_contents($file);
+    if ($content === false || $content === '') continue;
+    foreach (parseLabelClassIds($content) as $classId => $_) {
+      if (isset($droppedIds[$classId])) {
+        $stillUsed[$classId] = true;
+      }
+    }
+  }
+
+  $toRemove = array_diff_key($droppedIds, $stillUsed);
+  if (empty($toRemove)) return true;
+
+  $newLabels = [];
+  $idMap = []; // old ID => new ID
+  foreach ($currentLabels as $oldId => $label) {
+    if (!isset($toRemove[$oldId])) {
+      $idMap[$oldId] = count($newLabels);
+      $newLabels[] = $label;
+    }
+  }
+
+  if (empty($newLabels)) {
+    if (file_exists($yamlFile) && !unlink($yamlFile)) {
+      ZM\Error('Training: failed to delete '.$yamlFile);
+      return false;
+    }
+    return true;
+  }
+
+  $needsReindex = false;
+  foreach ($idMap as $old => $new) {
+    if ($old !== $new) { $needsReindex = true; break; }
+  }
+  if ($needsReindex) {
+    foreach ($files as $file) {
+      $content = file_get_contents($file);
+      if ($content === false || trim($content) === '') continue;
+      $out = [];
+      foreach (preg_split('/\r?\n/', $content, -1, PREG_SPLIT_NO_EMPTY) as $line) {
+        $parts = explode(' ', trim($line));
+        if (count($parts) >= 5 && isset($idMap[intval($parts[0])])) {
+          $parts[0] = $idMap[intval($parts[0])];
+          $out[] = implode(' ', $parts);
+        }
+      }
+      $written = empty($out) ? '' : implode("\n", $out)."\n";
+      if (file_put_contents($file, $written, LOCK_EX) === false) {
+        ZM\Error('Training: failed to write '.$file);
+        return false;
+      }
+    }
+  }
+
+  return writeDataYaml($newLabels);
+}
+
+/**
  * Write data.yaml in the training directory with the given labels.
  */
 function writeDataYaml($labels) {
@@ -734,8 +824,10 @@ switch ($action) {
 
     // Write YOLO label file (empty file = background/negative image)
     $labelLines = [];
+    $newClassIds = [];
     foreach ($annotations as $ann) {
       $classId = array_search($ann['label'], $labels);
+      $newClassIds[$classId] = true;
       // Order the corners and clip them to the image first, so a detector box that
       // overhangs an edge keeps its visible part instead of a shifted centre
       $ax = floatval($ann['x1']);
@@ -766,6 +858,16 @@ switch ($action) {
       $discardSave();
       ajaxError('Failed to write data.yaml');
       break;
+    }
+
+    // If re-saving an existing frame dropped one or more classes, remove only
+    // those dropped classes when no other label file still references them.
+    if ($oldLabel !== false && $oldLabel !== '') {
+      $droppedIds = array_diff_key(parseLabelClassIds($oldLabel), $newClassIds);
+      if (!empty($droppedIds) && !pruneDroppedClasses($droppedIds)) {
+        ajaxError('Failed to prune unused classes from data.yaml');
+        break;
+      }
     }
 
     $savedType = empty($annotations) ? 'background' : count($annotations).' annotation(s)';

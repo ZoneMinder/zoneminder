@@ -56,16 +56,19 @@ if (isset($argv[2])) {
     echo json_encode(getClassLabels());
     exit(0);
   }
-  $_REQUEST = array('action' => 'save', 'eid' => '7', 'fid' => 'alarm', 'width' => '100', 'height' => '100',
+  $_REQUEST = array('action' => 'save', 'eid' => '7', 'fid' => $argv[3] ?? 'alarm', 'width' => '100', 'height' => '100',
     'annotations' => json_encode(array(array('x1' => 10, 'y1' => 20, 'x2' => 30, 'y2' => 60, 'label' => $argv[2]))));
   try { include $file; } catch (Done $e) {}
   exit(0);
 }
 
-function save($label) {
-  global $root, $argv;
+function save($label, $fid = 'alarm') {
+  global $root, $argv, $evdir;
+  if ($fid !== 'alarm') {
+    file_put_contents($evdir.'/'.sprintf('%0'.ZM_EVENT_IMAGE_DIGITS.'d-capture.jpg', intval($fid)), 'x');
+  }
   shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($argv[0]).' '.escapeshellarg($root).' '.
-    escapeshellarg($label).' 2>/dev/null');
+    escapeshellarg($label).' '.escapeshellarg($fid).' 2>/dev/null');
 }
 
 function read_labels() {
@@ -86,24 +89,24 @@ function check($n, $got, $want) {
   else { $failures++; echo "FAIL - $n (got ".var_export($got, true).", want ".var_export($want, true).")\n"; }
 }
 
-foreach (array('on', 'no', 'null', '123', '-') as $label) save($label);
+foreach (array('on', 'no', 'null', '123', '-') as $idx => $label) save($label, (string)($idx + 1));
 check('labels YAML would read as a boolean, null, number or list marker are quoted',
   names(), "  0: \"on\"\n  1: \"no\"\n  2: \"null\"\n  3: \"123\"\n  4: \"-\"\n");
 
 // The labels already in the file are read back without their quotes, so a later save keeps one pair.
-save('car');
+save('car', '6');
 check('a quoted label is not quoted twice by the next save',
   names(), "  0: \"on\"\n  1: \"no\"\n  2: \"null\"\n  3: \"123\"\n  4: \"-\"\n  5: \"car\"\n");
 
 // A data.yaml written by an older version has its names bare.
 file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: person\n  1: dog\n");
-save('cat');
+save('cat', '7');
 check('a bare data.yaml is read and rewritten quoted',
   names(), "  0: \"person\"\n  1: \"dog\"\n  2: \"cat\"\n");
 
 // A hand-edited data.yaml with single-quoted names keeps the bare name without adding quotes.
 file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: 'person'\n  1: \"dog\"\n");
-save('cat');
+save('cat', '8');
 check('a single-quoted data.yaml is read without its quotes',
   names(), "  0: \"person\"\n  1: \"dog\"\n  2: \"cat\"\n");
 
@@ -111,7 +114,7 @@ check('a single-quoted data.yaml is read without its quotes',
 file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: \"a\\\"b\\\\c\"\n  1: \"a/b\"\n");
 check('getClassLabels() decodes escaped quotes, backslashes and slashes',
   read_labels(), array("a\"b\\c", "a/b"));
-save('cat');
+save('cat', '9');
 check('escaped quotes, backslashes and slashes round-trip cleanly',
   names(), "  0: \"a\\\"b\\\\c\"\n  1: \"a/b\"\n  2: \"cat\"\n");
 
@@ -119,13 +122,13 @@ check('escaped quotes, backslashes and slashes round-trip cleanly',
 file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: 'it''s'\n");
 check('getClassLabels() unescapes doubled single quotes',
   read_labels(), array("it's"));
-save('cat');
+save('cat', '10');
 check('single-quoted apostrophe is rewritten quoted cleanly',
   names(), "  0: \"it's\"\n  1: \"cat\"\n");
 
 // Invalid UTF-8 bytes in a hand-edited data.yaml do not make json_encode() drop the class name.
 file_put_contents(ZM_TRAINING_DATA_DIR.'/data.yaml', "path: .\ntrain: images/all\nval: images/all\nnames:\n  0: \"caf\xe9\"\n");
-save('cat');
+save('cat', '11');
 check('invalid UTF-8 is substituted instead of dropping the class name',
   names(), "  0: \"caf\xef\xbf\xbd\"\n  1: \"cat\"\n");
 

@@ -170,6 +170,9 @@ set(TEST_SOURCES
   zm_storage_fallback.cpp
   zm_zone_blobs.cpp)
 
+if(ZM_VULKAN)
+  list(APPEND TEST_SOURCES zm_vulkan.cpp)
+endif()
 add_executable(tests ${TEST_SOURCES})
 
 target_link_libraries(tests

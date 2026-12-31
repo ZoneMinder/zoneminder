@@ -228,6 +228,10 @@ constexpr std::size_t size(const T(&)[N]) noexcept { return N; }
 
 std::string mask_authentication(const std::string &url);
 std::string remove_authentication(const std::string &url);
+// Splits raw userinfo (user[:pass]@) from url using the same authority rules
+// as remove_authentication(). Returns true when credentials were found.
+bool split_url_authentication(const std::string &url, std::string &clean_url,
+                              std::string &user, std::string &pass);
 // A URL as it may be logged: no user:password@ and no query string (which may
 // carry an auth hash, a token or a password). "?..." marks a removed query.
 std::string url_for_log(const std::string &url);

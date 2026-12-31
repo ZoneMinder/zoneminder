@@ -93,7 +93,7 @@ namespace {
     check("template encoder $v stays selected", $r['selected'], array($v));
   }
 
-  foreach (array('auto', 'h264', 'hevc_vaapi', 'av1_cuvid') as $v) {
+  foreach (array('auto', 'h264', 'hevc_qsv', 'av1_cuvid') as $v) {
     $r = render_decoder($v);
     check("decoder $v stays selected", $r['selected'], array($v));
     check("decoder $v leaves the list as it was", $r['offered'], $base);

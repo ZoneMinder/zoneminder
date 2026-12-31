@@ -1,0 +1,167 @@
+
+
+
+
+
+
+#eventsTable .tabulator-cell {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+#eventsTable .tabulator-col .tabulator-col-title {
+  white-space: normal;
+  line-height: 1.2;
+}
+
+@media (max-width: 767.98px) {
+  #eventsTable .tabulator-header,
+  #eventsTable .tabulator-col-resize-handle,
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Storage"] {
+    display: none !important;
+  }
+
+  #eventsTable .tabulator-tableholder {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 160px !important;
+    overflow-x: hidden !important;
+  }
+
+  #eventsTable .tabulator-table,
+  #eventsTable .tabulator-placeholder {
+    width: 100% !important;
+    min-width: 0 !important;
+    position: static !important;
+  }
+
+  #eventsTable .tabulator-placeholder {
+    padding: 36px 12px !important;
+  }
+
+  #eventsTable .tabulator-row {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    margin: 0 0 10px 0;
+    border: 1px solid var(--zm-border) !important;
+    border-radius: 10px;
+    background-color: var(--zm-surface) !important;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell {
+    display: flex;
+    align-items: center;
+    width: auto !important;
+    max-width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: visible;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell:first-child { order: -4 !important; flex: 0 0 20px !important; }
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="ThumbnailHtml"] { flex: 0 0 116px; }
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="ThumbnailHtml"] img { width: 116px; height: auto; border-radius: 6px; }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Name"] {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* Move Archived badge to top-right corner of the card */
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Archived"] {
+    order: -1;
+    flex: 0 0 auto;
+    margin-left: auto;
+    align-self: flex-start;
+  }
+
+  
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="ThumbnailHtml"] { order: -3; }
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Name"] { order: -2; }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Archived"]:not(:has(.zm-archived-filter-btn)) {
+    display: none !important;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Archived"] .zm-archived-filter-btn {
+    font-size: 0;
+    padding: 4px 8px;
+    border-radius: 6px;
+    line-height: 1.2;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Archived"] .zm-archived-filter-btn::before {
+    content: "★ " attr(data-archived-label);
+    font-size: 0.72rem;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="StartDateTime"] {
+    flex: 1 1 100%;
+    padding-top: 6px !important;
+    border-top: 1px solid var(--zm-border) !important;
+    font-size: 0.8rem;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="StartDateTime"] .zm-ev-stack {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Cause"] {
+    flex: 1 1 100%;
+    padding-top: 6px !important;
+    border-top: 1px solid var(--zm-border) !important;
+    font-size: 0.8rem;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Frames"] {
+    flex: 0 0 auto;
+    align-items: center;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Frames"] .zm-stat-stack {
+    width: auto !important;
+    align-items: center;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Tags"]:not(:empty) {
+    flex: 0 0 auto;
+    margin-left: auto;
+    align-items: center;
+  }
+}
+
+@media (max-width: 480px) {
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="ThumbnailHtml"] {
+    flex: 0 0 96px;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="ThumbnailHtml"] img {
+    width: 96px;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Name"] {
+    flex: 1 1 calc(100% - 140px);
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  #eventsTable .tabulator-row .tabulator-cell[tabulator-field="Archived"] {
+    order: 5;
+    margin-left: 0;
+  }
+}

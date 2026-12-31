@@ -2024,6 +2024,12 @@ bool Image::EncodeJpeg(JOCTET *outbuffer, size_t outbuffer_capacity, size_t *out
     jpeg_create_compress(cinfo);
   }
 
+  // The error handlers longjmp here; without it they jump into whichever function set the buffer last.
+  if (setjmp(jpg_err.setjmp_buffer)) {
+    jpeg_abort_compress(cinfo);
+    return false;
+  }
+
   zm_jpeg_mem_dest(cinfo, outbuffer, outbuffer_capacity, outbuffer_size);
 
   cinfo->image_width = width;   /* image width and height, in pixels */

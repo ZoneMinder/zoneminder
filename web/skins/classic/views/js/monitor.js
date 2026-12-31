@@ -186,7 +186,10 @@ function initPage() {
     el.addEventListener('input', window['updateMonitorDimensions'].bind(el, el));
   });
   document.querySelectorAll('select[name="dimensions_select"]').forEach(function(el) {
-    el.onchange = window['updateMonitorDimensions'].bind(el, el);
+    el.onchange = function() {
+      if (this.value != 'auto') updateMonitorDimensions(this);
+      updateAutoResolution();
+    };
   });
   document.querySelectorAll('select[name="newMonitor[ControlId]"]').forEach(function(el) {
     el.onchange = window['loadLocations'].bind(el, el);
@@ -214,9 +217,6 @@ function initPage() {
   // once a value is entered
   document.querySelectorAll('input[name="newMonitor[MaxImageBufferCount]"],input[name="newMonitor[PreEventCount]"]').forEach(function(el) {
     el.addEventListener('change', window['buffer_setting_oninput'].bind(el));
-  });
-  document.querySelectorAll('input[name="autoResolution"]').forEach(function(el) {
-    el.addEventListener('change', updateAutoResolution);
   });
   updateAutoResolution();
 
@@ -855,17 +855,23 @@ function buffer_setting_oninput(e) {
   update_estimated_ram_use();
 }
 
-// Whether the size comes from the camera. Only types that support it have the box.
+// Whether the size comes from the camera: Auto is chosen in the resolution list. Only
+// types that support it have that choice.
 function autoResolution(form) {
-  const box = form.elements['autoResolution'];
-  return !!box && box.checked;
+  const dimensions = form.elements['dimensions_select'];
+  return !!dimensions && dimensions.value == 'auto';
 }
 
-// Automatic is saved as no size, so ticking the box empties the size fields. They
-// show the last size the camera sent, and start from it when the box is unticked.
+function offersAutoResolution(form) {
+  const dimensions = form.elements['dimensions_select'];
+  return !!dimensions && Array.from(dimensions.options).some((option) => option.value == 'auto');
+}
+
+// Auto is saved as no size, so choosing it empties the size fields. They show the
+// last size the camera sent, and start from it when another choice is made.
 function updateAutoResolution() {
   const form = document.getElementById('contentForm');
-  if (form.elements['autoResolution']) {
+  if (offersAutoResolution(form)) {
     const auto = autoResolution(form);
     const fields = [form.elements['newMonitor[Width]'], form.elements['newMonitor[Height]']];
     for (const field of fields) {
@@ -879,10 +885,6 @@ function updateAutoResolution() {
       field.readOnly = auto;
       field.placeholder = auto ? (last || resolutionPlaceholder) : '';
     }
-    const dimensions = form.elements['dimensions_select'];
-    dimensions.disabled = auto;
-    dimensions.value = fields[0].value + 'x' + fields[1].value;
-    if (dimensions.selectedIndex == -1) dimensions.value = '';
   }
   update_estimated_ram_use();
 }
@@ -957,7 +959,7 @@ function Analysing_onChange(e) {
   // When motion detection is None there is no analysis, so hide the
   // analysis image, analysis fps and ref/alarm blend fields.
   const show = (e.value != 'None');
-  $j('#AnalysisImage, li.AnalysisFPS, li.RefBlendPerc, li.AlarmRefBlendPerc, li.AlarmRefImageBlendPct').toggle(show);
+  $j('#MotionDetectionBackend, #AnalysisImage, li.AnalysisFPS, li.RefBlendPerc, li.AlarmRefBlendPerc, li.AlarmRefImageBlendPct').toggle(show);
   // Audio detection is scored by the same analysis pass, so it cannot fire
   // either. Hiding it stops the settings looking configured but inert.
   $j('li.AudioDetection, li.settingsGroup.AudioGroup').toggle(show);

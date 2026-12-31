@@ -7,7 +7,7 @@ class Group extends ZM_Object {
   protected static $permissions = array();
   protected $defaults = array(
       'Id'              =>  null,
-      'Name'            => array('type'=>'text','filter_regexp'=>'/[^\w\-\.\(\)\:\/ ]/u', 'default'=>'Group'),
+      'Name'            => array('type'=>'text','filter_regexp'=>'/[^\w\p{L}\p{M}\p{N}\-\.\(\)\:\/ ]/u', 'default'=>'Group'),
       'ParentId'        =>  null,
       );
 

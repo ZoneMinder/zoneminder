@@ -118,6 +118,31 @@ TEST_CASE("Monitors keeps the last size seen apart from the typed one") {
   }
 }
 
+TEST_CASE("Monitors stores what motion detection runs on") {
+  const auto repo_root = std::filesystem::path(ZM_SOURCE_DIR);
+  // The order of the values is the order of Monitor::MotionBackendOption.
+  const std::string column = "`MotionDetectionBackend` enum('CPU','Vulkan') NOT NULL default 'CPU'";
+
+  SECTION("fresh schema has the column, after MotionFrameSkip") {
+    const auto schema = ReadFile(repo_root / "db" / "zm_create.sql.in");
+    REQUIRE(schema.find("  `MotionFrameSkip` smallint(5) unsigned NOT NULL default '0',\n  " + column + ",\n")
+            != std::string::npos);
+  }
+
+  SECTION("upgrade migration adds the same column in the same place, and is re-runnable") {
+    const auto migration = ReadFile(repo_root / "db" / "zm_update-1.39.65.sql");
+    REQUIRE(migration.find("ALTER TABLE `Monitors` ADD COLUMN " + column + " AFTER `MotionFrameSkip`")
+            != std::string::npos);
+    REQUIRE(migration.find("INFORMATION_SCHEMA.COLUMNS") != std::string::npos);
+    REQUIRE(migration.find("column_name = 'MotionDetectionBackend'") != std::string::npos);
+  }
+
+  SECTION("the monitor query reads it") {
+    const auto monitor_cpp = ReadFile(repo_root / "src" / "zm_monitor.cpp");
+    REQUIRE(monitor_cpp.find("`MotionFrameSkip`, `MotionDetectionBackend`+0, ") != std::string::npos);
+  }
+}
+
 TEST_CASE("Frames is keyed by (EventId, FrameId)") {
   const auto repo_root = std::filesystem::path(ZM_SOURCE_DIR);
   const auto schema = ReadFile(repo_root / "db" / "zm_create.sql.in");

@@ -372,7 +372,7 @@ foreach ($monitors as $monitorItem) {
     $stillScale = $monitorItem->ViewWidth() ? max(10, min(100, (int)(100 * $thumbW / $monitorItem->ViewWidth()))) : 50;
     $stillSrc = $monitorItem->getStreamSrc(['width' => $thumbW, 'height' => $thumbH, 'scale' => $stillScale, 'mode' => 'single'], '&');
     if ($monitorItem->Analysing() == 'None' && $monitorItem->Decoding() == 'None') {
-      $lastEvent = ZM\Event::findOne(['MonitorId' => $monitorItem->Id()], ['order' => 'Id DESC']);
+      $lastEvent = ZM\Event::find_one(['MonitorId' => $monitorItem->Id(), 'EndDateTime' => 'NOT NULL'], ['order' => 'Id DESC']);
       if ($lastEvent) {
         $stillSrc = $lastEvent->getThumbnailSrc([], '&');
       }

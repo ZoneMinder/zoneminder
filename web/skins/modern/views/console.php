@@ -32,7 +32,7 @@ if (defined('ZM_WEB_LIST_THUMBS') && ZM_WEB_LIST_THUMBS && $canViewStream) {
     $videoSrc = '';
 
     if ($Monitor->Analysing() == 'None' && $Monitor->Decoding() == 'None') {
-      $lastEvent = ZM\Event::findOne(['MonitorId' => $Monitor->Id()], ['order' => 'Id DESC']);
+      $lastEvent = ZM\Event::find_one(['MonitorId' => $Monitor->Id(), 'EndDateTime' => 'NOT NULL'], ['order' => 'Id DESC']);
       if ($lastEvent) {
         $stillSrc = $lastEvent->getThumbnailSrc([], '&');
         $streamSrc = $lastEvent->getStreamSrc(['mode' => 'jpeg', 'scale' => 60, 'maxfps' => ZM_WEB_VIDEO_MAXFPS, 'replay' => 'single', 'rate' => '400'], '&');

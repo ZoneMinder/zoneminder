@@ -24,10 +24,10 @@
 namespace ZM;
 
 // A log message as one line, for the log file, syslog and the web server
-// log: a carriage return
-// or line feed inside it becomes the two characters \r or \n. Tools that read
-// the file line by line (fail2ban) would otherwise take the text after a line
-// break, which may come from the request, for a separate entry.
+// log: a carriage return or line feed inside it becomes the two characters
+// \r or \n. Tools that read the file line by line (fail2ban) would otherwise
+// take the text after a line break, which may come from the request, for a
+// separate entry.
 function logOneLine($message) {
   return strtr($message, array("\r" => '\\r', "\n" => '\\n'));
 }

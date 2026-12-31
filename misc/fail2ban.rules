@@ -33,6 +33,9 @@ logpath = /var/log/zm/web_php.log
 # Example pattern ZM > 1.34 with ZM Options Tab setting DATETIME_FORMAT_PATTERN = yyyy/MM/dd HH:mm:ss
 #pattern=2022/08/18 18:26:02.873802 web_php[918957].ERR [192.168.0.181] [Could not retrieve user test details] at /usr/share/zoneminder/www/includes/auth.php line 312
 
+# Example pattern ZM >= 1.38.1 with the same setting, a wrong user name or password
+#pattern=2026/12/30 21:05:06.860321 web_php[19074].WAR [172.16.12.1] [Invalid username or password] at includes/auth.php line 1014
+
 
 [INCLUDES]
 before = apache-common.conf
@@ -45,7 +48,17 @@ before = apache-common.conf
 #failregex = ^%(_apache_error_client)s WAR \[Login denied for user "[^"]*"\]
 
 #Uncomment the below regex for use with ZM > 1.34
-failregex = ^\s*web_php\[\d+\]\.ERR \[<HOST>\] \[(?:Could not retrieve user|Login denied for user) \S+
+# The date at the start of a line must be one fail2ban recognises: set
+# DATETIME_FORMAT_PATTERN to yyyy/MM/dd HH:mm:ss in ZoneMinder's options. With
+# the default pattern this filter matches nothing.
+# Only web_php.log is read: logins to the web interface and the API. Not
+# covered: logins sent to zms, which are logged elsewhere.
+# LOG_LEVEL_FILE must include warnings (the default does).
+# A failed password login logs "Invalid username or password" (since 1.38.1;
+# "Login denied for user" before) as a warning (since 1.36.63 and 1.37.61; an
+# error before). A token for a user that no longer exists logs the error
+# "Could not retrieve user".
+failregex = ^\s*web_php\[\d+\]\.(?:ERR|WAR) \[<HOST>\] \[(?:Invalid username or password\]|Could not retrieve user \S+|Login denied for user \S+)
 
 #Dateformate patterns :
 
@@ -57,6 +70,13 @@ failregex = ^\s*web_php\[\d+\]\.ERR \[<HOST>\] \[(?:Could not retrieve user|Logi
 ignoreregex =
 
 # Notes:
+# The address in the log is the connecting address. Behind a reverse proxy
+# that is the proxy, and banning it locks everyone out: list the proxy's
+# exact address in the ZM_AUTH_TRUSTED_PROXIES option, which is empty by
+# default, so the client's address is logged. Do not use this filter where
+# a client can choose that address: on ZoneMinder versions that log the
+# X-Forwarded-For header as sent, or behind a listed proxy that passes on
+# the client's header without adding to it.
 # Set the DATETIME_FORMAT_PATTERN to yyyy/MM/dd HH:mm:ss within Zoneminder Options Tab
 #
 # Author: Clipo

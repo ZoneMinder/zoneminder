@@ -32,10 +32,11 @@ class ConfigsController extends AppController {
 
 /**
  * Names whose value the API never answers, whatever the caller's permission
- * (see isSecretConfig()).
+ * (see isSecretConfig()). skin.js.php skips the same ones: change both.
  */
   const SECRET_NAMES = array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE',
-    'ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET');
+    'ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET',
+    'ZM_OPT_GOOG_RECAPTCHA_SECRETKEY');
 
 /**
  * Values that must never leave the API, whatever the caller's permission.

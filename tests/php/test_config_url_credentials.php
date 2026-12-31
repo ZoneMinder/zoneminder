@@ -75,7 +75,8 @@ check('auth off: GO2RTC_PATH as stored', apiValue(null, 'ZM_GO2RTC_PATH', $go2rt
 check('System=View: a plain option as stored', apiValue(new StubUser(false), 'ZM_WEB_TITLE', 'ZoneMinder'), 'ZoneMinder');
 check('Private still emptied for System=Edit', apiValue(new StubUser(true), 'ZM_AUTH_HASH_SECRET', 's3cr3t', 1), '');
 // A Config table from before these options were marked Private has 0 there until zmupdate.pl runs.
-foreach (array('ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET') as $name) {
+foreach (array('ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET',
+    'ZM_OPT_GOOG_RECAPTCHA_SECRETKEY') as $name) {
   check("$name emptied although its Private flag is 0", apiValue(new StubUser(true), $name, 's3cr3t', 0), '');
 }
 

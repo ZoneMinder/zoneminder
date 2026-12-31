@@ -28,7 +28,8 @@ if (!preg_match('/const SECRET_NAMES = array\((.*?)\);/s', $source, $m)) {
 }
 $secretNames = eval('return array('.$m[1].');');
 foreach (array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE',
-    'ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET') as $name) {
+    'ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET',
+    'ZM_OPT_GOOG_RECAPTCHA_SECRETKEY') as $name) {
   check("$name is in SECRET_NAMES", in_array($name, $secretNames, true), true);
 }
 
@@ -36,7 +37,8 @@ foreach (array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TY
 // what keeps a value out of the API answers, out of the Options page for users without System
 // Edit, and out of the config constants skin.js.php gives every logged-in user.
 $configData = file_get_contents(__DIR__.'/../../scripts/ZoneMinder/lib/ZoneMinder/ConfigData.pm.in');
-foreach (array('ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET') as $name) {
+foreach (array('ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET',
+    'ZM_OPT_GOOG_RECAPTCHA_SECRETKEY') as $name) {
   $private = null;
   if (preg_match("/name\s*=>\s*'$name',(.*?)\n  },/s", $configData, $m)) {
     $private = (bool)preg_match('/^\s*private\s*=>\s*1,/m', $m[1]);

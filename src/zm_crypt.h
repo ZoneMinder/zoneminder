@@ -63,6 +63,10 @@ using SHA256 = impl::Hash<impl::HashAlgorithms::kSHA256>;
 // side's ZM\logFingerprint() gives the same tag for the same value. Not for
 // passwords: a password's fingerprint can be brute-forced offline.
 std::string LogFingerprint(const std::string &secret);
+
+// HMAC-SHA256 (RFC 2104) of data under key; the same bytes as PHP's
+// hash_hmac('sha256', $data, $key, true).
+SHA256::Digest HmacSHA256(const std::string &key, const std::string &data);
 }
 }
 

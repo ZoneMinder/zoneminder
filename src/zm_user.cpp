@@ -20,6 +20,7 @@
 #include "zm_user.h"
 
 #include "zm_crypt.h"
+#include "zm_login_throttle.h"
 #include "zm_logger.h"
 #include "zm_time.h"
 #include "zm_utils.h"
@@ -318,39 +319,91 @@ static std::string DummyPasswordHash() {
   return hash;
 }
 
+std::string zmCgiClientAddress() {
+  // Same rule as getRemoteAddr() in web/includes/Network.php.
+  const char *direct_addr = getenv("REMOTE_ADDR");
+  const char *forwarded_for = getenv("HTTP_X_FORWARDED_FOR");
+  std::string addr = ClientAddress(direct_addr ? direct_addr : "",
+                                   forwarded_for ? forwarded_for : "",
+                                   config.auth_trusted_proxies);
+  return addr;  // empty when unknown: such a login is not throttled, as in PHP
+}
+
 // Function to load a user from username and password
 // Please note that in auth relay mode = none, password is NULL
-User *zmLoadUser(const std::string &username, const std::string &password) {
-  User *user = User::find(username);
-  // relay type must be none
-  const bool no_password_needed = password.empty() and (!strcmp(config.auth_relay, "none"));
-  if (!user) {
-    // No such account, or a disabled one: the dummy hash costs what a wrong
-    // password for a real account does, so how long the answer takes does not
-    // tell which names exist.
-    if (!no_password_needed) {
-      const std::string dummy = DummyPasswordHash();
-      if (!dummy.empty()) verifyPassword(username.c_str(), password.c_str(), dummy.c_str());
-    }
+//
+// Password guessing is limited here, for every caller (zm_login_throttle.h):
+// a name and address with too many failures is refused before the lookup.
+User *zmLoadUser(const std::string &username, const std::string &password, const std::string &client_addr) {
+  if (password.empty() and (!strcmp(config.auth_relay, "none"))) {
+    // relay type none: the name alone, no password to guess
+    User *user = User::find(username);
+    if (user) Debug(1, "Authenticated user '%s'", user->getUsername());
+    return user;
+  }
+
+  LoginThrottle throttle(username, client_addr);
+  // As loginThrottleProxyHint() in web/includes/LoginThrottle.php.
+  const char *forwarded = getenv("HTTP_X_FORWARDED_FOR");
+  const char *remote = getenv("REMOTE_ADDR");
+  const char *proxy_hint = (forwarded and *forwarded and remote and *remote and client_addr == remote)
+    ? " The request has an X-Forwarded-For header and that address is not in ZM_AUTH_TRUSTED_PROXIES:"
+      " if that is your reverse proxy, list it there, or all its clients count as this one address" : "";
+  // zms answers 403 as for a wrong password; the reason goes to the log.
+  auto refused = [&](int wait) {
+    std::string shown = username.substr(0, 64);
+    for (char &c : shown) if (c < 0x20 or c > 0x7e) c = '?';
+    Warning("Login for user \"%s\" from %s refused for %d more seconds: too many failed logins for this name or address (ZM_AUTH_THROTTLE).%s",
+        shown.c_str(), client_addr.c_str(), wait, proxy_hint);
+  };
+  int wait = throttle.Wait();
+  if (wait > 0) {
+    refused(wait);
     return nullptr;
   }
 
-  if (
-      no_password_needed
-      ||
-      verifyPassword(username.c_str(), password.c_str(), user->getPassword()) ) {
-    if (isDefaultPassword(password)) {
-      Warning("Refusing user %s: it uses the password admin, which is not accepted. Log in to the web interface to set a new one.",
-              username.c_str());
-      delete user;
-      return nullptr;
-    }
-    Debug(1, "Authenticated user '%s'", user->getUsername());
-    return user;
+  User *user = User::find(username);
+  // No such account, or a disabled one: the dummy hash costs what a wrong
+  // password for a real account does, so how long the answer takes does not
+  // tell which names exist.
+  const std::string stored = user ? user->getPassword() : "";
+  bool password_correct = false;
+  if (user) {
+    password_correct = verifyPassword(username.c_str(), password.c_str(), stored.c_str());
+  } else {
+    const std::string dummy = DummyPasswordHash();
+    if (!dummy.empty()) verifyPassword(username.c_str(), password.c_str(), dummy.c_str());
   }
-  delete user;
-  Warning("Unable to authenticate user %s", username.c_str());
-  return nullptr;
+  // An account zmupdate.pl left without a usable hash (-ZM-) can't log in
+  // here whatever is sent: that is not a guess, and counting it would
+  // delay the web login that sets the password.
+  if (password_correct) {
+    throttle.Success();
+  } else if (stored.compare(0, 4, "-ZM-") != 0) {
+    throttle.Failure();
+    if (throttle.Active()) {
+      // IPv6 is counted by /64: say so, or the line reads as one host's count.
+      const std::string counted = LoginThrottleAddress(client_addr);
+      const bool by_net = counted.size() > 3 and counted.compare(counted.size() - 3, 3, "/64") == 0;
+      Warning("Failed login counted for address %s%s.%s", client_addr.c_str(),
+          by_net ? " (IPv6: its whole /64 counts as one client)" : "", proxy_hint);
+    }
+  }
+
+  if (!password_correct) {
+    delete user;
+    Warning("Unable to authenticate user %s", username.c_str());
+    return nullptr;
+  }
+  // A correct password that is still the default one is not a failed guess.
+  if (isDefaultPassword(password)) {
+    Warning("Refusing user %s: it uses the password admin, which is not accepted. Log in to the web interface to set a new one.",
+            username.c_str());
+    delete user;
+    return nullptr;
+  }
+  Debug(1, "Authenticated user '%s'", user->getUsername());
+  return user;
 }  // end User *zmLoadUser(const char *username, const char *password)
 
 User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {

@@ -90,7 +90,12 @@ class User {
   void loadRoleGroupPermissions();
 };
 
-User *zmLoadUser(const std::string&username, const std::string &password="");
+// client_addr is the address the login came from, for the login throttle
+// (zm_login_throttle.h); leave it empty for a local caller such as zmu.
+User *zmLoadUser(const std::string&username, const std::string &password="", const std::string &client_addr="");
+// The client address of a CGI request: REMOTE_ADDR, or the X-Forwarded-For
+// address when a trusted proxy sent it; empty when the server gave none.
+std::string zmCgiClientAddress();
 User *zmLoadAuthUser(const std::string &auth, const std::string &user, bool use_remote_addr);
 User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
 bool checkUser(const std::string &username);

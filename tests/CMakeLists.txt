@@ -27,6 +27,7 @@ set(TEST_SOURCES
   zm_audio_detector.cpp
   zm_comms.cpp
   zm_crypt.cpp
+  zm_login_throttle.cpp
   zm_event_hardlink.cpp
   zm_event_score.cpp
   zm_event_snapshot.cpp

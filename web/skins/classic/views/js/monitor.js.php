@@ -43,11 +43,13 @@ const rtspStreamNames = new Object();
 <?php
 $mid = empty($_REQUEST['mid']) ? '0' : validCardinal($_REQUEST['mid']);
 $query = $mid ?
-  dbQuery('SELECT Name,RTSPStreamName FROM Monitors WHERE Id != ? AND Deleted=false', array($mid)):
-  dbQuery('SELECT Name,RTSPStreamName FROM Monitors WHERE Deleted=false');
+  dbQuery('SELECT Id,Name,RTSPStreamName FROM Monitors WHERE Id != ? AND Deleted=false', array($mid)):
+  dbQuery('SELECT Id,Name,RTSPStreamName FROM Monitors WHERE Deleted=false');
 if ($query) {
   while ($row = dbFetchNext($query)) {
-    echo 'monitorNames[\''.validJsStr($row['Name']).'\'] = true;'.PHP_EOL;
+    # Only names the user may see. Stream names are all listed, as two monitors can't share one.
+    if (canView('Monitors', $row['Id']))
+      echo 'monitorNames[\''.validJsStr($row['Name']).'\'] = true;'.PHP_EOL;
     if ($row['RTSPStreamName'])
       echo 'rtspStreamNames[\''.validJsStr($row['RTSPStreamName']).'\'] = true;'.PHP_EOL;
   } // end foreach
@@ -256,5 +258,5 @@ function updateMethods(element) {
   }
   return true;
 }
-const monitors = <?php global $monitors; echo isset($monitors) ? json_encode($monitors) : '{}' ?>;
+const monitors = <?php global $monitors; echo isset($monitors) ? json_encode(array_values(array_filter($monitors, function($m) { return canView('Monitors', $m['Id']); }))) : '{}' ?>;
 const zones = <?php global $zones; echo isset($zones) ? json_encode($zones) : '{}' ?>;

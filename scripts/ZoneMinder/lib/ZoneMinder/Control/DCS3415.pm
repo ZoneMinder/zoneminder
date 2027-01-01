@@ -113,9 +113,7 @@ sub sendCmd
     my $result = undef;
     $self->printMsg( $cmd, "Tx" );
 
-    (my $base = "$self->{BaseURL}") =~ s{/+$}{};
-    $cmd =~ s{^/+}{};
-    my $req = HTTP::Request->new( GET => "$base/cgi-bin/viewer/$cmd" );
+    my $req = HTTP::Request->new( GET => $self->fullUrl("cgi-bin/viewer/$cmd") );
     my $res = $self->{ua}->request($req);
 
 

@@ -89,9 +89,7 @@ sub sendCmd
 
     printMsg( $cmd, "Tx" );
 
-    (my $base = "$self->{BaseURL}") =~ s{/+$}{};
-    $cmd =~ s{^/+}{};
-    my $req = HTTP::Request->new( GET => "$base/$cmd" );
+    my $req = HTTP::Request->new( GET => $self->fullUrl($cmd) );
     my $res = $self->{ua}->request($req);
 
     if ( $res->is_success )

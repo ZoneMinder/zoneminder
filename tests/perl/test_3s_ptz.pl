@@ -65,6 +65,7 @@ sub camera {
   my $ua = FakeUA->new;
   my $control = bless {
     ua => $ua, Monitor => FakeMonitor->new, state => 'open',
+    BaseURL => 'http://192.0.2.1',
   }, 'ZoneMinder::Control::3S';
   return ($control, $ua);
 }
@@ -82,9 +83,9 @@ sub last_url {
 }
 
 check('reset restarts the camera', last_url('reset'),
-  'http://192.0.2.1//restart.cgi');
+  'http://192.0.2.1/restart.cgi');
 check('cameraReset still restarts the camera', last_url('cameraReset'),
-  'http://192.0.2.1//restart.cgi');
+  'http://192.0.2.1/restart.cgi');
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

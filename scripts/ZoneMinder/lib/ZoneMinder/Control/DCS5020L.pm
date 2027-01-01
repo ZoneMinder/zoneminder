@@ -79,8 +79,7 @@ sub sendCmd {
 
   $self->printMsg($cmd, 'Tx');
 
-  (my $base = "$self->{BaseURL}") =~ s{/+$}{};
-  my $req = HTTP::Request->new(POST => "$base/$cgi.cgi");
+  my $req = HTTP::Request->new(POST => $self->fullUrl("$cgi.cgi"));
   $req->content($cmd);
   my $res = $self->{ua}->request($req);
 

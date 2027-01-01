@@ -398,6 +398,7 @@ $SLANG = array(
     'EditLayout'           => 'Редактирование шаблона',            // Added - 2019-03-25
     'Effective Permission' => 'Действующее разрешение',
     'Email'                => 'Email',
+    'Emailed'              => 'Отправлено',
     'EnableAlarms'         => 'Разрешить тревогу',
     'Enabled'              => 'Включен',
     'EncoderTemplate'      => 'Шаблон кодировщика',

@@ -1469,11 +1469,15 @@ bool ONVIF::Renew() {
   SystemTimePoint requested_termination = request_time + std::chrono::seconds(subscription_timeout_seconds);
 
   if (use_absolute_time_for_renewal) {
-    // Calculate absolute termination time: current time + subscription duration
+    // Calculate absolute termination time: current time + subscription duration.
+    // The camera reads the time on its own clock, so convert ours to it. Some
+    // cameras (Uniview) run their ONVIF clock an hour ahead, and a time on our
+    // clock is then already past for them: every Renew is refused with
+    // UnacceptableTerminationTime.
     time_t now = std::chrono::system_clock::to_time_t(request_time);
     time_t absolute_termination = now + subscription_timeout_seconds;
     requested_termination = std::chrono::system_clock::from_time_t(absolute_termination);
-    termination_time_str = format_absolute_time_iso8601(absolute_termination);
+    termination_time_str = format_absolute_time_iso8601(absolute_termination - camera_clock_offset);
 
     if (termination_time_str.empty()) {
       Error("ONVIF: Failed to format absolute time for renewal");

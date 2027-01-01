@@ -73,7 +73,8 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
   my $etc = "$dir/zm";
   my @dirs = ($etc, "$etc/conf.d", "$etc/conf.d/sub");
   mkdir $_ foreach @dirs;
-  my @files = ("$etc/zm.conf", "$etc/conf.d/01-system-paths.conf");
+  # The last name is as long as a name may be, so a copy can't have a longer one.
+  my @files = ("$etc/zm.conf", "$etc/conf.d/01-system-paths.conf", "$etc/conf.d/".('b' x 250).'.conf');
   foreach my $file ( @files, "$dir/other", "$dir/web's" ) {
     open(my $fh, '>', $file) or die "$file: $!";
     print $fh "ZM_WEB_USER=www-data\n";
@@ -100,6 +101,11 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
   }
   chown $uid, $gid, "$etc/keys";
   chmod 0700, "$etc/keys";
+  # A file outside conf.d that anyone can write to.
+  open(my $open_fh, '>', "$etc/open.ini") or die "open.ini: $!";
+  close($open_fh);
+  chown $uid, $gid, "$etc/open.ini";
+  chmod 0666, "$etc/open.ini";
   # A pipe that anyone can write to, and a folder where the link would be moved to.
   mkfifo("$etc/conf.d/pipe.conf", 0600) or die "mkfifo: $!";
   chmod 0666, "$etc/conf.d/pipe.conf";
@@ -130,6 +136,7 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
     !grep { !!can_read($_) != !!$private{$_} } keys %private);
   check("$name: a private file can't be changed by it, nor read by others",
     !grep { can_write($_) or (stat($_))[2] & 0007 } keys %private);
+  check("$name: nor to any other file there", !can_write("$etc/open.ini"));
   check("$name: nor add or replace one", !grep { can_write("$_/new.conf") } @dirs);
   check("$name: other users can't read them", !grep { (stat($_))[2] & 0007 } @files);
   my ($mode, $owner) = (stat("$dir/other"))[2, 4];
@@ -151,6 +158,86 @@ foreach my $from ( ['a new install', 0, 0], ['an upgrade', $web_uid, 0] ) {
   check("$name: a link to a file that only root can change is kept",
     ((readlink("$etc/conf.d/admin.conf") // '') eq $admins and index($output, 'admin.conf') < 0));
   check("$name: and so is that file", join(',', @before) eq join(',', (stat($admins))[2, 4, 5]));
+
+  # The postinst runs again on every later upgrade.
+  my $tree = sub { join("\n", map { join(' ', $_, (lstat($_))[2, 4, 5]) } sort(glob("$etc/* $etc/conf.d/* $etc/keys/*"))) };
+  my $first = $tree->();
+  open($sh, '-|', '/bin/sh', '-c', $script) or die "sh: $!";
+  $output = join('', <$sh>);
+  close($sh);
+  check("$name: a second run changes nothing and warns about nothing", ($tree->() eq $first and $output eq ''));
+}
+
+# When a copy can't be made, the file is not left for ZoneMinder to read.
+{
+  my $dir = tempdir(CLEANUP => 1);
+  my $etc = "$dir/zm";
+  mkdir $_ foreach $etc, "$etc/conf.d", "$etc/conf.d/blocked.conf.unsafe", "$etc/conf.d/blocked.conf.unsafe/x", "$dir/bin";
+  foreach my $file ( "$etc/zm.conf", "$etc/conf.d/01.conf", "$etc/conf.d/blocked.conf" ) {
+    open(my $fh, '>', $file) or die "$file: $!";
+    print $fh "ZM_WEB_USER=www-data\n";
+    close($fh);
+  }
+  open(my $cp, '>', "$dir/bin/cp") or die "cp: $!";
+  print $cp "#!/bin/sh\nexit 1\n";
+  close($cp);
+  chmod 0755, "$dir/bin/cp";
+  my $script = "PATH=$dir/bin:\$PATH\n".$protect."zm_protect_config\n";
+  $script =~ s{/etc/zm}{$etc}g;
+  open(my $sh, '-|', '/bin/sh', '-c', $script) or die "sh: $!";
+  my $output = join('', <$sh>);
+  close($sh);
+  check('a file that can\'t be replaced with a copy is moved aside',
+    (!-e "$etc/conf.d/01.conf" and -f "$etc/conf.d/01.conf.unsafe" and !-e "$etc/zm.conf" and -f "$etc/zm.conf.unsafe"));
+  check('or removed when that can\'t be done', !-e "$etc/conf.d/blocked.conf");
+  check('and the output says so', (index($output, "It is now $etc/conf.d/01.conf.unsafe") >= 0
+      and index($output, "could not replace $etc/conf.d/blocked.conf with a copy") >= 0 and index($output, 'It has been removed') >= 0));
+  check('and no part of a copy is left behind', !grep { m{/\.zm\.[^/]*$} } glob("$etc/.* $etc/conf.d/.*"));
+}
+
+# A link's target can end in a newline, and so name another file than the one that looks the same.
+# This needs a folder that only root can change all the way up, or every link there is unsafe anyway.
+{
+  my ($base) = grep {
+    my $path = $_;
+    my $ok = -d $path;
+    while ( $ok ) {
+      my ($mode, $uid, $gid) = (lstat($path))[2, 4, 5];
+      $ok = 0 if -l $path or $uid != 0 or $mode & 0002 or ($mode & 0020 and $gid != 0);
+      last if $path eq '/';
+      ($path = $path =~ s{/[^/]*$}{}r) ne '' or $path = '/';
+    }
+    $ok;
+  } '/run', '/var/lib', '/root';
+  if ( defined $base ) {
+    my $dir = tempdir(DIR => $base, CLEANUP => 1);
+    chmod 0755, $dir;
+    my $etc = "$dir/zm";
+    mkdir $_ foreach $etc, "$etc/conf.d";
+    foreach my $file ( "$etc/zm.conf", "$etc/x", "$etc/x\n" ) {
+      open(my $fh, '>', $file) or die "$file: $!";
+      print $fh "ZM_WEB_USER=www-data\n";
+      close($fh);
+    }
+    chmod 0640, "$etc/x";
+    chmod 0666, "$etc/x\n";
+    chown $web_uid, 0, $etc, "$etc/conf.d", "$etc/x", "$etc/x\n";
+    symlink("$etc/x", "$etc/conf.d/plain.conf");
+    symlink("$etc/x\n", "$etc/conf.d/newline.conf");
+    symlink("../x\n", "$etc/conf.d/relative.conf");
+    my $script = $protect."zm_protect_config\n";
+    $script =~ s{/etc/zm}{$etc}g;
+    open(my $sh, '-|', '/bin/sh', '-c', $script) or die "sh: $!";
+    my $output = join('', <$sh>);
+    close($sh);
+    check('a link to a file that only root can change is kept there too', (readlink("$etc/conf.d/plain.conf") // '') eq "$etc/x");
+    check('a link whose target ends in a newline isn\'t read',
+      (!-l "$etc/conf.d/newline.conf" and -l "$etc/conf.d/newline.conf.unsafe" and !-l "$etc/conf.d/relative.conf"
+        and index($output, "$etc/conf.d/newline.conf led to a file with a line break") >= 0));
+    check('and the web user can\'t write to that target', !can_write("$etc/x\n"));
+  } else {
+    print "skipped - no folder that only root can change\n";
+  }
 }
 
 {

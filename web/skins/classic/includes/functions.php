@@ -1239,6 +1239,7 @@ function getOptionsHTML($forLeftBar = false, $customLabel = null) {
     'encoderTemplates',
     'privacy',
     'MQTT',
+    'cloud',
     'telemetry',
     'version',
     'menu'
@@ -2021,6 +2022,7 @@ class ZM_Menu {
     'version' => 'Versions',
     'display' => 'ThisSession',
     'web'     => 'Display',
+    'cloud'   => 'ZoneMinderPlus',
   ];
 
   private static function categoryLabel($cat) {

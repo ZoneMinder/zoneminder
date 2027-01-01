@@ -266,6 +266,59 @@ function sortMenuItems(button) {
   button.classList.toggle('btn-success');
 }
 
+// Show what web/ajax/cloud.php reported about the ZoneMinder+ connection. The
+// account and plan come from the cloud, so they go in as text, never as HTML.
+function renderCloudStatus(container, data) {
+  const message = document.createElement('p');
+  message.className = 'font-weight-bold ' + (data.state === 'connected' ? 'text-success' : 'text-danger');
+  message.textContent = data.message;
+  container.replaceChildren(message);
+  if (data.state !== 'connected') return;
+
+  const {name, email} = data.account;
+  const rows = [[cloudStrings.account, name ? `${name} <${email}>` : email]];
+  const subscription = data.subscription;
+  if (subscription) {
+    rows.push(
+        [cloudStrings.plan, subscription.plan],
+        [cloudStrings.status, subscription.status],
+        [cloudStrings.expires, subscription.expires_on ?? cloudStrings.neverExpires],
+        [cloudStrings.features, subscription.features.join(', ')],
+    );
+  }
+  const table = document.createElement('table');
+  table.className = 'table table-sm w-auto';
+  for (const [label, value] of rows) {
+    const row = table.insertRow();
+    const th = document.createElement('th');
+    th.textContent = label;
+    row.append(th);
+    row.insertCell().textContent = value;
+  }
+  container.append(table);
+}
+
+function testCloudConnection(button) {
+  const container = document.getElementById('cloudStatus');
+  button.disabled = true;
+  container.textContent = cloudStrings.testing;
+  $j.getJSON(thisUrl + '?request=cloud&action=status')
+      .done((data) => {
+        if (data.result !== 'Ok') {
+          container.textContent = data.message;
+          return;
+        }
+        renderCloudStatus(container, data);
+      })
+      .fail((jqxhr, textStatus, error) => {
+        container.textContent = cloudStrings.failed;
+        logAjaxFail(jqxhr, textStatus, error);
+      })
+      .always(() => {
+        button.disabled = false;
+      });
+}
+
 function DeleteUser() {
   getDelConfirmModal('ConfirmDeleteUser', 'ConfirmDeleteUserTitle', 'userForm');
 }

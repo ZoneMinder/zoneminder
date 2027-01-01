@@ -21,6 +21,7 @@ If you have changed the value of an option you should then ‘save’ it. A numb
    options/options_network
    options/options_email
    options/options_upload
+   options/options_cloud
    options/options_x10
    options/options_bw
    options/options_users

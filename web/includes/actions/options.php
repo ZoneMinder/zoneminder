@@ -199,6 +199,8 @@ if ( $action == 'delete' ) {
       break;
     case 'API':
     case 'web' :
+    # Read by the web interface on each request.
+    case 'cloud' :
     case 'tools' :
       break;
     case 'logging' :

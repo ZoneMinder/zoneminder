@@ -69,6 +69,12 @@ function applyForceSkinConfig($cfg) {
   return $cfg;
 }
 
+if (!preg_match_all('/^function (?:installedSkins|skinNames|enabledSkins|defaultSkin)\(.*?^}/ms', file_get_contents($root . '/web/includes/functions.php'), $m)) {
+  echo "FAIL - enabledSkins() not found\n";
+  exit(1);
+}
+eval(implode($m[0]));
+
 $oldDir = getcwd();
 chdir($tmpRoot);
 

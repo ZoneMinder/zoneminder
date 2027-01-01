@@ -8,6 +8,8 @@ A partial screenshot is shown below:
 
 SKIN_DEFAULT - ZoneMinder allows the use of many different web interfaces. This option allows you to set the default skin used by the website. Users can change their skin later, this merely sets the default.
 
+SKINS_ENABLED - The skins users may choose, separated by commas, for example ``classic`` or ``classic, modern``. Leave it empty to allow every installed skin. A user who asks for another one gets the default skin, so the list has to include it. If none of the skins named here is installed, classic is used.
+
 CSS_DEFAULT - ZoneMinder allows the use of many different web interfaces, and some skins allow the use of different set of CSS files to control the appearance. This option allows you to set the default set of css files used by the website. Users can change their css later, this merely sets the default.
 
 LANG_DEFAULT - ZoneMinder allows the web interface to use languages other than English if the appropriate language file has been created and is present. This option allows you to change the default language that is used from the shipped language, British English, to another language.

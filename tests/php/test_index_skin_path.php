@@ -1,7 +1,7 @@
 <?php
 // Tests web/index.php skin selection: skin values that are not a directory
 // name directly under web/skins/ (including '..', path traversal, and
-// non-strings) must be replaced by the first real skin.
+// non-strings) must be replaced by classic, the default skin.
 // Run as: php tests/php/test_index_skin_path.php [repo-root]
 
 namespace ZM {
@@ -25,10 +25,13 @@ namespace {
   }
   $block = substr($code, $start, $end - $start);
 
-  chdir($root.'/web');
+  if (!preg_match_all('/^function (?:installedSkins|skinNames|enabledSkins|defaultSkin)\(.*?^}/ms', file_get_contents($root.'/web/includes/functions.php'), $m)) {
+    fwrite(STDERR, "enabledSkins() not found\n");
+    exit(1);
+  }
+  eval(implode($m[0]));
 
-  $real = array_map('basename', glob('skins/*', GLOB_ONLYDIR));
-  $first = $real[0];
+  chdir($root.'/web');
 
   function run($skinValue) {
     global $block;
@@ -51,10 +54,10 @@ namespace {
 
   $cases = array(
     'classic' => 'classic',
-    '..' => $first,
-    '../includes' => $first,
-    '../../../tmp' => $first,
-    'nonexistent' => $first,
+    '..' => 'classic',
+    '../includes' => 'classic',
+    '../../../tmp' => 'classic',
+    'nonexistent' => 'classic',
   );
 
   foreach ($cases as $name => $want) {
@@ -63,7 +66,7 @@ namespace {
   }
 
   $got = run(array('x'));
-  check('array(x)', $got[0], $first);
+  check('array(x)', $got[0], 'classic');
 
   exit($failures ? 1 : 0);
 }

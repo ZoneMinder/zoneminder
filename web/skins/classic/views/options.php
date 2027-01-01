@@ -77,9 +77,8 @@ $forceCssEntry = (isset($rawFileConfig['ZM_FORCE_CSS_DEFAULT']) || defined('ZM_F
   : null;
 
 $skinCssMap = array();
-foreach (glob('skins/*', GLOB_ONLYDIR) ?: array() as $skinDir) {
-  $skinName = basename($skinDir);
-  $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR) ?: array());
+foreach (enabledSkins() as $skinName) {
+  $skinCssMap[$skinName] = array_map('basename', glob('skins/'.$skinName.'/css/*', GLOB_ONLYDIR) ?: array());
 }
 
 if ($forceSkinEntry !== null && isset($skinCssMap[$forceSkinEntry['Value']])) {
@@ -238,9 +237,8 @@ if ($forceCssEntry !== null) {
 
   if ($tab == 'web') {
     $skinCssMap = array();
-    foreach (glob('skins/*', GLOB_ONLYDIR) ?: array() as $skinDir) {
-      $skinName = basename($skinDir);
-      $skinCssMap[$skinName] = array_map('basename', glob($skinDir.'/css/*', GLOB_ONLYDIR) ?: array());
+    foreach (enabledSkins() as $skinName) {
+      $skinCssMap[$skinName] = array_map('basename', glob('skins/'.$skinName.'/css/*', GLOB_ONLYDIR) ?: array());
     }
 
     if (defined('ZM_FORCE_SKIN_DEFAULT')) {
@@ -254,7 +252,7 @@ if ($forceCssEntry !== null) {
     } else {
       $defaultSkin = $configCats[$tab]['ZM_SKIN_DEFAULT']['Value'];
       if (!isset($skinCssMap[$defaultSkin])) {
-        $defaultSkin = ZM_SKIN_DEFAULT;
+        $defaultSkin = defaultSkin();
       }
       $cssList = $skinCssMap[$defaultSkin] ?? array();
       $configCats[$tab]['ZM_CSS_DEFAULT']['Hint'] = !empty($cssList) ? array_combine($cssList, $cssList) : array();

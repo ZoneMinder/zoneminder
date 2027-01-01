@@ -127,9 +127,7 @@ $pageHeaderActions = '
   <button type="button" class="btn btn-outline-secondary btn-sm" id="btnManageTags">
     <i class="material-icons">sell</i><span>' . translate('ManageTags') . '</span>
   </button>
-  <a class="btn btn-outline-secondary btn-sm" href="' . validHtmlStr('?view=events&skin=classic') . '">
-    <i class="material-icons">history</i><span>Classic</span>
-  </a>
+  ' . ModernLayout::classicButton('?view=events&skin=classic') . '
   ' . ModernLayout::filterToggleButton();
 
 ModernLayout::start(translate('Events'), $pageHeaderActions);

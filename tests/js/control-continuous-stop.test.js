@@ -2,10 +2,12 @@
 
 // Releasing a continuous zoom/focus/iris button must send that axis' stop
 // command; controlCmd sent moveStop for every released button, so the lens kept
-// moving. Usage: node control-continuous-stop.test.js <watch.js> <control.js>
+// moving. Usage: node control-continuous-stop.test.js [<watch.js> ...]
+// Without files it checks the classic and modern scripts that have a controlCmd().
 
 const assert = require('assert');
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
 
 function load(file) {
@@ -43,7 +45,10 @@ function test(name, fn) {
   }
 }
 
-for (const file of process.argv.slice(2)) {
+const skins = path.join(__dirname, '../../web/skins');
+const files = process.argv.length > 2 ? process.argv.slice(2) :
+  ['classic/views/js/watch.js', 'classic/views/js/control.js', 'modern/views/js/watch.js'].map((f) => path.join(skins, f));
+for (const file of files) {
   console.log(file);
   test('pan release sends moveStop', () => assert.strictEqual(press(file, 'moveConLeft', 'mouseup'), 'moveStop'));
   test('zoom release sends zoomStop', () => assert.strictEqual(press(file, 'zoomConTele', 'mouseup'), 'zoomStop'));

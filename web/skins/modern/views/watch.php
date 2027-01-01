@@ -433,7 +433,7 @@ if (canView('Events') && count($monitors) && ($monitor->Type() != 'WebSite')) {
 ModernLayout::start($monitor->Name() ? validHtmlStr($monitor->Name()) : translate('Watch'), $pageHeaderActions);
 echo '<div class="zm-toolbar"><div class="zm-token-strip mb-0" id="tokenStrip" data-empty-text="' . validHtmlStr(translate('NoActiveFilters')) . '"></div></div>' . PHP_EOL;
 echo $out;
-ModernLayout::end(ModernLayout::filterOffcanvas($resultMonitorFilters['filterBar'] ?? '', '', [
+ModernLayout::end(ModernLayout::monitorFilterOffcanvas([
   'resetId' => 'resetWatchFiltersBtn',
   'applyId' => 'applyWatchFiltersBtn',
 ]));

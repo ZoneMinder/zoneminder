@@ -159,6 +159,10 @@ if ($user) {
     // A password option is never exported, whatever its Private flag says: a table made
     // from an older zm_create.sql has every flag 0 until zmupdate.pl repairs it.
     if (isset($c['Type']) and ($c['Type'] == 'password')) continue;
+    // The same for the secrets that are not of type password. The API's list is
+    // SECRET_NAMES in ConfigsController.
+    if (in_array($name, array('ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_JANUS_SECRET',
+        'ZM_OPT_GOOG_RECAPTCHA_SECRETKEY'), true)) continue;
     if (empty($c['Private'])) {
       if (empty($c['Value'])) {
         echo 'const '. $name . ' = \'\';'.PHP_EOL;

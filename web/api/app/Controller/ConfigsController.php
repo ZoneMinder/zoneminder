@@ -29,6 +29,14 @@ class ConfigsController extends AppController {
   }
 
 /**
+ * Names whose value the API never answers, whatever the caller's permission
+ * (see isSecretConfig()). skin.js.php skips the same ones: change both.
+ */
+  const SECRET_NAMES = array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE',
+    'ZM_AUTH_HASH_SECRET', 'ZM_UPLOAD_PASS', 'ZM_MQTT_PASSWORD', 'ZM_JANUS_SECRET',
+    'ZM_OPT_GOOG_RECAPTCHA_SECRETKEY');
+
+/**
  * Values that must never leave the API, whatever the caller's permission.
  *
  * The Private flag marks the secrets that live in the Config table, such as
@@ -36,7 +44,9 @@ class ConfigsController extends AppController {
  * user. The database credentials are read from zm.conf and conf.d rather than
  * the table, so they have no row and no flag to carry, and are listed by name.
  * Nothing outside the server has any use for either, so they are withheld from
- * administrators too.
+ * administrators too. The passwords and secrets in the table are listed by name
+ * as well, so they stay withheld on an install whose Config rows predate their
+ * Private flag (zmupdate.pl rewrites the flags from ConfigData).
  *
  * The Private flag is read from $zm_config, which config.php populates from the
  * table, so callers need not select it and the response keeps its shape.
@@ -46,14 +56,13 @@ class ConfigsController extends AppController {
  * @return array the same array, with any secret Value emptied
  */
   private function isSecretConfig($config, $name = null) {
-    $secret_names = array('ZM_DB_HOST', 'ZM_DB_NAME', 'ZM_DB_USER', 'ZM_DB_PASS', 'ZM_DB_TYPE');
     if ($name === null) $name = isset($config['Name']) ? $config['Name'] : '';
 
     global $zm_config;
     $private = !empty($config['Private'])
       || (isset($zm_config[$name]) && !empty($zm_config[$name]['Private']));
 
-    return $private or in_array($name, $secret_names, true);
+    return $private or in_array($name, self::SECRET_NAMES, true);
   }
 
   private function redactSecret($config, $name = null) {

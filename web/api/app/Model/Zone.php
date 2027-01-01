@@ -96,6 +96,9 @@ class Zone extends AppModel {
     if ($value === null or $value === '') {
       return true;
     }
+    if (!is_string($value)) {
+      return false;
+    }
     $number = '-?\d+(?:\.\d+)?';
     return (bool)preg_match('/^\s*'.$number.','.$number.'(?:\s+'.$number.','.$number.'){2,}\s*$/', $value);
   }

@@ -104,6 +104,13 @@ bool encoder_excluded_from_auto(const std::string &codec_name, const std::string
   return automatic and codec_name == "libaom-av1";
 }
 
+AVRational svtav1_framerate(AVRational in_rate) {
+  constexpr double kSvtAv1MaxFps = 240.0;
+  if (in_rate.num <= 0 or in_rate.den <= 0 or av_q2d(in_rate) > kSvtAv1MaxFps)
+    return AVRational{25, 1};
+  return in_rate;
+}
+
 std::list<const CodecData*> get_encoder_data(const std::string &wanted_codec, const std::string &wanted_encoder) {
   std::list<const CodecData*> results;
 

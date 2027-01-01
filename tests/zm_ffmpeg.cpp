@@ -22,6 +22,38 @@
 
 #include <string>
 
+TEST_CASE("svtav1_framerate derives a rate SVT-AV1 will accept", "[ffmpeg]") {
+  SECTION("a normal camera rate passes through unchanged") {
+    const AVRational rate = svtav1_framerate(AVRational{25, 1});
+    CHECK(rate.num == 25);
+    CHECK(rate.den == 1);
+  }
+  SECTION("a fractional NTSC rate passes through unchanged") {
+    const AVRational rate = svtav1_framerate(AVRational{30000, 1001});
+    CHECK(rate.num == 30000);
+    CHECK(rate.den == 1001);
+  }
+  SECTION("an unset rate falls back to 25 fps") {
+    CHECK(svtav1_framerate(AVRational{0, 0}).num == 25);
+    CHECK(svtav1_framerate(AVRational{0, 1}).num == 25);
+    CHECK(svtav1_framerate(AVRational{25, 0}).num == 25);
+  }
+  SECTION("a negative rate falls back to 25 fps") {
+    CHECK(svtav1_framerate(AVRational{-30, 1}).num == 25);
+  }
+  SECTION("a rate above the 240 fps ceiling falls back to 25 fps") {
+    const AVRational rate = svtav1_framerate(AVRational{1000, 1});
+    CHECK(rate.num == 25);
+    CHECK(rate.den == 1);
+    CHECK(svtav1_framerate(AVRational{30000, 100}).num == 25);  // 300 fps
+  }
+  SECTION("the 240 fps ceiling itself is kept") {
+    const AVRational rate = svtav1_framerate(AVRational{240, 1});
+    CHECK(rate.num == 240);
+    CHECK(rate.den == 1);
+  }
+}
+
 TEST_CASE("av_log_should_print", "[ffmpeg]") {
   constexpr int64_t kMinute = 60 * 1000 * 1000;
   AvLogRepeat state;

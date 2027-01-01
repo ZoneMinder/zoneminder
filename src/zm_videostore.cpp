@@ -33,6 +33,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cstring>
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
@@ -396,6 +397,11 @@ bool VideoStore::open() {
 
           // When encoding, we are going to use the timestamp values instead of packet pts/dts
           video_out_ctx->time_base = AV_TIME_BASE_Q;
+          // SVT-AV1 reads the time base as its frame rate when none is set and
+          // refuses rates over 240 fps, so the time base above would stop it
+          // opening. Give it an explicit rate from the source stream.
+          if (video_in_stream and !strcmp(video_out_codec->name, "libsvtav1"))
+            video_out_ctx->framerate = svtav1_framerate(video_in_stream->avg_frame_rate);
           video_out_ctx->codec_id = chosen_codec_data->codec_id;
           video_out_ctx->pix_fmt = chosen_codec_data->hw_pix_fmt;
           video_out_ctx->sw_pix_fmt = chosen_codec_data->sw_pix_fmt;

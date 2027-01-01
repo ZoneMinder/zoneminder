@@ -540,6 +540,26 @@ TEST_CASE("Go2RTCApiEndpoint", "[utils]") {
   REQUIRE(Go2RTCApiEndpoint("") == "");
 }
 
+// go2rtc acts on a source's kind, so zmc gives it camera URLs only.
+TEST_CASE("Go2RTCSourceAllowed", "[utils]") {
+  REQUIRE(Go2RTCSourceAllowed("rtsp://192.168.1.10/stream?channel=1#backchannel=0"));
+  REQUIRE(Go2RTCSourceAllowed("rtsps://cam/stream"));
+  REQUIRE(Go2RTCSourceAllowed("RTSP://cam/stream"));
+  REQUIRE(Go2RTCSourceAllowed("rtsp://user:p%40ss@cam/stream"));
+  REQUIRE(Go2RTCSourceAllowed("rtmp://cam/live"));
+  REQUIRE(Go2RTCSourceAllowed("http://cam/video.mjpg"));
+  REQUIRE(Go2RTCSourceAllowed("https://cam/video.mjpg"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed(""));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("rtsp://"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("ffmpeg:virtual?video=testsrc#video=h264"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("ffmpeg:rtsp://cam/stream#video=h264"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("exec:/bin/true"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("echo:rtsp://cam/stream"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("/dev/video0"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed("cam.example/stream"));
+  REQUIRE_FALSE(Go2RTCSourceAllowed(" rtsp://cam/stream"));
+}
+
 TEST_CASE("authentication with a raw @ in the password") {
   // ffmpeg splits the authority at its last '@', so such a password works;
   // all of it must be removed, not just the part before the first '@'.

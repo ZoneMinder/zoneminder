@@ -68,6 +68,10 @@ class FakeHttpServer {
   }
 
   int Port() const { return port_; }
+
+  // While set, connections are closed without an answer, as when the server is down.
+  void SetDown(bool down) { down_ = down; }
+
   std::string Url() const { return "127.0.0.1:" + std::to_string(port_); }
 
   std::vector<Request> Requests() {
@@ -90,7 +94,7 @@ class FakeHttpServer {
       if (fd < 0) break;
       timeval tv = {5, 0};
       setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-      Serve(fd);
+      if (!down_) Serve(fd);
       close(fd);
     }
   }
@@ -145,6 +149,7 @@ class FakeHttpServer {
   int listen_fd_;
   int port_;
   std::atomic<bool> stop_{false};
+  std::atomic<bool> down_{false};
   std::thread thread_;
   std::mutex mutex_;
   std::vector<Request> requests_;

@@ -114,7 +114,8 @@ $user = null;
 ob_start();
 getSidebarTopHTML();
 $leftNavbar = ob_get_clean();
-$used = array_unique(array_merge(icons(file_get_contents('skins/classic/views/login.php')),
+$used = array_unique(array_merge(
+  icons(file_get_contents('skins/classic/views/login.php') . file_get_contents('includes/views/login_content.php')),
   ['visibility_off'], // toggle_password_visibility() in skin.js swaps to it
   icons($leftNavbar)));
 check(count($used) >= 10, 'the login page and its left navbar use '.implode(' ', $used));

@@ -73,6 +73,10 @@ class FeedMonitor : public Monitor {
   void SetAnalysisSource(AnalysisSourceOption source) { analysis_source = source; }
   void SetFpsLimit(double fps) { analysis_fps_limit = fps; }
   void SetSaveJpegs(int value) { savejpegs = value; }
+#ifdef ZM_VULKAN
+  void UseVulkan() { motion_backend = MOTION_BACKEND_VULKAN; }
+  bool OnVulkan() const { return vk_stream && vk_stream->hasReference(); }
+#endif
 
  private:
   SharedData data_ = {};
@@ -509,6 +513,53 @@ TEST_CASE("Monitor scores main packets from the analysis feed's frames", "[Monit
     REQUIRE(ScoreClip(*monitor, earlier, frames) >= 0);
   }
 }
+
+#ifdef ZM_VULKAN
+TEST_CASE("Vulkan scores the analysis feed as the CPU does", "[Vulkan][AnalysisFeed]") {
+  if (!std::getenv("ZM_TEST_VULKAN")) SKIP("Set ZM_TEST_VULKAN to run on a Vulkan device");
+  EnsureConfig();
+  // An inclusive zone, and a privacy zone over the left of the picture
+  std::vector<Zone::Spec> specs{FullFrame(Zone::ACTIVE, 1), FullFrame(Zone::INCLUSIVE, 2), FullFrame(Zone::PRIVACY, 3)};
+  specs[1].coords = "20.00,10.00 95.00,25.00 60.00,90.00";
+  specs[1].check_method = Zone::BLOBS;
+  specs[1].filter_x = specs[1].filter_y = 3;
+  specs[2].coords = "0.00,0.00 15.00,0.00 15.00,100.00 0.00,100.00";
+  const bool colour = GENERATE(false, true);
+  const SystemTimePoint base = std::chrono::system_clock::now() - std::chrono::hours(1);
+  int frames = 0;
+  std::vector<std::shared_ptr<FeedMonitor>> monitors;
+  std::vector<std::unique_ptr<Disconnect>> disconnects;
+  for (int i = 0; i < 2; ++i) {
+    monitors.push_back(std::make_shared<FeedMonitor>(640, 480, specs));
+    disconnects.push_back(zm::make_unique<Disconnect>(Disconnect{monitors[i]}));
+    if (colour) monitors[i]->UseColour();
+    auto feed = MakeFeed();
+    monitors[i]->SetFeed(feed);
+    frames = FillFeed(*feed, base);
+  }
+  monitors[1]->UseVulkan();
+  int alarms = 0;
+  for (int i = 0; i < frames; ++i) {
+    CAPTURE(colour, i);
+    const auto ts = base + std::chrono::milliseconds(40 * i);
+    auto expected = PacketAt(ts), actual = PacketAt(ts);
+    Event::StringSet a, b;
+    const int score = monitors[0]->AnalyseFeedFrame(expected, a);
+    REQUIRE(monitors[1]->AnalyseFeedFrame(actual, b) == score);
+    REQUIRE(a == b);
+    REQUIRE(expected->alarm_cause == actual->alarm_cause);
+    REQUIRE(expected->zone_stats.size() == actual->zone_stats.size());
+    for (size_t z = 0; z < expected->zone_stats.size(); ++z) {
+      CHECK(expected->zone_stats[z].alarm_pixels_ == actual->zone_stats[z].alarm_pixels_);
+      CHECK(expected->zone_stats[z].alarm_blobs_ == actual->zone_stats[z].alarm_blobs_);
+      CHECK(expected->zone_stats[z].score_ == actual->zone_stats[z].score_);
+    }
+    if (score >= 0) CHECK(monitors[1]->OnVulkan());
+    if (score > 0) ++alarms;
+  }
+  CHECK(alarms > 0);
+}
+#endif
 
 TEST_CASE("A privacy zone keeps its area out of feed analysis", "[Monitor][AnalysisFeed]") {
   EnsureConfig();

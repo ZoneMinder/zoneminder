@@ -107,6 +107,12 @@ class PacketQueue {
 
   bool increment_it(packetqueue_iterator *it, bool wait);
   bool increment_it(packetqueue_iterator *it, int stream_id);
+  // Step it only if it still points at expected. The analysis thread uses this
+  // after analysing a packet: if deletePacket() has meanwhile bumped the
+  // iterator off that packet (a GOP was trimmed off the front during analysis),
+  // it is already on the next packet to analyse, so stepping again would skip
+  // that packet and stall the event thread bumped onto it.
+  bool increment_it(packetqueue_iterator *it, const ZMPacket *expected);
   ZMPacketLock get_packet(packetqueue_iterator *);
   ZMPacketLock get_packet_no_wait(packetqueue_iterator *);
   ZMPacketLock get_packet_and_increment_it(packetqueue_iterator *);

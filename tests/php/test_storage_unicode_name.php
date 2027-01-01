@@ -46,6 +46,11 @@ $changes = $storage->changes(array('Name' => "\u{0425}\u{0440}\u{0430}\u{043D}\u
 check('cyrillic name kept', $changes['Name'], "\u{0425}\u{0440}\u{0430}\u{043D}\u{0438}\u{043B}\u{0438}\u{0449}\u{0435}");
 check('accented path kept, trailing slash removed', $changes['Path'], '/mnt/josé/cam');
 
+// Vowel signs, and accents stored apart from their letter, are combining marks.
+$changes = $storage->changes(array('Name' => 'रसोई घर', 'Path' => "/mnt/jose\u{0301}/cam"));
+check('hindi name kept', $changes['Name'], 'रसोई घर');
+check('path with a decomposed accent kept', $changes['Path'], "/mnt/jose\u{0301}/cam");
+
 $changes = $storage->changes(array('Name' => 'Cam #1', 'Path' => '/mnt/a+b'));
 check('ascii punctuation still stripped from name', $changes['Name'], 'Cam 1');
 check('ascii punctuation still stripped from path', $changes['Path'], '/mnt/ab');

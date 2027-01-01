@@ -19,7 +19,7 @@ Background: Fedora
 
 One can think of Fedora as RHEL Beta. This is, in fact, what it is. Fedora is primarily geared towards development and testing of newer, sometimes bleeding edge, packages. The ZoneMinder team uses this distro to determine the interoperability of ZoneMinder with the latest and greatest versions of packages like mysql, apache, systemd, and others. If a problem is detected, it will be addressed long before it makes it way into RHEL.
 
-Fedora has a short life-cycle of just 6 months. Fedora 36 is the last release supporting armv7 architecture, and consequently Raspberry Pis earlier than the Raspberry Pi 2 v 1.2. F36 is end-of-life in May 2023.
+Fedora releases come out about every 6 months and each is supported for a little over a year.
 
 If you desire newer packages than what is available in RHEL or its clones, you should consider using Fedora.
 
@@ -41,6 +41,13 @@ The following notes are based on real problems which have occurred by those who 
 - Disable any other third party repos and uninstall any of ZoneMinder's third party dependencies, which might already be on the system, especially ffmpeg and vlc. Attempting to install dependencies yourself often causes problems.
 
 - Each ZoneMinder rpm includes a README file under /usr/share/doc. You must follow all the steps in this README file, precisely, each and every time ZoneMinder is installed or upgraded. **Failure to do so is guaranteed to result in a non-functional system.**
+
+Supported releases
+------------------
+
+ZoneMinder supports EL (RHEL, Rocky Linux, AlmaLinux and other clones) 8, 9 and 10, and Fedora 44
+and 45, on x86_64 and aarch64. RHEL 10 and Rocky Linux 10 need a CPU with x86-64-v3 support.
+AlmaLinux 10 also has a build for x86-64-v2 CPUs.
 
 How to Install ZoneMinder
 -------------------------
@@ -67,7 +74,7 @@ ZoneMinder requires PHP 8.0 or newer. RHEL 8 defaults to PHP 7.2, so RHEL 8 user
     sudo dnf module reset php
     sudo dnf module enable php:8.2
 
-RHEL 9 users must also enable the crb repo:
+RHEL 9 and 10 users must also enable the crb repo:
 
 ::
 
@@ -93,14 +100,20 @@ Install ZoneMinder for Nginx web server:
     sudo dnf install zoneminder-nginx
 
  
-Once ZoneMinder has been installed, you **must** read the README file to complete the installation. Fedora users can find the README under /usr/share/doc/zoneminder-common. RHEL users can find the README under /usr/share/doc/zoneminder-common-x.xx where x.xx is the version of zoneminder.
+Once ZoneMinder has been installed, you **must** read the README file to complete the installation. You can find it under /usr/share/doc/zoneminder-common.
 
 **ZoneMinder will NOT run without completing the steps shown in the README!**
+
+After those steps, open the web interface yourself straight away. With ZoneMinder 1.40 or a current master build,
+the first page asks you to set the ``admin`` password or to turn logins off (see
+:ref:`first_run`). With an older package logins start off, so turn them on under Options.
+
+The ``arp-scan`` package, which ZoneMinder uses to find cameras on your network, is optional.
 
 How to Install Nightly Development Builds
 -----------------------------------------
 
-ZoneMinder development packages, which represent the most recent build from our master branch, are available from `zmrepo <https://www.zoneminder.com>`_. 
+ZoneMinder development packages, which are built nightly from our master branch for EL 8, 9 and 10 and Fedora 44 and 45, are available from `zmrepo <https://zmrepo.zoneminder.com/rpm/master/>`_, in one folder per distribution, release and architecture. 
 
 The feedback we get from those who use these development packages is extremely helpful. However, please understand these packages are intended for testing the latest master branch only. They are not intended to be used on any production system. There will be new bugs, and new features may not be documented. This is bleeding edge, and there might be breakage. Please keep that in mind when using this repo. We know from our user forum that this can't be stated enough. 
 
@@ -111,7 +124,7 @@ If you are looking to do development or the available packages just don't suit y
 
 Background
 **********
-The following method documents how to build ZoneMinder into an RPM package, for Fedora, Redhat, Rocky Linux, and other compatible clones. This is exactly how the RPMS in zmrepo are built.
+The following method documents how to build ZoneMinder into an RPM package, for Fedora, Redhat, Rocky Linux, and other compatible clones.
 
 The method documented below was chosen because:
 
@@ -136,7 +149,7 @@ With RPM Fusion enabled, issue the following command:
 
 ::
 
-    sudo yum install mock-rpmfusion-free mock
+    sudo dnf install mock-rpmfusion-free mock
 
 
 Add your user account to the group mock:
@@ -150,27 +163,23 @@ Your build environment is now set up.
 
 Build from SRPM
 ***************
-To continue, you need a ZoneMinder SRPM. If you wish to rebuild a ZoneMinder release, then browse the `RPM Fusion site <https://rpmfusion.org/>`__. If instead you wish to rebuild the latest source rpm from our master branch then browse the `Zmrepo site <http://zmrepo.zoneminder.com/>`_.
+To continue, you need a ZoneMinder SRPM. If you wish to rebuild a ZoneMinder release, then browse the `RPM Fusion site <https://rpmfusion.org/>`__. If instead you wish to rebuild the latest source rpm from our master branch then browse the `Zmrepo site <https://zmrepo.zoneminder.com/rpm/master/>`_.
 
-For this example, I'll use one of the source rpms from zmrepo:   
+The examples below use ``zoneminder-<version>.src.rpm``. Replace it with the name of the file you
+downloaded to ``~/rpmbuild/SRPMS``.
 
-::
-
-    wget -P ~/rpmbuild/SRPMS http://zmrepo.zoneminder.com/el/7/SRPMS/zoneminder-1.31.1-1.el7.src.rpm
-
-
-Now comes the fun part. To build ZoneMinder, issue the following command:
+Now comes the fun part. To build ZoneMinder for EL 9, issue the following command:
 
 ::
 
-    mock -r epel-7-x86_64-rpmfusion_free ~/rpmbuild/SRPMS/zoneminder-1.31.1-1.el7.src.rpm
+    mock -r epel-9-x86_64-rpmfusion_free ~/rpmbuild/SRPMS/zoneminder-<version>.src.rpm
 
 
 Want to build ZoneMinder for Fedora, instead of RHEL, from the same host?  Once you download the Fedora SRPM, issue the following:
 
 ::
 
-    mock -r fedora-26-x86_64-rpmfusion_free ~/rpmbuild/SRPMS/zoneminder-1.31.1-1.el7.src.rpm
+    mock -r fedora-44-x86_64-rpmfusion_free ~/rpmbuild/SRPMS/zoneminder-<version>.src.rpm
 
 Notice that the mock tool requires the following parameters:
 
@@ -185,7 +194,7 @@ The list of available Mock config files are available here:
     ls /etc/mock/*rpmfusion_free.cfg
 
 
-You choose the config file based on the desired distro (e.g. el7, f29, f30) and basearch (e.g. x86, x86_64, arhmhfp). Notice that, when specifying the Mock config as a commandline parameter, you should leave off the ".cfg" filename extension.
+You choose the config file based on the desired distro (e.g. epel-9, fedora-44) and basearch (e.g. x86_64, aarch64). Notice that, when specifying the Mock config as a commandline parameter, you should leave off the ".cfg" filename extension.
 
 Installation
 ************
@@ -193,7 +202,7 @@ Once the build completes, you will be presented with a message stating where the
 
 ::
 
-    INFO: Results and/or logs in: /var/lib/mock/fedora-26-x86_64/result
+    INFO: Results and/or logs in: /var/lib/mock/fedora-44-x86_64/result
 
 Copy the newly built ZoneMinder RPMs to the desired system, enable RPM Fusion as described in `How to Install ZoneMinder`_, and then install the rpm by issuing the appropriate yum/dnf install command. Finish the installation by following the zoneminder setup instructions in the distro specific readme file, named README.{distroname}, which will be installed into the /usr/share/doc/zoneminder* folder. 
 
@@ -207,7 +216,7 @@ Make sure git and rpmdevtools are installed:
 
 ::
 
-    sudo yum install git rpmdevtools
+    sudo dnf install git rpmdevtools
 
 
 Now clone the ZoneMinder git repository from your home folder:
@@ -245,6 +254,12 @@ Get the Rtsp-Server submodule tarball:
 ::
 
     spectool -f -g -R -s 3 ~/zoneminder/distros/redhat/zoneminder.spec
+
+Get the CxxUrl submodule tarball:
+
+::
+
+    spectool -f -g -R -s 4 ~/zoneminder/distros/redhat/zoneminder.spec
 
 At this point, you can make changes to the source code. Depending on what you want to do with those changes, you generally want to create a new branch first:
 

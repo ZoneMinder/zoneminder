@@ -26,13 +26,17 @@ Verify the dedicated drive, partition, or network share is successfully mounted 
 
 Recall from the previous step, the images folder is optional.
 
-**Step 4:** Create a config file under /etc/zm/conf.d using your favorite text editor. Name the file anything you want just as long as it ends in ".conf".
-Add the following content to the file and save your changes:
+**Step 4:** Tell ZoneMinder about the new folder. Start ZoneMinder, go to Options > Storage and click :guilabel:`Add New Storage`. Enter a name and the full path of the events folder, then save.
+Then choose that area as the :guilabel:`Storage Area` of each monitor that should record to it. Events already recorded stay where they are.
+
+If you would rather move the default location, create a config file under /etc/zm/conf.d. Name it anything you want just as long as it ends in ".conf", and add the following content:
 ::
 
     ZM_DIR_EVENTS=/full/path/to/the/events/folder
 
-**Step 5:** Start ZoneMinder and inspect the ZoneMinder log files for errors.
+This applies to monitors whose Storage Area is :guilabel:`Unspecified`. It does not change the path of the ``Default`` area listed under Options > Storage, so edit that path too if monitors or events use it.
+
+**Step 5:** Restart ZoneMinder and inspect the ZoneMinder log files for errors.
 ::
 
-    sudo systemctl start zoneminder
+    sudo systemctl restart zoneminder

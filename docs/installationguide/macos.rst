@@ -141,13 +141,21 @@ Build
       -DCMAKE_PREFIX_PATH="$(brew --prefix mysql-client);$(brew --prefix)" \
       -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
       -DCMAKE_C_FLAGS="-I$(brew --prefix mysql-client)/include" \
-      -DCMAKE_CXX_FLAGS="-I$(brew --prefix mysql-client)/include"
+      -DCMAKE_CXX_FLAGS="-I$(brew --prefix mysql-client)/include" \
+      -DZM_SCRIPT_PATH="/bin:/usr/bin:/usr/local/bin:$(brew --prefix)/bin"
     cmake --build build -j"$(sysctl -n hw.ncpu)"
 
 The ``mysql-client`` flags are not optional. Homebrew keeps that formula
 keg-only, so it is not on the default include path and the bare ``find_library``
 call in ``CMakeLists.txt`` will not find its headers. Leave them out and the
 build stops at ``'mysql/mysql.h' file not found``.
+
+``ZM_SCRIPT_PATH`` is the ``PATH`` the Perl scripts use to run other programs.
+``zmupdate.pl`` needs the ``mariadb`` client on it, and on Apple Silicon Homebrew
+puts that in ``/opt/homebrew/bin``. Configure does not add the directory by
+itself, and warns, because Homebrew makes it writable by its group. Anyone who can
+write there chooses what the ZoneMinder daemons run, so only add it if you
+accept that. On Intel, ``/usr/local/bin`` is already on the default list.
 
 To check the build, from the ``tests`` directory — the font tests load fixtures
 by relative path, so the working directory matters:
@@ -226,14 +234,10 @@ Change the user and password from the defaults, in the grant above and in
 ``/usr/local/etc/zm/zm.conf``, before putting this anywhere reachable.
 
 .. note::
-   ``zmupdate.pl`` does not use ``DBI`` for schema changes; it shells out to a
-   client binary, picking ``mariadb`` over ``mysql`` when one is on ``PATH``.
-   The Perl scripts run under ``-T`` and set a taint-safe
-   ``PATH`` of ``/bin:/usr/bin:/usr/local/bin``, so on Apple Silicon, where
-   Homebrew is ``/opt/homebrew``, neither client is found and the upgrade fails
-   with ``sh: mysql: command not found``. Until that path is configurable, add
-   the Homebrew prefix to the ``$ENV{PATH}`` line near the top of
-   ``zmupdate.pl``, or symlink ``mariadb`` into ``/usr/local/bin``.
+   ``zmupdate.pl`` does not use ``DBI`` for schema changes; it runs a client
+   program, ``mariadb`` if it is on ``ZM_SCRIPT_PATH`` and ``mysql`` otherwise.
+   If the upgrade fails with ``sh: mysql: command not found``, the client's
+   directory is missing from ``ZM_SCRIPT_PATH`` (see `Build`_).
 
 Web server
 ----------
@@ -298,6 +302,12 @@ them, so at boot ZoneMinder may start before the database is listening.
 ``zmdc.pl`` retries, but ``zmdc.log`` is the place to look if monitors come up
 unexpectedly idle.
 
+First login
+-----------
+
+Open the web interface yourself as soon as it is running. A new install asks you
+to set the ``admin`` password or to turn logins off (see :ref:`first_run`).
+
 Known gaps
 ----------
 
@@ -312,10 +322,5 @@ Known gaps
 - Configure warns that it cannot find ``arp-scan`` and ``ip``. Neither is fatal:
   ``brew install arp-scan`` covers the first, and ``ip`` is a Linux tool that
   macOS has no equivalent of, so monitor probing is a little less capable.
-- The taint-safe ``PATH`` the Perl scripts set is hardcoded to
-  ``/bin:/usr/bin:/usr/local/bin`` in seventeen files, so anything they shell out
-  to has to be in one of those. Apple Silicon's Homebrew prefix is not, which is
-  what breaks ``zmupdate.pl`` above. The same would affect a ``--prefix=/opt``
-  install on Linux.
 - ``Sys::CPU``, which ``zmtelemetry.pl`` uses, has been removed from CPAN and
   cannot be installed at all. Telemetry is the only thing affected.

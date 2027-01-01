@@ -130,6 +130,9 @@ How it fits together
   (zmNinjaNg) need the ``/api``. zmc uses the same address, so its requests come from whatever
   address that host name resolves to on the ZoneMinder host; the allow list below has to include
   it (see `Where zmc's requests come from`_).
+* Open ZoneMinder under the same host name as ``GO2RTC_PATH``. The browser only sends the
+  ZoneMinder login to the host it logged in to, so under another name go2rtc refuses it, live view
+  falls back to another player and the browser console shows a ``go2rtc live view failed`` warning.
 * Apps that log in with an API token rather than a session cookie (zmNinjaNg) send it as
   ``token=`` on the websocket URL; ZoneMinder checks it the same way.
 

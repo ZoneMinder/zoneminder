@@ -23,28 +23,31 @@ New installs
 
 .. sidebar :: Note
 
-    For systemd based linux distros, inspect the zoneminder service file, typically found under /lib/systemd/system. Changes may be required for multiserver to function correctly. For example, the service file may check for a running instance of MySQL or MariaDB running locally on the server. This check will need to be removed. Rather than edit the service file directly, copy the service file to /etc/systemd/system and edit the file in that location.
+    For systemd based linux distros, inspect the zoneminder service file, typically found under /lib/systemd/system. Changes may be required for multiserver to function correctly. For example, the service file in the RPM packages requires a local MariaDB server (``Requires=`` and ``BindsTo=mariadb.service``). These lines need to be removed. Rather than edit the service file directly, copy the service file to /etc/systemd/system and edit the file in that location.
 
-2. On each ZoneMinder server, edit zm.conf. Find the ZM_DB_HOST variable and set it to the name or ip address of your Database Server. Find the ZM_SERVER_HOST and enter a name for this ZoneMinder server. Use a name easily recognizable by you. This name is not used by ZoneMinder for dns or any other form of network connectivity.
+2. On each ZoneMinder server, do not edit zm.conf. Set your values in a file ending in ``.conf`` under ``/etc/zm/conf.d``, for example ``/etc/zm/conf.d/02-multiserver.conf``. Set ``ZM_DB_HOST`` to the name or IP address of your Database Server. Set ``ZM_SERVER_HOST`` to a name for this ZoneMinder server. Use a name you will recognise. This name is not used by ZoneMinder for DNS or any other form of network connectivity, but it must match the server's name under Options > Servers (step 10).
 
-3. Copy the file /usr/share/zoneminder/db/zm_create.sql from one of the ZoneMinder Servers to the machine targeted as the Database Server.
+3. Install MySQL/MariaDB server onto the Database Server, and configure it to accept connections from your ZoneMinder servers. On MySQL 8, also add ``log_bin_trust_function_creators = 1`` to the ``[mysqld]`` section of its configuration and restart it. MySQL 8 has binary logging on by default, and without this setting step 6 fails with ``ERROR 1419`` when it creates the triggers.
 
-4. Install MySQL/MariaDB server onto the Database Server.
+4. It is advised to run "mysql_secure_installation" to help secure the server.
 
-5. It is advised to run "mysql_secure_installation" to help secure the server.
-
-6. Using the password for the root account set during the previous step, create the ZoneMinder database and configure a database account for ZoneMinder to use:
+5. On the Database Server, create a database account for ZoneMinder to use. Replace ``192.168.1.%`` with a pattern that matches your ZoneMinder servers:
 
 ::
 
-  mysql -u root -p < zm_create.sql
-  mysql -uroot -p -e "grant all on zm.* to 'zmuser'@localhost identified by 'zmpass';"
-  mysqladmin -u root -p reload
+  mysql -u root -p -e "CREATE USER 'zmuser'@'192.168.1.%' IDENTIFIED BY 'zmpass';"
+  mysql -u root -p -e "GRANT ALL ON zm.* TO 'zmuser'@'192.168.1.%';"
 
 The database account credentials, zmuser/zmpass, are arbitrary. Set them to anything that suits your environment.
 Note that these commands are just an example and might not be secure enough for your environment.
 
-7. If you have chosen to change the ZoneMinder database account credentials to something other than zmuser/zmpass, you must now update zm.conf on each ZoneMinder Server. Change ZM_DB_USER and ZM_DB_PASS to the values you created in the previous step.
+6. From one of the ZoneMinder Servers, create the ZoneMinder database on the Database Server. Run it there rather than copying ``zm_create.sql`` across, because that file loads other files from the same directory.
+
+::
+
+  mysql -h <database server> -u zmuser -p < /usr/share/zoneminder/db/zm_create.sql
+
+7. If you have chosen to change the ZoneMinder database account credentials to something other than zmuser/zmpass, set ``ZM_DB_USER`` and ``ZM_DB_PASS`` in your conf.d file on each ZoneMinder Server to the values you created.
 
 8. All ZoneMinders Servers must share a common events folder. This can be done in any manner supported by the underlying operating system. From the Storage Server, share/export a folder to be used for ZoneMinder events.
 
@@ -54,6 +57,6 @@ Note that these commands are just an example and might not be secure enough for 
 
     The location of the ZoneMinder events folder varies by distro. This folder is often found under "/var/lib/zoneminder/events" for RedHat based distros and "/var/cache/zoneminder/events" for Debian based distros. This folder is NOT a Symbolic Link!
 
-10. Open your browser and point it to the web console on any of the ZoneMinder Servers (they will all be the same). Open Options, click the Servers tab,and populate this screen with all of your ZoneMinder Servers. Each server has a field for its name and its hostname. The name is what you used for ZM_SERVER_HOST in step 2. The hostname is the network name or ip address ZoneMinder should use.
+10. Open your browser and point it to the web console on any of the ZoneMinder Servers (they will all be the same). Open Options, click the Servers tab,and populate this screen with all of your ZoneMinder Servers. Each server has a field for its name and its hostname. The name is what you used for ``ZM_SERVER_HOST`` in step 2. The hostname is the network name or IP address ZoneMinder should use. If a server is reached on another protocol, port or path, set those fields too.
 
 11. When creating a new Monitor, remember to select the server the camera will be assigned to from the Server drop down box.

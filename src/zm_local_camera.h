@@ -129,6 +129,10 @@ class LocalCamera : public Camera {
   // Once primed, the size the driver set, which need not be the one asked for. A monitor
   // that leaves its size to the camera takes this one.
   Vector2 SourceSize() const override;
+  // Set the capture size and recompute the derived buffer sizes. Lets a running
+  // monitor follow a size change without rebuilding the object, which V4L2's
+  // shared per-channel state does not allow.
+  void SetSize(int p_width, int p_height);
   int PrimeCapture() override;
   int PreCapture() override;
   int Capture(std::shared_ptr<ZMPacket> &p) override;

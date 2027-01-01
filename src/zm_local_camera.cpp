@@ -1421,6 +1421,21 @@ Vector2 LocalCamera::SourceSize() const {
   return {static_cast<int>(width), static_cast<int>(height)};
 }
 
+void LocalCamera::SetSize(int p_width, int p_height) {
+  const int new_linesize = av_image_get_linesize(pixelFormat, p_width, 0);
+  const int new_imagesize = av_image_get_buffer_size(pixelFormat, p_width, p_height, 1);
+  if (p_width <= 0 or p_height <= 0 or p_width > 65535 or p_height > 65535
+      or new_linesize <= 0 or new_imagesize <= 0) {
+    Error("LocalCamera::SetSize ignoring invalid size %dx%d", p_width, p_height);
+    return;
+  }
+  width = p_width;
+  height = p_height;
+  pixels = width * height;
+  linesize = new_linesize;
+  imagesize = new_imagesize;
+}
+
 int LocalCamera::PrimeCapture() {
   getVideoStream();
 
@@ -1435,13 +1450,8 @@ int LocalCamera::PrimeCapture() {
   }
 
   // A monitor with no size takes the one the device was set up with, which SourceSize() reports
-  if ((!width or !height) and v4l2_data.fmt.fmt.pix.width and v4l2_data.fmt.fmt.pix.height) {
-    width = v4l2_data.fmt.fmt.pix.width;
-    height = v4l2_data.fmt.fmt.pix.height;
-    pixels = width * height;
-    linesize = av_image_get_linesize(pixelFormat, width, 0);
-    imagesize = av_image_get_buffer_size(pixelFormat, width, height, 1);
-  }
+  if ((!width or !height) and v4l2_data.fmt.fmt.pix.width and v4l2_data.fmt.fmt.pix.height)
+    SetSize(v4l2_data.fmt.fmt.pix.width, v4l2_data.fmt.fmt.pix.height);
 
   if (primed) {
     Debug(1, "Calling PrimeCapture while already primed...");

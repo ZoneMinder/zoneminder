@@ -545,4 +545,47 @@ TEST_CASE("LocalCamera: a camera reports the size the driver set, not the one it
   LocalCamera::channel_count = 0;
 }
 
+// When a running monitor's size changes, RebuildResizedCamera() calls SetSize()
+// with the new size instead of rebuilding the object (V4L2 channels share static
+// state). Without it the camera keeps its old size, and every Capture() overruns
+// the buffer and returns -1 until zmc restarts.
+TEST_CASE("LocalCamera::SetSize lets a camera follow the driver after a resize", "[local_camera]") {
+  FakeGuard fake;
+  TestMonitor monitor;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+  g_fake.fmt_width = 128;
+  auto camera = MakeLocalCamera(&monitor, 0, 64, 48);
+
+  REQUIRE(camera->PrimeCapture() == 1);
+  // Stored at 64 while the driver set 128: the camera still captures at its old
+  // size, so a capture overruns the buffer.
+  CHECK(camera->Width() == 64);
+  CHECK(camera->SourceSize() == Vector2(128, 48));
+  auto packet = std::make_shared<ZMPacket>();
+  CHECK(camera->Capture(packet) == -1);
+
+  // The monitor took the driver's size from SourceSize() and hands it back here.
+  camera->SetSize(128, 48);
+  CHECK(camera->Width() == 128);
+  CHECK(camera->Height() == 48);
+  CHECK(camera->ImageSize() == 128 * 48 * 3);
+
+  auto packet2 = std::make_shared<ZMPacket>();
+  REQUIRE(camera->Capture(packet2) == 1);
+  REQUIRE(packet2->image != nullptr);
+  CHECK(packet2->image->Width() == 128);
+  CHECK(packet2->image->Height() == 48);
+
+  // An invalid size is ignored, keeping the current one.
+  camera->SetSize(0, 0);
+  CHECK(camera->Width() == 128);
+  CHECK(camera->Height() == 48);
+
+  camera->Close();
+  camera.reset();
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}
+
 #endif

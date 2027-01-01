@@ -170,9 +170,11 @@ function getFramePaths($eid, $fid) {
 
 /**
  * Rebuild data.yaml from remaining label files, removing unused classes.
- * If no label files remain, removes data.yaml entirely.
+ * When $removable is given (map of classId => true), only those unused IDs may
+ * be removed; other classes (including prepared/unused ones) are kept.
+ * If no classes remain, removes data.yaml entirely.
  */
-function rebuildDataYaml() {
+function rebuildDataYaml($removable = null) {
   $base = getTrainingDataDir();
   if ($base === '') return true;
   $labelsDir = $base.'/labels/all';
@@ -199,8 +201,18 @@ function rebuildDataYaml() {
     }
   }
 
-  if (empty($usedIds)) {
-    // No annotations remain - remove data.yaml
+  // Keep classes still in use (and, when pruning selectively, any class not in $removable)
+  $newLabels = [];
+  $idMap = []; // old ID => new ID
+  foreach ($currentLabels as $oldId => $label) {
+    if (isset($usedIds[$oldId]) or ($removable !== null and !isset($removable[$oldId]))) {
+      $idMap[$oldId] = count($newLabels);
+      $newLabels[] = $label;
+    }
+  }
+
+  if (empty($newLabels)) {
+    // No classes remain - remove data.yaml
     if (file_exists($yamlFile) && !unlink($yamlFile)) {
       ZM\Error('Training: failed to delete '.$yamlFile);
       return false;
@@ -208,18 +220,10 @@ function rebuildDataYaml() {
     return true;
   }
 
-  // Keep only labels for class IDs still in use, re-index from 0
-  $newLabels = [];
-  $idMap = []; // old ID => new ID
-  foreach ($currentLabels as $oldId => $label) {
-    if (isset($usedIds[$oldId])) {
-      $idMap[$oldId] = count($newLabels);
-      $newLabels[] = $label;
-    }
-  }
-
-  // If IDs shifted, rewrite all label files with new IDs
-  if ($idMap !== array_flip(array_keys($usedIds)) || count($newLabels) < count($currentLabels)) {
+  if (count($newLabels) === count($currentLabels)) {
+    // Nothing removed; keep existing data.yaml if we were only pruning dropped IDs
+    if ($removable !== null) return true;
+  } else {
     $needsReindex = false;
     foreach ($idMap as $old => $new) {
       if ($old !== $new) { $needsReindex = true; break; }
@@ -227,6 +231,7 @@ function rebuildDataYaml() {
     if ($needsReindex) {
       foreach ($files as $file) {
         $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (empty($lines)) continue;
         $out = [];
         foreach ($lines as $line) {
           $parts = explode(' ', trim($line));
@@ -235,100 +240,11 @@ function rebuildDataYaml() {
             $out[] = implode(' ', $parts);
           }
         }
-        if (file_put_contents($file, implode("\n", $out)."\n", LOCK_EX) === false) {
+        $written = empty($out) ? '' : implode("\n", $out)."\n";
+        if (file_put_contents($file, $written, LOCK_EX) === false) {
           ZM\Error('Training: failed to write '.$file);
           return false;
         }
-      }
-    }
-  }
-
-  return writeDataYaml($newLabels);
-}
-
-/**
- * Extract the set of class IDs (as array keys) present in YOLO label content.
- */
-function parseLabelClassIds($content) {
-  $ids = [];
-  if (!is_string($content) || $content === '') return $ids;
-  foreach (preg_split('/\r?\n/', $content, -1, PREG_SPLIT_NO_EMPTY) as $line) {
-    $parts = explode(' ', trim($line));
-    if (count($parts) >= 5) {
-      $ids[intval($parts[0])] = true;
-    }
-  }
-  return $ids;
-}
-
-/**
- * Remove only class IDs in $droppedIds that are no longer used by any label
- * file, leaving untouched classes (including prepared/unused ones) alone.
- * Re-indexes remaining class IDs and label files if a middle class is removed.
- */
-function pruneDroppedClasses(array $droppedIds) {
-  if (empty($droppedIds)) return true;
-  $base = getTrainingDataDir();
-  if ($base === '') return true;
-  $labelsDir = $base.'/labels/all';
-  $yamlFile = $base.'/data.yaml';
-
-  $currentLabels = getClassLabels();
-  if (empty($currentLabels)) return true;
-
-  // Check which dropped IDs are still referenced by any label file
-  $stillUsed = [];
-  $files = is_dir($labelsDir) ? glob($labelsDir.'/*.txt') : [];
-  foreach ($files as $file) {
-    $content = file_get_contents($file);
-    if ($content === false || $content === '') continue;
-    foreach (parseLabelClassIds($content) as $classId => $_) {
-      if (isset($droppedIds[$classId])) {
-        $stillUsed[$classId] = true;
-      }
-    }
-  }
-
-  $toRemove = array_diff_key($droppedIds, $stillUsed);
-  if (empty($toRemove)) return true;
-
-  $newLabels = [];
-  $idMap = []; // old ID => new ID
-  foreach ($currentLabels as $oldId => $label) {
-    if (!isset($toRemove[$oldId])) {
-      $idMap[$oldId] = count($newLabels);
-      $newLabels[] = $label;
-    }
-  }
-
-  if (empty($newLabels)) {
-    if (file_exists($yamlFile) && !unlink($yamlFile)) {
-      ZM\Error('Training: failed to delete '.$yamlFile);
-      return false;
-    }
-    return true;
-  }
-
-  $needsReindex = false;
-  foreach ($idMap as $old => $new) {
-    if ($old !== $new) { $needsReindex = true; break; }
-  }
-  if ($needsReindex) {
-    foreach ($files as $file) {
-      $content = file_get_contents($file);
-      if ($content === false || trim($content) === '') continue;
-      $out = [];
-      foreach (preg_split('/\r?\n/', $content, -1, PREG_SPLIT_NO_EMPTY) as $line) {
-        $parts = explode(' ', trim($line));
-        if (count($parts) >= 5 && isset($idMap[intval($parts[0])])) {
-          $parts[0] = $idMap[intval($parts[0])];
-          $out[] = implode(' ', $parts);
-        }
-      }
-      $written = empty($out) ? '' : implode("\n", $out)."\n";
-      if (file_put_contents($file, $written, LOCK_EX) === false) {
-        ZM\Error('Training: failed to write '.$file);
-        return false;
       }
     }
   }
@@ -863,10 +779,18 @@ switch ($action) {
     // If re-saving an existing frame dropped one or more classes, remove only
     // those dropped classes when no other label file still references them.
     if ($oldLabel !== false && $oldLabel !== '') {
-      $droppedIds = array_diff_key(parseLabelClassIds($oldLabel), $newClassIds);
-      if (!empty($droppedIds) && !pruneDroppedClasses($droppedIds)) {
-        ajaxError('Failed to prune unused classes from data.yaml');
-        break;
+      $oldClassIds = [];
+      foreach (preg_split('/\r?\n/', $oldLabel, -1, PREG_SPLIT_NO_EMPTY) as $line) {
+        $parts = explode(' ', trim($line));
+        if (count($parts) >= 5) {
+          $oldClassIds[intval($parts[0])] = true;
+        }
+      }
+      $droppedIds = array_diff_key($oldClassIds, $newClassIds);
+      if (!empty($droppedIds) && !rebuildDataYaml($droppedIds)) {
+        // The frame and data.yaml are already saved; log the prune failure rather
+        // than reporting the save itself as failed.
+        ZM\Error('Training: saved event '.$eid.' frame '.$fid.', but failed to prune unused classes from data.yaml');
       }
     }
 

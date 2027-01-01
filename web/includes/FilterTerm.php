@@ -812,6 +812,7 @@ class FilterTerm {
     case 'CurrentDate' :
     case 'CurrentTime' :
     case 'CurrentDateTime' :
+    case 'DateTime' :
     case 'EndDate' :
     case 'StartDate' :
     case 'EndDateTime' :

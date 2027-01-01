@@ -408,6 +408,10 @@ class InspectableZone : public Zone {
     delete image;
     image = img;
   }
+  // Drives the per-zone blob-warning rate limiter with an injected clock.
+  bool TestRateLimitBlobWarning(TimePoint now, uint64_t *suppressed) {
+    return RateLimitBlobWarning(now, suppressed);
+  }
 };
 
 // A delta frame where pixel values vary, so the threshold result mixes
@@ -525,6 +529,38 @@ TEST_CASE("Zone::CheckAlarms clears only the diff pixels std_alarmedpixels leave
     REQUIRE(Zone::ParsePolygonString("0,0 63,0 63,47 0,47", polygon));
     CheckMaskMatchesFullRowMemset(polygon);
   }
+}
+
+TEST_CASE("Zone::RateLimitBlobWarning throttles repeated blob warnings", "[Zone]") {
+  EnsureZoneConfig();
+
+  auto monitor = MakeZoneMonitor(64, 48);
+  Polygon polygon;
+  REQUIRE(Zone::ParsePolygonString("0,0 63,0 63,47 0,47", polygon));
+  InspectableZone zone(monitor, 1, "throttle", Zone::ACTIVE, polygon, kRGBBlack,
+                       Zone::BLOBS);
+
+  const TimePoint t0 = TimePoint(Seconds(10000));
+  uint64_t suppressed = 999;
+
+  // The first warning always fires, with nothing suppressed before it.
+  CHECK(zone.TestRateLimitBlobWarning(t0, &suppressed));
+  CHECK(suppressed == 0);
+
+  // Warnings inside the interval are held back and counted.
+  CHECK_FALSE(zone.TestRateLimitBlobWarning(t0 + Seconds(10), &suppressed));
+  CHECK_FALSE(zone.TestRateLimitBlobWarning(t0 + Seconds(30), &suppressed));
+
+  // The next one past the interval fires and reports the suppressed count.
+  suppressed = 999;
+  CHECK(zone.TestRateLimitBlobWarning(t0 + Zone::kBlobWarnInterval, &suppressed));
+  CHECK(suppressed == 2);
+
+  // The count resets after each emitted warning.
+  CHECK_FALSE(zone.TestRateLimitBlobWarning(t0 + Zone::kBlobWarnInterval + Seconds(1), &suppressed));
+  suppressed = 999;
+  CHECK(zone.TestRateLimitBlobWarning(t0 + (Zone::kBlobWarnInterval * 2) + Seconds(1), &suppressed));
+  CHECK(suppressed == 1);
 }
 
 TEST_CASE("Zone::ParseCoords: percentage coordinates", "[Zone]") {

@@ -133,9 +133,7 @@ $pageHeaderActions = '
   <a class="btn btn-outline-secondary btn-sm" href="?view=events">
     <i class="material-icons">event_note</i><span>' . translate('Events') . '</span>
   </a>
-  <a class="btn btn-outline-secondary btn-sm" href="?view=console&skin=classic">
-    <i class="material-icons">history</i><span>Classic</span>
-  </a>
+  ' . ModernLayout::classicButton('?view=console&skin=classic') . '
   ' . ModernLayout::filterToggleButton();
 
 $showKpiCards = !isset($_COOKIE['zmConsoleShowKpi']) || $_COOKIE['zmConsoleShowKpi'] !== '0';

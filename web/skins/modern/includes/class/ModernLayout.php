@@ -403,6 +403,14 @@ final class ModernLayout {
       . '</button>';
   }
 
+  // The link that opens a page in the classic skin, unless that skin is off.
+  public static function classicButton(string $href): string {
+    if (!in_array('classic', enabledSkins(), true)) return '';
+    return '<a class="btn btn-outline-secondary btn-sm" href="' . validHtmlStr($href) . '">
+    <i class="material-icons">history</i><span>Classic</span>
+  </a>';
+  }
+
     public static function searchInputWithRefresh(?string $placeholder = null, string $extraHtml = '', string $wrapperClass = ''): string {
     return self::renderTemplate('search_toolbar', [
       'placeholderText' => $placeholder ?? translate('Search'),

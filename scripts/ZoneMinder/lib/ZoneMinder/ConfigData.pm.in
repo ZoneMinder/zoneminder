@@ -191,6 +191,21 @@ our @options = (
     category    => 'web',
   },
   {
+    name        => 'ZM_SKINS_ENABLED',
+    default     => '',
+    description => 'Skins users may choose, separated by commas (empty for all installed)',
+    help        => q`
+      The names of the skins that can be used, for example
+      "classic" or "classic, modern". Leave it empty to allow every
+      skin installed in the skins directory. A user who asks for
+      another one gets the default skin, so the list has to include
+      it. If none of the skins named here is installed, classic is
+      used.
+      `,
+    type        => $types{string},
+    category    => 'web',
+  },
+  {
     name        => 'ZM_CSS_DEFAULT',
     default     => 'base',
     description => 'Default set of css files used by web interface',

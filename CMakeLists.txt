@@ -140,6 +140,7 @@ mark_as_advanced(
 
 option(ENABLE_WERROR "Fail the build if a compiler warning is emitted" 0)
 option(BUILD_TEST_SUITE "Build the test suite" 0)
+option(ZM_VULKAN "Build the Vulkan motion detection path" OFF)
 option(BUILD_MAN "Build man pages" 1)
 option(ASAN "DEBUGGING: Build with AddressSanitizer (ASan) support" 0)
 option(TSAN "DEBUGGING: Build with ThreadSanitizer (TSan) support" 0)
@@ -1054,6 +1055,11 @@ if(NOT (CMAKE_BINARY_DIR STREQUAL CMAKE_SOURCE_DIR))
 endif()
 
 # Generate files from the .in files
+if(ZM_VULKAN)
+  set(HAVE_VULKAN 1)
+else()
+  set(HAVE_VULKAN 0)
+endif()
 configure_file(zm.conf.in "${CMAKE_CURRENT_BINARY_DIR}/zm.conf" @ONLY)
 configure_file(conf.d/01-system-paths.conf.in "${CMAKE_CURRENT_BINARY_DIR}/conf.d/01-system-paths.conf" @ONLY)
 configure_file(conf.d/03-stream-socket.conf.in "${CMAKE_CURRENT_BINARY_DIR}/conf.d/03-stream-socket.conf" @ONLY)

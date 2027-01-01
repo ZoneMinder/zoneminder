@@ -100,6 +100,7 @@ class VideoStream {
   // Point pkt at frame's packed picture data, for the rawvideo format.
   static void SetRawPacket(AVPacket *pkt, const AVFrame *frame);
   static void FillBlack(AVPixelFormat pf, int height, uint8_t *data[4], const int linesize[4]);
+  static av_frame_ptr AllocPicture(AVPixelFormat pf, int width, int height);
   static bool PackImage(const Image &image, AVPixelFormat pf, int width, int height,
                         std::vector<uint8_t> &out, SwsContext **context);
 };

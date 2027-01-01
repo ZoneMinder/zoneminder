@@ -155,6 +155,21 @@ endif()
 
 # A fix for cmake recompiling the source files for every target.
 add_library(zm STATIC ${ZM_BIN_SRC_FILES})
+if(ZM_VULKAN)
+  find_package(Vulkan REQUIRED)
+  find_program(GLSLANG_VALIDATOR glslangValidator)
+  if(NOT GLSLANG_VALIDATOR)
+    message(FATAL_ERROR "Vulkan motion analysis requires glslangValidator")
+  endif()
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zm_motion_spv.inc"
+    COMMAND "${GLSLANG_VALIDATOR}" -V --vn zmvk_spv
+            -o "${CMAKE_CURRENT_BINARY_DIR}/zm_motion_spv.inc" "${CMAKE_CURRENT_SOURCE_DIR}/zm_motion.comp"
+    DEPENDS zm_motion.comp VERBATIM)
+  target_sources(zm PRIVATE zm_vulkan.cpp "${CMAKE_CURRENT_BINARY_DIR}/zm_motion_spv.inc")
+  target_include_directories(zm PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(zm PUBLIC ZM_VULKAN=1)
+  target_link_libraries(zm PRIVATE Vulkan::Vulkan)
+endif()
 
 target_include_directories(zm
   PUBLIC

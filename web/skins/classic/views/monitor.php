@@ -988,19 +988,16 @@ $decoders = array(
   'h264_qsv' => 'h264_qsv',
   'h264_vaapi' => 'h264_vaapi',
   'h264_v4l2m2m' => 'h264_v4l2m2m',
-  'libx265' => 'libx265',
   'hevc' => 'hevc',
   'hevc_cuvid' => 'hevc_cuvid',
   'hevc_nvmpi' => 'hevc_nvmpi',
   'hevc_qsv' => 'hevc_qsv',
-  'hevc_vaapi' => 'hevc_vaapi',
   'vp8_nvmpi' => 'vp8_nvmpi',
   'libvpx-vp9' => 'libvpx-vp9',
   'vp9_qsv' => 'vp9-qsv',
   'vp9_cuvid' => 'vp9_cuvid',
   'vp9_nvmpi' => 'vp9_nvmpi',
   'vp9_v4l2m2m' => 'vp9_v4l2m2m',
-  'libsvtav1' => 'libsvtav1',
   'libaom-av1'  => 'libaom-av1',
   'libdav1d'    => 'libdav1d',
   'av1' => 'av1',
@@ -1038,15 +1035,13 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
         <li class="CaptureResolution">
           <label><?php echo translate('CaptureResolution') ?> (<?php echo translate('Pixels') ?>)</label>
           
-<?php if ($monitor->Type() == 'Ffmpeg') {
-  # Only empties the size fields, and is not saved: no size means automatic
-?>
-            <label class="AutoResolution"><input type="checkbox" name="autoResolution" value="1"<?php echo ($monitor->Width() and $monitor->Height()) ? '' : ' checked="checked"' ?>/> <?php echo translate('AutoResolution') ?></label>
-<?php } ?>
             <input type="number" name="newMonitor[Width]" max="65535" value="<?php echo $monitor->Width() ? validHtmlStr($monitor->Width()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastWidth()) ?>"/>
             <input type="number" name="newMonitor[Height]" max="65535" value="<?php echo $monitor->Height() ? validHtmlStr($monitor->Height()) : '' ?>" min="1" step="1" data-last="<?php echo intval($monitor->LastHeight()) ?>"/>
 <?php 
-        $resolutions =  
+        // Auto is not saved itself: it empties the size fields, and a monitor with no size
+        // takes it from the camera. Only types whose camera reports its size offer it.
+        $autoResolution = $monitor->Type() == 'Ffmpeg';
+        $resolutions = ($autoResolution ? array('auto'=>translate('AutoResolution')) : array()) +
           array(
             ''=>translate('Custom'),
             '176x120'=>'176x120 QCIF',
@@ -1078,7 +1073,7 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
             '3072x2048'=>'3072x2048 6MP',
             '3840x2160'=>'3840x2160 4K UHD',
           );
-        $selected = '';
+        $selected = $autoResolution ? 'auto' : '';
         if ( $monitor->Width() and $monitor->Height() ) {
           $selected = $monitor->Width().'x'.$monitor->Height();
           if ( ! isset($resolutions[$selected]) ) {
@@ -1171,6 +1166,14 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
       // nothing when it is set to None.
       if ( $monitor->DeviceClass() != 'Speaker' ) {
 ?>
+            <li id="MotionDetectionBackend" class="MotionDetectionBackend">
+              <label><?php echo translate('Motion Detection Backend') ?><?php echo makeHelpLink('MOTION_DETECTION_BACKEND') ?></label>
+<?php
+        echo htmlSelect('newMonitor[MotionDetectionBackend]',
+            ZM\Monitor::getMotionDetectionBackendOptions($monitor->MotionDetectionBackend()),
+            $monitor->MotionDetectionBackend());
+?>
+            </li>
             <li id="AnalysisImage" class="AnalysisImage">
               <label><?php echo translate('Analysis Image') ?></label>
               
@@ -1425,10 +1428,6 @@ echo htmlSelect('newMonitor[OutputContainer]', $videowriter_containers, $monitor
             <li class="WallClockTimeStamps">
               <label><?php echo translate('Use Wallclock Timestamps'); echo makeHelpLink('OPTIONS_WALL_CLOCK_TIMESTAMPS') ?></label>
               <input type="checkbox" name="newMonitor[WallClockTimestamps]" value="1"<?php if ( $monitor->WallClockTimestamps() ) { ?> checked="checked"<?php } ?>/>
-            </li>
-            <li class="CPUAffinity" title="<?php echo translate('Pin this monitor\'s threads to the CPUs sharing the capture CPU\'s cache. For cache locality on large/NUMA systems; of no benefit, and can cap throughput, on ordinary systems.') ?>">
-              <label><?php echo translate('CPU Affinity') ?></label>
-              <input type="checkbox" name="newMonitor[CPUAffinity]" value="1"<?php echo $monitor->CPUAffinity() ? ' checked="checked"' : '' ?>/>
             </li>
             <li class="RecordAudio">
               <label><?php echo translate('RecordAudio') ?></label>
@@ -2024,6 +2023,10 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
         <li class="StartupDelay">
           <label><?php echo translate('Startup Delay'); ?></label>
           <input type="number" min="0" max="65536" step="1" name="newMonitor[StartupDelay]" value="<?php echo validCardinal($monitor->StartupDelay()) ?>"/><?php echo translate('seconds') ?>
+        </li>
+        <li class="CPUAffinity" title="<?php echo translate('Pin this monitor\'s threads to the CPUs sharing the capture CPU\'s cache. For cache locality on large/NUMA systems; of no benefit, and can cap throughput, on ordinary systems.') ?>">
+          <label><?php echo translate('CPU Affinity') ?></label>
+          <input type="checkbox" name="newMonitor[CPUAffinity]" value="1"<?php echo $monitor->CPUAffinity() ? ' checked="checked"' : '' ?>/>
         </li>
 <?php
         break;

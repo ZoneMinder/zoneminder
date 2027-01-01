@@ -38,6 +38,8 @@
 class Event;
 class Image;
 class Monitor;
+struct MotionConfig;
+struct MotionMask;
 
 //
 // This describes a 'zone', or an area of an image that has certain
@@ -282,7 +284,9 @@ class Zone {
     return stats;
   };
 
-  bool CheckAlarms(const Image *delta_image);
+  bool CheckAlarms(const Image *delta_image, const MotionMask *prepared = nullptr);
+  // Returns the reason the full-frame filter cannot be used, or nullptr on success.
+  const char *PrepareMotionConfig(MotionConfig &cfg) const;
   std::string DumpSettings(bool verbose) const;
 
   static bool ParsePolygonString( const char *polygon_string, Polygon &polygon );
@@ -339,10 +343,6 @@ class Zone {
   static std::vector<Zone> Build(const std::shared_ptr<Monitor> &monitor,
                                  const std::vector<Spec> &zone_specs, Dimensions size);
   static Dimensions MonitorDimensions(const std::shared_ptr<Monitor> &monitor);
-  // The frame a zone of this type is checked on: the capture for a privacy
-  // zone, which masks the capture itself, otherwise the monitor's motion frame
-  // (the capture unless MotionFrameWidth scales it down).
-  static Dimensions FrameDimensions(const std::shared_ptr<Monitor> &monitor, ZoneType type);
   inline Dimensions Size() const { return {width_, height_}; }
   // Stats measured on frames of size `from`, restated for frames of size `to`:
   // pixel counts by the area ratio, positions by each side. Scores, blob

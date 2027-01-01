@@ -388,6 +388,27 @@ function initPage() {
 
   bindSkinCssSelector('#skin', '#css');
   bindSkinCssSelector('#ZM_SKIN_DEFAULT', '#ZM_CSS_DEFAULT');
+
+  if ($j('#go2rtcPathNotice').length) {
+    $j('#ZM_GO2RTC_PATH').on('input', updateGo2rtcPathNotice);
+    updateGo2rtcPathNotice();
+  }
+}
+
+// Browsers don't get the password in ZM_GO2RTC_PATH, so a go2rtc that asks for it and
+// that they reach directly doesn't play. A URL on this page's own address is go2rtc behind
+// the web server: the password belongs there (zmc uses it) and there is nothing to say.
+function updateGo2rtcPathNotice() {
+  const input = document.getElementById('ZM_GO2RTC_PATH');
+  const notice = document.getElementById('go2rtcPathNotice');
+  let direct = false;
+  try {
+    const url = go2rtcApiUrl(input.value.trim());
+    direct = (url.username !== '' || url.password !== '') && url.origin !== window.location.origin;
+  } catch {
+    // Empty or not a URL.
+  }
+  notice.hidden = !direct;
 }
 
 function bindSkinCssSelector(skinSelector, cssSelector) {

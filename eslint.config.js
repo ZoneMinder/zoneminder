@@ -95,6 +95,7 @@ module.exports = defineConfig([{
 }, globalIgnores([
   "**/*.min.js",
   "web/api/lib",
+  "web/assets/**",
   "web/includes/csrf/",
   "web/js/video-stream.js",
   "web/js/video-rtc.js",

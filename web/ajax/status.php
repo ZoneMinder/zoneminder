@@ -91,6 +91,7 @@ $statusData = array(
       'AlarmFrameCount' => true,
       'SectionLength' => true,
       'MotionFrameSkip' => true,
+      'MotionDetectionBackend' => true,
       'MotionFrameWidth' => true,
       'MaxFPS' => true,
       'AlarmMaxFPS' => true,

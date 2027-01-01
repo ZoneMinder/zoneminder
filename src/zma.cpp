@@ -179,14 +179,16 @@ static bool OverrideZone(const std::shared_ptr<Monitor> &monitor, unsigned int z
   const std::string active = std::to_string(Zone::ACTIVE);
   row[std::find(cols.begin(), cols.end(), "Type+0") - cols.begin()] = active.c_str();
 
-  std::vector<Zone> rebuilt;
-  if (!Zone::LoadRow(monitor, row.data(), rebuilt)) return false;
-
-  if (std::none_of(monitor->Zones().begin(), monitor->Zones().end(),
-                   [zone_id](const Zone &z) { return z.Id() == zone_id; })) {
+  const auto loaded = std::find_if(monitor->Zones().begin(), monitor->Zones().end(),
+                                   [zone_id](const Zone &z) { return z.Id() == zone_id; });
+  if (loaded == monitor->Zones().end()) {
     Error("Zone %u is not loaded on monitor %u", zone_id, monitor->Id());
     return false;
   }
+  // Build at the size the zone was loaded at, which is the monitor's motion
+  // frame when MotionFrameWidth scales it down.
+  std::vector<Zone> rebuilt;
+  if (!Zone::Build(monitor, Zone::SpecFromRow(row.data()), loaded->Size(), rebuilt)) return false;
   std::vector<Zone> zones;
   zones.push_back(rebuilt[0]);
   monitor->SetZones(std::move(zones));

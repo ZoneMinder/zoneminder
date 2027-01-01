@@ -18,7 +18,8 @@
 // Scaled motion detection: a monitor's MotionFrameWidth sets the size of the
 // frame motion detection runs on. Covered here are the sizing math, that zones
 // build at that size (privacy zones excepted, since they mask the capture), and
-// that what a zone reports is brought back to the capture size.
+// that what a zone reports is brought back to the capture size, and that
+// AnalyseFrame scales a full-size frame itself, as zma hands it one.
 
 #include "zm_catch2.h"
 
@@ -52,10 +53,18 @@ class MotionMonitor : public Monitor {
     // >1 is what has a zone keep an RGB alarm highlight for the analysis image.
     savejpegs = 2;
   }
+  void SetMotionFrameWidth(unsigned int motion_w) { motion_frame_width = motion_w; }
+  const Image &Reference() const { return ref_image; }
 };
 
 std::shared_ptr<Monitor> MakeMotionMonitor(unsigned int w, unsigned int h, unsigned int motion_w) {
   return std::static_pointer_cast<Monitor>(std::make_shared<MotionMonitor>(w, h, motion_w));
+}
+
+// The size ReloadZones builds a motion zone at.
+Zone::Dimensions MotionSize(unsigned int w, unsigned int h, unsigned int motion_w) {
+  const auto size = Monitor::MotionFrameSize(motion_w, w, h);
+  return {size.first, size.second};
 }
 
 // A full-frame active zone drawn in capture pixels, checked by alarmed pixels.
@@ -67,6 +76,7 @@ Zone::Spec FullFrameSpec(unsigned int w, unsigned int h) {
   spec.coords = "0,0 " + std::to_string(w - 1) + ",0 "
       + std::to_string(w - 1) + "," + std::to_string(h - 1) + " "
       + "0," + std::to_string(h - 1);
+  spec.alarm_rgb = 0x0000ff;  // red, stored BGR
   spec.check_method = Zone::ALARMED_PIXELS;
   spec.min_pixel_threshold = 10;
   spec.min_alarm_pixels = 1;
@@ -103,13 +113,11 @@ TEST_CASE("Monitor::MotionFrameSize follows the capture aspect ratio", "[MotionF
 TEST_CASE("Zones build at the monitor's motion frame size", "[MotionFrame]") {
   EnsureConfig();
   auto monitor = MakeMotionMonitor(3840, 2160, 1280);
-  REQUIRE(monitor->MotionWidth() == 1280);
-  REQUIRE(monitor->MotionHeight() == 720);
 
   SECTION("an active zone is built at the motion size") {
     std::vector<Zone> zones;
     Zone::Spec spec = FullFrameSpec(3840, 2160);
-    REQUIRE(Zone::Build(monitor, spec, Zone::FrameDimensions(monitor, spec.type), zones));
+    REQUIRE(Zone::Build(monitor, spec, MotionSize(3840, 2160, 1280), zones));
     REQUIRE(zones.size() == 1);
     REQUIRE(zones[0].Size().width == 1280);
     REQUIRE(zones[0].Size().height == 720);
@@ -121,7 +129,7 @@ TEST_CASE("Zones build at the monitor's motion frame size", "[MotionFrame]") {
     std::vector<Zone> zones;
     Zone::Spec spec = FullFrameSpec(3840, 2160);
     spec.type = Zone::PRIVACY;
-    REQUIRE(Zone::Build(monitor, spec, Zone::FrameDimensions(monitor, spec.type), zones));
+    REQUIRE(Zone::Build(monitor, spec, {3840, 2160}, zones));
     REQUIRE(zones.size() == 1);
     REQUIRE(zones[0].Size().width == 3840);
     REQUIRE(zones[0].Size().height == 2160);
@@ -137,7 +145,7 @@ TEST_CASE("A scaled zone's stats scale back to the capture size", "[MotionFrame]
 
   std::vector<Zone> zones;
   Zone::Spec spec = FullFrameSpec(3840, 2160);
-  REQUIRE(Zone::Build(monitor, spec, Zone::FrameDimensions(monitor, spec.type), zones));
+  REQUIRE(Zone::Build(monitor, spec, MotionSize(3840, 2160, 1280), zones));
   REQUIRE(zones.size() == 1);
   Zone &zone = zones[0];
   REQUIRE(zone.Size().width == 1280);
@@ -159,4 +167,55 @@ TEST_CASE("A scaled zone's stats scale back to the capture size", "[MotionFrame]
   const ZoneStats scaled = Zone::ScaleStats(zone.GetStats(), zone.Size(), {3840, 2160});
   REQUIRE(scaled.alarm_pixels_ == 3840u * 2160u);
   REQUIRE(zone.GetStats().alarm_pixels_ == 1280u * 720u);
+}
+
+// zma and the live path both hand AnalyseFrame the decoded frame at the capture
+// size, while the zones are built at the motion size. AnalyseFrame scales the
+// frame down itself; without that every zone skips the larger delta and the
+// frame scores 0, which zma then writes back over the event's scores.
+TEST_CASE("AnalyseFrame scales a capture-size frame to the motion size", "[MotionFrame]") {
+  EnsureConfig();
+  auto owner = std::make_shared<MotionMonitor>(640, 360, 320);
+  auto monitor = std::static_pointer_cast<Monitor>(owner);
+
+  std::vector<Zone> zones;
+  REQUIRE(Zone::Build(monitor, FullFrameSpec(640, 360), MotionSize(640, 360, 320), zones));
+  REQUIRE(zones[0].Size().width == 320);
+  monitor->SetZones(std::move(zones));
+
+  Image frame(640, 360, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+  memset(frame.Buffer(), 0, frame.Size());
+  Event::StringSet zone_set;
+
+  // The first frame seeds the reference, at the motion size.
+  REQUIRE(monitor->AnalyseFrame(frame, zone_set) == 0);
+  REQUIRE(owner->Reference().Width() == 320);
+  REQUIRE(owner->Reference().Height() == 180);
+
+  // A 200x100 lit block at capture size is 100x50 on the motion frame.
+  for (unsigned int y = 100; y < 200; y++)
+    memset(frame.Buffer(0, y) + 200, 255, 200);
+  REQUIRE(monitor->AnalyseFrame(frame, zone_set) > 0);
+  REQUIRE(zone_set.count("yard") == 1);
+  const Zone &zone = monitor->Zones()[0];
+  REQUIRE(zone.GetStats().alarm_pixels_ >= 90 * 45);
+  REQUIRE(zone.GetStats().alarm_pixels_ <= 110 * 55);
+
+  SECTION("the alarmed zone's highlight is laid over a capture-size image") {
+    Image analysis(640, 360, ZM_COLOUR_RGB24, ZM_SUBPIX_ORDER_RGB);
+    memset(analysis.Buffer(), 0, analysis.Size());
+    monitor->OverlayZoneHighlights(analysis);
+    // The highlight is the zone's alarm colour inside the block, nothing far outside it.
+    const uint8_t *inside = analysis.Buffer(300, 150);
+    REQUIRE((inside[0] or inside[1] or inside[2]));
+    const uint8_t *outside = analysis.Buffer(20, 20);
+    REQUIRE((!outside[0] and !outside[1] and !outside[2]));
+  }
+
+  SECTION("a changed MotionFrameWidth re-seeds the reference at the new size") {
+    owner->SetMotionFrameWidth(160);
+    REQUIRE(monitor->AnalyseFrame(frame, zone_set) == 0);
+    REQUIRE(owner->Reference().Width() == 160);
+    REQUIRE(owner->Reference().Height() == 90);
+  }
 }

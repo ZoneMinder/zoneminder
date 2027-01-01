@@ -34,7 +34,7 @@ if ($action == 'Save') {
 
   if (canEdit('System')) {
     if (!$uid or isset($_REQUEST['user']['Username'])) {
-      $username = isset($_REQUEST['user']['Username']) ? preg_replace('/[^\w\.@ ]/', '', trim($_REQUEST['user']['Username'])) : '';
+      $username = (isset($_REQUEST['user']['Username']) and is_string($_REQUEST['user']['Username'])) ? preg_replace('/[^\w\.@ ]/', '', trim($_REQUEST['user']['Username'])) : '';
       if ($username === '') {
         $error_message = 'A Username is required<br/>';
         unset($_REQUEST['redirect']);

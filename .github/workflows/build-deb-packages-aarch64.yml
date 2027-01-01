@@ -117,9 +117,9 @@ jobs:
           export GPG_TTY=$(tty || true)
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            ./do_debian_package.sh -r="$TAG" -t=binary -b=${GITHUB_REF_NAME} -v=1
+            ./do_debian_package.sh -r="$TAG" -t=binary-arch -b=${GITHUB_REF_NAME} -v=1
           else
-            ./do_debian_package.sh -s=CURRENT -t=binary -b=${GITHUB_REF_NAME} -v=1
+            ./do_debian_package.sh -s=CURRENT -t=binary-arch -b=${GITHUB_REF_NAME} -v=1
           fi
       - name: Cleanup
         run: |
@@ -128,7 +128,9 @@ jobs:
         run: |
           set -eux
           mkdir -p artifacts/deb
-          mv ../*.deb ../*.buildinfo ../*.changes ../*.dsc ../*.tar.xz ../*.tar.gz artifacts/deb/ || true
+          # No source files. The amd64 build uploads them, and this runner still
+          # has the ones that builds of other branches left behind.
+          mv ../*.deb ../*.buildinfo ../*.changes artifacts/deb/ || true
           # quick verify signatures (non-fatal)
           gpg --verify artifacts/deb/*.changes || true
           gpg --verify artifacts/deb/*.buildinfo || true

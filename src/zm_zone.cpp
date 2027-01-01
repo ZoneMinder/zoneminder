@@ -24,6 +24,7 @@
 #include "zm_monitor.h"
 #include "zm_motion.h"
 
+#include <atomic>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
@@ -51,6 +52,8 @@ void Zone::Setup(
   int p_overload_frames,
   int p_extend_alarm_frames
 ) {
+  static std::atomic<uint64_t> last_serial{0};
+  serial = ++last_serial;
   type = p_type;
   polygon = p_polygon;
   alarm_rgb = p_alarm_rgb;
@@ -299,49 +302,87 @@ static unsigned int filter_pixels(uint8_t *diff, int stride, int width, int heig
   return count;
 }
 
-bool MotionMask::expand(uint8_t *dst, size_t bytes) const noexcept {
-  if (!dst || mask.empty() || bytes != mask.size() * 32) return false;
+bool MotionMask::expand(const std::vector<uint32_t> &bits, uint8_t *dst, uint32_t width, uint32_t height) noexcept {
+  if (!dst || !width || !height || bits.size() != stride(width) * height) return false;
 #if defined(__SSE2__)
   // Replicate each source byte over eight lanes and select one bit per lane.
-  const auto bits = _mm_set1_epi64x(0x8040201008040201ULL);
-  for (auto word : mask) {
-    auto x = _mm_cvtsi32_si128(int(word));
-    x = _mm_unpacklo_epi8(x, x);
-    x = _mm_unpacklo_epi16(x, x);
-    auto emit = [&](__m128i v) {
-      _mm_storeu_si128(reinterpret_cast<__m128i *>(dst), _mm_cmpeq_epi8(_mm_and_si128(v, bits), bits));
-      dst += 16;
-    };
-    emit(_mm_unpacklo_epi32(x, x));
-    emit(_mm_unpackhi_epi32(x, x));
-  }
-#else
-  for (auto word : mask)
-    for (int bit = 0; bit < 32; ++bit) *dst++ = ((word >> bit) & 1u) ? 255 : 0;
+  const auto lanes = _mm_set1_epi64x(0x8040201008040201ULL);
 #endif
+  auto word = bits.begin();
+  for (uint32_t y = 0; y < height; ++y) {
+    uint32_t left = width;
+#if defined(__SSE2__)
+    for (; left >= 32; left -= 32) {
+      auto x = _mm_cvtsi32_si128(int(*word++));
+      x = _mm_unpacklo_epi8(x, x);
+      x = _mm_unpacklo_epi16(x, x);
+      auto emit = [&](__m128i v) {
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(dst), _mm_cmpeq_epi8(_mm_and_si128(v, lanes), lanes));
+        dst += 16;
+      };
+      emit(_mm_unpacklo_epi32(x, x));
+      emit(_mm_unpackhi_epi32(x, x));
+    }
+#endif
+    while (left) {
+      const uint32_t count = std::min(left, 32u);
+      for (uint32_t bit = 0; bit < count; ++bit) *dst++ = ((*word >> bit) & 1u) ? 255 : 0;
+      ++word;
+      left -= count;
+    }
+  }
   return true;
 }
 
-const char *Zone::PrepareMotionConfig(MotionConfig &cfg) const {
-  int w = cfg.width, h = cfg.height;
-  if (type != ACTIVE || check_method != BLOBS) return "requires an active zone using Blobs";
-  if (overload_frames || overload_count) return "zone overload frames must be zero";
-  if (filter_box.x_ != 3 || filter_box.y_ != 3) return "requires a 3x3 zone filter";
-  if (min_alarm_pixels != min_filter_pixels || max_alarm_pixels != max_filter_pixels)
-    return "alarm and filtered pixel limits must match";
-  if (!pg_image || pg_image->Width() != cfg.width || pg_image->Height() != cfg.height)
-    return "zone mask dimensions differ from the monitor";
-  const auto &v = polygon.GetVertices();
-  if (pixel_area != w * h || v.size() != 4 || v[0] != Vector2(0, 0) || v[1] != Vector2(w - 1, 0) ||
-      v[2] != Vector2(w - 1, h - 1) || v[3] != Vector2(0, h - 1))
-    return "requires a full-frame rectangular zone starting at the top left";
-  cfg.low = std::max(1, min_alarm_pixels);
-  cfg.high = max_alarm_pixels ? max_alarm_pixels : w * h;
-  cfg.threshold = std::clamp(min_pixel_threshold, 0, 255);
-  cfg.ceiling = std::clamp(max_pixel_threshold, 0, 255);
-  if (!cfg.ceiling) cfg.ceiling = 255;
-  if (cfg.high < cfg.low || cfg.high > cfg.width * cfg.height) return "invalid zone pixel limits";
-  return nullptr;
+MotionZone Zone::GetMotionZone(const std::vector<const Zone *> &blanked) const {
+  MotionZone result;
+  result.checked = type >= ACTIVE && type <= PRECLUSIVE;
+  if (!result.checked) return result;
+
+  const size_t stride = MotionMask::stride(width_);
+  result.polygon.resize(stride * height_);
+  auto each = [&](const Zone &zone, bool inside) {
+    for (unsigned int y = 0; y < height_; y++) {
+      const uint8_t *row = zone.pg_image->Buffer(0, y);
+      for (unsigned int x = 0; x < width_; x++) {
+        if (!row[x]) continue;
+        uint32_t &word = result.polygon[y * stride + x / 32];
+        const uint32_t bit = 1u << (x % 32);
+        word = inside ? word | bit : word & ~bit;
+      }
+    }
+  };
+  each(*this, true);
+  for (const Zone *zone : blanked)
+    if (zone->width_ == width_ && zone->height_ == height_) each(*zone, false);
+
+  // As std_alarmedpixels() reads them
+  result.min_difference = std::clamp(min_pixel_threshold, 0, 255);
+  result.max_difference = std::clamp(max_pixel_threshold, 0, 255);
+  if (!result.max_difference) result.max_difference = 255;
+  result.min_alarm = min_alarm_pixels;
+  result.max_alarm = max_alarm_pixels;
+  result.min_filter = min_filter_pixels;
+  result.max_filter = max_filter_pixels;
+  result.filter = check_method >= FILTERED_PIXELS;
+  result.filter_x = std::max(filter_box.x_, 0);
+  result.filter_y = std::max(filter_box.y_, 0);
+  // Extend Alarm Frames keeps a preclusive zone alarmed, and its mask on show, after it fails a limit
+  result.keep_failed = type == PRECLUSIVE;
+  return result;
+}
+
+bool Zone::RateLimitBlobWarning(TimePoint now, uint64_t *suppressed) {
+  if (blob_warned_ and (now - blob_warn_last_ < kBlobWarnInterval)) {
+    ++blob_warn_suppressed_;
+    *suppressed = 0;
+    return false;
+  }
+  *suppressed = blob_warn_suppressed_;
+  blob_warn_suppressed_ = 0;
+  blob_warn_last_ = now;
+  blob_warned_ = true;
+  return true;
 }
 
 bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
@@ -353,7 +394,7 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
     return false;
   }
 
-  // A prepared full-frame mask has the same dimensions as the zone image.
+  // A prepared mask has the same dimensions as the zone image.
   if (prepared) delta_image = pg_image;
 
   // Validate delta_image dimensions
@@ -438,7 +479,8 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
 
   // Zero only the bbox pixels alarmedpixels_row will not overwrite, so the
   // filter/blob stages still see kBlack outside each row's polygon range.
-  for (int y = lo_y; y <= hi_y; y++) {
+  // A prepared mask overwrites every pixel.
+  for (int y = lo_y; y <= hi_y && !prepared; y++) {
     const int lo_x = ranges[y].lo_x;
     const int hi_x = ranges[y].hi_x;
     pdiff = diff_buff + (y * diff_width);
@@ -466,6 +508,8 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
     stats.alarm_pixels_ = prepared->raw;
     pixel_diff_count = prepared->sum;
     alarmed_box = prepared->raw_box;
+    if (!prepared->raw) memset(diff_buff, 0, static_cast<size_t>(diff_width) * diff_height);
+    else MotionMask::expand(prepared->raw_mask, diff_buff, diff_width, diff_height);
   } else {
     std_alarmedpixels(delta_image, diff_image, pg_image, &stats.alarm_pixels_, &pixel_diff_count, &alarmed_box);
   }
@@ -512,6 +556,16 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
   alarm_mid_x = (alarm_hi_x+alarm_lo_x+1)/2;
   alarm_mid_y = (alarm_hi_y+alarm_lo_y+1)/2;
 
+  // The mask of a zone that passed has to be there: blobs are counted in it
+  // and the analysis image shows it.
+  auto missing_mask = [&](const std::vector<uint32_t> &bits) {
+    if (!prepared || bits.size() == MotionMask::stride(diff_width) * diff_height) return false;
+    Error("Zone %s has an invalid motion mask for %dx%d", label.c_str(), diff_width, diff_height);
+    ResetStats();
+    return true;
+  };
+  if (check_method < FILTERED_PIXELS && prepared && missing_mask(prepared->raw_mask)) return false;
+
   if (check_method >= FILTERED_PIXELS) {
     int bx = filter_box.x_;
     int by = filter_box.y_;
@@ -526,6 +580,9 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
         alarm_hi_x = box.Hi().x_;
         alarm_hi_y = box.Hi().y_;
         diag.filtered_box = box;
+        MotionMask::expand(prepared->mask, diff_buff, diff_width, diff_height);
+      } else {
+        memset(diff_buff, 0, static_cast<size_t>(diff_width) * diff_height);
       }
     } else if (bx >= 1 && by >= 1 && (bx > 1 || by > 1)) {
       // Now remove any pixels smaller than our filter size
@@ -581,14 +638,10 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
     if (stats.score_ < 1)
       stats.score_ = 1; /* Fix for score of 0 when frame meets thresholds but alarmed area is not big enough */
     Debug(5, "Current score is %d", stats.score_);
+    if (prepared && missing_mask(prepared->mask)) return false;
 
     if (check_method >= BLOBS) {
       Debug(5, "Checking for blob pixels");
-      if (prepared && !prepared->expand(diff_buff, size_t(diff_width) * diff_height)) {
-        Error("Zone %s has an invalid motion mask for %dx%d", label.c_str(), diff_width, diff_height);
-        ResetStats();
-        return false;
-      }
       // Where the old 254 tag table gave out. Kept as the point at which a
       // frame is noisy enough to be worth telling the operator about.
       constexpr int kBlobSensitivityWarning = 254;
@@ -603,6 +656,7 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
 
       // Index 0 is "no blob", so the first real blob lands at 1.
       blob_stats.assign(1, BlobStats{});
+      bool blob_cap_hit = false;
       uint16_t last_x, last_y;
       BlobStats *bsx, *bsy;
       BlobStats *bsm, *bss;
@@ -739,9 +793,10 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
                 // limits, and gave up on the rest of the zone when it found
                 // none. Sizing is checked once, after every blob is known.
                 if (blob_stats.size() > std::numeric_limits<uint16_t>::max() - 1) {
-                  Warning("Zone %s: more than %zu blobs in one frame, ignoring the rest. "
-                          "Zone settings may be too sensitive.",
-                          label.c_str(), blob_stats.size());
+                  // Hit the 65535-blob cap: drop the rest. Note it once for the
+                  // frame and warn after the loop; warning here fires for every
+                  // excess pixel, which is millions of lines on a busy frame.
+                  blob_cap_hit = true;
                 } else {
                   BlobStats bs = {};
                   bs.tag = static_cast<uint16_t>(blob_stats.size());
@@ -832,10 +887,25 @@ bool Zone::CheckAlarms(const Image *delta_image, const MotionMask *prepared) {
       // Count only blobs that pass the size limits: the old table recycled the
       // tag of a blob that had finished and failed them, so speckle below
       // MinBlobPixels never filled it, and counting raw blobs warned on nearly
-      // every frame of an ordinary noisy camera.
-      if (stats.alarm_blobs_ > kBlobSensitivityWarning) {
-        Warning("Zone %s: %d blobs in one frame. Zone settings may be too sensitive.",
-                label.c_str(), stats.alarm_blobs_);
+      // every frame of an ordinary noisy camera. A mistuned zone can warn on
+      // every frame, so the warnings are rate limited per zone and share one
+      // slot; within a frame that hits both, the cap message wins as the more
+      // serious case.
+      if (blob_cap_hit or (stats.alarm_blobs_ > kBlobSensitivityWarning)) {
+        uint64_t suppressed = 0;
+        if (RateLimitBlobWarning(std::chrono::steady_clock::now(), &suppressed)) {
+          std::string more = suppressed
+            ? stringtf(" (%" PRIu64 " more suppressed)", suppressed) : std::string();
+          if (blob_cap_hit) {
+            // Index 0 is the "no blob" sentinel, so the real cap is size - 1.
+            Warning("Zone %s: more than %zu blobs in one frame, ignoring the rest. "
+                    "Zone settings may be too sensitive.%s",
+                    label.c_str(), blob_stats.size() - 1, more.c_str());
+          } else {
+            Warning("Zone %s: %d blobs in one frame. Zone settings may be too sensitive.%s",
+                    label.c_str(), stats.alarm_blobs_, more.c_str());
+          }
+        }
       }
 
       Debug(5, "Got %d blob pixels, %d blobs, need %d -> %d, %d -> %d",
@@ -1614,7 +1684,8 @@ Zone::Zone(const Zone &z) :
   extend_alarm_count(z.extend_alarm_count),
   width_(z.width_),
   height_(z.height_),
-  diag_path(z.diag_path) {
+  diag_path(z.diag_path),
+  serial(z.serial) {
   pixel_area = z.pixel_area;
   blob_stats = z.blob_stats;
   blob_labels = z.blob_labels;

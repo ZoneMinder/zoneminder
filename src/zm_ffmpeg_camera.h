@@ -45,6 +45,14 @@ struct RealtimePaceDecision {
 };
 RealtimePaceDecision ComputeRealtimePace(
     int64_t ts_us, int64_t anchor_ts_us, Microseconds elapsed, Microseconds cap);
+
+// Pacing timestamp for inputs that carry no timestamps at all. Raw elementary
+// streams (.h264/.265) deliver every packet with pts and dts AV_NOPTS_VALUE, so
+// there is nothing to pace "realtime=1" against - but the demuxer still reports
+// a frame rate, which is enough to synthesise a schedule from a frame counter.
+// Returns the presentation time of frame `index` in AV_TIME_BASE units, or
+// AV_NOPTS_VALUE if the rate is unusable.
+int64_t SyntheticPaceTimestamp(int64_t index, AVRational frame_rate);
 // "input_format=<name>" in the monitor Options forces the demuxer ffmpeg uses,
 // like ffmpeg's -f flag, for sources whose format cannot be probed. The key is
 // removed from `opts` so it is not reported as an unrecognised option. Returns
@@ -85,6 +93,7 @@ class FfmpegCamera : public Camera {
   bool                mRealtimeAnchored;   // true once the anchor below is set
   TimePoint           mRealtimeStartWall;  // steady_clock anchor for the first packet
   int64_t             mRealtimeStartTS;    // timestamp of the first packet (AV_TIME_BASE_Q, i.e. microseconds)
+  int64_t             mPaceFrameIndex;     // delivered video frames, for pacing inputs with no timestamps
 
   std::string         encoder_options;
 

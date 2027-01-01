@@ -172,7 +172,6 @@ SH
 
   define('ZM_PATH_FFMPEG', "$root/bin/ffmpeg");
   define('ZM_PATH_WEB', "$repoRoot/web");
-  define('ZM_SKIN_PATH', 'skins/classic');
   define('ZM_DIR_EXPORTS', "$root/exports");
 
   require_once "$repoRoot/web/skins/classic/includes/export_functions.php";

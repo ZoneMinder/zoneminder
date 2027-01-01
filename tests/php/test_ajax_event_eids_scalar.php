@@ -16,7 +16,7 @@ function exportEvents($ids) { $GLOBALS['ids'] = $ids; return 'file.zip'; }
 $stubdir = sys_get_temp_dir().'/zm_eids_stubs_'.getmypid();
 @mkdir($stubdir.'/skin/includes', 0700, true);
 file_put_contents($stubdir.'/skin/includes/export_functions.php', "<?php\n");
-define('ZM_SKIN_PATH', $stubdir.'/skin');
+function getSkinFile($file) { return $GLOBALS['stubdir'].'/skin/'.$file; }
 $_SESSION = array();
 
 function run($eids) {

@@ -18,7 +18,7 @@ $stubdir = sys_get_temp_dir().'/zm_export_session_stubs_'.getmypid();
 @mkdir($stubdir.'/includes', 0700, true);
 @mkdir($stubdir.'/skin/includes', 0700, true);
 file_put_contents($stubdir.'/skin/includes/export_functions.php', "<?php\n");
-define('ZM_SKIN_PATH', $stubdir.'/skin');
+function getSkinFile($file) { return $GLOBALS['stubdir'].'/skin/'.$file; }
 
 $_SESSION = array('export' => array('detail' => 1, 'frames' => 1, 'images' => 1, 'video' => 1, 'misc' => 1, 'compress' => 1));
 $_REQUEST = array('action' => 'export', 'eids' => array('1'), 'exportImages' => '1', 'exportFormat' => 'zip');

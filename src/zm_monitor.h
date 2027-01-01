@@ -1000,7 +1000,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool vk_failed = false;
   std::string vk_skip_reason;
   void LogVulkanSkip(const char *reason);
-  bool AdvanceVulkan(const Image &frame, MotionMask *result);
+  // Blends frame into the reference on the device, after comparing them when
+  // results is given. False when the CPU has to do it.
+  bool AdvanceVulkan(const Image &frame, const std::vector<Zone> &zone_set, std::vector<MotionMask> *results);
+  void RestoreReference(const std::vector<uint8_t> &pixels, const Image &frame);
 #endif
   void ResetReference();
   void BlendReference(const Image &frame);
@@ -1403,7 +1406,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   unsigned int DetectMotion(const Image &comp_image,
                             Event::StringSet &zoneSet,
                             std::vector<Zone> &zone_set,
-                            const MotionMask *prepared = nullptr);
+                            const std::vector<MotionMask> *prepared = nullptr);
 
   // Whether motion detection runs on the secondary stream: Analysis Source is
   // Secondary and there is a SecondPath the capture daemon relays.

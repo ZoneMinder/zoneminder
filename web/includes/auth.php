@@ -58,20 +58,44 @@ function migrateHash($username, $password) {
 
 // The password db/zm_create.sql gives the admin account, as the user guide
 // states it. Every install starts with it, so a login with it proves nothing:
-// it is refused as a credential everywhere. zmLoadUser() in src/zm_user.cpp
-// does the same for zms, zmu and the RTSP server. Set a new password to log in
-// (see the FAQ: it can be done with SQL or zmupdate.pl).
+// it is refused as a credential everywhere, and the web login asks for a new
+// one instead (replaceDefaultPassword()). zmLoadUser() in src/zm_user.cpp does
+// the same for zms, zmu and the RTSP server.
 define('ZM_DEFAULT_PASSWORD', 'admin');
-define('ZM_DEFAULT_PASSWORD_REFUSED', 'This account uses the password admin, which ZoneMinder does not accept. Set a new password (see the FAQ) to log in.');
+define('ZM_DEFAULT_PASSWORD_REFUSED', 'This account uses the password admin, which ZoneMinder does not accept. Log in to the web interface to set a new one.');
 
 function isDefaultPassword($password) {
   return is_string($password) and hash_equals(ZM_DEFAULT_PASSWORD, $password);
 }
 
+// The named request parameter, or null if it is missing or an array.
+function requestString($key) {
+  return (isset($_REQUEST[$key]) and is_string($_REQUEST[$key])) ? $_REQUEST[$key] : null;
+}
+
+// True when this request answers the change form replaceDefaultPassword() showed
+// earlier in this session. That form follows a login that already passed
+// reCAPTCHA, so its POST doesn't need to pass it again.
+function isDefaultPasswordChangePost() {
+  $nonce = requestString('password_change_nonce');
+  $expected = isset($_SESSION['passwordChangeNonce']) ? $_SESSION['passwordChangeNonce'] : null;
+  return ($nonce !== null) and is_string($expected) and hash_equals($expected, $nonce);
+}
+
+// Why $new can't replace the default password, as a translation key, or null
+// when it can.
+function newPasswordProblem($new, $confirm) {
+  if (!is_string($new) or ($new === '')) return 'NewPasswordRequired';
+  if (!is_string($confirm) or !hash_equals($new, $confirm)) return 'PasswordsDifferent';
+  if (isDefaultPassword($new)) return 'NewPasswordIsDefault';
+  return null;
+}
+
 // core function used to load a User record by username and password
 //
-// A correct password that is the default one is refused, so admin/admin never
-// grants access.
+// A correct password that is the default one is refused: the result is
+// array(false, ZM_DEFAULT_PASSWORD_REFUSED, $account), the third element so
+// the web login can offer to replace it.
 function validateUser($username='', $password='') {
   if (ZM_CASE_INSENSITIVE_USERNAMES) {
       $sql = 'SELECT * FROM Users WHERE Enabled=1 AND LOWER(Username)=LOWER(?)';
@@ -84,6 +108,12 @@ function validateUser($username='', $password='') {
     return array(false, "Could not retrieve user $username details");
   }
 
+  // An API login gets here two or three times with the same password: when it logs the user
+  // in, and again before it gives a refresh token. Skip the slow bcrypt for a password that
+  // matched this same stored hash earlier in the request.
+  static $matched = null;
+  $already_matched = ($matched === array($password, $user['Password']));
+
   switch (password_type($user['Password'])) {
   case 'mysql' : 
     // We assume we don't need to support mysql < 4.1
@@ -95,7 +125,7 @@ function validateUser($username='', $password='') {
     break;
   case 'bcrypt' :
     ZM\Debug('bcrypt signature found, assumed bcrypt password');
-    $password_correct = password_verify($password, $user['Password']);
+    $password_correct = $already_matched || password_verify($password, $user['Password']);
     break;
   case 'mysql+bcrypt' : 
     // zmupdate.pl adds a '-ZM-' prefix to overlay encrypted passwords
@@ -106,7 +136,7 @@ function validateUser($username='', $password='') {
     $bcrypt_hash = substr($user['Password'], 4);
     $mysql_encoded_password = '*'.strtoupper(sha1(sha1($password, true)));
     // The encoded password and the stored hash are credentials: never log them.
-    $password_correct = password_verify($mysql_encoded_password, $bcrypt_hash);
+    $password_correct = $already_matched || password_verify($mysql_encoded_password, $bcrypt_hash);
     break;
   default:
     // we really should nag the user not to use plain
@@ -115,13 +145,53 @@ function validateUser($username='', $password='') {
   } // switch password_type
 
   if ($password_correct) {
+    $matched = array($password, $user['Password']);
     if (isDefaultPassword($password)) {
-      return array(false, ZM_DEFAULT_PASSWORD_REFUSED);
+      return array(false, ZM_DEFAULT_PASSWORD_REFUSED, $user);
     }
     return array($user, 'OK');
   }
   return array(false, "Login denied for user \"$username\"");
 } # end function validateUser
+
+// The web login's answer to a correct but default password. The login page
+// asks for a new one; its form carries a nonce kept in the session, so another
+// site can't submit it on the user's behalf. Returns true once the account's
+// password was replaced, and updates $account. Otherwise sets the global
+// $defaultPasswordChange for the login view and returns false; the account is
+// not logged in.
+function replaceDefaultPassword(&$account) {
+  global $defaultPasswordChange;
+
+  $new = requestString('new_password');
+  $nonce = requestString('password_change_nonce');
+  $expected = isset($_SESSION['passwordChangeNonce']) ? $_SESSION['passwordChangeNonce'] : null;
+  unset($_SESSION['passwordChangeNonce']);
+
+  $problem = null;
+  if (($new !== null) and ($nonce !== null) and is_string($expected) and hash_equals($expected, $nonce)) {
+    $problem = newPasswordProblem($new, requestString('new_password_confirm'));
+    if ($problem === null) {
+      $hash = password_hash($new, PASSWORD_BCRYPT);
+      // As for any password change, API tokens from before it end here.
+      $changed = time();
+      dbQuery('UPDATE Users SET Password=?, TokenMinExpiry=? WHERE Id=?', array($hash, $changed, $account['Id']));
+      $account['Password'] = $hash;
+      $account['TokenMinExpiry'] = $changed;
+      ZM\Info('User "'.$account['Username'].'" replaced the password admin');
+      return true;
+    }
+  }
+
+  ZM\Warning('Login for user "'.$account['Username'].'" stopped: it uses the password admin');
+  $_SESSION['passwordChangeNonce'] = bin2hex(random_bytes(16));
+  $defaultPasswordChange = array(
+    'username' => $account['Username'],
+    'nonce' => $_SESSION['passwordChangeNonce'],
+    'problem' => $problem,
+  );
+  return false;
+}
 
 function userLogout() {
   global $user;
@@ -161,7 +231,11 @@ function tokenIssueTime() {
   if ($issued > $revoked) return $issued;
   // Further ahead than this, another server's clock set it: don't hold up the login.
   while (time() <= $revoked and ($revoked - time()) < 2) usleep(100000);
-  return time();
+  $issued = time();
+  if ($issued <= $revoked)
+    ZM\Warning('The new token of user "'.$user['Username'].'" will be refused: older tokens were ended at a time '.($revoked - $issued)
+      .' seconds ahead of the clock of this server. Check that the clocks of all ZoneMinder servers agree.');
+  return $issued;
 }
 
 function validateToken($token, $allowed_token_type='access') {
@@ -308,6 +382,9 @@ function sessionIsFor($username) {
     : ($_SESSION['username'] === $username);
 }
 
+// Raise this when calculateAuthHash() changes, so that hashes kept in sessions are made again.
+define('ZM_AUTH_HASH_FORMAT', 2);
+
 function generateAuthHash($useRemoteAddr, $force=false) {
   global $user;
   if (ZM_OPT_USE_AUTH and (ZM_AUTH_RELAY == 'hashed') and isset($user['Username']) and isset($user['Password']) and isset($_SESSION)) {
@@ -319,10 +396,13 @@ function generateAuthHash($useRemoteAddr, $force=false) {
     $remoteAddr = ZM_AUTH_HASH_IPS ? $_SESSION['remoteAddr'] : '';
     if (!sessionIsFor($user['Username'])) return calculateAuthHash($useRemoteAddr ? $remoteAddr : '');
     # Appending the remoteAddr prevents us from using an auth hash generated for a different ip
-    if ($force or ( !isset($_SESSION['AuthHash'.$remoteAddr]) ) or ( $_SESSION['AuthHashGeneratedAt'] < $mintime )) {
+    # An earlier version made the hash another way, and zms refuses that one: make a new one.
+    $current = (isset($_SESSION['AuthHashFormat'.$remoteAddr]) and $_SESSION['AuthHashFormat'.$remoteAddr] === ZM_AUTH_HASH_FORMAT);
+    if ($force or !$current or ( !isset($_SESSION['AuthHash'.$remoteAddr]) ) or ( $_SESSION['AuthHashGeneratedAt'] < $mintime )) {
       $auth = calculateAuthHash($useRemoteAddr ? $remoteAddr : '');
       # Don't both regenerating Auth Hash if an hour hasn't gone by yet
       $_SESSION['AuthHash'.$remoteAddr] = $auth;
+      $_SESSION['AuthHashFormat'.$remoteAddr] = ZM_AUTH_HASH_FORMAT;
       $_SESSION['AuthHashGeneratedAt'] = $time;
       # Because we don't write out the session, it shouldn't actually get written out to disk.  However if it does, the GeneratedAt should protect us.
     } # end if AuthHash is not cached
@@ -443,15 +523,19 @@ if (ZM_OPT_USE_AUTH) {
       $user = getAuthUser($_REQUEST['auth']);
     } else if (!(empty($_REQUEST['username']) or empty($_REQUEST['password']))) {
       $ret = validateUser($_REQUEST['username'], $_REQUEST['password']);
-      if (!$ret[0]) {
+      # The right password, but the default one: on the login page the account
+      # replaces it first; anywhere else it is refused like a wrong one.
+      $mustReplaceDefault = (!$ret[0] and isset($ret[2]) and (requestString('action') === 'login'));
+      if (!$ret[0] and !$mustReplaceDefault) {
         ZM\Error($ret[1]);
         $user = null; // null, not unset(): see the token branch above
         return;
       }
-      $user = $ret[0];
+      $user = $mustReplaceDefault ? $ret[2] : $ret[0];
 
       if (
         defined('ZM_OPT_USE_GOOG_RECAPTCHA') && ZM_OPT_USE_GOOG_RECAPTCHA
+        && !($mustReplaceDefault and isDefaultPasswordChangePost())
         && defined('ZM_OPT_GOOG_RECAPTCHA_SECRETKEY') && ZM_OPT_GOOG_RECAPTCHA_SECRETKEY
         && defined('ZM_OPT_GOOG_RECAPTCHA_SITEKEY') && ZM_OPT_GOOG_RECAPTCHA_SITEKEY
       ) {
@@ -488,11 +572,18 @@ if (ZM_OPT_USE_AUTH) {
         } // end if success==false
       } // end if using reCaptcha
 
-      zm_session_clear(); # Closes session
-      zm_session_regenerate_id(); # starts session
-
       $username = $_REQUEST['username'];
       $password = $_REQUEST['password'];
+      if ($mustReplaceDefault) {
+        if (!replaceDefaultPassword($user)) {
+          $user = null; // null, not unset(): see the token branch above
+          return;
+        }
+        $password = requestString('new_password');
+      }
+
+      zm_session_clear(); # Closes session
+      zm_session_regenerate_id(); # starts session
 
       ZM\Info("Login successful for user \"$username\"");
       $password_type = password_type($user['Password']);
@@ -509,7 +600,7 @@ if (ZM_OPT_USE_AUTH) {
       $_SESSION['username'] = $user['Username'];
       if (ZM_AUTH_RELAY == 'plain') {
         // Need to save this in session, can't use the value in User because it is hashed
-        $_SESSION['password'] = $_REQUEST['password'];
+        $_SESSION['password'] = $password;
       }
     } else if ((ZM_AUTH_TYPE == 'remote') and !empty($_SERVER['REMOTE_USER'])) {
       if (ZM_CASE_INSENSITIVE_USERNAMES) {

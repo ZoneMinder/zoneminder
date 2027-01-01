@@ -37,7 +37,7 @@ We strongly recommend enabling authentication right away. There are some situati
 
 .. image:: images/getting-started-login.png
 
-.. note:: The default login/password is "admin/admin"
+.. note:: The default login/password is "admin/admin". ZoneMinder then asks you to choose a new password before it logs you in
 
 
 Understanding the Web Console

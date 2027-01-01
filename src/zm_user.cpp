@@ -124,7 +124,7 @@ User *zmLoadUser(const char *username, const char *password) {
         ||
         verifyPassword(username, password, user->getPassword()) ) {
       if (isDefaultPassword(password)) {
-        Warning("Refusing user %s: it uses the password admin, which is not accepted. Set a new one (see the FAQ).",
+        Warning("Refusing user %s: it uses the password admin, which is not accepted. Log in to the web interface to set a new one.",
                 username);
         delete user;
         mysql_free_result(result);

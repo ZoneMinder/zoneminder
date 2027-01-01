@@ -39,6 +39,9 @@ $statusData = array(
     'table' => 'Monitors',
     'limit' => 1,
     'selector' => 'Monitors.Id',
+    # The order of the rows would show these columns' values, credentials included,
+    # to a user who isn't sent them.
+    'unsortable' => array('host', 'path', 'controladdress', 'controldevice'),
     'elements' => array(
       'Id' => array( 'sql' => 'Monitors.Id' ),
       'Name' => array( 'sql' => 'Monitors.Name' ),
@@ -390,27 +393,32 @@ function collectData() {
         $sql .= ' WHERE '.join(' AND ', $where);
       if ( $groupSql )
         $sql .= ' GROUP BY '.join(',', array_unique($groupSql));
-      if ( !empty($_REQUEST['sort']) ) {
-        $sql .= ' ORDER BY ';
+      if ( !empty($_REQUEST['sort']) and is_string($_REQUEST['sort']) ) {
+        $order_clauses = array();
         $sort_fields = explode(',', $_REQUEST['sort']);
         foreach ( $sort_fields as $sort_field ) {
-          
-          preg_match('/^`?(\w+)`?\s*(ASC|DESC)?( NULLS FIRST)?$/i', $sort_field, $matches);
-          if ( count($matches) ) {
-            if ( in_array($matches[1], $fieldSql) or  in_array('`'.$matches[1].'`', $fieldSql) ) {
-              $sql .= $matches[1];
-            } else {
-              ZM\Error('Sort field '.$matches[1].' from ' .$sort_field.' not in SQL Fields: '.join(',', $sort_field));
-            }
-            if ( count($matches) > 2 ) {
-              $sql .= ' '.strtoupper($matches[2]);
-              if ( count($matches) > 3 )
-                $sql .= ' '.strtoupper($matches[3]);
-            }
-          } else {
+          if ( !preg_match('/^`?(\w+)`?\s*(ASC|DESC)?( NULLS FIRST)?$/i', trim($sort_field), $matches) ) {
             ZM\Error('Sort field didn\'t match regexp '.$sort_field);
+            continue;
           }
+          $field = $matches[1];
+          if ( !in_array($field, $fieldSql) and !in_array('`'.$field.'`', $fieldSql) ) {
+            ZM\Error('Sort field '.$field.' from '.$sort_field.' not in SQL Fields: '.join(',', $fieldSql));
+            continue;
+          }
+          if ( in_array(strtolower($field), isset($entitySpec['unsortable']) ? $entitySpec['unsortable'] : array(), true) ) {
+            ZM\Error('Sorting '.$entity.' by '.$field.' is not allowed');
+            continue;
+          }
+          $clause = $field;
+          if ( !empty($matches[2]) )
+            $clause .= ' '.strtoupper($matches[2]);
+          if ( !empty($matches[3]) )
+            $clause .= ' '.strtoupper(trim($matches[3]));
+          $order_clauses[] = $clause;
         } # end foreach sort field
+        if ( count($order_clauses) )
+          $sql .= ' ORDER BY '.join(', ', $order_clauses);
       } # end if has sort
       if ( !empty($entitySpec['limit']) )
         $limit = $entitySpec['limit'];

@@ -313,6 +313,9 @@ if (!$view) {
   return;
 }
 
+# Files that start with _ and the scripts in js/ are parts of a page, which checks the permission before it loads them.
+if ($view[0] == '_' or str_contains($view, '/')) $view = 'error';
+
 # Add CSP Headers
 $cspNonce = bin2hex(zm_random_bytes(16));
 

@@ -1373,6 +1373,22 @@ CREATE TABLE Sessions (
   KEY `Sessions_access_idx` (`access`)
 ) ENGINE=@ZM_MYSQL_ENGINE@;
 
+--
+-- Failed logins per client address and per name+address, for the login
+-- throttle (web/includes/LoginThrottle.php, src/zm_login_throttle.cpp).
+-- KeyHash is an HMAC of the address, or of the typed name and the address,
+-- under ZM_AUTH_HASH_SECRET.
+--
+CREATE TABLE `Auth_Failures` (
+  `Scope` enum('addr','name_addr') NOT NULL,
+  `KeyHash` binary(32) NOT NULL,
+  `Failures` int(10) unsigned NOT NULL default 0,
+  `LastAt` datetime NOT NULL,
+  `BlockedUntil` datetime default NULL,
+  PRIMARY KEY (`Scope`, `KeyHash`),
+  KEY `Auth_Failures_LastAt_idx` (`LastAt`)
+) ENGINE=@ZM_MYSQL_ENGINE@;
+
 CREATE TABLE Snapshots (
   `Id` int(10) unsigned NOT NULL auto_increment,
   `Name`  VARCHAR(64),

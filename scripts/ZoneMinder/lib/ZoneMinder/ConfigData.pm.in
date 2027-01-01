@@ -426,9 +426,40 @@ our @options = (
       always used; a client could otherwise choose the address its
       hash is bound to. If ZM_AUTH_HASH_IPS is on behind a reverse
       proxy, list the proxy here or every client will appear to come
-      from the proxy address.
+      from the proxy address. Failed logins are counted by the same
+      address (ZM_AUTH_THROTTLE): behind a proxy that is not listed,
+      all its clients count as one.
       `,
     type        => $types{string},
+    category    => 'auth',
+  },
+  {
+    name        => 'ZM_AUTH_THROTTLE',
+    default     => '0',
+    description => 'Slow down repeated failed logins',
+    help        => q`
+      When on, failed password logins are counted per client address
+      and per user name and address, for the web interface, the API
+      and zms together. After 5 failures for one name from one
+      address, or 20 for any names from one address, further logins
+      for it are refused for a while without checking the password.
+      The delay starts at 30 seconds, doubles with each further
+      failure and stops growing at 15 minutes. The count starts again
+      after 5 minutes with no failure and no delay running. Other
+      addresses can still log in to the same account, and a correct
+      password clears the count for that name. An IPv6 client is
+      counted by its /64 network, so a whole LAN on IPv6 usually
+      counts as one client. Behind a reverse
+      proxy, list the proxy in ZM_AUTH_TRUSTED_PROXIES before turning
+      this on, or every client shares the proxy's address and its
+      count, and wrong logins by one of them refuse the others. A
+      refused login is told to try again later; the log says for how
+      long. Logins to the RTSP server are not counted. With
+      ZM_AUTH_RELAY set to plain, stream addresses carry the password,
+      so a delay also refuses new streams of users who are logged in.
+      `,
+    requires    => [ { name=>'ZM_OPT_USE_AUTH', value=>'1' } ],
+    type        => $types{boolean},
     category    => 'auth',
   },
   {

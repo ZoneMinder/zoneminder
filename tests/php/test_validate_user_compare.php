@@ -2,7 +2,8 @@
 // Tests the stored-password comparisons in validateUser()
 // (web/includes/auth.php) for the two password formats it compares itself:
 // a plain-text Password column and a MySQL PASSWORD() hash. bcrypt goes
-// through password_verify() and isn't touched here.
+// through password_verify() and isn't touched here, except for the last
+// block: an unknown name's password is checked against dummyPasswordHash().
 //
 // Both used ==. Two strings that look like numbers compare as numbers under
 // ==, so a plain-text password stored as "100" also accepted "1e2", "100.0"
@@ -11,7 +12,9 @@
 // Run: php tests/php/test_validate_user_compare.php
 //
 // Including auth.php needs a database, so validateUser() and the functions and
-// constants it calls (password_type(), isDefaultPassword(), ZM_DEFAULT_PASSWORD*)
+// constants it calls (checkUserPassword(), password_type(), isDefaultPassword(),
+// dummyPasswordHash(),
+// ZM_DEFAULT_PASSWORD*)
 // are lifted out of the file, as test_auth_request_string.php does, and
 // evaluated in a namespace where the database and logger are stubs. Whatever
 // validateUser() starts calling must be lifted here too.
@@ -28,7 +31,24 @@ namespace ValidateUserTest\ZM {
 namespace ValidateUserTest {
   const ZM_CASE_INSENSITIVE_USERNAMES = false;
   $GLOBALS['row'] = null;
-  function dbFetchOne($sql, $col = null, $values = array()) { return $GLOBALS['row']; }
+  // The account lookup gets 'row'; dummyPasswordHash() asks for one column and
+  // gets 'first_hash', the hash of the first enabled account.
+  $GLOBALS['first_hash'] = null;
+  function dbFetchOne($sql, $col = null, $values = array()) {
+    return ($col === null) ? $GLOBALS['row'] : $GLOBALS['first_hash'];
+  }
+  // Records each hash a password is checked against.
+  $GLOBALS['verified'] = array();
+  function password_verify($password, $hash) {
+    $GLOBALS['verified'][] = $hash;
+    return \password_verify($password, $hash);
+  }
+  // The login throttle (LoginThrottle.php) has its own test.
+  function loginThrottleAttempt($password = null) { return ''; }
+  function loginThrottleProxyHint() { return ''; }
+  function loginThrottleWait($username) { return 0; }
+  function loginThrottleFailure($username) {}
+  function loginThrottleSuccess($username) {}
 }
 
 namespace {
@@ -44,7 +64,7 @@ namespace {
     }
     eval($matches[0]);
   }
-  foreach (array('password_type', 'isDefaultPassword', 'validateUser') as $fn) {
+  foreach (array('password_type', 'isDefaultPassword', 'validateUser', 'checkUserPassword', 'dummyPasswordHash') as $fn) {
     if (!preg_match('/^function '.$fn.'\(.*?^}/ms', $auth_src, $matches)) {
       echo "FAIL $fn() not found in auth.php\n";
       exit(1);
@@ -106,6 +126,25 @@ namespace {
   // No such user.
   $GLOBALS['row'] = null;
   check('unknown user is refused', ValidateUserTest\validateUser('nobody', 'x')[0], false);
+
+  // An unknown name's password is checked once, against a bcrypt hash at the
+  // cost the accounts use, so it takes as long as a wrong password for a real
+  // account.
+  $GLOBALS['first_hash'] = '$2y$07$abcdefghijklmnopqrstuuJ4KrXlNIg0sTZTMgZx2BbFmT8ZzkQYe';
+  $GLOBALS['verified'] = array();
+  check('unknown user, with accounts at cost 7, is refused', ValidateUserTest\validateUser('nobody', 'x')[0], false);
+  check('its password was checked once', count($GLOBALS['verified']), 1);
+  $dummy = $GLOBALS['verified'][0] ?? '';
+  check('against a hash at the accounts\' cost', substr($dummy, 0, 7), '$2y$07$');
+  check('that is a bcrypt hash', password_get_info($dummy)['algoName'], 'bcrypt');
+  check('and not the stored one', $dummy === $GLOBALS['first_hash'], false);
+
+  // No account has a bcrypt hash: a wrong password for a real account costs
+  // no hash, so an unknown name must not either.
+  $GLOBALS['first_hash'] = null;
+  $GLOBALS['verified'] = array();
+  ValidateUserTest\validateUser('nobody', 'x');
+  check('with no bcrypt account, nothing is hashed', count($GLOBALS['verified']), 0);
 
   echo "\n$passes passed, $failures failed\n";
   exit($failures ? 1 : 0);

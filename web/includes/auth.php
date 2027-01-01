@@ -20,6 +20,7 @@
 //
 require_once('session.php');
 require_once('Network.php');
+require_once('LoginThrottle.php');
 require_once('User.php');
 require_once('Group_Permission.php');
 require_once('Monitor_Permission.php');
@@ -166,12 +167,53 @@ function newPasswordProblem($new, $confirm) {
   return passwordProblem($new);
 }
 
+// A bcrypt hash no password matches, at the cost the accounts here use: that
+// of the first enabled account with a bcrypt hash, as most installs hash every
+// password at one cost. Null when no account has one: a wrong password is
+// then answered without a hash, and so is an unknown name. Accounts at another
+// cost (PHP 8.4 raised its default from 10 to 12), or on the MySQL or
+// plain-text formats next to bcrypt ones, answer in a different time than an
+// unknown name. DummyPasswordHash() in src/zm_user.cpp makes the same choice.
+function dummyPasswordHash() {
+  $stored = dbFetchOne('SELECT `Password` FROM `Users` WHERE `Enabled`=1'
+    .' AND `Password` LIKE \'$2_$__$%\' ORDER BY `Id` LIMIT 1', 'Password');
+  if (!is_string($stored)) return null;
+  return substr($stored, 0, 7).'.TdkDgbHzYUj8DnjPs.8n.WdtW/UYm0Mfdz3TQ8/21YEZjNolRmPG';
+}
+
 // core function used to load a User record by username and password
 //
 // A correct password that is the default one is refused: the result is
 // array(false, ZM_DEFAULT_PASSWORD_REFUSED, $account), the third element so
 // the web login can offer to replace it.
+//
+// Password guessing is limited here, for every caller (LoginThrottle.php):
+// a name and address with too many failures is refused before the lookup;
+// loginThrottleRetryAfter() then tells the login page and the API to say so.
 function validateUser($username='', $password='') {
+  loginThrottleAttempt($password);
+  if (loginThrottleWait($username) > 0) return loginThrottleRefusal($username);
+  $ret = checkUserPassword($username, $password);
+  // A correct password that is still the default one is not a failed guess.
+  if ($ret[0] or isset($ret[2])) {
+    loginThrottleSuccess($username);
+  } else {
+    loginThrottleFailure($username);
+  }
+  return $ret;
+} # end function validateUser
+
+// The login page and the API say to try again later (loginThrottleRetryAfter());
+// who and for how long goes to the log.
+function loginThrottleRefusal($username) {
+  ZM\Warning('Login for user "'.preg_replace('/[^\x20-\x7e]/', '?', substr((string)$username, 0, 64)).'" from '.getRemoteAddr()
+    .' refused for '.loginThrottleRetryAfter().' more seconds: too many failed logins for this name or address (ZM_AUTH_THROTTLE).'
+    .loginThrottleProxyHint());
+  return array(false, 'Invalid username or password');
+}
+
+// The lookup and password comparison of validateUser(), with its result.
+function checkUserPassword($username, $password) {
   if (ZM_CASE_INSENSITIVE_USERNAMES) {
     $sql = 'SELECT * FROM Users WHERE Enabled=1 AND LOWER(Username)=LOWER(?)';
   } else {
@@ -180,6 +222,11 @@ function validateUser($username='', $password='') {
   // local user, shouldn't affect the global user
   $user = dbFetchOne($sql, NULL, array($username)); // Not global
   if (!$user) {
+    // No such account, or a disabled one: spend what a wrong password for a
+    // real account costs, so how long the answer takes does not tell which
+    // names exist.
+    $dummy = dummyPasswordHash();
+    if ($dummy !== null) password_verify($password, $dummy);
     return array(false, 'Invalid username or password');
   }
 
@@ -219,7 +266,7 @@ function validateUser($username='', $password='') {
     return array(new ZM\User($user), 'OK');
   }
   return array(false, 'Invalid username or password');
-} # end function validateUser
+} # end function checkUserPassword
 
 // The web login's answer to a correct but default password. The login page
 // asks for a new one; its form carries a nonce kept in the session, so another

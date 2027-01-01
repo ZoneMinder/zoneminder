@@ -120,7 +120,10 @@ class ZM_RtspServer_Authenticator : public xop::Authenticator {
         std::string username = query.get("username")->firstValue();
         std::string password = query.get("password")->firstValue();
         Debug(1, "Checking password for username %s", username.c_str());
-        user = zmLoadUser(username.c_str(), password.c_str());
+        // The authenticator is not told the peer's address. One counter for
+        // every RTSP client would let any of them delay all the others, so
+        // these logins are not throttled.
+        user = zmLoadUser(username, password);
       }
     }  // end if query string
 

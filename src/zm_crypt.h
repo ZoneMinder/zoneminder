@@ -27,6 +27,10 @@
 #include <string>
 
 bool verifyPassword(const char *username, const char *input_password, const char *db_password_hash);
+// A bcrypt hash no password matches, with the prefix and cost of stored_hash
+// ("$2y$10$"): checking a password against it takes as long as against
+// stored_hash.
+std::string dummyBcryptHash(const std::string &stored_hash);
 
 std::string generateKey(const int length);
 
@@ -59,6 +63,10 @@ using SHA256 = impl::Hash<impl::HashAlgorithms::kSHA256>;
 // side's ZM\logFingerprint() gives the same tag for the same value. Not for
 // passwords: a password's fingerprint can be brute-forced offline.
 std::string LogFingerprint(const std::string &secret);
+
+// HMAC-SHA256 (RFC 2104) of data under key; the same bytes as PHP's
+// hash_hmac('sha256', $data, $key, true).
+SHA256::Digest HmacSHA256(const std::string &key, const std::string &data);
 }
 }
 

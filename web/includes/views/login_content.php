@@ -87,7 +87,7 @@ if (defined('ZM_OPT_USE_AUTH') and ZM_OPT_USE_AUTH) {
 
       <div id="loginError" class="hidden alarm" role="alert">
         <i class="material-icons" aria-hidden="true">error</i>
-        Invalid username or password.
+        <?php echo loginThrottleRetryAfter() ? 'Too many logins, try again later.' : 'Invalid username or password.' ?>
       </div>
 
       <div id="loginform">

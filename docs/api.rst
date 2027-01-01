@@ -63,6 +63,8 @@ To get an API key:
 
 An account whose password is ``admin`` gets ``401 Unauthorized`` with the message "This account uses the password admin, which ZoneMinder does not accept. Log in to the web interface to set a new one." ZoneMinder refuses that password for every account, because it is the one the admin account is created with. Log in to the web interface once to choose a new password, then use that one here.
 
+With ``AUTH_THROTTLE`` on (it is off by default), after five wrong passwords for one user name from one address an API request that sends that user name and a password from there answers ``429 Too Many Requests``; after twenty from one address, so does one for any user name. The answer has a ``Retry-After`` header and is given for a while, also for the right password. Wait that many seconds before trying again.
+
 
 If you want to use a stateful connection, so you don't have to pass auth credentials with each query, you can use the following:
 

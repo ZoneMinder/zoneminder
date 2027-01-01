@@ -199,6 +199,11 @@ std::pair <std::string, unsigned int> verifyToken(const std::string &jwt_token_s
 }
 #endif // HAVE_LIBJWT
 
+std::string dummyBcryptHash(const std::string &stored_hash) {
+  // The salt and digest are fixed text, not the hash of any password.
+  return stored_hash.substr(0, 7) + ".TdkDgbHzYUj8DnjPs.8n.WdtW/UYm0Mfdz3TQ8/21YEZjNolRmPG";
+}
+
 bool verifyPassword(const char *username, const char *input_password, const char *db_password_hash) {
   using namespace zm::crypto;
 
@@ -258,4 +263,23 @@ std::string zm::crypto::LogFingerprint(const std::string &secret) {
   if (secret.empty()) return "fp:none";
   SHA256::Digest digest = SHA256::GetDigestOf(secret);
   return "fp:" + ByteArrayToHexString(digest).substr(0, 8);
+}
+
+zm::crypto::SHA256::Digest zm::crypto::HmacSHA256(const std::string &key, const std::string &data) {
+  constexpr size_t kBlockSize = 64;
+  std::string block_key = key;
+  if (block_key.size() > kBlockSize) {
+    SHA256::Digest key_digest = SHA256::GetDigestOf(key);
+    block_key.assign(key_digest.begin(), key_digest.end());
+  }
+  block_key.resize(kBlockSize, '\0');
+
+  std::string inner_pad(kBlockSize, '\0');
+  std::string outer_pad(kBlockSize, '\0');
+  for (size_t i = 0; i < kBlockSize; i++) {
+    inner_pad[i] = static_cast<char>(block_key[i] ^ 0x36);
+    outer_pad[i] = static_cast<char>(block_key[i] ^ 0x5c);
+  }
+  SHA256::Digest inner = SHA256::GetDigestOf(inner_pad, data);
+  return SHA256::GetDigestOf(outer_pad, std::string(inner.begin(), inner.end()));
 }

@@ -51,6 +51,16 @@ class AppController extends Controller {
     ]
   ];
 
+  // Answers 429 with Retry-After when the login throttle refused this
+  // request's password login (too many failed logins from this client).
+  private function refuseThrottledLogin() {
+    $wait = loginThrottleRetryAfter();
+    if ( !$wait ) return;
+    $limited = new HttpException(__('Too many logins, try again later'), 429);
+    $limited->responseHeader('Retry-After', (string)$wait);
+    throw $limited;
+  }
+
   // Global beforeFilter function
   //Zoneminder sets the username session variable
   // to the logged in user. If this variable is set
@@ -74,6 +84,7 @@ class AppController extends Controller {
     require_once __DIR__ .'/../../../includes/auth.php';
     # This will auto-login if username=&password= are set, or auth=
     zm_authenticate_request();
+    if ( !$user ) $this->refuseThrottledLogin();
    
     if ( ZM_OPT_USE_AUTH ) {
       if ( ZM_OPT_USE_LEGACY_API_AUTH or !strcasecmp($this->params->action, 'login') ) {
@@ -85,6 +96,7 @@ class AppController extends Controller {
           $user = $ret[0];
           $retstatus = $ret[1];
           if ( !$user ) {
+            $this->refuseThrottledLogin();
             throw new UnauthorizedException(__($retstatus));
             return;
           } 

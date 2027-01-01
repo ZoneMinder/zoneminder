@@ -5,8 +5,8 @@ Options - Email
 
 OPT_EMAIL - In ZoneMinder you can create event filters that specify whether events that match certain criteria should have their details emailed to you at a designated email address. This will allow you to be notified of events as soon as they occur and also to quickly view the events directly. This option specifies whether this functionality should be available. The email created with this option can be any size and is intended to be sent to a regular email reader rather than a mobile device.
 
-.. todo:: 
-  check if any other tags have been added
+Filters can use these tokens in the message subject and body. The tokens that
+attach a file work only in the body.
 
 +--------+--------------------------------------------------------+
 | Token  | Description                                            |
@@ -50,7 +50,7 @@ OPT_EMAIL - In ZoneMinder you can create event filters that specify whether even
 | %EIMOD%| Attach image of object detected. Requires event notfn. |
 |        | server setup and machine learning hooks                |
 +--------+--------------------------------------------------------+
-| %EV%   | Attach event mpeg video                                |
+| %EV%   | Attach event video                                     |
 +--------+--------------------------------------------------------+
 | %MN%   | Name of the monitor                                    |
 +--------+--------------------------------------------------------+
@@ -79,6 +79,55 @@ OPT_EMAIL - In ZoneMinder you can create event filters that specify whether even
 | %ZP%   | Path to your ZoneMinder console                        |
 +--------+--------------------------------------------------------+
 
+Filters can also use these tokens:
+
++-------------+-------------------------------------------------+
+| Token       | Description                                     |
++=============+=================================================+
+| %FID%       | Id of the current filter that matched           |
++-------------+-------------------------------------------------+
+| %MID%       | Id of the monitor                               |
++-------------+-------------------------------------------------+
+| %EID%       | Id of the event, the same as %EI%               |
++-------------+-------------------------------------------------+
+| %EPATH%     | Folder of the event on disk                     |
++-------------+-------------------------------------------------+
+| %ELOC%      | Latitude and longitude of the event             |
++-------------+-------------------------------------------------+
+| %ETAGS%     | Tags of the event                               |
++-------------+-------------------------------------------------+
+| %EVF%       | File name of the event's video                  |
++-------------+-------------------------------------------------+
+| %EPF1%      | Path to the first alarmed frame (frame view)    |
++-------------+-------------------------------------------------+
+| %EPFM%      | Path to the frame with the highest score        |
++-------------+-------------------------------------------------+
+| %EPFMOD%    | Path to the object detection image (frame view) |
++-------------+-------------------------------------------------+
+| %EPIMOD%    | Path to the object detection image              |
++-------------+-------------------------------------------------+
+| %EPFMODG%   | Path to the object detection GIF (frame view)   |
++-------------+-------------------------------------------------+
+| %EPIMODG%   | Path to the object detection GIF                |
++-------------+-------------------------------------------------+
+| %EPISNAP%   | Path to the event snapshot image                |
++-------------+-------------------------------------------------+
+| %EIMODG%    | Attach object detection GIF                     |
++-------------+-------------------------------------------------+
+| %EISNAP%    | Attach the event snapshot image                 |
++-------------+-------------------------------------------------+
+| %EI1A%      | Attach first alarmed analysis image             |
++-------------+-------------------------------------------------+
+| %EIMA%      | Attach highest scoring analysis image           |
++-------------+-------------------------------------------------+
+| %EVM%       | Attach event video in the phone format          |
++-------------+-------------------------------------------------+
+| %SUMMARY%   | Marks the repeated part of a summary email      |
++-------------+-------------------------------------------------+
+
+A summary email needs ``%SUMMARY%`` in its body. Put it before and after the part
+that is repeated for each event.
+
 OPT_MESSAGE - In ZoneMinder you can create event filters that specify whether events that match certain criteria should have their details sent to you at a designated short message email address. This will allow you to be notified of events as soon as they occur. This option specifies whether this functionality should be available. The email created by this option will be brief and is intended to be sent to an SMS gateway or a minimal mail reader such as a mobile device or phone rather than a regular email reader.
 
 MESSAGE_ADDRESS - This option is used to define the short message email address that any events that match the appropriate filters will be sent to.
@@ -89,9 +138,12 @@ MESSAGE_BODY - This option is used to define the content of the message that is 
 
 NEW_MAIL_MODULES - Traditionally ZoneMinder has used the MIME::Entity perl module to construct and send notification emails and messages. Some people have reported problems with this module not being present at all or flexible enough for their needs. If you are one of those people this option allows you to select a new mailing method using MIME::Lite and Net::SMTP instead. This method was contributed by Ross Melin and should work for everyone but has not been extensively tested so currently is not selected by default.
 
-EMAIL_HOST - If you have chosen SMTP as the method by which to send notification emails or messages then this option allows you to choose which SMTP server to use to send them. The default of localhost may work if you have the sendmail, exim or a similar daemon running however you may wish to enter your ISP's SMTP mail server here.
+EMAIL_HOST - The SMTP server used to send notification emails and messages (``localhost`` by default). A filter can name its own email server for its emails. Messages always use this one.
 
-FROM_EMAIL - The emails or messages that will be sent to you informing you of events can appear to come from a designated email address to help you with mail filtering etc. An address of something like ZoneMinder\@your.domain is recommended.
+.. note:: EMAIL_HOST, FROM_EMAIL, URL, SSMTP_MAIL and NEW_MAIL_MODULES can only be changed
+   while both OPT_EMAIL and OPT_MESSAGE are on.
+
+FROM_EMAIL - The address that notification emails and messages come from, for example ``zoneminder@your.domain``. It is required: nothing is sent while it is empty.
 
 URL - The emails or messages that will be sent to you informing you of events can include a link to the events themselves for easy viewing. If you intend to use this feature then set this option to the url of your installation as it would appear from where you read your email, e.g. ``http://host.your.domain/zm/index.php``.
 

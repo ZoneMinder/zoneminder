@@ -3,43 +3,59 @@ Options - Users
 
 .. image:: images/Options_Users.png
 
-In this section you will see a list of the current users defined on the system. You can also add or delete users from here. It is recommended you do not delete the admin user unless you have created another fully privileged user to take over the same role. Each user is defined with a name and password (which is hidden) as well as an enabled setting which you can use to temporarily enable or disable users, for example a guest user for limited time access. As well as that there is a language setting that allows you to define user specific languages. Setting a language here that is different than the system language will mean that when that user logs in they will have the web interface presented in their own language rather than the system default, if it is available.
+This tab lists the users of the system with their role and permissions. Press Add New User to add one, click a user to edit it, or mark users and press Delete. Your own account is marked with ``*``. Do not delete the admin user unless another user has full permissions.
 
-This screen allows you to configure various permissions on a per user basis. The permissions as of today are defined as follows:
+The user page has these settings:
 
-- Streams
-  - None: the user has no access to view live streams from the defined monitors 
-  - View: the user has access to only view live streams from the defined monitors
-  - Edit: the user has access to edit live streams from the defined monitors
+Username - Letters, digits, ``_``, space, ``.`` and ``@``.
 
-- Events
-  - These permissions relate to the ability to view events from the defined monitors. The permission levels are the same as the Streams permissions, except that they apply to recorded events
+New Password, Confirm Password - Fill in to set the password. It must meet PASSWORD_MIN_LENGTH and must not be ``admin``.
 
-- Control
-  - These permissions relate to the ability to control Pan/Tilt/Zoom (PTZ) of the defined monitors. The permission levels are the same as the Streams permissions, except that they apply to PTZ
+Full Name, Email Address, Phone - Contact details.
 
-- Monitors
-  - specifies whether a user can see the current monitor settings and change them. The permissions levels are the same as the Streams permissions, except that they apply to monitor settings
+Language - The language of the web interface for this user.
 
-- Groups
-  - specifies whether a user can see monitor groups and change them. The permissions levels are the same as the Streams permissions, except that they apply to groups
+Home View - The page this user sees after login.
 
-- System
-  - Determines whether a user can view or modify the system settings as a whole, such as options and users or controlling the running of the system as a whole. The permissions levels are the same as the Streams permissions, except that they apply to groups.
+Enabled - Turn this off to block the account, for example a guest account between visits.
 
-  .. note:: if you are using zmNinja, users are required to have 'View' access to system because multi-server information is only available as part of this permission
+Role - A :doc:`role <options_roles>` that grants the user permissions.
 
-- Bandwidth
-  - Specifies the maximum bandwidth that this user can configure (Low, Medium or High)
+Max Bandwidth - The highest :doc:`bandwidth profile <options_bw>` the user can choose.
 
-- API enabled 
-  - Specifies if the ZoneMinder API is enabled for this user (needs to be on, if you are using a mobile app such as zmNinja)
+With OPT_USE_API on, the page of an existing user also shows a zmNg Mobile App QR Code that adds this profile to the zmNg app.
 
-Finally, you can specify a list of monitors this user is allowed to access using the 'Restriced Monitors' list. You can select multiple monitors by shift+click(or command+click) on multiple monitors. If a user with ‘Monitors’ edit privileges is limited to specific monitors here they will not be able to add or delete monitors but only change the details of those they have access to. If a user has ‘System’ privileges then the ‘Monitors Ids’ setting is ignored and has no effect.
+With USER_SELF_EDIT on (:doc:`options_auth`), users without System Edit permission can change their own password, language and home view. They click their user name in the navigation bar, then Config.
 
+Permissions
+~~~~~~~~~~~
 
-Here is an example of a restricted user, for example:
+Global Permissions set a level for each area. None gives no access and View gives read access. Edit allows changes. Monitors also has Create, which allows adding monitors.
+
+- Stream: watch live streams (None or View).
+- Events: view and manage recorded events.
+- Snapshots: view and manage snapshots. Shown only when FEATURES_SNAPSHOTS is on.
+- Control: control pan, tilt and zoom.
+- Monitors: see and change monitor settings.
+- Groups: see and change monitor groups.
+- System: see and change options, users and the running state of ZoneMinder.
+
+  .. note:: zmNinja users need View on System, because multi-server information is only available with it.
+
+- Devices: see and change X10 devices, used when OPT_X10 is on.
+
+Groups Permissions give None, View or Edit for the monitors of each group, or Inherit. Monitor Permissions do the same for single monitors. The page shows the Effective Permission for each monitor.
+
+For a monitor, ZoneMinder uses the first of these that is set:
+
+#. the user's monitor permission,
+#. the user's group permissions (None wins if the groups disagree),
+#. the role's monitor permission,
+#. the role's group permissions,
+#. the higher of the user's and the role's Monitors permission.
+
+For the other areas, the higher of the user's and the role's permission applies.
+
+Here is an example of a restricted user:
 
 .. image:: images/Options_Users_Example.png
-
-This user "home" is enabled, can view live streams and events, but only from "DoorBell" and "DeckCamera". This user also cannot control PTZ.

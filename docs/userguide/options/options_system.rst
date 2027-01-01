@@ -1,63 +1,32 @@
 Options - System
 ----------------
-This screen allows the admin to configure various core operations of the system. 
+This screen allows the admin to configure various core operations of the system. Login and password settings are on the :doc:`Authentication tab <options_auth>`, and the default language and skin are on the :doc:`Display tab <options_web>`.
 
 A partial screenshot is shown below:
 
 .. image:: images/Options_System.png
 
-SKIN_DEFAULT - ZoneMinder allows the use of many different web interfaces. This option allows you to set the default skin used by the website. Users can change their skin later, this merely sets the default.
+RTSP2WEB_PATH - The URL of your RTSP2Web server, including any user name and password, for example ``http://user:password@127.0.0.1:8083``. Set this to use RTSP2Web for live view.
 
-CSS_DEFAULT - ZoneMinder allows the use of many different web interfaces, and some skins allow the use of different set of CSS files to control the appearance. This option allows you to set the default set of css files used by the website. Users can change their css later, this merely sets the default.
+GO2RTC_PATH - The URL of your Go2RTC server, for example ``http://localhost:1984``. The ``/api`` ending is optional. A user name and password in the URL are not passed on to browsers. See :doc:`/installationguide/go2rtc`.
 
-LANG_DEFAULT - ZoneMinder allows the web interface to use languages other than English if the appropriate language file has been created and is present. This option allows you to change the default language that is used from the shipped language, British English, to another language.
+JANUS_SECRET - The ``admin_key`` of the Janus streaming plugin (``janus.plugin.streaming``).
 
-OPT_USE_AUTH - ZoneMinder can run in two modes. The default mode enables user accounts with varying sets of permissions. Users must login or authenticate to access ZoneMinder and are limited by their defined permissions. The other is an entirely unauthenticated mode where anyone who can reach ZoneMinder, including any web page opened in a browser on the same network, can perform all tasks. Only turn this off where access to the web server is limited in other ways. New installs start with this on and ask on their first page whether to keep it; an upgrade keeps the value the install had. Authenticated mode alone should not be relied up for securing Internet connected ZoneMinder.
+JANUS_PATH - Host, port and path of your Janus server. If left empty, ``127.0.0.1:8088/janus`` is used.
 
-PASSWORD_MIN_LENGTH - A password set from now on, on the user page, through the API or at login, must have at least this many characters (default 8). Existing passwords keep working. Length does more for a password than rules about character classes, which lead people to predictable variations, so there is no setting for those. 0 turns the check off; the password ``admin`` is refused whatever this says.
+ENABLE_CSRF_MAGIC - CSRF stands for Cross-Site Request Forgery which, under specific circumstances, can allow an attacker to perform any task your ZoneMinder user account has permission to perform. To accomplish this, the attacker must write a very specific web page and get you to navigate to it, while you are logged into the ZoneMinder web console at the same time. Enabling ZM_ENABLE_CSRF_MAGIC will help mitigate these kinds of attacks. It is on by default.
 
-AUTH_TYPE - ZoneMinder can use two methods to authenticate users when running in authenticated mode. The first is a builtin method where ZoneMinder provides facilities for users to log in and maintains track of their identity. The second method allows interworking with other methods such as http basic authentication which passes an independently authenticated 'remote' user via http. In this case ZoneMinder would use the supplied user without additional authentication provided such a user is configured in ZoneMinder.
-
-CASE_INSENSITIVE_USERNAMES - This option makes usernames case insensitive when authenticating.
-
-AUTH_RELAY - When ZoneMinder is running in authenticated mode it can pass user details between the web pages and the back end processes. There are two methods for doing this. This first is to use a time limited hashed string which contains no direct username or password details, the second method is to pass the username and passwords around in plaintext. This method is not recommend except where you do not have the md5 libraries available on your system or you have a completely isolated system with no external access. You can also switch off authentication relaying if your system is isolated in other ways.
-
-AUTH_HASH_SECRET - When ZoneMinder is running in hashed authenticated mode it is necessary to generate hashed strings containing encrypted sensitive information such as usernames and passwords. Although these strings are reasonably secure the addition of a random secret increases security substantially. Note that if you are using the new token based APIs, then this field is mandatory with ZM 1.34 and above.
-
-AUTH_HASH_IPS - When ZoneMinder is running in hashed authenticated mode it can optionally include the requesting IP address in the resultant hash. This adds an extra level of security as only requests from that address may use that authentication key. However in some circumstances, such as access over mobile networks, the requesting address can change for each request which will cause most requests to fail. This option allows you to control whether IP addresses are included in the authentication hash on your system. If you experience intermittent problems with authentication, switching this option off may help. It is recommended you keep this off if you use mobile apps like zmNinja over mobile carrier networks - several APNs change the IP very frequently which may result in authentication failures.
-
-AUTH_TRUSTED_PROXIES - A comma or space separated list of the exact IP addresses of reverse proxies in front of ZoneMinder, for example ``127.0.0.1``. The X-Forwarded-For header is only used to determine the client address bound into the hash by ``AUTH_HASH_IPS`` when the request comes directly from one of these addresses, and is then read from the right, skipping listed proxies, so values a client adds itself are ignored. When empty (the default) the header is ignored and the connecting address is used. If you enable ``AUTH_HASH_IPS`` behind a reverse proxy, list the proxy here, otherwise every client appears to come from the proxy's address.
-
-AUTH_HASH_TTL - Time in hours before ZM auth will expire. It is also how long an API access token lasts. The default has traditionally been 2 hours. A new hash will automatically be regenerated at half this value.
-
-AUTH_HASH_LOGINS - The normal process for logging into ZoneMinder is via the login screen with username and password. In some circumstances it may be desirable to allow access directly to one or more pages, for instance from a third party application. If this option is enabled then adding an 'auth' parameter to any request will include a shortcut login bypassing the login screen, if not already logged in. As authentication hashes are time and, optionally, IP limited, this can allow short-term access to ZoneMinder screens from other web pages etc. In order to use this, the calling application will have to generate the authentication hash itself and ensure it is valid. If you use this option you should ensure that you have modified the ZM_AUTH_HASH_SECRET to something unique to your system.
-
-ENABLE_CSRF_MAGIC - CSRF stands for Cross-Site Request Forgery which, under specific circumstances, can allow an attacker to perform any task your ZoneMinder user account has permission to perform. To accomplish this, the attacker must write a very specific web page and get you to navigate to it, while you are logged into the ZoneMinder web console at the same time. Enabling ZM_ENABLE_CSRF_MAGIC will help mitigate these kinds of attacks. If you are using zmNinja and face access issues, you might try turning this off.
-
-OPT_USE_API - A global setting to enable/disable ZoneMinder APIs. If you are using mobile apps like zmNinja, this needs to be enabled
+OPT_USE_API - Turns the ZoneMinder API on or off (on by default). Mobile apps such as zmNinja and zmNg need it.
 
 TIMEZONE - The timezone that PHP should use. This should be set equal to the system timezone of the MySQL server.
 
-.. note:: If you are using zmNinja along with authentication, please make sure ``AUTH_HASH_LOGINS`` is enabled, ``OPT_USE_API`` is enabled, ``AUTH_RELAY`` is set to hashed, ``AUTH_HASH_IPS`` is off and a valid ``AUTH_HASH_SECRET`` is specified.
-
-OPT_USE_LEGACY_API_AUTH - Starting version 1.34.0, ZoneMinder uses a more secure Authentication mechanism using JWT tokens. Older versions used a less secure MD5 based auth hash. It is recommended you turn this off after you are sure you don't need it. If you are using a 3rd party app that relies on the older API auth mechanisms, you will have to update that app if you turn this off. Note that zmNinja 1.3.057 onwards supports the new token system.
-
 OPT_USE_EVENTNOTIFICATION - zmeventnotification is a 3rd party event notification server that is used to get notifications for alarms detected by ZoneMinder in real time. zmNinja requires this server for push notifications to mobile phones. This option only enables the server if it is already installed. Please visit the `Event Notification Server project site <https://github.com/pliablepixels/zmeventserver>`__ for installation instructions.
 
-OPT_USE_GOOG_RECAPTCHA - This option allows you to include a google reCaptcha validation at login. This means in addition to providing a valid username and password, you will also have to pass the reCaptcha test. Please note that enabling this option results in the zoneminder login page reaching out to google servers for captcha validation. Also please note that enabling this option may break 3rd party clients if they rely on web based logins (Note that zmNinja now uses the API based token method and will not be affected if reCAPTCHA is enabled). If you enable this, you also need to specify your site and secret key (please refer to context help in the ZoneMinder system screen).
+OPT_USE_GEOLOCATION - Turns on location features (off by default): Latitude and Longitude on monitors, the Map view and the map on events.
 
-.. note:: With reCAPTCHA on, the login page refuses every login when the reCAPTCHA check can't
-   complete: a wrong site key, a browser that can't load the reCAPTCHA script, or a server that can't
-   reach ``www.google.com``. To turn reCAPTCHA off without the web UI, on the ZoneMinder server either:
+OPT_GEOLOCATION_TILE_PROVIDER - The URL template of the map tile server used to draw the maps.
 
-   * add a file to ``/etc/zm/conf.d``, for example ``99-no-recaptcha.conf``, containing
-     ``ZM_OPT_USE_GOOG_RECAPTCHA=0``. Values in ``conf.d`` override the database, so the next page
-     load shows the login page without reCAPTCHA. Once logged in, open Options > Authentication:
-     the box still shows the stored setting (ticked). Untick it, save, then remove the file;
-     otherwise reCAPTCHA returns when the file is removed. Or
-   * change the stored setting in the database, with the database name and credentials from
-     ``/etc/zm/zm.conf`` (``zm`` and ``zmuser`` by default):
-     ``mysql -u zmuser -p zm -e "UPDATE Config SET Value='0' WHERE Name='ZM_OPT_USE_GOOG_RECAPTCHA'"``
+OPT_GEOLOCATION_ACCESS_TOKEN - The access token for the map tile server, if it needs one.
 
 SYSTEM_SHUTDOWN - this option puts a poweroff icon in the header of the ZM UI for users with System privilege access. This icon will allow the user to shutdown the full system via the ZM UI. The system will need to have sudo installed and the following added to /etc/sudoers:
 
@@ -85,17 +54,31 @@ AUDIT_CHECK_INTERVAL - The zmaudit daemon exists to check that the saved informa
 
 AUDIT_MIN_AGE - The zmaudit daemon exists to check that the saved information in the database and on the filesystem match and are consistent with each other. Event files or db records that are younger than this setting will not be deleted and a warning will be given
 
-OPT_CONTROL - ZoneMinder includes limited support for controllable cameras. A number of sample protocols are included and others can easily be added. If you wish to control your cameras via ZoneMinder then select this option otherwise if you only have static cameras or use other control methods then leave this option off.
+ALLOWED_COMMANDS - Limits which programs may be run by filter execute commands and scheduled tasks. Give a comma separated list of the programs, written exactly as the command calls them. With a list in place, only the first word of a command is matched against it, and the command may not contain ``;``, ``|``, ``&``, backticks, ``$( )``, ``<( )``, ``>( )`` or line breaks. Empty (the default) means no restriction.
+
+OPT_CONTROL - ZoneMinder includes limited support for controllable cameras. A number of sample protocols are included and others can easily be added. If you wish to control your cameras via ZoneMinder then select this option (on by default) otherwise if you only have static cameras or use other control methods then leave this option off. Turning it on adds the :doc:`Control tab <options_control>`.
 
 OPT_TRIGGERS - ZoneMinder can interact with external systems which prompt or cancel alarms. This is done via the zmtrigger.pl script. This option indicates whether you want to use these external triggers. Most people will say no here.
 
-CHECK_FOR_UPDATES - To save checking manually for each new version ZoneMinder can check with the zoneminder.com website to determine the most recent release. These checks are infrequent, about once per week, and no personal or system information is transmitted other than your current version number. If you do not wish these checks to take place or your ZoneMinder system has no internet access you can switch these check off with this configuration variable.
+CHECK_FOR_UPDATES - ZoneMinder can check with the zoneminder.com website to find the most recent release (on by default). These checks are infrequent. Switch this off if you do not want them or the server has no internet access. A proxy for the check is set on the :doc:`Versions tab <options_versions>`.
 
-TELEMETRY_DATA - Enable collection of usage information of the local system and send it to the ZoneMinder development team. This data will be used to determine things like who and where our customers are, how big their systems are, the underlying hardware and operating system, etc. This is being done for the sole purpose of creating a better product for our target audience. This script is intended to be completely transparent to the end user, and can be disabled from the web console under Options. For more details on what information we collect, please refer to Zoneminder's privacy statement (available in the contextual help of TELEMETRY_DATA on your installation).
-
-UPDATE_CHECK_PROXY - If you use a proxy to access the internet then ZoneMinder needs to know so it can access zoneminder.com to check for updates. If you do use a proxy enter the full proxy url here in the form of ``http://<proxy host>:<proxy port>/``.
+CSP_REPORT_URI - A URL to which browsers send reports when the page's content security policy blocks a script. Leave empty if you do not collect these reports.
 
 SHM_KEY - ZoneMinder uses shared memory to speed up communication between modules. To identify the right area to use shared memory keys are used. This option controls what the base key is, each monitor will have it's Id or'ed with this to get the actual key used. You will not normally need to change this value unless it clashes with another instance of ZoneMinder on the same machine. Only the first four hex digits are used, the lower four will be masked out and ignored.
 
 COOKIE_LIFETIME - This will affect how long a session will be valid for since the last request. Keeping this short helps prevent session hijacking. Keeping it long allows you to stay logged in longer without refreshing the view. We recommend you keep this to the default of ``3600`` if you are not sure.
 
+Alarm server
+~~~~~~~~~~~~
+
+The alarm server receives alarm messages from NETSurveillance cameras that have an "Alarm Server" feature, and acts on their human detection alarms. It needs the Python package ``pyzm`` and a file ``/etc/zm/secrets.ini`` that sets ``ZM_API_PORTAL``, ``ZM_PORTAL`` and ``ZM_USER``. It only accepts alarms from addresses that belong to a monitor: the address in the monitor's source path, or one given as ``monitor_<id> = address`` in an ``[alarmserver]`` section of ``secrets.ini``.
+
+OPT_USE_ALARMSERVER - Runs the alarm server with ZoneMinder (off by default).
+
+OPT_ALS_LOGENTRY - Writes a log entry for each human detection alarm received.
+
+OPT_ALS_ALARM - Forces an alarm on the monitor for 60 seconds.
+
+OPT_ALS_TRIGGEREVENT - Triggers a 60 second event through zmtrigger, so OPT_TRIGGERS must be on. It is ignored when OPT_ALS_ALARM is on.
+
+OPT_ALS_PORT - The port the alarm server listens on (15002 by default).

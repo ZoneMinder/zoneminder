@@ -18,7 +18,7 @@ OPT_ADAPTIVE_SKIP - In previous versions of ZoneMinder the analysis daemon would
 
 MAX_SUSPEND_TIME - ZoneMinder allows monitors to have motion detection to be suspended, for instance while panning a camera. Ordinarily this relies on the operator resuming motion detection afterwards as failure to do so can leave a monitor in a permanently suspended state. This setting allows you to set a maximum time which a camera may be suspended for before it automatically resumes motion detection. This time can be extended by subsequent suspend indications after the first so continuous camera movement will also occur while the monitor is suspended.
 
-STRICT_VIDEO_CONFIG - With some video devices errors can be reported in setting the various video attributes when in fact the operation was successful. Switching this option off will still allow these errors to be reported but will not cause them to kill the video capture daemon. Note however that doing this will cause all errors to be ignored including those which are genuine and which may cause the video capture to not function correctly. Use this option with caution.
+STRICT_VIDEO_CONFIG - This setting is still listed but has no effect.
 
 LD_PRELOAD - Some older cameras require the use of the v4l1 compat library. This setting allows the setting of the path to the library, so that it can be loaded by zmdc.pl before launching zmc.
 
@@ -28,14 +28,27 @@ CAPTURES_PER_FRAME - If you are using cameras attached to a video capture card w
 
 FORCED_ALARM_SCORE - The 'zmu' utility can be used to force an alarm on a monitor rather than rely on the motion detection algorithms. This option determines what score to give these alarms to distinguish them from regular ones. It must be 255 or less.
 
-BULK_FRAME_INTERVAL - Traditionally ZoneMinder writes an entry into the Frames database table for each frame that is captured and saved. This works well in motion detection scenarios but when in a DVR situation ('Record' or 'Mocord' mode) this results in a huge number of frame writes and a lot of database and disk bandwidth for very little additional information. Setting this to a non-zero value will enabled ZoneMinder to group these non-alarm frames into one 'bulk' frame entry which saves a lot of bandwidth and space. The only disadvantage of this is that timing information for individual frames is lost but in constant frame rate situations this is usually not significant. This setting is ignored in Modect mode and individual frames are still written if an alarm occurs in Mocord mode also.
+BULK_FRAME_INTERVAL - To save database and disk load, ZoneMinder does not write a row to the Frames database table for every frame. While nothing is alarmed it writes one 'bulk' row for every group of this many frames (default 100). With 0 or 1 it writes no rows for these frames. Alarm frames always get their own rows.
 
-EVENT_CLOSE_MODE - When a monitor is running in a continuous recording mode (Record or Mocord) events are usually closed after a fixed period of time (the section length). However in Mocord mode it is possible that motion detection may occur near the end of a section. This option controls what happens when an alarm occurs in Mocord mode. The 'time' setting means that the event will be closed at the end of the section regardless of alarm activity. The 'idle' setting means that the event will be closed at the end of the section if there is no alarm activity occurring at the time otherwise it will be closed once the alarm is over meaning the event may end up being longer than the normal section length. The 'alarm' setting means that if an alarm occurs during the event, the event will be closed once the alarm is over regardless of when this occurs. This has the effect of limiting the number of alarms to one per event and the events will be shorter than the section length if an alarm has occurred.
+EVENT_CLOSE_MODE - When a monitor's Recording is set to Always, recording is split into events of the monitor's section length. This sets when an event is closed and the next one started. A monitor can override it with Event Close Mode on its Misc tab.
 
-WEIGHTED_ALARM_CENTRES - ZoneMinder will always calculate the centre point of an alarm in a zone to give some indication of where on the screen it is. This can be used by the experimental motion tracking feature or your own custom extensions. In the alarmed or filtered pixels mode this is a simple midpoint between the extents of the detected pxiesl. However in the blob method this can instead be calculated using weighted pixel locations to give more accurate positioning for irregularly shaped blobs. This method, while more precise is also slower and so is turned off by default.
+* ``time``: at clock multiples of the section length, for example on each quarter hour for a 900 second section.
+* ``duration``: when the event has run for the section length.
+* ``idle`` (the default): when the event has run for the section length and there is no alarm. An alarm in progress extends the event.
+* ``alarm``: the continuous event is closed when an alarm starts, and the alarm event is closed when the alarm ends. An event also closes when it passes the section length.
+
+No event is closed before it reaches the monitor's minimum section length.
+
+WEIGHTED_ALARM_CENTRES - ZoneMinder will always calculate the centre point of an alarm in a zone to give some indication of where on the screen it is. This can be used by the experimental motion tracking feature or your own custom extensions. In the alarmed or filtered pixels mode this is a simple midpoint between the extents of the detected pixels. However in the blob method this can instead be calculated using weighted pixel locations to give more accurate positioning for irregularly shaped blobs. This method, while more precise is also slower and so is turned off by default.
 
 EVENT_IMAGE_DIGITS - As event images are captured they are stored to the filesystem with a numerical index. By default this index has five digits so the numbers start 00001, 00002 etc. This works for most scenarios as events with more than 99999 frames are rarely captured. However if you have extremely long events and use external applications then you may wish to increase this to ensure correct sorting of images in listings etc. Warning, increasing this value on a live system may render existing events unviewable as the event will have been saved with the previous scheme. Decreasing this value should have no ill effects.
 
 DEFAULT_ASPECT_RATIO - When specifying the dimensions of monitors you can click a checkbox to ensure that the width stays in the correct ratio to the height, or vice versa. This setting allows you to indicate what the ratio of these settings should be. This should be specified in the format <width value>:<height value> and the default of 4:3 normally be acceptable but 11:9 is another common setting. If the checkbox is not clicked when specifying monitor dimensions this setting has no effect.
 
-USER_SELF_EDIT - Ordinarily only users with system edit privilege are able to change users details. Switching this option on allows ordinary users to change their passwords and their language settings
+FONT_FILE_LOCATION - The font file (``.zmfnt``) used to draw the timestamp on images. ZoneMinder falls back to its own default font if the file cannot be loaded.
+
+OPT_TRAINING - Turns on collecting training images for object detection (off by default). The event view gets an Object Training button that opens a page for marking objects in the event's frames.
+
+TRAINING_DATA_DIR - Where the training images and labels are saved, in YOLO layout (``images``, ``labels`` and ``data.yaml``). If empty, a ``training`` directory next to the events directory is used.
+
+TRAINING_DETECT_SCRIPT - Path of a script that runs object detection for the Detect button on the training page. ZoneMinder calls it with ``-f <image> -m <monitor id>``.

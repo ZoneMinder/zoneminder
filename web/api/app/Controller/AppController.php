@@ -37,14 +37,11 @@ class AppController extends Controller {
   public $components = [
     'RequestHandler',
     'Crud.Crud' => [
-      'actions' => [
-        'index' => 'Crud.Index',
-        'add'   => 'Crud.Add',
-        'edit'  => 'Crud.Edit',
-        'view'  => 'Crud.View',
-        'keyvalue' => 'Crud.List',
-        'category' => 'Crud.Category'
-      ],
+      # No Crud actions are mapped. CrudControllerTrait would otherwise answer any action a
+      # controller does not define (Configs add, Controls add and edit, and keyvalue and
+      # category everywhere) with a generic handler that applies none of the controller's
+      # permission checks. A controller must implement each action itself.
+      'actions' => [],
       'listeners' => ['Api', 'ApiTransformation']
     #],
     #'DebugKit.Toolbar' => [

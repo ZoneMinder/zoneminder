@@ -33,8 +33,8 @@ socket sends no HELLO or MEDIA and carries lifecycle events only.
 Secondary stream
 ----------------
 
-A monitor with a **Source Second Path**, usually the camera's low-resolution
-sub stream, gets a second socket that carries that stream::
+An Ffmpeg monitor with a **Source Second Path**, usually the camera's
+low-resolution sub stream, gets a second socket that carries that stream::
 
     ZM_PATH_SOCKS/stream_{monitor_id}_secondary.sock
 
@@ -85,8 +85,10 @@ Per-consumer queue limits are tunable in conf.d:
 ``ZM_STREAM_SOCKET_QUEUE_MSGS`` (256) and
 ``ZM_STREAM_SOCKET_STALL_SECS`` (10). A consumer that exceeds its queue has
 its oldest media messages dropped (never HELLO), observable as sequence
-gaps and in STATS; a consumer accepting no data while its queue is full is
-disconnected. A slow consumer never affects zmc or other consumers.
+gaps and in STATS; a consumer that has data queued and accepts none of it for
+the stall time is disconnected. On Linux, a consumer that stops reading its socket for the stall
+time is also disconnected. A slow consumer never affects zmc or other
+consumers.
 
 Wire protocol (version 1)
 -------------------------
@@ -157,7 +159,7 @@ Message types:
   a previous capture session.
 
 ``0x04 STATS``
-  Periodic (default every 5 s): u64 messages sent, u64 messages dropped
+  Sent every 5 s: u64 messages sent, u64 messages dropped
   for this consumer.
 
 ``0x05 BYE``
@@ -205,8 +207,8 @@ Message types:
   zmc once per transition; because the socket survives camera reconnects,
   ``connection_failed`` is observable exactly when media has stopped.
 
-There are no client-to-server messages in version 1; zmc ignores inbound
-bytes.
+There are no client-to-server messages in version 1; zmc disconnects a
+consumer that sends data.
 
 The reference encoder/decoder lives in ``src/zm_stream_socket_protocol.h``;
 ``src/zm_stream_socket_client.cpp`` is a reusable C++ consumer with

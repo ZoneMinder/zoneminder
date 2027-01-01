@@ -58,6 +58,7 @@ sub camera {
   my $ua = FakeUA->new();
   my $control = bless {
     ua => $ua,
+    BaseURL => 'http://192.0.2.1',
     Monitor => FakeMonitor->new(),
     state => 'open',
   }, 'ZoneMinder::Control::IPCC7210W';

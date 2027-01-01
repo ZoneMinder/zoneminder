@@ -2733,6 +2733,9 @@ Image *Image::Highlight( unsigned int n_images, Image *images[], const Rgb thres
   return result;
 }
 
+// Pixels of a row the rgb32 delta helpers can be given a multiple of, see Delta()
+static constexpr unsigned int kRgb32Block = 16;
+
 /* New function to allow buffer re-using instead of allocating memory for the delta image every time */
 bool Image::Delta(const Image &image, Image* targetimage) const {
   if ( !(width == image.width && height == image.height && colours == image.colours && subpixelorder == image.subpixelorder) ) {
@@ -2784,7 +2787,6 @@ bool Image::Delta(const Image &image, Image* targetimage) const {
   // with the matching 1-pixel-at-a-time scalar helper (the GRAY8 target advances
   // one byte per pixel; the sources advance bpp bytes per pixel).
   constexpr unsigned int kGray8Block = 64;
-  constexpr unsigned int kRgb32Block = 16;
   auto delta_row = [&](delta_fptr_t vec_fn, delta_fptr_t scalar_fn,
                        unsigned int block, unsigned int bpp) {
     const unsigned int bulk = width - (width % block);  // pixels for the vector helper
@@ -2834,6 +2836,70 @@ bool Image::Delta(const Image &image, Image* targetimage) const {
         mil_pixels);
 #endif
   return true;
+}
+
+MotionPixels Image::DeltaPixels() const {
+  MotionPixels result;
+  auto rgb = [&result](uint32_t bytes, uint32_t red, uint32_t green, uint32_t blue) {
+    result.bytes = bytes;
+    result.red = red;
+    result.green = green;
+    result.blue = blue;
+  };
+  // The branches of Delta()
+  delta_fptr_t fn = nullptr;
+  if (imagePixFormat == AV_PIX_FMT_BGR24) {
+    rgb(3, 2, 1, 0);
+  } else if (zm_is_rgb24(imagePixFormat)) {
+    rgb(3, 0, 1, 2);
+  } else if (imagePixFormat == AV_PIX_FMT_ARGB) {
+    rgb(4, 1, 2, 3);
+    fn = delta8_argb;
+  } else if (imagePixFormat == AV_PIX_FMT_ABGR) {
+    rgb(4, 3, 2, 1);
+    fn = delta8_abgr;
+  } else if (imagePixFormat == AV_PIX_FMT_BGRA) {
+    rgb(4, 2, 1, 0);
+    fn = delta8_bgra;
+  } else if (zm_is_rgb32(imagePixFormat)) {
+    rgb(4, 0, 1, 2);
+    fn = delta8_rgba;
+  } else if (zm_bytes_per_pixel(imagePixFormat) != 1) {
+    result.bytes = 0;
+  }
+
+  auto one_of = [fn](std::initializer_list<delta_fptr_t> functions) {
+    return fn and std::find(functions.begin(), functions.end(), fn) != functions.end();
+  };
+  if (one_of({&sse2_delta8_rgba, &sse2_delta8_bgra, &sse2_delta8_argb, &sse2_delta8_abgr,
+              &ssse3_delta8_rgba, &ssse3_delta8_bgra, &ssse3_delta8_argb, &ssse3_delta8_abgr})) {
+    result.rounding = DeltaRounding::Truncated;
+  } else if (one_of({&neon32_armv7_delta8_rgba, &neon32_armv7_delta8_bgra, &neon32_armv7_delta8_argb,
+                     &neon32_armv7_delta8_abgr, &neon64_armv8_delta8_rgba, &neon64_armv8_delta8_bgra,
+                     &neon64_armv8_delta8_argb, &neon64_armv8_delta8_abgr})) {
+    result.rounding = DeltaRounding::Rounded;
+  }
+  // Delta() finishes each row with the plain function
+  if (result.rounding != DeltaRounding::Exact) result.bulk = width - (width % kRgb32Block);
+  return result;
+}
+
+BlendTable Image::MakeBlendTable(int transparency) const {
+  constexpr size_t kSize = 256 * 256;
+  struct Freed {
+    void operator()(uint8_t *p) const { zm_freealigned(p); }
+  };
+  std::unique_ptr<uint8_t, Freed> buffers{static_cast<uint8_t *>(zm_mallocaligned(64, 3 * kSize))};
+  if (!buffers) throw std::bad_alloc();
+  uint8_t *reference = buffers.get(), *frame = reference + kSize, *result = frame + kSize;
+  for (size_t i = 0; i < kSize; ++i) {
+    reference[i] = i >> 8;
+    frame[i] = i & 255;
+  }
+  // Blend() leaves the reference alone at 0
+  if (transparency <= 0) return BlendTable(reference, reference + kSize);
+  BlendBlocks(blend, reference, frame, result, kSize, transparency);
+  return BlendTable(result, result + kSize);
 }
 
 const Vector2 Image::centreCoord(const char *text, int size = 1) const {

@@ -2721,9 +2721,6 @@ bool Monitor::Analyse() {
             // Another stream, frame size and set of zones: start the reference
             // image again from the next frame.
             Debug(1, "Motion detection now on the %s stream", use_feed ? "secondary" : "main");
-#ifdef ZM_VULKAN
-            if (use_feed && motion_backend == MOTION_BACKEND_VULKAN) LogVulkanSkip("analysis uses the secondary stream");
-#endif
             feed_analysis.active = use_feed;
             feed_analysis.match_note_at = std::chrono::steady_clock::now() + Seconds(10);
             feed_analysis.match_noted = false;
@@ -4321,30 +4318,41 @@ void Monitor::LogVulkanSkip(const char *reason) {
   Info("Skipping Vulkan for monitor %u: %s. Using CPU motion detection", id, reason);
 }
 
-bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
+// pixels is the reference without row padding. The chroma of a planar frame is
+// not in it: neither Delta() nor Blend() touches that.
+void Monitor::RestoreReference(const std::vector<uint8_t> &pixels, const Image &frame) {
+  const size_t row = pixels.size() / frame.Height();
+  if (!ref_image.Buffer() || ref_image.Width() != frame.Width() || ref_image.Height() != frame.Height()
+      || ref_image.PixFormat() != frame.PixFormat()) {
+    ref_image.Assign(frame);
+  }
+  for (unsigned int y = 0; y < frame.Height(); y++)
+    memcpy(ref_image.Buffer() + static_cast<size_t>(y) * ref_image.LineSize(), &pixels[y * row], row);
+}
+
+bool Monitor::AdvanceVulkan(const Image &frame, const std::vector<Zone> &zone_set, std::vector<MotionMask> *results) {
   const bool vk_selected = motion_backend == MOTION_BACKEND_VULKAN;
   if (vk_failed || (!vk_selected && !vk_stream)) return false;
-  size_t pixels = size_t(width) * height;
-  MotionConfig cfg{width, height, 0, 0, 0, 0};
-  auto compatible = [&](const Image &im) {
-    auto fmt = im.PixFormat();
-    return im.Buffer() && im.Width() == width && im.Height() == height &&
-           (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P || fmt == AV_PIX_FMT_YUV422P ||
-            fmt == AV_PIX_FMT_YUVJ422P || fmt == AV_PIX_FMT_GRAY8) &&
-           im.LineSize() == width && im.Size() >= pixels;
-  };
+
+  MotionConfig cfg;
   auto skipReason = [&]() -> const char * {
-    if (zones.size() != 1) return "requires exactly one zone";
-    // sse2_fastblend rounds integer rates from 5 through 9 to the shader's 6.25%.
-    if (ref_blend_perc < 5 || ref_blend_perc > 9 || alarm_ref_blend_perc < 5 || alarm_ref_blend_perc > 9)
-      return "both reference blend rates must be between 5% and 9%";
-    if (!config.fast_image_blends || !config.cpu_extensions || sse_version < 20)
-      return "requires fast image blends and SSE2 CPU extensions";
-    if (config.record_diag_images || config.record_diag_images_fifo) return "diagnostic images are enabled";
-    if (!zmvk::Stream::supportsSize(width, height)) return "unsupported frame dimensions";
-    if (!compatible(frame) || !compatible(ref_image)) return "requires a tightly packed 8-bit luma plane";
-    if (frame.PixFormat() != ref_image.PixFormat()) return "frame and reference pixel formats differ";
-    return zones[0].PrepareMotionConfig(cfg);
+    if (!frame.Buffer() || !ref_image.Buffer()) return "there is no frame or reference image";
+    if (frame.Width() != ref_image.Width() || frame.Height() != ref_image.Height()
+        || frame.PixFormat() != ref_image.PixFormat())
+      return "the frame and reference image differ in size or pixel format";
+    cfg.width = frame.Width();
+    cfg.height = frame.Height();
+    cfg.pixels = ref_image.DeltaPixels();
+    if (!cfg.pixels.bytes) return "the pixel format is not supported";
+    cfg.blend = ref_image.BlendFunction();
+    cfg.blend_percent = {ref_blend_perc, alarm_ref_blend_perc};
+    for (const Zone &zone : zone_set) {
+      // A privacy zone keeps the size of the capture
+      if (!zone.IsPrivacy() && (zone.Size().width != cfg.width || zone.Size().height != cfg.height))
+        return "a zone is set up for another frame size";
+      cfg.zones.push_back(zone.Serial());
+    }
+    return nullptr;
   };
   const char *reason = vk_selected ? skipReason() : nullptr;
   if (reason)
@@ -4352,25 +4360,46 @@ bool Monitor::AdvanceVulkan(const Image &frame, MotionMask *result) {
   else
     vk_skip_reason.clear();
   const bool supported = vk_selected && !reason;
+  // The reference is only read here and by the analysis that follows, so state
+  // is what BlendReference() would see.
+  const bool alarmed = state == ALARM;
   try {
     if (vk_stream && (!supported || !vk_stream->matches(cfg))) {
-      if (vk_stream->hasReference()) {
-        auto saved = vk_stream->reference();
-        if (compatible(ref_image) && saved.size() == pixels)
-          std::memcpy(ref_image.Buffer(), saved.data(), pixels);
-        else
-          ref_image.Assign(frame);
+      // With a frame of another size or format the CPU path starts over anyway
+      if (vk_stream->hasReference() && ref_image.Buffer()) {
+        const std::vector<uint8_t> saved = vk_stream->reference();
+        const size_t row = static_cast<size_t>(ref_image.Width()) * zm_bytes_per_pixel(ref_image.PixFormat());
+        if (saved.size() == row * ref_image.Height()) RestoreReference(saved, ref_image);
       }
       vk_stream.reset();
     }
     if (!supported) return false;
     if (!vk_stream) {
-      vk_stream = std::make_unique<zmvk::Stream>(cfg);
-      Info("Vulkan luma analysis monitor %u on %s", id, vk_stream->device().c_str());
+      std::vector<const Zone *> inactive;
+      for (const Zone &zone : zone_set)
+        if (zone.IsInactive()) inactive.push_back(&zone);
+      std::vector<MotionZone> motion_zones;
+      for (const Zone &zone : zone_set) motion_zones.push_back(zone.GetMotionZone(inactive));
+      vk_stream = std::make_unique<zmvk::Stream>(
+          cfg, std::array<BlendTable, 2>{{ref_image.MakeBlendTable(ref_blend_perc),
+                                          ref_image.MakeBlendTable(alarm_ref_blend_perc)}}, motion_zones);
+      Info("Vulkan motion analysis for monitor %u on %s", id, vk_stream->device().c_str());
     }
-    if (!vk_stream->hasReference()) vk_stream->seed(ref_image.Buffer());
-    auto r = vk_stream->process(frame.Buffer(), result != nullptr);
-    if (result) *result = std::move(r);
+    if (!vk_stream->hasReference()) vk_stream->seed(ref_image.Buffer(), ref_image.LineSize());
+    if (!results) {
+      vk_stream->blend(frame.Buffer(), frame.LineSize(), alarmed);
+      return true;
+    }
+    // DetectMotion() writes these out as they were before the blend
+    const bool diagnostics = config.record_diag_images;
+    if (diagnostics) RestoreReference(vk_stream->reference(), ref_image);
+    *results = vk_stream->process(frame.Buffer(), frame.LineSize(), alarmed, diagnostics);
+    if (diagnostics) {
+      const std::vector<uint8_t> delta = vk_stream->delta();
+      uint8_t *to = delta_image.WriteBuffer(cfg.width, cfg.height, ZM_COLOUR_GRAY8, ZM_SUBPIX_ORDER_NONE);
+      for (unsigned int y = 0; to && y < cfg.height; y++)
+        memcpy(to + static_cast<size_t>(y) * delta_image.LineSize(), &delta[static_cast<size_t>(y) * cfg.width], cfg.width);
+    }
     return true;
   } catch (const std::exception &ex) {
     const bool reset = vk_stream && vk_stream->hasReference();
@@ -4395,7 +4424,7 @@ void Monitor::ResetReference() {
 
 void Monitor::BlendReference(const Image &frame) {
 #ifdef ZM_VULKAN
-  if (AdvanceVulkan(frame, nullptr)) return;
+  if (AdvanceVulkan(frame, zones, nullptr)) return;
 #endif
   ref_image.Blend(frame, state == ALARM ? alarm_ref_blend_perc : ref_blend_perc);
 }
@@ -4407,7 +4436,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image, Event::StringSet &zo
 unsigned int Monitor::DetectMotion(const Image &comp_image,
                                    Event::StringSet &zoneSet,
                                    std::vector<Zone> &zone_set,
-                                   const MotionMask *prepared) {
+                                   const std::vector<MotionMask> *prepared) {
   bool alarm = false;
   unsigned int score = 0;
 
@@ -4420,6 +4449,8 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
   }
   no_zones_warned = false;
 
+  // A prepared result has the inactive zones blanked and, for the diagnostic
+  // images, has set both of these already.
   if (!prepared && !ref_image.Delta(comp_image, &delta_image)) {
     return 0;
   }
@@ -4437,12 +4468,16 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
       // Not every zone is checked each frame, so drop last frame's scores and boxes.
       zone.ClearStats();
     }
-    if (!zone.IsInactive())
+    if (prepared || !zone.IsInactive())
       continue;
     Debug(3, "Blanking inactive zone %s", zone.Label());
     delta_image.Fill(kRGBBlack, zone.GetPolygon());
     delta_image.Outline(kRGBBlack, zone.GetPolygon());
   } // end foreach zone
+
+  auto mask_for = [&](const Zone &zone) -> const MotionMask * {
+    return prepared ? &(*prepared)[&zone - zone_set.data()] : nullptr;
+  };
 
   // Check preclusive zones first
   for (Zone &zone : zone_set) {
@@ -4452,7 +4487,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
     bool old_zone_alarmed = zone.Alarmed();
     Debug(3, "Checking preclusive zone %s - old score: %d, state: %s",
           zone.Label(),old_zone_score, zone.Alarmed()?"alarmed":"quiet");
-    if (zone.CheckAlarms(&delta_image)) {
+    if (zone.CheckAlarms(&delta_image, mask_for(zone))) {
       alarm = true;
       score += zone.Score();
       zone.SetAlarm();
@@ -4489,7 +4524,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
         continue;
       }
       Debug(3, "Checking active zone %s", zone.Label());
-      if (zone.CheckAlarms(&delta_image, prepared)) {
+      if (zone.CheckAlarms(&delta_image, mask_for(zone))) {
         alarm = true;
         score += zone.Score();
         zone.SetAlarm();
@@ -4510,7 +4545,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
           continue;
         }
         Debug(3, "Checking inclusive zone %s", zone.Label());
-        if (zone.CheckAlarms(&delta_image)) {
+        if (zone.CheckAlarms(&delta_image, mask_for(zone))) {
           score += zone.Score();
           zone.SetAlarm();
           Debug(3, "Zone is alarmed, zone score = %d", zone.Score());
@@ -4530,7 +4565,7 @@ unsigned int Monitor::DetectMotion(const Image &comp_image,
           continue;
         }
         Debug(3, "Checking exclusive zone %s", zone.Label());
-        if (zone.CheckAlarms(&delta_image)) {
+        if (zone.CheckAlarms(&delta_image, mask_for(zone))) {
           alarm = true;
           score += zone.Score();
           zone.SetAlarm();
@@ -4763,7 +4798,14 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
     return -1;
   }
 
+  bool blended = false;
+#ifdef ZM_VULKAN
+  std::vector<MotionMask> masks;
+  blended = AdvanceVulkan(*comp, feed_analysis.zones, &masks);
+  int motion_score = DetectMotion(*comp, zoneSet, feed_analysis.zones, blended ? &masks : nullptr);
+#else
   int motion_score = DetectMotion(*comp, zoneSet, feed_analysis.zones);
+#endif
 
   if (motion_score and !packet->analysis_image
       and ((savejpegs & 2) or hasAnalysisViewers() or !packet->image)) {
@@ -4816,7 +4858,7 @@ int Monitor::AnalyseFeedFrame(const std::shared_ptr<ZMPacket> &packet, Event::St
     }
   }
 
-  ref_image.Blend(*comp, (state == ALARM ? alarm_ref_blend_perc : ref_blend_perc));
+  if (!blended) ref_image.Blend(*comp, (state == ALARM ? alarm_ref_blend_perc : ref_blend_perc));
   return motion_score;
 }
 
@@ -4828,8 +4870,8 @@ unsigned int Monitor::AnalyseFrame(const Image &frame_image, Event::StringSet &z
 
 #ifdef ZM_VULKAN
   // The shader compares and blends in one pass. Only the CPU path needs a separate blend.
-  MotionMask mask;
-  if (AdvanceVulkan(frame_image, &mask)) return DetectMotion(frame_image, zoneSet, zones, &mask);
+  std::vector<MotionMask> masks;
+  if (AdvanceVulkan(frame_image, zones, &masks)) return DetectMotion(frame_image, zoneSet, zones, &masks);
 #endif
   unsigned int score = DetectMotion(frame_image, zoneSet);
   ref_image.Blend(frame_image, state == ALARM ? alarm_ref_blend_perc : ref_blend_perc);

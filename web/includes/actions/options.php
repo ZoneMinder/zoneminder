@@ -111,7 +111,7 @@ if ( $action == 'delete' ) {
       }
     }
   }
-} else if ( $action == 'options' && isset($_REQUEST['tab']) ) {
+} else if ( $action == 'options' && isset($_REQUEST['tab']) && is_string($_REQUEST['tab']) ) {
 
   $result = dbQuery('SELECT Name,Value,Type,DefaultValue,Requires,`System`,`Readonly` FROM Config WHERE Category=? ORDER BY Id ASC', array($_REQUEST['tab']));
   if (!$result) {

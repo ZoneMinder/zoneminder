@@ -3156,7 +3156,10 @@ bool Monitor::Analyse() {
   packet->notify_all();  // Wake up event thread waiting for analyzed
 
   shared_data->last_read_time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  packetqueue.increment_it(analysis_it, false);
+  // Only step past the packet just analysed. If the queue overflowed during
+  // analysis, deletePacket() has already bumped analysis_it onto the next
+  // packet to analyse; stepping again would skip it and stall the event thread.
+  packetqueue.increment_it(analysis_it, packet.get());
 
   return true;
 } // end Monitor::Analyse

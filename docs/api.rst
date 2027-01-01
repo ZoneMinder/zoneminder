@@ -189,6 +189,24 @@ Over time, we will provide you with more fine grained access to these options.
 * Keep your tokens as private as possible, and use them as recommended above
 * If you believe your tokens are compromised, revoke them, but also check if your attacker has compromised more than you think (example, they may also have your username/password or access to your system via other exploits, in which case they can regenerate as many tokens/credentials as they want).
 
+Requests from web pages on other sites
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Any web page can make the browser it is open in send a request to your ZoneMinder. What happens to a request that
+changes something depends on how people log in:
+
+* With ZoneMinder's own login, the API can be called from any site, as long as the request logs in, for example with a
+  token.
+* With ``OPT_USE_AUTH`` off, ZoneMinder can't tell such a request from your own, so it refuses (403) a change that may
+  come from a page on another site. The same applies when the web server does the login (``AUTH_TYPE`` is ``remote``),
+  unless the request has a token.
+
+Pages on the servers listed in Options->Servers are not refused, nor are programs that aren't browsers, such as curl,
+scripts, Home Assistant and zmNinjaNG. Reading is not affected.
+
+A browser doesn't say where a plain http GET came from. So with ``OPT_USE_AUTH`` off, opening an address that changes
+something, such as ``states/change/restart.json``, in a browser is refused too. Use curl, or turn on ``OPT_USE_AUTH``.
+
 
 .. NOTE::
 	Subsequent sections don't explicitly callout the key addition to APIs. We assume that you will append the correct keys as per our explanation above.

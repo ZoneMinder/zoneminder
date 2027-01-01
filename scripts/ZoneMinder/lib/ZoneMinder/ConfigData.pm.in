@@ -1873,6 +1873,9 @@ our @options = (
       library. This setting allows the setting of the path
       to the library, so that it can be loaded by zmdc.pl
       before launching zmc.
+      The library and every folder above it must belong to root,
+      and only root may be able to write to them. Otherwise it is
+      not loaded.
       `,
     type          =>  $types{abs_path},
     category      =>  'config',

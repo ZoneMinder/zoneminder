@@ -39,7 +39,7 @@ if ( canView('Events') or canView('Snapshots') ) {
     $ok = true;
     break;
   case 'export' :
-    require_once(ZM_SKIN_PATH.'/includes/export_functions.php');
+    require_once(getSkinFile('includes/export_functions.php'));
 
     # We use session vars in here, so we need to restart the session
     # because we stopped it in index.php to improve concurrency.

@@ -30,9 +30,11 @@ function exportHeader($title) {
     <style>
 <?php 
   global $css;
-  include(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/css/base/export.css');
-  if ( $css != 'base' ) {
-    include(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/css/'.$css.'/export.css');
+  // A skin based on this one uses this file, but has no export style of its own.
+  $cssDir = dirname(__DIR__).'/css';
+  include($cssDir.'/base/export.css');
+  if ($css != 'base' and file_exists($cssDir.'/'.$css.'/export.css')) {
+    include($cssDir.'/'.$css.'/export.css');
   }
 ?>
     </style>
@@ -1024,12 +1026,13 @@ function exportEvents(
     return false;
   }
 
+  $jquery = dirname(__DIR__).'/js/jquery.min.js';
   if (!(
-    @symlink(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/jquery.min.js', $export_dir.'/jquery.min.js')
+    @symlink($jquery, $export_dir.'/jquery.min.js')
     or
     file_exists($export_dir.'/jquery.min.js')
   )) {
-    ZM\Error('Failed linking '.ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/jquery.min.js to '.$export_dir.'/jquery.min.js');
+    ZM\Error('Failed linking '.$jquery.' to '.$export_dir.'/jquery.min.js');
   }
   //if ( !symlink(ZM_PATH_WEB.'/'.ZM_SKIN_PATH.'/js/video.js', $export_dir.'/video.js') )
     //Error("Failed linking video.js");

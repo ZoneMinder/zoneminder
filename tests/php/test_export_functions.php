@@ -7,6 +7,8 @@
 // - exportEventImagesMaster() built its monitor list from an array that only
 //   exists once an event was found, so an id list matching no event ended in
 //   an array_flip() TypeError.
+// - The stylesheet and jquery came from the folder of the skin in use, and the
+//   modern skin has neither. ZM_SKIN_PATH is not defined here, so using it throws.
 //
 // Run as: php tests/php/test_export_functions.php   (from the repo root)
 
@@ -37,7 +39,6 @@ function validHtmlStr($input) {
 function dbFetchAll() { return []; }
 
 define('ZM_PATH_WEB', __DIR__.'/../../web');
-define('ZM_SKIN_PATH', 'skins/classic');
 $css = 'base';
 
 class FakeEvent {
@@ -66,6 +67,19 @@ try {
 }
 while (ob_get_level()) ob_end_clean();
 check('master page for ids matching no event does not throw', $err, null);
+
+// In the modern skin, which is based on classic, ajax/event.php looked for this file in the skin's
+// own folder and every export failed. Its light theme has no export style either.
+$baseStyle = trim(file_get_contents(ZM_PATH_WEB.'/skins/classic/css/base/export.css'));
+$css = 'light';
+$warnings = array();
+set_error_handler(function($no, $msg) use (&$warnings) { $warnings[] = $msg; return true; });
+ob_start();
+exportHeader('Event');
+$header = ob_get_clean();
+restore_error_handler();
+check('a theme without an export style raises no warning', $warnings, array());
+check('and gets the base style', strpos($header, $baseStyle) !== false, true);
 
 echo "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

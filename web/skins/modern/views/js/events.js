@@ -590,7 +590,6 @@ function openEventsModal(modalName, eidsList) {
         if (!data || !data.html) return;
         const modalIdMap = {
           eventdetail: 'eventDetailModal',
-          export: 'exportModal',
           download: 'downloadModal',
           managetags: 'manageTagsModal'
         };
@@ -610,7 +609,7 @@ function openEventsModal(modalName, eidsList) {
               formEl.submit();
             });
           }
-        } else if (modalName === 'export' || modalName === 'download') {
+        } else if (modalName === 'download') {
           const expBtn = modalEl.querySelector('#exportButton');
           if (expBtn && typeof exportEvent === 'function') {
             expBtn.addEventListener('click', exportEvent);
@@ -980,7 +979,7 @@ function bindEventsHandlers() {
 
   document.getElementById('btnExportEvents')?.addEventListener('click', () => {
     const eidsList = getSelectedEventIds();
-    if (eidsList.length) openEventsModal('export', eidsList);
+    if (eidsList.length) window.location.assign('?view=export&eids[]='+eidsList.join('&eids[]='));
   });
 
   document.getElementById('btnDownloadEvents')?.addEventListener('click', () => {

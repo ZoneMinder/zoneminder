@@ -183,6 +183,12 @@ function validateUser($username='', $password='') {
     return array(false, 'Invalid username or password');
   }
 
+  // An API login gets here two or three times with the same password: when it logs the user
+  // in, and again before it gives a refresh token. Skip the slow bcrypt for a password that
+  // matched this same stored hash earlier in the request.
+  static $matched = null;
+  $already_matched = ($matched === array($password, $user['Password']));
+
   switch (password_type($user['Password'])) {
   case 'mysql' : 
     // We assume we don't need to support mysql < 4.1
@@ -194,7 +200,7 @@ function validateUser($username='', $password='') {
     break;
   case 'bcrypt' :
     ZM\Debug('bcrypt signature found, assumed bcrypt password');
-    $password_correct = password_verify($password, $user['Password']);
+    $password_correct = $already_matched || password_verify($password, $user['Password']);
     break;
   case 'mysql+bcrypt' : 
     // zmupdate.pl adds a '-ZM-' prefix to overlay encrypted passwords
@@ -204,7 +210,7 @@ function validateUser($username='', $password='') {
     ZM\Debug("Detected bcrypt overlay hashing for $username");
     $bcrypt_hash = substr($user['Password'], 4);
     $mysql_encoded_password = '*'.strtoupper(sha1(sha1($password, true)));
-    $password_correct = password_verify($mysql_encoded_password, $bcrypt_hash);
+    $password_correct = $already_matched || password_verify($mysql_encoded_password, $bcrypt_hash);
     break;
   default:
     // we really should nag the user not to use plain
@@ -213,6 +219,7 @@ function validateUser($username='', $password='') {
   } // switch password_type
 
   if ($password_correct) {
+    $matched = array($password, $user['Password']);
     if (isDefaultPassword($password)) {
       return array(false, ZM_DEFAULT_PASSWORD_REFUSED, new ZM\User($user));
     }
@@ -239,8 +246,11 @@ function replaceDefaultPassword($account) {
     $problem = newPasswordProblem($new, requestString('new_password_confirm'));
     if ($problem === null) {
       $hash = password_hash($new, PASSWORD_BCRYPT);
-      dbQuery('UPDATE Users SET Password=? WHERE Id=?', array($hash, $account->Id()));
+      // As for any password change, API tokens from before it end here.
+      $changed = time();
+      dbQuery('UPDATE Users SET Password=?, TokenMinExpiry=? WHERE Id=?', array($hash, $changed, $account->Id()));
       $account->Password($hash);
+      $account->TokenMinExpiry($changed);
       ZM\AuditAction('self_update', 'user', $account->Id(), 'Changed: Password (replaced the password admin at login)');
       ZM\Info('User "'.$account->Username().'" replaced the password admin');
       return true;
@@ -369,6 +379,25 @@ function authHashSecretIsSet() {
   return authHashSecretValid(ZM_AUTH_HASH_SECRET);
 }
 
+// The issue time for a new token of the current user. A password change or a revocation
+// ends every token issued up to and including its own second. The time is the request's,
+// so that a request already under way when the change comes gets a token the change ends.
+// A login that follows the change within the same second waits for the next one.
+// refs GHSA-5w6w-qp25-2qqh
+function tokenIssueTime() {
+  global $user;
+  $revoked = intval($user->TokenMinExpiry());
+  $issued = isset($_SERVER['REQUEST_TIME']) ? intval($_SERVER['REQUEST_TIME']) : time();
+  if ($issued > $revoked) return $issued;
+  // Further ahead than this, another server's clock set it: don't hold up the login.
+  while (time() <= $revoked and ($revoked - time()) < 2) usleep(100000);
+  $issued = time();
+  if ($issued <= $revoked)
+    ZM\Warning('The new token of user "'.$user->Username().'" will be refused: older tokens were ended at a time '.($revoked - $issued)
+      .' seconds ahead of the clock of this server. Check that the clocks of all ZoneMinder servers agree.');
+  return $issued;
+}
+
 function validateToken($token, $allowed_token_type='access') {
   global $user;
   if (!is_string($token)) {
@@ -392,6 +421,12 @@ function validateToken($token, $allowed_token_type='access') {
 
   // convert from stdclass to array
   $jwt_payload = json_decode(json_encode($decoded_token), true);
+  // A zmu token is on zmu's command line, where every local user can read it. Taken
+  // here, it could be traded for a session or an auth hash. refs GHSA-3qq8-fq8j-rx7j
+  if (($jwt_payload['type'] ?? '') === 'zmu') {
+    ZM\Error('Refusing a token made for zmu');
+    return array(false, 'Incorrect token type');
+  }
   if ($allowed_token_type != 'any') {
     $type = $jwt_payload['type'];
     if ( $type != $allowed_token_type ) {
@@ -414,7 +449,8 @@ function validateToken($token, $allowed_token_type='access') {
     $issuedAt =  $jwt_payload['iat'];
     $minIssuedAt = $saved_user_details['TokenMinExpiry'];
 
-    if ($issuedAt < $minIssuedAt) {
+    // <= as a token from the same second may be from before the change: see tokenIssueTime().
+    if ($issuedAt <= $minIssuedAt) {
       ZM\Error("Token revoked for $username. Please generate a new token");
       $user = null;// unset only clears the local variable
       return array(false, 'Token revoked. Please re-generate');
@@ -571,6 +607,20 @@ function calculateAuthHash($remoteAddr='') {
   return md5($authKey);
 }
 
+// True when the session is logged in as $username. The auth hash kept in a session is
+// what logs it in on the next request, so only its own user's may be stored in it, be
+// served from it or count for it: a request can carry one user's session cookie and
+// another's credentials. refs GHSA-2pgc-q5p3-2j6m
+function sessionIsFor($username) {
+  if (!isset($_SESSION['username'])) return false;
+  return ZM_CASE_INSENSITIVE_USERNAMES
+    ? (strcasecmp($_SESSION['username'], $username) === 0)
+    : ($_SESSION['username'] === $username);
+}
+
+// Raise this when calculateAuthHash() changes, so that hashes kept in sessions are made again.
+define('ZM_AUTH_HASH_FORMAT', 2);
+
 function generateAuthHash($useRemoteAddr, $force=false) {
   global $user;
   if (!isset($_SESSION['remoteAddr'])) $_SESSION['remoteAddr'] = '';
@@ -584,12 +634,16 @@ function generateAuthHash($useRemoteAddr, $force=false) {
     # otherwise the next status poll serves an IP-less hash that the IP-bound
     # validator rejects, bouncing the user to login (issue #4921).
     $remoteAddr = ($useRemoteAddr and ZM_AUTH_HASH_IPS) ? $_SESSION['remoteAddr'] : '';
+    if (!sessionIsFor($user->Username())) return calculateAuthHash($remoteAddr);
     # The timestamp is per slot: regenerating one slot must not refresh another
     # slot's age, or a slot older than the TTL keeps being served from cache.
-    if ($force or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
+    # An earlier version made the hash another way, and zms refuses that one: make a new one.
+    $current = (isset($_SESSION['AuthHashFormat'.$remoteAddr]) and $_SESSION['AuthHashFormat'.$remoteAddr] === ZM_AUTH_HASH_FORMAT);
+    if ($force or !$current or (!isset($_SESSION['AuthHash'.$remoteAddr])) or (!isset($_SESSION['AuthHashGeneratedAt'.$remoteAddr]) or $_SESSION['AuthHashGeneratedAt'.$remoteAddr] < $mintime)) {
       $auth = calculateAuthHash($remoteAddr);
       # Don't both regenerating Auth Hash if an hour hasn't gone by yet
       $_SESSION['AuthHash'.$remoteAddr] = $auth;
+      $_SESSION['AuthHashFormat'.$remoteAddr] = ZM_AUTH_HASH_FORMAT;
       $_SESSION['AuthHashGeneratedAt'.$remoteAddr] = $time;
       # Because we don't write out the session, it shouldn't actually get written out to disk.  However if it does, the GeneratedAt should protect us.
     } # end if AuthHash is not cached
@@ -843,9 +897,13 @@ function userFromSession() {
           break;
         }
       }
-      if ($authHash !== null)
+      if ($authHash !== null) {
         $user = getAuthUser($authHash);
-      else
+        if ($user and !sessionIsFor($user->Username())) {
+          ZM\Warning('Ignoring an auth hash of another user in the session of '.$_SESSION['username']);
+          $user = null;
+        }
+      } else
         ZM\Debug('No auth hash in session, there should have been');
     } else {
       # Need to refresh permissions and validate that the user still exists
@@ -920,18 +978,17 @@ function get_auth_relay() {
 
 // Credentials for zmu, as arguments to append to its command line, for the
 // current user. A command line is visible to every local user (ps), so with a
-// usable ZM_AUTH_HASH_SECRET this is an access token minted for the call that
-// lives a minute, never the password or an auth hash, which logs in for
-// ZM_AUTH_HASH_TTL hours. Without the secret zmu refuses tokens: then what zmu
-// got before, an auth hash, or with ZM_AUTH_RELAY=plain the password: $password
+// usable ZM_AUTH_HASH_SECRET this is a token minted for the call, never the
+// password or an auth hash, which logs in for ZM_AUTH_HASH_TTL hours. It lives a
+// minute and only zmu accepts it (type zmu, see validateToken()). Without the
+// secret zmu refuses tokens: then what zmu got before, an auth hash, or with ZM_AUTH_RELAY=plain the password: $password
 // when the caller has it (an API request's own pass=), else the session's.
 function zmuCredentials($password = null) {
   global $user;
   if (!ZM_OPT_USE_AUTH) return '';
   if (authHashSecretIsSet()) {
-    $now = time();
-    $token = \Firebase\JWT\JWT::encode(array('iss' => 'ZoneMinder', 'iat' => $now, 'exp' => $now + 60,
-      'user' => $user->Username(), 'type' => 'access'), ZM_AUTH_HASH_SECRET, 'HS256');
+    $token = \Firebase\JWT\JWT::encode(array('iss' => 'ZoneMinder', 'iat' => tokenIssueTime(), 'exp' => time() + 60,
+      'user' => $user->Username(), 'type' => 'zmu'), ZM_AUTH_HASH_SECRET, 'HS256');
     return ' -T '.escapeshellarg($token);
   }
   $credentials = ' -U '.escapeshellarg($user->Username());

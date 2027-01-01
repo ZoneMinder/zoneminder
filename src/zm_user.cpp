@@ -333,7 +333,11 @@ User *zmLoadUser(const std::string &username, const std::string &password) {
   return nullptr;
 }  // end User *zmLoadUser(const char *username, const char *password)
 
-User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
+bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry) {
+  return issued_at <= min_expiry;
+}
+
+User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr, bool allow_zmu) {
   // The shipped ZM_AUTH_HASH_SECRET is public, so a token signed with it proves nothing.
   // refs GHSA-wmcc-x64g-jr84
   if (!isUsableAuthHashSecret(config.auth_hash_secret)) {
@@ -356,7 +360,7 @@ User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
   // Don't log the key: it is the token signing secret.
   Debug(1, "Inside zmLoadTokenUser, remote_addr=%s", remote_addr.c_str());
 
-  std::pair<std::string, unsigned int> ans = verifyToken(jwt_token_str, key);
+  std::pair<std::string, unsigned int> ans = verifyToken(jwt_token_str, key, allow_zmu);
   std::string username = zmDbEscapeString(ans.first);
   unsigned int iat = ans.second;
   Debug(1, "retrieved user '%s' from token", username.c_str());
@@ -385,7 +389,7 @@ User *zmLoadTokenUser(const std::string &jwt_token_str, bool use_remote_addr) {
   User *user = new User(dbrow);
   unsigned int stored_iat = strtoul(dbrow[10], nullptr, 0);
 
-  if ( stored_iat > iat ) { // admin revoked tokens
+  if ( isTokenRevoked(iat, stored_iat) ) {
     mysql_free_result(result);
     delete user;
     Error("Token was revoked for '%s'", username.c_str());

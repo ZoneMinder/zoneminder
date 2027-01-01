@@ -58,6 +58,7 @@ class TokenUser {
   private $name;
   public function __construct($name) { $this->name = $name; }
   public function Username() { return $this->name; }
+  public function Id() { return $this->name; }
 }
 
 eval('class LoginHarness { use RequestPasswordTrait; public $request; public $minted; public $out;
@@ -69,6 +70,12 @@ eval('class LoginHarness { use RequestPasswordTrait; public $request; public $mi
   }
   public function set($a) { $this->out = $a; }
   '.$m[0].' }');
+
+// As the one in auth.php: every account's password is x.
+function validateUser($username = '', $password = '') {
+  if ($username === 'nobody' or $password !== 'x') return array(false, 'Invalid username or password');
+  return array(new TokenUser($username), 'OK');
+}
 
 function login(array $q, $beforeFilterUser) {
   global $user;
@@ -92,6 +99,20 @@ check('a password login mints a refresh token for the authenticated user',
   login(array('user' => 'low', 'pass' => 'x'), 'low'), 'refresh for low');
 check('a token login mints an access token only',
   login(array('token' => 'admin-refresh'), 'admin'), 'access only for admin');
+
+// A stolen auth hash or access token, taken from the request by auth.php, leaves its owner
+// in $user, and login() used to see only that some name and password were sent.
+// refs GHSA-qrhf-49w7-qj7j
+check('a name and password that fit no account are refused',
+  login(array('username' => 'nobody', 'password' => 'y'), 'admin'), 'refused');
+check('a wrong password is refused',
+  login(array('username' => 'admin', 'password' => 'y'), 'admin'), 'refused');
+check('one\'s own password does not get a token for someone else',
+  login(array('username' => 'low', 'password' => 'x'), 'admin'), 'refused');
+check('a name or password that is a list is refused',
+  login(array('username' => array('admin'), 'password' => array('x')), 'admin'), 'refused');
+check('username/password gets a refresh token for its own account',
+  login(array('username' => 'low', 'password' => 'x'), 'low'), 'refresh for low');
 
 echo "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

@@ -50,6 +50,7 @@ define('ZM_OPT_USE_AUTH', true);
 define('ZM_AUTH_RELAY', 'hashed');
 define('ZM_AUTH_HASH_TTL', 2);
 define('ZM_AUTH_HASH_IPS', true);
+if (preg_match('/^define\(.ZM_AUTH_HASH_FORMAT.*$/m', $auth_src, $m)) eval($m[0]);
 
 $counter = 0;
 function calculateAuthHash($remoteAddr = '') {
@@ -67,6 +68,9 @@ $user = new FakeUser();
 if (preg_match('/^function authHashTtl\(.*?^}$/ms', $auth_src, $ttl_matches)) {
   eval($ttl_matches[0]);
 }
+
+// Only a session of the user keeps their hash; see test_session_auth_hash_owner.php.
+function sessionIsFor($username) { return true; }
 
 eval($fn_src);
 

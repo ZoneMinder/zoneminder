@@ -95,7 +95,10 @@ User *zmLoadUser(const std::string&username, const std::string &password="");
 // The text an auth hash is the MD5 of, the same as authHashKey() in web/includes/auth.php.
 std::string authHashKey(const std::string &username, const std::string &password, const std::string &remote_addr, const tm &when);
 User *zmLoadAuthUser(const std::string &auth, const std::string &user, bool use_remote_addr);
-User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr);
+User *zmLoadTokenUser(const std::string &jwt, bool use_remote_addr, bool allow_zmu = false);
+// Whether a password change or a revocation (Users.TokenMinExpiry) ended a token. One from
+// the same second counts as from before, as in validateToken() in web/includes/auth.php.
+bool isTokenRevoked(unsigned int issued_at, unsigned int min_expiry);
 bool checkUser(const std::string &username);
 bool checkPass(const std::string &password);
 // True for the password db/zm_create.sql gives the admin account ("admin").

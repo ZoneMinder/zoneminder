@@ -71,6 +71,8 @@ class FakeCamera {
   int count(const std::string &kind) const {
     return kind == "create" ? creates_ : kind == "pull" ? pulls_ : kind == "renew" ? renews_ : unsubscribes_;
   }
+  // Unsubscribe requests that carried a WS-Security UsernameToken.
+  int authenticated_unsubscribes() const { return authenticated_unsubscribes_; }
 
   static std::string envelope(const std::string &body) {
     return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -149,6 +151,8 @@ class FakeCamera {
                        : req.find("Renew") != std::string::npos ? "renew" : "create";
       int n = kind == "create" ? ++creates_ : kind == "pull" ? ++pulls_
             : kind == "renew" ? ++renews_ : ++unsubscribes_;
+      if (kind == "unsubscribe" && req.find("UsernameToken") != std::string::npos)
+        ++authenticated_unsubscribes_;
       Reply r = handler_(kind, n);
       std::string out = "HTTP/1.1 " + std::to_string(r.status) + " X\r\n"
                         "Content-Type: application/soap+xml; charset=utf-8\r\n"
@@ -170,6 +174,7 @@ class FakeCamera {
   std::thread thread_;
   std::atomic<bool> stop_{false};
   std::atomic<int> creates_{0}, pulls_{0}, renews_{0}, unsubscribes_{0};
+  std::atomic<int> authenticated_unsubscribes_{0};
 };
 
 // Drives the poll thread's steps by hand, against a FakeCamera.
@@ -184,6 +189,15 @@ class TestONVIF : public ONVIF {
   int retries() const { return retry_count; }
   int retry_delay() { return get_retry_delay(); }
   void set_max_retries(int n) { max_retries = n; }
+};
+
+// A monitor with ONVIF credentials, so requests carry a UsernameToken.
+class CredentialsMonitor : public Monitor {
+ public:
+  CredentialsMonitor() {
+    onvif_username = "admin";
+    onvif_password = "secret";
+  }
 };
 
 }  // namespace
@@ -230,6 +244,30 @@ TEST_CASE("ONVIF does not keep an alarm across a lost subscription", "[onvif]") 
   REQUIRE(onvif.isHealthy());
   onvif.observeAlarm();
   REQUIRE_FALSE(onvif.isAlarmed());
+}
+
+TEST_CASE("ONVIF authenticates the Unsubscribe that drops a failed subscription", "[onvif]") {
+  // After a failed PullMessages the poll thread unsubscribes before it creates a
+  // new subscription. The WS-Security header is not re-added after a response is
+  // read, so that Unsubscribe went out without credentials and cameras refused
+  // it (401 or "Sender not Authorized"). The subscription then stayed on the
+  // camera until it expired, and a camera that allows a single pull point
+  // refused every new subscription until then.
+  FakeCamera *cp = nullptr;
+  FakeCamera cam(camera_script(&cp, [](int n) -> FakeCamera::Reply {
+    if (n == 2) return FakeCamera::fault();
+    return FakeCamera::pull_empty();
+  }));
+  cp = &cam;
+  CredentialsMonitor monitor;
+  TestONVIF onvif(&monitor, cam.port());
+
+  onvif.subscribe();
+  REQUIRE(onvif.isHealthy());
+  onvif.wait();  // the pull fails, so the subscription is dropped
+  REQUIRE_FALSE(onvif.isHealthy());
+  REQUIRE(cam.count("unsubscribe") == 1);
+  REQUIRE(cam.authenticated_unsubscribes() == 1);
 }
 
 TEST_CASE("ONVIF does not keep an alarm when the renewal fails", "[onvif]") {

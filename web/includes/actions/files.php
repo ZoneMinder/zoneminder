@@ -36,13 +36,21 @@ if ($action == 'delete') {
 
   $path = (!empty($_REQUEST['path'])) ? detaintPathAllowAbsolute($_REQUEST['path']) : ZM_DIR_EVENTS;
   $is_ok_path = false;
-  foreach (ZM\Storage::find() as $storage) {
-    $rc = strstr($path, $storage->Path(), true);
-    if ((false !== $rc) and ($rc == '')) {
-      # Must be at the beginning
-      $is_ok_path = true;
+  # Compare resolved paths, as the files view does. A prefix test let "/events2" pass
+  # for "/events", and a ".." segment or a symlink lead out of the Storage area.
+  # A path that does not resolve is refused. refs GHSA-rvvp-pwwf-5g76
+  $real = realpath($path);
+  if ($real !== false) {
+    foreach (ZM\Storage::find() as $storage) {
+      $base = realpath($storage->Path());
+      if ($base === false) continue;
+      $base = rtrim($base, '/');
+      if ($real === $base or strpos($real, $base.'/') === 0) {
+        $is_ok_path = true;
+      }
     }
   }
+  if ($is_ok_path) $path = $real;
   $path_parts = pathinfo($path);
 
   # $is_ok_path was computed above but never consulted, so a path outside every
@@ -55,6 +63,13 @@ if ($action == 'delete') {
   }
 
   foreach ($_REQUEST['files'] as $file) {
+    # Each entry is one file name in this folder, as the files view posts it.
+    # A name with a slash could go through a symlink to a file outside the Storage area.
+    if (!is_string($file) or strpos($file, '/') !== false) {
+      ZM\Debug('Refusing to delete a file name that is not a single name');
+      $error_message .= 'File name is not valid.<br/>';
+      continue;
+    }
     $full_path = $path.'/'.detaintPath($file);
     if (is_file($full_path)) {
       unlink($full_path);

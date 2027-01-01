@@ -1870,6 +1870,7 @@ function zmsSocketPath($connkey, $owner, $suffix) {
 }
 
 function detaintPathAllowAbsolute($path) {
+  if (!is_scalar($path)) return '';
   // Strip out :// because php:// is a way to inject code apparently.
   // This must loop: a single pass lets the removal re-form the sequence it
   // just removed, so '::////' collapses back into '://'.

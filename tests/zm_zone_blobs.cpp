@@ -245,26 +245,24 @@ TEST_CASE("Zone blobs: more qualifying blobs than the old table held still warns
 TEST_CASE("A packed motion mask preserves blobs across word boundaries", "[Zone][blobs]") {
   EnsureConfig();
   auto monitor = MakeMonitor(1);
-  MotionConfig cfg{kWidth, kHeight, 0, 0, 0, 0};
-  const char *reason = MakeBlobZone(monitor, 1)->PrepareMotionConfig(cfg);
-  REQUIRE(reason != nullptr);
-  CHECK(std::string(reason) == "requires a 3x3 zone filter");
   auto zone = MakeBlobZone(monitor, 1, Vector2(3, 3));
-  REQUIRE(zone->PrepareMotionConfig(cfg) == nullptr);
-  CHECK(cfg.low == 1);
-  CHECK(cfg.high == kWidth * kHeight);
-  CHECK(cfg.threshold == 20);
-  CHECK(cfg.ceiling == 255);
+  const MotionZone spec = zone->GetMotionZone({});
+  CHECK(spec.checked);
+  CHECK(spec.filter);
+  CHECK(spec.filter_x == 3);
+  CHECK(spec.min_difference == 20);
+  CHECK(spec.max_difference == 255);
+  const size_t stride = MotionMask::stride(kWidth);  // each row starts a new word
+  CHECK(spec.polygon.size() == stride * kHeight);
 
   MotionMask mask;
   mask.raw = mask.filtered = 9;
   mask.sum = 9 * 100;
   mask.raw_box = mask.filtered_box = Box(Vector2(31, 0), Vector2(33, 2));
-  mask.mask.resize(kWidth * kHeight / 32);
+  mask.mask.resize(stride * kHeight);
   for (int y = 0; y < 3; ++y) {
     for (int x = 31; x <= 33; ++x) {
-      int i = y * kWidth + x;
-      mask.mask[i / 32] |= 1u << (i % 32);
+      mask.mask[y * stride + x / 32] |= 1u << (x % 32);
     }
   }
   REQUIRE(zone->CheckAlarms(nullptr, &mask));

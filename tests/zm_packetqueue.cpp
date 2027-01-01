@@ -496,3 +496,52 @@ TEST_CASE("PacketQueue: a packet for a stream the queue does not count is refuse
   queue.stop();
   queue.clear();
 }
+
+// When the queue overflows mid-analysis, queuePacket() deletes a whole GOP off
+// the front and deletePacket() bumps every registered iterator off the removed
+// packets onto the new front. Analysis then finishes the packet it was holding
+// and increments analysis_it. Without the expected-packet overload it would
+// step a second time, past the packet it was just bumped onto, so that packet
+// is never analysed and the event thread waiting on it stalls at
+// zm_event.cpp:1021. increment_it(it, expected) steps only while the iterator
+// still points at the analysed packet.
+TEST_CASE("PacketQueue: analysis does not step past a packet deletePacket bumped it onto") {
+  PacketQueue queue;
+  queue.addStream();
+  queue.setKeepKeyframes(true);
+  queue.setMaxVideoPackets(10);
+  queue.setPreEventVideoPackets(2);
+
+  // Registered, left unincremented, this iterator sits on the front packet, so
+  // the GOP deletion bumps it; it also keeps queuePacket() from dropping all.
+  packetqueue_iterator *analysis_it = queue.get_video_it(false);
+  REQUIRE(analysis_it != nullptr);
+
+  // Two GOPs of five packets fill the queue to its limit.
+  auto first_key = video_packet(1);
+  REQUIRE(queue.queuePacket(first_key));
+  for (int i = 0; i < 4; i++) REQUIRE(queue.queuePacket(video_packet(0)));
+  auto second_key = video_packet(1);
+  REQUIRE(queue.queuePacket(second_key));
+  for (int i = 0; i < 4; i++) REQUIRE(queue.queuePacket(video_packet(0)));
+
+  REQUIRE(*(*analysis_it) == first_key);
+
+  // One more packet overflows the queue: queuePacket() deletes the first GOP
+  // and deletePacket() drags analysis_it onto the second keyframe.
+  REQUIRE(queue.queuePacket(video_packet(0)));
+  REQUIRE(*(*analysis_it) == second_key);
+
+  // Analysis finishes first_key and increments naming it as the packet it held.
+  // The iterator has moved on, so it must stay on second_key, not step past it.
+  queue.increment_it(analysis_it, first_key.get());
+  CHECK(*(*analysis_it) == second_key);
+
+  // A normal step, still on the packet just analysed, does advance.
+  queue.increment_it(analysis_it, second_key.get());
+  CHECK_FALSE(*(*analysis_it) == second_key);
+
+  queue.free_it(analysis_it);
+  queue.stop();
+  queue.clear();
+}

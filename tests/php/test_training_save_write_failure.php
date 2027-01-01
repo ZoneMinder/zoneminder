@@ -87,8 +87,8 @@ $yaml = function($names) {
 
 reset_data();
 save(array(box('car'), box('traffic light')));
-save(array(box('car')));
 check('labels still reuse their class, spaces become underscores', data('data.yaml'), $yaml(array('car', 'traffic_light')));
+save(array(box('car')));
 check('a second save of car points at class 0', data('labels/all/event_7_frame_alarm.txt'), "0 0.150000 0.150000 0.100000 0.100000\n");
 check('0 is a usable label', save(array(box('0'))), 'ok');
 reset_data();

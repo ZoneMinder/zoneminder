@@ -267,13 +267,6 @@ RealtimePaceDecision ComputeRealtimePace(
   return {false, delay};
 }
 
-int64_t SyntheticPaceTimestamp(int64_t index, AVRational frame_rate) {
-  if (frame_rate.num <= 0 || frame_rate.den <= 0) return AV_NOPTS_VALUE;
-  // index frames at frame_rate, expressed in AV_TIME_BASE (microsecond) units.
-  return av_rescale(index, static_cast<int64_t>(AV_TIME_BASE) * frame_rate.den,
-                    frame_rate.num);
-}
-
 void FfmpegCamera::paceRealtime(int64_t ts_us) {
   if (!mRealtime || (ts_us == AV_NOPTS_VALUE)) return;
 
@@ -466,16 +459,15 @@ int FfmpegCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
       paceRealtime(av_rescale_q(pace_ts, stream->time_base, AV_TIME_BASE_Q));
     } else if (packet->stream_index == mVideoStreamId) {
       // Raw elementary streams carry no timestamps on any packet, so there is
-      // nothing to pace against. Synthesise a schedule from the frame rate the
-      // demuxer reports and a count of the video frames we have delivered. The
-      // counter deliberately keeps climbing across a loop, so the schedule stays
-      // continuous rather than re-anchoring on every rewind.
-      AVRational rate = stream->avg_frame_rate;
-      if (rate.num <= 0 || rate.den <= 0) rate = stream->r_frame_rate;
-      int64_t synth = SyntheticPaceTimestamp(mPaceFrameIndex, rate);
-      if (synth != AV_NOPTS_VALUE) {
-        mPaceFrameIndex++;
-        paceRealtime(synth);
+      // nothing to pace against. Synthesise a schedule from the frame rate and
+      // a count of the video frames we have delivered. The counter keeps
+      // climbing across a loop, so the schedule stays continuous rather than
+      // re-anchoring on every rewind. The raw demuxer's avg_frame_rate is its
+      // 25 fps default whatever the stream's rate, and r_frame_rate is twice
+      // the rate for H.264; av_guess_frame_rate() reads it from the bitstream.
+      const AVRational rate = av_guess_frame_rate(mFormatContext, stream, nullptr);
+      if (rate.num > 0 && rate.den > 0) {
+        paceRealtime(av_rescale_q(mPaceFrameIndex++, av_inv_q(rate), AV_TIME_BASE_Q));
       }
     }
   }

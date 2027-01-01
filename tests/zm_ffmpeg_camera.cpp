@@ -425,50 +425,27 @@ TEST_CASE("FindForcedInputFormat: unknown name or no key leaves ffmpeg to probe"
   av_dict_free(&opts);
 }
 
-// SyntheticPaceTimestamp() supplies the schedule for "realtime=1" on inputs that
-// have no timestamps of their own. Raw .h264/.265 deliver every packet with pts
-// and dts AV_NOPTS_VALUE, so without this the pacing code is never reached and
-// the file is read as fast as the CPU allows.
+// "realtime=1" on an input that has no timestamps of its own. Raw .h264/.265
+// deliver every packet with pts and dts AV_NOPTS_VALUE, so the camera paces
+// them from a frame counter and the stream's rate. The raw demuxer reports
+// avg_frame_rate 25 whatever the rate is, so that rate played this 10 fps file
+// at 2.5 times its speed.
+TEST_CASE("FfmpegCamera: realtime=1 plays a raw stream at its own frame rate") {
+  // 60 frames of 160x120 H.264 at 10 fps, written with ffmpeg -f lavfi -i
+  // testsrc=size=160x120:rate=10 -frames:v 60 -c:v libx264 -preset ultrafast -g 10 ten-fps.h264
+  // Probing reads about the first 50, which the camera then drops
+  // (AVFMT_FLAG_NOBUFFER), so about 10 are delivered.
+  ResolutionMonitor monitor(false);
+  FfmpegCamera camera(&monitor, "data/raw/ten-fps.h264", "", "", "", "", "realtime=1",
+                      160, 120, ZM_COLOUR_RGB24, -1, -1, -1, -1, true, false);
+  REQUIRE(camera.PrimeCapture() == 1);
 
-TEST_CASE("SyntheticPaceTimestamp: spaces frames at the stream rate") {
-  const AVRational r24{24, 1};
-
-  // Frame 0 is the anchor, and each subsequent frame is 1/24s later.
-  REQUIRE(SyntheticPaceTimestamp(0, r24) == 0);
-  REQUIRE(SyntheticPaceTimestamp(24, r24) == 1000000);   // exactly one second
-  REQUIRE(SyntheticPaceTimestamp(48, r24) == 2000000);
-
-  // 24fps is not a whole number of microseconds per frame; check it stays
-  // accurate over a long run rather than drifting via a rounded per-frame step.
-  REQUIRE(SyntheticPaceTimestamp(24 * 3600, r24) == 3600LL * 1000000);
-}
-
-TEST_CASE("SyntheticPaceTimestamp: handles non-integer and fractional rates") {
-  REQUIRE(SyntheticPaceTimestamp(25, AVRational{25, 1}) == 1000000);
-  REQUIRE(SyntheticPaceTimestamp(30, AVRational{30, 1}) == 1000000);
-  // 30000/1001 (NTSC 29.97) - one second of frames is slightly over a second.
-  const int64_t ntsc = SyntheticPaceTimestamp(30, AVRational{30000, 1001});
-  REQUIRE(ntsc > 1000000);
-  REQUIRE(ntsc < 1002000);
-}
-
-TEST_CASE("SyntheticPaceTimestamp: rejects an unusable frame rate") {
-  // A demuxer that reports no rate must not produce a bogus schedule; the caller
-  // relies on AV_NOPTS_VALUE to mean "cannot pace this".
-  REQUIRE(SyntheticPaceTimestamp(10, AVRational{0, 1}) == AV_NOPTS_VALUE);
-  REQUIRE(SyntheticPaceTimestamp(10, AVRational{24, 0}) == AV_NOPTS_VALUE);
-  REQUIRE(SyntheticPaceTimestamp(10, AVRational{-24, 1}) == AV_NOPTS_VALUE);
-}
-
-TEST_CASE("SyntheticPaceTimestamp: feeds ComputeRealtimePace into real sleeps") {
-  // End to end: a 24fps counter should ask ComputeRealtimePace to sleep roughly
-  // one frame interval when no wall-clock time has passed.
-  const AVRational r24{24, 1};
-  const int64_t anchor = SyntheticPaceTimestamp(0, r24);
-  const int64_t next = SyntheticPaceTimestamp(1, r24);
-
-  RealtimePaceDecision d = ComputeRealtimePace(next, anchor, Microseconds(0), kCap);
-  REQUIRE_FALSE(d.reanchor);
-  REQUIRE(d.sleep > Microseconds(41000));  // 1/24s is ~41666us
-  REQUIRE(d.sleep < Microseconds(42000));
+  const TimePoint start = std::chrono::steady_clock::now();
+  const int frames = CaptureAll(camera);
+  const Microseconds elapsed = std::chrono::duration_cast<Microseconds>(std::chrono::steady_clock::now() - start);
+  REQUIRE(frames >= 5);
+  // The last frame is due (frames - 1) / 10 s after the first. At 25 fps all of
+  // them came in 0.36 s. A loaded machine only makes this longer.
+  CAPTURE(frames, elapsed.count());
+  CHECK(elapsed >= Microseconds(100000 * (frames - 1) - 20000));
 }

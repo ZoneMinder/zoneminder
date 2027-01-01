@@ -43,6 +43,7 @@ class HostController extends AppController {
       throw new UnauthorizedException(__("Insufficient privileges"));
       return;
     }
+    if ( $permission == 'Edit' ) $this->requireOwnRequest();
     # To try to prevent abuse here, we are only going to allow certain characters in the daemon and args.
     $safe_daemon = preg_replace('/[^A-Za-z0-9\-\.]/', '', $daemon, -1, $count);
     if ($count) Error("Invalid characters found in daemon string ($daemon). Potential attack?");

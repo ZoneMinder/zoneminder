@@ -316,6 +316,7 @@ class MonitorsController extends AppController {
       default :
         throw new BadRequestException(__('Invalid command'));
     }
+    if ($cmd != 'status') $this->requireOwnRequest();
 
     // zmu only checks that the user can see the monitor, so a monitor the user may only
     // view could have its alarms forced or disabled. Changing alarm state needs edit.
@@ -478,6 +479,7 @@ class MonitorsController extends AppController {
 
   public function daemonControl($id, $command, $daemon=null) {
     $this->assertDaemonAndCommand($daemon, $command);
+    if (!in_array($command, array('status', 'check'), true)) $this->requireOwnRequest();
     $this->monitorForDaemonAction($id, true);
     $status_text = $this->runDaemonControl($id, $command, $daemon);
 

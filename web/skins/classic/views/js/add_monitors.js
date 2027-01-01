@@ -159,6 +159,8 @@ function import_csv() {
   // multipart field.
   fetch(thisUrl+'?request=add_monitors&action=import', {
     method: 'POST',
+    // As jQuery sends it. Tells the server that this is our own page, see Network.php.
+    headers: {'X-Requested-With': 'XMLHttpRequest'},
     body: formData,
   })
       .then((resp) => resp.json())

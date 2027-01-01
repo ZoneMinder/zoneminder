@@ -89,7 +89,9 @@ $canDeleteVideo = function($file) use ($event) {
   return !$isRecording;
 };
 
-if (isset($_REQUEST['deleteIndex'])) {
+if (isset($_REQUEST['deleteIndex']) and mayBeForgedRequest(!empty($_REQUEST['token']))) {
+  ZM\Warning('Refused to delete a video for a request that may have been sent by a page on another site');
+} else if (isset($_REQUEST['deleteIndex'])) {
   $deleteIndex = validCardinal($_REQUEST['deleteIndex']);
   if (!isset($videoFiles[$deleteIndex])) {
     ZM\Warning('No video file at index '.$deleteIndex);

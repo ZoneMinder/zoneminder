@@ -151,6 +151,7 @@ public function change() {
   }
 
   $newState = $this->request->params['pass'][0];
+  $this->requireOwnRequest();
   $blah = $this->packageControl($newState);
 
   $this->set(array(

@@ -69,6 +69,7 @@ use ZoneMinder::Server;
 use POSIX;
 use Socket;
 use IO::Handle;
+use Cwd ();
 use Time::HiRes qw(usleep);
 
 use autouse 'Pod::Usage'=>qw(pod2usage);
@@ -80,13 +81,31 @@ $| = 1;
 
 $ENV{PATH}  = '@ZM_SCRIPT_PATH@';
 $ENV{SHELL} = '/bin/sh' if exists $ENV{SHELL};
+# The server logs these once its log is open. Logging here would open the log before the
+# server closes every descriptor, and the log would later close the server's socket.
+our @preload_warnings;
 if ( $Config{ZM_LD_PRELOAD} ) {
-  Debug("Adding ENV{LD_PRELOAD} = $Config{ZM_LD_PRELOAD}");
-  $ENV{LD_PRELOAD} = $Config{ZM_LD_PRELOAD};
-  foreach my $lib ( split(/\s+/, $ENV{LD_PRELOAD} ) ) {
-    if ( ! -e $lib ) {
-      Warning("LD_PRELOAD lib $lib does not exist from LD_PRELOAD $ENV{LD_PRELOAD}.");
+  # Every daemon runs the code in these, and the setting can be changed from the web, so
+  # load only what root installed: a file that only root can write to, or replace by way of
+  # a folder above it. A link could change after this, so load the file it leads to now.
+  # The loader takes spaces and colons as separators.
+  my @libs;
+  foreach my $lib ( grep { $_ ne '' } split(/[\s:]+/, $Config{ZM_LD_PRELOAD}) ) {
+    my $file = $lib =~ /^\// ? Cwd::realpath($lib) : undef;
+    my $ok = (defined $file and -f $file and $file !~ /[\s:]/);
+    for ( my $path = $file; $ok; $path =~ s/\/[^\/]*$// ) {
+      my @st = stat($path eq '' ? '/' : $path);
+      $ok = (@st and $st[4] == 0 and !($st[2] & 022));
+      last if $path eq '';
     }
+    if ( $ok ) {
+      push @libs, $file;
+    } else {
+      push @preload_warnings, "ZM_LD_PRELOAD: not loading $lib. It must be the full path to a library that belongs to root and that only root can write to, and so must every folder above it.";
+    }
+  }
+  if ( @libs ) {
+    $ENV{LD_PRELOAD} = join(' ', @libs);
   }
 }
 delete @ENV{qw(IFS CDPATH ENV BASH_ENV)};
@@ -302,6 +321,7 @@ sub run {
       .strftime('%y/%m/%d %H:%M:%S', localtime())
       ."\n"
       );
+  Warning($_) foreach @main::preload_warnings;
 
   # We don't want to leave killall zombies, so ignore SIGCHLD
   $SIG{CHLD} = 'IGNORE';

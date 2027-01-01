@@ -7,10 +7,11 @@ ONVIF Tab
 
     Monitor ONVIF Tab
 
-- **ONVIF_URL**: Enter URL for ONVIF controlled device. Typical URL format is ``http://username:password@hostname:port/onvif/device_service``
+- **ONVIF URL**: Enter URL for ONVIF controlled device. Typical URL format is ``http://username:password@hostname:port/onvif/device_service``
+- **ONVIF Events Path**: Path added to the ONVIF URL to reach the camera's event service. Leave it empty to use ``/Events``.
 - **Username**: The username of ONVIF access for camera. Note that if your URL contains authentication this may be automatically populated into the Username field.
 - **Password**: The password of ONVIF access for camera. Note that if your URL contains authentication this may be automatically populated into the Password field.
-- **ONVIF_Options**: Advanced ONVIF options. This is an optional field used to fine-tune the ONVIF event listener behaviour.
+- **ONVIF Options**: Advanced ONVIF options. This is an optional field used to fine-tune the ONVIF event listener behaviour.
 
   **Format**: A comma-separated list of ``key=value`` pairs, for example::
 
@@ -36,8 +37,8 @@ ONVIF Tab
 
   - ``closes_event`` (or ``closes_event=true``) — Force ZoneMinder to immediately treat the camera as one that sends explicit alarm-off notifications (``PropertyOperation="Changed"`` or ``PropertyOperation="Deleted"``). By default this is auto-detected from the first event message received. Setting this option skips the auto-detection step and is normally not required. ``closes_event=false`` (or ``0`` or ``no``) leaves the auto-detection on.
 
-- **ONVIF_Events_Path**: Path added to the ONVIF URL to reach the camera's event service. Leave it empty to use ``/Events``.
-- **ONVIF_Alarm_Text**: Text associated with event when alarm is activated.
-- **SOAP WSA COMPLIANCE**: WS-Addressing headers in the SOAP requests. Turn it off if enabling ONVIF fails with ``Couldnt do Renew Error 12 ActionNotSupported`` or ``The device do NOT support this feature``, as seen on cameras that do not implement ONVIF fully.
-- **ONVIF_Event_Listener**: Options are Enabled or Disabled.
+- **ONVIF Alarm Text**: Which camera events raise an alarm. Give a comma separated list of up to 30 characters; an event whose topic matches any entry counts. An entry matches as part of the topic name or as a topic path with wildcards. The default is ``MotionAlarm``. Leave it empty to accept every event.
+- **SOAP WSA Compliance**: WS-Addressing headers in the SOAP requests. Turn it off if enabling ONVIF fails with ``Couldnt do Renew Error 12 ActionNotSupported`` or ``The device do NOT support this feature``, as seen on cameras that do not implement ONVIF fully.
+- **ONVIF Event Listener**: *Enabled* or *Disabled*. It must be enabled for camera events to alarm the monitor. Such alarms have the cause *ONVIF*.
 - **Tag Events From ONVIF**: Tag the events the ONVIF listener raises with what the camera detected. Object detections become the same tags object detection uses (person, vehicle, animal, package, face, and doorbell for a doorbell press). An alarm that names no object, such as plain motion or tampering, is tagged with the name of its topic, for example ``MotionAlarm``. What a camera calls each object is set in Options, AI Classes, as the class aliases. With this on, the event note just says ONVIF.
+- **ONVIF Subscription**: Shown for an existing monitor. The state of the event subscription with the camera: *Not in use*, *Not subscribed (connecting or failing, see the logs)*, *Subscribed* or *Unavailable (capture is not running)*.

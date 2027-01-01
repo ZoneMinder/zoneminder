@@ -20,7 +20,9 @@ In ZoneMinder the source of a video stream is called a Monitor and this can come
     definemonitor/definemonitor_buffers
     definemonitor/definemonitor_control
     definemonitor/definemonitor_x10
+    definemonitor/definemonitor_actions
     definemonitor/definemonitor_misc
+    definemonitor/definemonitor_location
     definemonitor/definemonitor_mqtt
 
 If you used Function in 1.36 or earlier

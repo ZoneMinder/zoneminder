@@ -1355,6 +1355,18 @@ function toggleZones() {
   updateZonesButton(hidden);
 }
 
+function updateFullscreenButton() {
+  const btn = document.getElementById('fullscreenBtn');
+  if (!btn || !btn.firstElementChild) return;
+  if (document.fullscreenElement) {
+    btn.firstElementChild.innerHTML = 'fullscreen_exit';
+    btn.setAttribute('title', translate["Exit Fullscreen"]);
+  } else {
+    btn.firstElementChild.innerHTML = 'fullscreen';
+    btn.setAttribute('title', translate["Fullscreen"]);
+  }
+}
+
 function watchFullscreen() {
   const btn = document.getElementById('fullscreenBtn');
   if (btn.firstElementChild.innerHTML == 'fullscreen') {
@@ -1368,6 +1380,8 @@ function watchFullscreen() {
     btn.setAttribute('title', translate["Fullscreen"]);
   }
 }
+
+document.addEventListener('fullscreenchange', updateFullscreenButton);
 
 function watchAllEvents() {
   window.location.replace(currentMonitor.urlForAllEvents);

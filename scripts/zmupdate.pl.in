@@ -258,6 +258,10 @@ if ( $zoneFix ) {
     my $zone_height = (($zone->{HiY}*$zone->{MonitorHeight})-($zone->{LoY}*$zone->{MonitorHeight}))/100;
     my $zone_area = $zone_width * $zone_height;
     my $monitor_area = $zone->{MonitorWidth} * $zone->{MonitorHeight};
+    if ( !$zone_area ) {
+      Warning("Skipping zone $zone->{Id} with zero area in zone-fix");
+      next;
+    }
     my $res = $sth->execute(
         ($zone->{MinAlarmPixels}*$monitor_area)/$zone_area,
         ($zone->{MaxAlarmPixels}*$monitor_area)/$zone_area,

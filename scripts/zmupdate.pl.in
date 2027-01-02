@@ -850,11 +850,11 @@ if ( $version ) {
     $cascade = !undef;
   }
   if ( $cascade || $version eq "1.24.3" ) {
-    my $result = eval {
+    eval {
       require PHP::Serialization;
       PHP::Serialization->import();
     };
-    die( "Unable to perform upgrade from 1.24.3, PHP::Serialization module not found" ) if ( $result );
+    die( "Unable to perform upgrade from 1.24.3, PHP::Serialization module not found" ) if ( $@ );
 
 # Patch the database
     patchDB( $dbh, "1.24.3" );

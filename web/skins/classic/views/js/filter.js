@@ -406,7 +406,7 @@ function addTerm( element ) {
   //  if ($j(this).find('option').length > 0 )
   //    this[0].selected = 'selected';
   //});
-  newRow.find('input[type="text"]').val('');
+  newRow.find('input[type="text"], input[type="number"]').val('');
   newRow[0].querySelectorAll("button[data-on-click-this]").forEach(function(el) {
     const fnName = el.getAttribute("data-on-click-this");
     el.onclick = window[fnName].bind(el, el);

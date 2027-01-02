@@ -255,7 +255,7 @@ function processRows(rows) {
       if (row.CaptureFPS == '0.00') {
         source_class = 'errorText';
         source_class_reason = 'No capture FPS';
-      } else if (!row.AnalysisFPS && row.Analysing != 'None') {
+      } else if (!(parseFloat(row.AnalysisFPS) > 0) && row.Analysing != 'None') {
         source_class = 'warnText';
         source_class_reason = 'No analysis FPS';
       }

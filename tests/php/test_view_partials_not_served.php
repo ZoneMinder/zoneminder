@@ -38,6 +38,8 @@ if (isset($argv[1])) {
   function csrf_check() {}
   function zm_random_bytes($n) { return random_bytes($n); }
   function getHomeView() { return 'console'; }
+  function enabledSkins() { return array('classic'); }
+  function defaultSkin() { return 'classic'; }
   function canEdit($a) { return false; }
   function check_timezone() {}
   function detaintPath($path) { return str_replace('../', '', $path); }

@@ -10,6 +10,10 @@
 $failures = 0;
 $root = isset($argv[1]) ? $argv[1] : __DIR__.'/../..';
 require_once $root.'/web/includes/log_redact.php';
+// As in web/includes/functions.php, which needs far more than this test provides
+function jsonForScript($value) {
+  return json_encode($value, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE);
+}
 function check($name, $got, $want) {
   global $failures;
   if ($got === $want) echo "ok - $name\n";

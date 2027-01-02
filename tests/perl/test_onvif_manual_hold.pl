@@ -45,7 +45,8 @@ my $slept = 0;
 my $real_sleep = 0;  # the background cases sleep for real
 my $resume_log = "/tmp/test_onvif_hold.$$.log";  # what a child process resumed
 my $paused_file = "/tmp/test_onvif_paused.$$";    # detection paused (shared memory stand-in)
-END { unlink $resume_log, $paused_file if $resume_log; }
+my $nodes_log = "/tmp/test_onvif_nodes.$$.log";    # GetNodes requests, from a child process too
+END { unlink $resume_log, $paused_file, $nodes_log if $resume_log; }
 sub set_paused { open(my $fh, '>', $paused_file) or die "$paused_file: $!"; print $fh $_[0]; close $fh; }
 {
   package Test::Monitor;
@@ -70,7 +71,10 @@ sub set_paused { open(my $fh, '>', $paused_file) or die "$paused_file: $!"; prin
         '<tt:Position><tt:PanTilt x="'.$p->[0].'" y="'.$p->[1].'"/></tt:Position>'.$ms);
     }
     # A read, like GetStatus; this camera does not list its spaces.
-    return undef if $action eq 'GetNodes';
+    if ($action eq 'GetNodes') {
+      if (open(my $fh, '>>', $nodes_log)) { print $fh "GetNodes\n"; close $fh; }
+      return undef;
+    }
     push @events, $action;
     return HTTP::Response->new(200, 'OK', undef, '<ok/>');
   };
@@ -229,6 +233,36 @@ close($again);
 waitpid($pid, 0) if $pid > 0;
 delete $c->{hold_pid};
 unlink $lock_path;
+
+# The background wait compares two positions, so it needs no scale.  It is a
+# child, so a GetNodes that failed there would never count as asked, and a
+# camera that hangs on it would keep detection paused longer after each arrow.
+$real_sleep = 0;
+@positions = ([0.5, 0]);
+unlink $nodes_log;
+set_paused(0);
+sub nodes_asked { open(my $fh, '<', $nodes_log) or return 0; my @l = <$fh>; return scalar(@l); }
+$c = bless {Monitor => bless({AutoStopTimeout => 0}, 'Test::Monitor'), profileToken => '000', onvif_path => '/onvif/PTZ'},
+  'ZoneMinder::Control::ONVIF';
+$c->presetGoto({preset => 1});
+waitpid($c->{hold_pid}, 0);
+delete $c->{hold_pid};
+check('the wait after a preset does not ask for the spaces', nodes_asked(), 0);
+unlink $nodes_log;
+set_paused(0);
+$$c{sense}{Pan} = 1;
+$c->moveConUp({});  # the direction of tilt is not known, so this one asks
+check('GetNodes fails at an arrow press', nodes_asked(), 1);
+for (1 .. 3) {
+  $c->moveStop({});
+  waitpid($c->{hold_pid}, 0);
+  delete $c->{hold_pid};
+  set_paused(0);  # the child resumed detection
+  $$c{sense}{Tilt} = 1;
+  $$c{retry}{GetNodes}{at} = 0;  # the wait for the next try is over
+  $c->moveConUp({});
+}
+check('later arrows do not ask again from the background wait', nodes_asked(), 1);
 
 print "\n$passes passed, $failures failed\n";
 exit($failures ? 1 : 0);

@@ -47,7 +47,9 @@ define('ZM_COMMAND_CHAINING', array(';', '|', '&', '`', '$(', '<(', '>('));
 // has stored.
 function commandProgram($command) {
   if (!is_string($command)) return null;
-  $command = trim($command);
+  // Only what the shell treats as blank. A vertical tab or form feed stays
+  // part of the word.
+  $command = trim($command, " \t");
   if ($command === '') return null;
 
   // A quoted path may contain spaces, so the quoted run has to be taken

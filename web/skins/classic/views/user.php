@@ -18,7 +18,8 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //
 
-$selfEdit = ZM_USER_SELF_EDIT && ($_REQUEST['uid'] == $user['Id']);
+// An exact match: '3.0' equals 3, but the page keeps only the digits and loads 30.
+$selfEdit = ZM_USER_SELF_EDIT && isset($_REQUEST['uid']) && ($_REQUEST['uid'] === (string)$user['Id']);
 
 if (!canEdit('System') && !$selfEdit) {
   $view = 'error';

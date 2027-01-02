@@ -77,12 +77,12 @@ if (!$filter->Id()) {
     $filter->addTerm(array('cnj'=>'and', 'attr'=>'Notes', 'op'=> 'LIKE',
       'val'=> $storedNotes, 'cookie'=>'eventsNotes'));
   }
-  if (!$filter->has_term('StartDateTime', '>=')) {
-    $filter->addTerm(array('attr' => 'StartDateTime', 'op' => '>=',
+  if (!$filter->has_term('DateTime', '>=') and !$filter->has_term('StartDateTime', '>=')) {
+    $filter->addTerm(array('attr' => 'DateTime', 'op' => '>=',
       'val' => $storedStartTime, 'cnj' => 'and', 'cookie'=>'zmFilter_StartDateTime'));
   }
-  if (!$filter->has_term('StartDateTime', '<=')) {
-    $filter->addTerm(array('attr' => 'StartDateTime', 'op' => '<=',
+  if (!$filter->has_term('DateTime', '<=') and !$filter->has_term('StartDateTime', '<=')) {
+    $filter->addTerm(array('attr' => 'DateTime', 'op' => '<=',
       'val' => $storedEndTime, 'cnj' => 'and', 'cookie'=>'zmFilter_EndDateTime'));
   }
   if (!$filter->has_term('Tags')) {
@@ -93,7 +93,7 @@ if (!$filter->Id()) {
     $filter->addTerm(array('attr' => 'Archived', 'op' => '=',
       'val' => $storedArchived, 'cnj' => 'and', 'cookie'=>'zmFilterArchived'));
   }
-  $filter->sort_terms(['Group','Monitor','StartDateTime','EndDateTime','Notes','Tags','Archived']);
+  $filter->sort_terms(['Group','Monitor','DateTime','StartDateTime','EndDateTime','Notes','Tags','Archived']);
   #$filter->addTerm(array('cnj'=>'and', 'attr'=>'AlarmFrames', 'op'=> '>', 'val'=>'10'));
   #$filter->addTerm(array('cnj'=>'and', 'attr'=>'StartDateTime', 'op'=> '<=', 'val'=>''));
 }

@@ -57,6 +57,15 @@ class State extends AppModel {
 		),
 	);
 
+	// Names are trimmed before the notBlank, reserved and duplicate rules run, as in the web action.
+	public function beforeValidate($options = array()) {
+		if (isset($this->data[$this->alias]['Name'])) {
+			$this->data[$this->alias]['Name'] = is_string($this->data[$this->alias]['Name'])
+				? trim($this->data[$this->alias]['Name']) : '';
+		}
+		return parent::beforeValidate($options);
+	}
+
 	// The built-in maxLength rule throws a TypeError for a list; AppModel::beforeValidate() refuses it.
 	public function definitionFits($check) {
 		$value = reset($check);

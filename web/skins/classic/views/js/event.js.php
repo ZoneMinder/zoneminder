@@ -37,9 +37,9 @@ var eventData = {
     Height: '<?php echo validJsStr($Event->Height()) ?>',
     Length: '<?php echo validJsStr($Event->Length()) ?>',
     StartDateTime: '<?php echo validJsStr($Event->StartDateTime()) ?>',
-    StartDateTimeFormatted: '<?php echo $dateTimeFormatter->format(strtotime($Event->StartDateTime())) ?>',
+    StartDateTimeFormatted: <?php echo jsonForScript($dateTimeFormatter->format(strtotime($Event->StartDateTime()))) ?>,
     EndDateTime: '<?php echo validJsStr($Event->EndDateTime()) ?>',
-    EndDateTimeFormatted: '<?php echo $Event->EndDateTime()? $dateTimeFormatter->format(strtotime($Event->EndDateTime())) : '' ?>',
+    EndDateTimeFormatted: <?php echo jsonForScript($Event->EndDateTime() ? $dateTimeFormatter->format(strtotime($Event->EndDateTime())) : '') ?>,
     Frames: '<?php echo validJsStr($Event->Frames() ?? 0) ?>',
     AlarmFrames: '<?php echo validJsStr($Event->AlarmFrames() ?? 0) ?>',
     TotScore: '<?php echo validJsStr($Event->TotScore()) ?>',
@@ -115,7 +115,7 @@ if ( parseInt(ZM_OPT_USE_GEOLOCATION) ) {
   eventDataStrings.Location = '<?php echo translate('Location') ?>';
 }
 
-var monitorUrl = '<?php echo $Event->Server()->UrlToIndex(); ?>';
+var monitorUrl = <?php echo jsonForScript($Event->Server()->UrlToIndex()) ?>;
 
 var filterQuery = '<?php echo isset($filterQuery)?validJsStr(htmlspecialchars_decode($filterQuery)):'' ?>';
 var sortQuery = '<?php echo isset($sortQuery)?validJsStr(htmlspecialchars_decode($sortQuery)):'' ?>';

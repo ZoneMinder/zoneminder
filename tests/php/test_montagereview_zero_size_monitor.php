@@ -18,6 +18,7 @@ namespace ZM {
 }
 
 namespace {
+  require_once __DIR__.'/fixtures/json_for_script.php';
   ini_set('date.timezone', 'UTC');
   define('ZM_MIN_STREAMING_PORT', 0);
   function validJsStr($s) { return (string)$s; }

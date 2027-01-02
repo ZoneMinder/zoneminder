@@ -195,7 +195,8 @@ class ZM_Object {
         $json[$key] = $this->defaults[$key];
       }
     }
-    return json_encode($json);
+    // Printed into <script> blocks: without JSON_HEX_TAG a name holding <!--<script> breaks the page
+    return json_encode($json, JSON_HEX_TAG);
   }
 
   /* Accessor methods that are not in $defaults but may be assigned through set()/changes(). */

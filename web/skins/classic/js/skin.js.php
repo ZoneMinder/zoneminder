@@ -31,7 +31,7 @@ const navBarRefresh = <?php echo 1000*(int)ZM_WEB_REFRESH_NAVBAR ?>;
 const currentView = '<?php echo $view ?>';
 const homeView = '<?php echo getHomeView() ?>';
 const navbar_type = '<?php echo $navbar_type ?>';
-const filter_settings_position = '<?php echo defined('ZM_WEB_FILTER_SETTINGS_POSITION') ? ZM_WEB_FILTER_SETTINGS_POSITION : 'sidebar' ?>';
+const filter_settings_position = <?php echo jsonForScript(defined('ZM_WEB_FILTER_SETTINGS_POSITION') ? ZM_WEB_FILTER_SETTINGS_POSITION : 'sidebar') ?>;
 
 const exportProgressString = '<?php echo addslashes(translate('Exporting')) ?>';
 const exportFailedString = '<?php echo translate('ExportFailed') ?>';
@@ -101,7 +101,7 @@ const imagePrefix = '<?php echo '?view=image&eid=' ?>';
 // The page's one copy of the authentication credential. ZMAuth derives the bare
 // hash from the relay, so the two can never disagree; see web/js/auth-helpers.js.
 var zmAuth = new ZMAuth(<?php echo json_encode(get_auth_relay()) ?>);
-var user = <?php echo $user ? json_encode($user->expose(['Password'])) : '{}'; ?>;
+var user = <?php echo $user ? jsonForScript($user->expose(['Password'])) : '{}'; ?>;
 var running = <?php echo daemonCheck()?'true':'false' ?>;
 
 const STATE_UNKNOWN = <?php echo STATE_UNKNOWN ?>;
@@ -179,7 +179,7 @@ if ($user) {
           $value = ZM\configValueWithoutCredentials($value);
         else if (is_string($value) and preg_match('#^[a-z][a-z0-9+.-]*://#i', $value))
           $value = ZM\removeUserinfo($value);
-        echo 'const '. $name . ' = '.json_encode($value).';'.PHP_EOL;
+        echo 'const '. $name . ' = '.jsonForScript($value).';'.PHP_EOL;
       }
     }
   }

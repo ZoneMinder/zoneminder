@@ -22,6 +22,7 @@ $root = isset($argv[1]) ? $argv[1] : __DIR__.'/../..';
 
 // The real redaction helper. It lives in the ZM namespace, so the view must call ZM\removeUserinfo().
 require_once $root.'/web/includes/log_redact.php';
+require_once __DIR__.'/fixtures/json_for_script.php';
 
 function validJsStr($s) { return addslashes($s); }
 define('ZM_MIN_STREAMING_PORT', 0);
@@ -49,8 +50,8 @@ class FakeMon {
   function SecondPath() { return $this->second; }
   function Restream() { return false; }
   function JanusEnabled() { return 0; }
-  function UrlToIndex($p = '') { return '/zm/index.php'; }
-  function UrlToZMS($p = '') { return '/cgi-bin/nph-zms'; }
+  function UrlToIndex($p = '') { return 'http://zm</script>/zm/index.php'; }
+  function UrlToZMS($p = '') { return 'http://zm</script>/cgi-bin/nph-zms'; }
   function Type() { return 'Ffmpeg'; }
   function Capturing() { return 'Always'; }
   function Refresh() { return ''; }
@@ -77,7 +78,7 @@ $monitors = array(
 );
 $monitorsExtraData = array();
 foreach ($monitors as $monitor) {
-  $monitorsExtraData[$monitor->Id()] = array('StreamHTML' => '', 'urlForAllEvents' => '', 'ptzControls' => '');
+  $monitorsExtraData[$monitor->Id()] = array('StreamHTML' => '<img src="http://zm</script>/x">', 'urlForAllEvents' => '', 'ptzControls' => '<button title="Gate \up">');
 }
 
 // The chunk starts as plain output, then opens <?php for the foreach.
@@ -120,6 +121,10 @@ check('monitor 2 SecondPath keeps the userinfo', isset($parts[2]) ? $parts[2]['S
 // placeholder (skin.js tests it for truthiness).
 check('monitor 3 Path is unchanged', isset($parts[3]) ? $parts[3]['Path'] : null, 'rtsp://10.0.0.8/live');
 check('monitor 3 empty SecondPath stays empty', isset($parts[3]) ? $parts[3]['SecondPath'] : null, '');
+
+preg_match("/'ptzControls': (.*),$/m", $out, $ptz);
+check('a backslash in a preset label is kept', json_decode($ptz[1] ?? 'null'), '<button title="Gate \up">');
+check('a server hostname cannot end the script block', substr_count($out, '</script>'), 0);
 
 echo $failures ? "\n$failures failed\n" : "\nall passed\n";
 exit($failures ? 1 : 0);

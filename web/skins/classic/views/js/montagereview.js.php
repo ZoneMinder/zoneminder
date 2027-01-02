@@ -106,8 +106,8 @@ monitorData[monitorData.length] = {
   'Width': <?php echo $monitor->ViewWidth() ?>,
   'Height':<?php echo $monitor->ViewHeight() ?>,
   'JanusEnabled':<?php echo $monitor->JanusEnabled() ?>,
-  'Url': '<?php echo $monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
-  'UrlToZMS': '<?php echo $monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+  'Url': <?php echo jsonForScript($monitor->UrlToIndex( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+  'UrlToZMS': <?php echo jsonForScript($monitor->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
   'onclick': function(){window.location.assign( '?view=watch&mid=<?php echo $monitor->Id() ?>' );},
   'Type': '<?php echo validJsStr($monitor->Type()) ?>',
   'Refresh': '<?php echo validJsStr($monitor->Refresh()) ?>',
@@ -153,7 +153,7 @@ if ( $numMonitors > 0 ) $avgArea = $avgArea / $numMonitors;
 $numMonitors = 0;
 foreach ( $monitors as $m ) {
   echo "  monitorLoading["         . $m->Id() . "]=false;\n";
-  echo "  monitorImageURL["        . $m->Id() . "]='".$m->getStreamSrc( array('mode'=>'single','scale'=>$defaultScale*100), '&' )."';\n";
+  echo "  monitorImageURL["        . $m->Id() . "]=".jsonForScript($m->getStreamSrc( array('mode'=>'single','scale'=>$defaultScale*100), '&' )).";\n";
   echo "  monitorLoadingStageURL[" . $m->Id() . "] = '';\n";
   echo "  monitorColour["          . $m->Id() . "]=" . json_encode((string)$m->WebColour(), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) . ";\n";
   // A box of a common shape until the camera has been seen

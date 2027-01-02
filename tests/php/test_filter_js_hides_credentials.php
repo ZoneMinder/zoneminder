@@ -16,6 +16,7 @@ function check($name, $got, $want) {
 }
 
 function validJsStr($s) { return $s; }
+require_once __DIR__.'/fixtures/json_for_script.php';
 function translate($s) { return $s; }
 
 class FakeMonitor {
@@ -41,7 +42,7 @@ class FakeStorage {
 
 class FakeFilter implements JsonSerializable {
   public function Id() { return 7; }
-  public function jsonSerialize(): mixed { return array('Id' => 7); }
+  public function jsonSerialize(): mixed { return array('Id' => 7, 'Name' => '<!--<script>'); }
 }
 
 $root = isset($argv[1]) ? $argv[1] : __DIR__.'/../..';
@@ -88,6 +89,10 @@ check('the address in ControlAddress is not printed', strpos($out, 'camsecret') 
 check('the storage secret key is not printed', strpos($out, 'SECRETKEY') === false, true);
 check('the storage access key is not printed', strpos($out, 'AKIAKEY') === false, true);
 check('the monitor stream path is not printed', strpos($out, 'rtsp://u:p@cam') === false, true);
+
+check('a filter name cannot change where the script block ends', strpos($out, '<!--') === false, true);
+preg_match('/^const filter = (.*);$/m', $out, $m);
+check('the filter name reads back the same', json_decode($m[1] ?? 'null', true)['Name'] ?? null, '<!--<script>');
 
 check('sorted_monitor_ids is still [1, 2]', $sortedIds, array(1, 2));
 

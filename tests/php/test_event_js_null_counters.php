@@ -26,6 +26,7 @@ define('ZM_WEB_LIST_THUMB_WIDTH', 100);
 define('ZM_WEB_LIST_THUMB_HEIGHT', 75);
 function validJsStr($v) { return is_null($v) ? '' : strip_tags(addslashes($v)); }
 function validHtmlStr($v) { return is_null($v) ? '' : htmlspecialchars($v, ENT_QUOTES); }
+require_once __DIR__.'/fixtures/json_for_script.php';
 function translate($s) { return $s; }
 function canStreamNative() { return true; }
 function human_filesize($v) { return is_null($v) ? '' : (string)$v; }

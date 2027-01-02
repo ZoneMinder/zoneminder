@@ -226,9 +226,9 @@ echo htmlSelect('user[HomeView]', $homeview_options, $User->HomeView(), ['class'
         <script nonce="<?php echo $cspNonce ?>">
         document.addEventListener('DOMContentLoaded', function() {
           var qrcode = null;
-          var profileName = <?php echo json_encode($profileName) ?>;
-          var portalUrl = <?php echo json_encode($portalUrl) ?>;
-          var username = <?php echo json_encode($User->Username()) ?>;
+          var profileName = <?php echo jsonForScript($profileName) ?>;
+          var portalUrl = <?php echo jsonForScript($portalUrl) ?>;
+          var username = <?php echo jsonForScript($User->Username()) ?>;
           var qrContainer = document.getElementById('zmNgQRCode');
           var qrMessage = document.getElementById('zmNgQRMessage');
           var passwordInput = document.getElementById('zmNgPassword');

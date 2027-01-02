@@ -31,7 +31,7 @@ const hideZonesString = "<?php echo validJsStr(translate('Hide Zones')) ?>";
 
 var maxDisplayEvents = <?php echo 2 * MAX_EVENTS ?>;
 var monitorId = parseInt('<?php echo validJsStr($monitor->Id()) ?>');
-var monitorUrl = '<?php echo $monitor->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '') ?>';
+var monitorUrl = <?php echo jsonForScript($monitor->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($monitor->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>;
 
 var monIdx = '<?php echo $monitor_index; ?>';
 var mode = '<?php echo validJsStr($options['mode']) ?>';
@@ -56,16 +56,16 @@ monitorData[monitorData.length] = {
   'SecondPath':'<?php echo validJsStr($m->canEdit() ? $m->SecondPath() : ZM\removeUrlCredentials($m->SecondPath())) ?>',
   'Restream':<?php echo $m->Restream() ? 'true' : 'false' ?>,
   'janusEnabled':<?php echo $m->JanusEnabled() ?>,
-  'url': '<?php echo $m->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
-  'url_to_zms': '<?php echo $m->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '') ?>',
+  'url': <?php echo jsonForScript($m->UrlToIndex(ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
+  'url_to_zms': <?php echo jsonForScript($m->UrlToZMS( ZM_MIN_STREAMING_PORT ? ($m->Id() + ZM_MIN_STREAMING_PORT) : '')) ?>,
   'onclick': function(){window.location.assign( '?view=watch&mid=<?php echo $m->Id() ?>' );},
   'type': '<?php echo validJsStr($m->Type()) ?>',
   'capturing': '<?php echo validJsStr($m->Capturing()) ?>',
   'refresh': '<?php echo validJsStr($m->Refresh()) ?>',
   'janus_pin': '<?php echo validJsStr($m->Janus_Pin()) ?>',
-  'streamHTML': '<?php echo str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['StreamHTML']) ?>',
+  'streamHTML': <?php echo jsonForScript(str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['StreamHTML'])) ?>,
   'urlForAllEvents': '<?php echo $monitorsExtraData[$m->Id()]['urlForAllEvents'] ?>',
-  'ptzControls': '<?php echo str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['ptzControls']) ?>',
+  'ptzControls': <?php echo jsonForScript(str_replace(array("\r\n", "\r", "\n"), '', $monitorsExtraData[$m->Id()]['ptzControls'])) ?>,
   'monitorWidth': parseInt('<?php echo validJsStr($m->ViewWidth()) ?>'),
   'monitorHeight': parseInt('<?php echo validJsStr($m->ViewHeight()) ?>'),
   'monitorType': '<?php echo validJsStr($m->Type()) ?>',

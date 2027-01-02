@@ -39,6 +39,7 @@ Homepage: https://www.zoneminder.com/
 Package: zoneminder
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${perl:Depends}
+        ,acl
         ,sudo
         ,javascript-common
         ,${zm:avdevice}

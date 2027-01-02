@@ -57,17 +57,95 @@ update_db () {
 }
 
 # zm.conf is not shell; read it the way ZoneMinder's PHP and Perl readers do.
+# Only ZM_ settings are taken, as others, like PATH, would change this script.
 zm_load_config () {
   [ -r "$1" ] || return 0
   while IFS='	' read -r zm_name zm_value; do
     [ -n "$zm_name" ] || continue
     eval "$zm_name=\$zm_value"
   done <<EOF
-$(sed -e :a -e '/\\[[:space:]]*$/{N;s/\\[[:space:]]*\n[[:space:]]*//;ta' -e '}' "$1" | sed -n "s/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=[[:space:]]*[\"']*\(.*\)/\1	\2/p" | sed "s/[\"'[:space:]]*\$//")
+$(sed -e :a -e '/\\[[:space:]]*$/{N;s/\\[[:space:]]*\n[[:space:]]*//;ta' -e '}' "$1" | sed -n "s/^[[:space:]]*\(ZM_[A-Za-z0-9_]*\)[[:space:]]*=[[:space:]]*[\"']*\(.*\)/\1	\2/p" | sed "s/[\"'[:space:]]*\$//")
 EOF
 }
 
+# Whether nobody but root can change the file at $1, or put another in its place.
+zm_only_root_can_change () {
+  zm_check=$1
+  while :; do
+    [ -L "$zm_check" ] && return 1
+    [ -n "$(find "$zm_check" -prune -user root ! -perm -002 \( ! -perm -020 -o -group root \) 2>/dev/null)" ] || return 1
+    [ "$zm_check" = / ] && return 0
+    zm_check=$(dirname "$zm_check")
+  done
+}
+
+# Scripts that run as root read these files, so www-data may read them but not change them.
+# Earlier versions gave them to www-data, which may have left a folder open to itself, or a
+# link to a file of its own. Folders come first, from the top, so that nothing in them can
+# be swapped after it was checked.
+zm_protect_config () {
+  find /etc/zm -type d -exec chown root:www-data {} \; -exec chmod u=rwx,g=rx,o-w {} \;
+  # Files that only www-data could read, such as an event server's passwords, stay readable to it.
+  find /etc/zm -type f -user www-data -perm -400 ! -perm -040 -exec chgrp www-data {} \; -exec chmod g+r {} \;
+  chown root:www-data -R /etc/zm
+  # With an ACL, chmod sets the mask, not what the group may do. So take it off, then set the modes again.
+  setfacl -bR /etc/zm 2>/dev/null || true
+  find /etc/zm -type d -exec chmod u=rwx,g=rx,o-w {} +
+  find /etc/zm/zm.conf /etc/zm/conf.d -type f -exec chmod 640 {} +
+  # The other files keep their modes, but a link can lead to one, so only root may write to them.
+  find /etc/zm -type f -exec chmod go-w {} +
+
+  # A pipe keeps a mode that lets others write to it, and what they write is read as settings.
+  find /etc/zm ! -type d ! -type f ! -type l -exec rm -f {} \; -exec echo "WARNING: removed {}, which was not a file, folder or link." \;
+
+  # A process that opened a file before now can still write to it. So put a copy in its place.
+  # The copy starts with a short name, as a longer one can't be made next to a file with a long name.
+  find /etc/zm -type f -exec sh -c '
+    for zm_file do
+      zm_copy=$(mktemp "${zm_file%/*}/.zm.XXXXXX") && cp -p "$zm_file" "$zm_copy" && mv -fT "$zm_copy" "$zm_file" && continue
+      [ -z "$zm_copy" ] || rm -f "$zm_copy"
+      echo "WARNING: could not replace $zm_file with a copy, so a process that had it open can still change it."
+      if mv -fT "$zm_file" "$zm_file.unsafe" 2>/dev/null; then
+        echo "ZoneMinder no longer reads it. It is now $zm_file.unsafe. To use it again, check what is in it and rename it back."
+      else
+        rm -f "$zm_file"
+        echo "It has been removed."
+      fi
+    done' sh {} +
+
+  for zm_link in /etc/zm/zm.conf /etc/zm/conf.d /etc/zm/conf.d/*; do
+    [ -L "$zm_link" ] || continue
+    # One that an earlier run moved aside is not read, and must not be moved again.
+    case $zm_link in
+      *.unsafe) continue ;;
+    esac
+    # $( ) drops newlines from the end, and the x keeps them. A target with a newline in it is
+    # not followed, as the check below would then look at another file than the one the link opens.
+    zm_target=$(readlink "$zm_link"; echo x)
+    zm_target=${zm_target%?x}
+    case $zm_target in
+      /*) ;;
+      *) zm_target=${zm_link%/*}/$zm_target ;;
+    esac
+    case $zm_target in
+      *"
+"*) echo "WARNING: $zm_link led to a file with a line break in its name." ;;
+      *) zm_only_root_can_change "$zm_target" && continue
+        echo "WARNING: $zm_link led to $zm_target, which users other than root can change." ;;
+    esac
+    # A folder with the new name stops the rename.
+    if mv -fT "$zm_link" "$zm_link.unsafe" 2>/dev/null; then
+      echo "ZoneMinder no longer reads it. It is now $zm_link.unsafe. To use it again, make the file and its folders root's and rename it back."
+    else
+      rm -f "$zm_link"
+      echo "The link has been removed. To use it again, make the file and its folders root's and make the link again."
+    fi
+  done
+}
+
 if [ "$1" = "configure" ]; then
+
+  zm_protect_config
 
   zm_load_config /etc/zm/zm.conf
   for CONFFILE in /etc/zm/conf.d/*.conf; do
@@ -75,9 +153,6 @@ if [ "$1" = "configure" ]; then
   done
 
   # The logs can contain passwords, etc... so by setting group root, only www-data can read them, not people in the www-data group
-  chown www-data:root -R /etc/zm
-  chmod 640 -R /etc/zm/zm.conf
-  chmod 640 -R /etc/zm/conf.d/*
   chown www-data:root /var/log/zm
   chown www-data:www-data /var/lib/zm
   # The web user owns this folder. Take only real folders in it, so that a link it put

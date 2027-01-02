@@ -162,6 +162,21 @@ class AppModel extends Model {
         if (!in_array(strtolower($value), array_map('strtolower', $allowed), true)) {
           $this->invalidate($field, $field.' must be one of: '.implode(', ', $allowed));
         }
+      } else if (strpos($type, 'set(') === 0) {
+        // MySQL refuses a SET value with a member that is not in the column's list, so check
+        // the member list (or the numeric bitmask it also accepts) instead of getting a 500.
+        preg_match_all("/'((?:[^']|'')*)'/", $type, $m);
+        $allowed = array_map(function($v) { return str_replace("''", "'", $v); }, $m[1]);
+        if (preg_match('/^\d+$/', $value)) {
+          if ((float)$value > pow(2, count($allowed)) - 1) {
+            $this->invalidate($field, $field.' must be a list of: '.implode(', ', $allowed));
+          }
+        } else {
+          $members = array_map('strtolower', array_map('trim', explode(',', $value)));
+          if (count(array_diff($members, array_map('strtolower', $allowed)))) {
+            $this->invalidate($field, $field.' must be a list of: '.implode(', ', $allowed));
+          }
+        }
       }
     }
     return true;

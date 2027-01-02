@@ -144,6 +144,14 @@ function formatCountdown(ms) {
   return pad(Math.floor(total / 3600)) + ':' + pad(Math.floor(total % 3600 / 60)) + ':' + pad(total % 60);
 }
 
+function cancelGapCountdown() {
+  if (gapCountdownTimer !== null) {
+    clearInterval(gapCountdownTimer);
+    gapCountdownTimer = null;
+  }
+  $j('.vjsMessage').remove();
+}
+
 // Function called when video.js hits the end of the video
 function vjsReplay() {
   switch ( replayMode.value ) {
@@ -183,6 +191,7 @@ function vjsReplay() {
             const remainder = gapEnd - Date.now();
             if ( remainder <= 0 ) {
               clearInterval(gapCountdownTimer);
+              gapCountdownTimer = null;
               streamNext(true);
               return;
             }
@@ -433,6 +442,7 @@ function changeRate() {
     pauseClicked();
   } else if (rate < 0) {
     if (vid) { //There is no reverse play with mp4.  Set the speed to 0 and manually set the time back.
+      cancelGapCountdown();
       // The rate the user picked is the reverse speed. This used to look it up
       // as rates[rates.indexOf(-rate)-1]/100, which steps one entry further
       // down the shared rate list and so ran every reverse rate a notch too
@@ -610,6 +620,7 @@ function vjsPlay() { //catches if we change mode programatically
 }
 
 function streamPlay() {
+  if (vid) cancelGapCountdown();
   if (!isLightboxOpen()) prevStateStarted = 'played';
   $j('#pauseBtn').show();
   $j('#playBtn').hide();
@@ -698,6 +709,7 @@ function streamSlowFwd(action) {
 
 function streamSlowRev(action) {
   if (vid) {
+    cancelGapCountdown();
     vid.currentTime(vid.currentTime() - frameSeconds());
   } else {
     streamReq({command: CMD_SLOWREV});
@@ -733,6 +745,7 @@ function streamFastRev(action) {
   setButtonState('slowRevBtn', 'unavail');
   setButtonState('fastRevBtn', 'active');
   if (vid) { //There is no reverse play with mp4.  Set the speed to 0 and manually set the time back.
+    cancelGapCountdown();
     // Same walk off the end as streamFastFwd, at the other end of the list:
     // rates[0 - 1] is undefined, which made revSpeed NaN and then fed
     // currentTime a NaN on every tick of the rewind interval.
@@ -772,7 +785,7 @@ function goToEvent(eventId) {
 
 function streamPrev(action) {
   if (action) {
-    $j(".vjsMessage").remove();
+    cancelGapCountdown();
     if (prevEventId != 0) {
       if (vid==null) streamReq({command: CMD_QUIT});
       goToEvent(prevEventId);
@@ -798,8 +811,7 @@ function streamNext(action) {
     return;
   }
 
-  clearInterval(gapCountdownTimer);
-  $j(".vjsMessage").remove();//This shouldn't happen
+  cancelGapCountdown();
   if (nextEventId == 0) { //handles deleting last event.
     pauseClicked();
     const hideContainer = $j('#eventVideo');
@@ -988,6 +1000,7 @@ function restartZmsStream(onReady) {
 
 function streamSeek(offset) {
   if (vid) {
+    cancelGapCountdown();
     vid.currentTime(offset);
   } else {
     if (zmsBroke) {
@@ -1840,6 +1853,9 @@ function initPage() {
     vid.on('pause', function(event) {
       streamPause();
       eventData._playing = false;
+    });
+    vid.on('seeking', function() {
+      cancelGapCountdown();
     });
     vid.on('click', function(event) {
       handleClick(event);

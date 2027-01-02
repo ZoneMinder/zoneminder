@@ -96,7 +96,7 @@ static CodecData enc_codecs[] = {
   { AV_CODEC_ID_AV1, "av1", "libaom-av1", AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P, AV_HWDEVICE_TYPE_NONE, nullptr, nullptr },
 };
 
-// libaom-av1 is not viable for live capture — it runs at <2 fps even at 640x480
+// libaom-av1 is not viable for live capture; it runs at <2 fps even at 640x480
 // and triggers internal asserts when the encoder backs up. Pass over it during
 // auto selection; an explicit Encoder choice still uses it.
 bool encoder_excluded_from_auto(const std::string &codec_name, const std::string &wanted_encoder) {

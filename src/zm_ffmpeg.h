@@ -395,8 +395,8 @@ struct CodecData {
 bool encoder_excluded_from_auto(const std::string &codec_name, const std::string &wanted_encoder);
 // SVT-AV1 reads the encoder time base as its frame rate when none is set and
 // refuses rates over 240 fps, so ZM's 1/AV_TIME_BASE time base stops it opening.
-// Derive a rate it will accept from the source stream's rate, clamped to that
-// ceiling and defaulting to 25 fps when the source rate is missing or implausible.
+// Derive a rate it will accept from the source stream's rate, falling back to
+// 25 fps when the source rate is missing, implausible, or above that ceiling.
 AVRational svtav1_framerate(AVRational in_rate);
 std::list<const CodecData*> get_encoder_data(const std::string & wanted_codec, const std::string &wanted_coder) ;
 std::list<const CodecData*> get_decoder_data(int wanted_codec, const std::string &wanted_coder) ;

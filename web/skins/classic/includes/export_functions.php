@@ -238,7 +238,7 @@ function exportEventImages($event, $exportDetail, $exportFrames, $myfilelist) {
         width="<?php echo $event->Width() ?>"
         height="<?php echo $event->Height() ?>"
         controls autoplay preload="auto">
-        <source src="<?php echo $event->DefaultVideo(); ?>" type="video/mp4">
+        <source src="<?php echo validHtmlStr($event->DefaultVideo()); ?>" type="video/mp4">
         <track id="monitorCaption" kind="captions" label="English" srclang="en" src='data:plain/text;charset=utf-8,"WEBVTT\n\n 00:00:00.000 --> 00:00:01.000 ZoneMinder"' default>
         Your browser does not support the video tag.
       </video>
@@ -592,7 +592,7 @@ function eventlist_html($Event, $exportDetail, $exportFrames, $exportStructure) 
 ';
 	} # end if has jpegs
 	if ($Event->DefaultVideo()) {
-    $html .= '<a href="'.$Event->Id().($exportStructure == 'flat'?'_':'/').$Event->DefaultVideo() .'">';
+    $html .= '<a href="'.$Event->Id().($exportStructure == 'flat'?'_':'/').validHtmlStr($Event->DefaultVideo()) .'">';
     $html .= '<img width="'.ZM_WEB_LIST_THUMB_WIDTH.'" src="'. $Event->Id().($exportStructure=='flat'?'_':'/').'snapshot.jpg" alt="'.$Event->Id().'" loading="lazy" />';
     $html .= '</a><br/>'.PHP_EOL;
 	}

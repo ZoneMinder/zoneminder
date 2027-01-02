@@ -588,4 +588,100 @@ TEST_CASE("LocalCamera::SetSize lets a camera follow the driver after a resize",
   LocalCamera::channel_count = 0;
 }
 
+// A Local monitor on the fake device, sized the way zmc sizes it. The database
+// and the free space check are replaced.
+class LocalSizeMonitor : public Monitor {
+ public:
+  explicit LocalSizeMonitor(const Vector2 &stored) : Monitor() {
+    if (!config.font_file_location) config.font_file_location = "";
+    if (!config.event_close_mode) config.event_close_mode = "idle";
+    type = LOCAL;
+    purpose = CAPTURE;
+    device = "/dev/zero";
+    channel = 0;
+    format = V4L2_STD_UNKNOWN;
+    v4l_multi_buffer = false;
+    v4l_captures_per_frame = 1;
+    method = "v4l2";
+    palette = V4L2_PIX_FMT_YUYV;
+    brightness = contrast = hue = colour = -1;
+    colours = ZM_COLOUR_RGB24;
+    deinterlacing = 0;
+    record_audio = false;
+    image_buffer_count = 3;
+    auto_resolution = true;
+    camera_width = width = stored.x_;
+    camera_height = height = stored.y_;
+    LoadCamera();
+  }
+
+  Vector2 Stored() const { return {camera_width, camera_height}; }
+  using Monitor::SourceSizeChanged;
+
+ protected:
+  void StoreLastSize(const Vector2 &) override {}
+  uint64_t ShmBytesAvailable() const override { return UINT64_MAX; }
+};
+
+// The same as above, through the monitor as zmc drives it: prime, find the
+// driver's size, close, ResolveCameraSize(), prime again and capture. Without
+// the resize in RebuildResizedCamera() the camera object keeps the stored size.
+TEST_CASE("A Local monitor follows the driver's size without a restart", "[local_camera]") {
+  FakeGuard fake;
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+
+  SECTION("when the driver gives a larger size") {
+    g_fake.fmt_width = 128;
+    LocalSizeMonitor monitor({64, 48});
+    std::shared_ptr<Camera> camera = monitor.getCamera();
+
+    REQUIRE(camera->PrimeCapture() == 1);
+    CHECK(monitor.SourceSizeChanged());
+    camera->Close();
+    REQUIRE(monitor.ResolveCameraSize());
+
+    CHECK(monitor.Stored() == Vector2(128, 48));
+    CHECK(monitor.getCamera() == camera);  // resized in place, not rebuilt
+    CHECK(camera->Width() == 128);
+    CHECK(camera->Height() == 48);
+
+    REQUIRE(camera->PrimeCapture() == 1);
+    CHECK_FALSE(monitor.SourceSizeChanged());
+    CHECK(camera->getVideoStream()->codecpar->width == 128);
+    CHECK(camera->getVideoStream()->codecpar->height == 48);
+    auto packet = std::make_shared<ZMPacket>();
+    REQUIRE(camera->Capture(packet) == 1);
+    REQUIRE(packet->image != nullptr);
+    CHECK(packet->image->Width() == 128);
+    camera->Close();
+  }
+
+  SECTION("when the driver gives a smaller size") {
+    g_fake.fmt_width = 64;
+    LocalSizeMonitor monitor({128, 48});
+    std::shared_ptr<Camera> camera = monitor.getCamera();
+
+    REQUIRE(camera->PrimeCapture() == 1);
+    CHECK(monitor.SourceSizeChanged());
+    camera->Close();
+    REQUIRE(monitor.ResolveCameraSize());
+
+    CHECK(monitor.Stored() == Vector2(64, 48));
+    CHECK(camera->Width() == 64);
+
+    REQUIRE(camera->PrimeCapture() == 1);
+    CHECK_FALSE(monitor.SourceSizeChanged());
+    CHECK(camera->getVideoStream()->codecpar->width == 64);
+    auto packet = std::make_shared<ZMPacket>();
+    REQUIRE(camera->Capture(packet) == 1);
+    REQUIRE(packet->image != nullptr);
+    CHECK(packet->image->Width() == 64);
+    camera->Close();
+  }
+
+  LocalCamera::camera_count = 0;
+  LocalCamera::channel_count = 0;
+}
+
 #endif

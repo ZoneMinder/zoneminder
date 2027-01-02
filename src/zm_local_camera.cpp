@@ -1434,6 +1434,11 @@ void LocalCamera::SetSize(int p_width, int p_height) {
   pixels = width * height;
   linesize = new_linesize;
   imagesize = new_imagesize;
+  // The stream is made before the size is known, and outlives a resize
+  if (mVideoStream) {
+    mVideoStream->codecpar->width = width;
+    mVideoStream->codecpar->height = height;
+  }
 }
 
 int LocalCamera::PrimeCapture() {

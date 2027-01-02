@@ -359,7 +359,8 @@ jobs:
           # submodule, but build the release as it was tagged.
           for pin in "dep/RtspServer ${RTSP_COMMIT}" "dep/CxxUrl ${CXXURL_VERSION}"; do
             set -- $pin
-            if [ -n "$2" ] && [ "$(git rev-parse "HEAD:$1" 2>/dev/null)" != "$2" ]; then
+            # 1.36's spec pins no CxxUrl, so there is no second word.
+            if [ -n "${2:-}" ] && [ "$(git rev-parse "HEAD:$1" 2>/dev/null)" != "$2" ]; then
               echo "::warning file=distros/redhat/zoneminder.spec::$1 is at $(git rev-parse "HEAD:$1" 2>/dev/null) but the spec pins $2"
             fi
           done

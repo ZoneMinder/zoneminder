@@ -20,7 +20,8 @@
 
 
 if ( $action == 'logout' ) {
-  ZM\Audit("user=".($user ? $user->Username() : 'unknown')." action=logout id=".($user ? $user->Id() : 0)." from=".($_SERVER['REMOTE_ADDR'] ?? 'local'));
+  ZM\Audit("user=".($user ? $user->Username() : 'unknown')." action=logout id=".($user ? $user->Id() : 0)." from=".(getRemoteAddr() ?: 'local')
+    .((($xff = unverifiedForwardedFor()) !== '') ? " xff='".$xff."'" : ''));
   userLogout();
   $view = 'login';
 } elseif ( $action == 'config' ) {

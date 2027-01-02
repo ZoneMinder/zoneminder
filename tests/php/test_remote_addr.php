@@ -146,6 +146,22 @@ check('login drops its timestamp too',
 check('login binds to the address it came from',
   $_SESSION['remoteAddr'], '172.16.0.3');
 
+// ---- unverifiedForwardedFor() ----
+// What the logs show beside the address when the header was not used.
+
+$_SERVER = array('REMOTE_ADDR' => '203.0.113.9');
+check('no header: nothing to show', unverifiedForwardedFor(''), '');
+$_SERVER = array('REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '192.168.1.55, 2001:db8::7');
+check('a header from an unlisted sender is shown', unverifiedForwardedFor(''), '192.168.1.55, 2001:db8::7');
+$_SERVER = array('REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '192.168.1.55');
+check('a header a trusted proxy sent is the address already', unverifiedForwardedFor('10.0.0.1'), '');
+$_SERVER = array('REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => "1.2.3.4' from=5.6.7.8\n[x]");
+check('other characters are replaced', unverifiedForwardedFor(''), '1.2.3.4? f????5.6.7.8????');
+$_SERVER = array('REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => str_repeat('1.1.1.1, ', 40).'203.0.113.5');
+$shown = unverifiedForwardedFor('');
+check('a long header is cut to 128', strlen($shown), 128);
+check('and keeps its right end, which the nearest proxy added', substr($shown, -13), ', 203.0.113.5');
+
 echo "\n$passes passed, $failures failed\n";
 ob_end_flush();
 exit($failures ? 1 : 0);

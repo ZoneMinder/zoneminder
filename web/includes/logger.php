@@ -4,6 +4,7 @@ namespace ZM;
 use PDOException;
 require_once('config.php');
 require_once(__DIR__.'/log_redact.php');
+require_once(__DIR__.'/Network.php');
 
 class Logger {
   private static ?self $instance = null;
@@ -372,9 +373,12 @@ class Logger {
 
     global $dateTimeFormatter;
     $time = gettimeofday();
+    // The client address is getRemoteAddr()'s: X-Forwarded-For is whatever the
+    // client sent unless a trusted proxy passed it on, and tools that act on
+    // this address, fail2ban for one, would ban whoever the client names.
     $message = sprintf('%s.%06d %s[%d].%s [%s] [%s]',
       $dateTimeFormatter->format($time['sec']), $time['usec'],
-      $this->id, getmypid(), $code, (!empty($_SERVER['HTTP_X_FORWARDED_FOR']) ? $_SERVER['HTTP_X_FORWARDED_FOR'] : $_SERVER['REMOTE_ADDR']), $string);
+      $this->id, getmypid(), $code, \getRemoteAddr(), $string);
 
     if ( is_null($file) ) {
       if ( $this->useErrorLog || ($this->databaseLevel > self::NOLOG) ) {
@@ -392,6 +396,12 @@ class Logger {
     if ( $this->useErrorLog ) {
       $message .= ' at '.$file.' line '.$line;
     }
+    // What an unlisted sender put in X-Forwarded-For, after the entry and
+    // never in the address field: unverified, but all a proxied install that
+    // has not listed its proxy has of the client. An audit entry has it in
+    // its own text (AuditAction()), so the Logs table keeps it too.
+    $xff = ($level == self::AUDIT) ? '' : \unverifiedForwardedFor();
+    if ( $xff !== '' ) $message .= " xff='".$xff."'";
 
     if ( $level <= $this->termLevel ) {
       if ( $this->hasTerm ) {
@@ -402,15 +412,18 @@ class Logger {
       }
     }
 
+    // A message can carry text from the request. Left as it is, a line break
+    // in it starts a new line in the file that reads like an entry of its own.
+    $file_message = logOneLine($message);
     if ( $level <= $this->fileLevel ) {
       if ( $this->useErrorLog ) {
-        if ( !error_log($message."\n", 3, $this->logPath.'/'.$this->logFile) ) {
+        if ( !error_log($file_message."\n", 3, $this->logPath.'/'.$this->logFile) ) {
           $error = error_get_last();
           $this->fileLevel = self::NOLOG;
           Error("Can't write to log file '".$this->logFile."': ".$error['message'].' @ '.$error['file'].'/'.$error['line'], E_USER_ERROR);
         }
       } else if ( $this->logFd ) {
-        fprintf($this->logFd, $message."\n");
+        fprintf($this->logFd, $file_message."\n");
       } else {
         $this->fileLevel = self::NOLOG;
         Error('No logFd but have fileLevel logging!?');
@@ -418,7 +431,7 @@ class Logger {
     }
 
     if ( $level <= $this->syslogLevel )
-      syslog(self::$syslogPriorities[$level], $message);
+      syslog(self::$syslogPriorities[$level], $file_message);
 
     $message = $code.' ['.$string.']';
     if ( $level <= $this->databaseLevel ) {
@@ -443,7 +456,7 @@ class Logger {
     // This has to be last as trigger_error can be fatal
     if ( $level <= $this->weblogLevel ) {
       if ( $this->useErrorLog ) {
-        error_log($message, 0);
+        error_log(logOneLine($message), 0);
       } else {
         trigger_error($message, self::$phpErrorLevels[$level]);
       }
@@ -525,9 +538,11 @@ function Audit($string) {
 function AuditAction($action, $target_type, $target_id, $details) {
   global $user;
   $username = $user ? $user->Username() : 'system';
-  $ip = !empty($_SERVER['HTTP_X_FORWARDED_FOR'])
-    ? $_SERVER['HTTP_X_FORWARDED_FOR']
-    : ($_SERVER['REMOTE_ADDR'] ?? 'local');
+  // Not the X-Forwarded-For header as sent: see Logger::logPrint().
+  $ip = \getRemoteAddr();
+  if ($ip === '') $ip = 'local';
+  $xff = \unverifiedForwardedFor();
+  if ($xff !== '') $ip .= " xff='".$xff."'";
   Audit("user=$username action=$action target=$target_type"
     ." id=$target_id details=\"$details\" from=$ip");
 }

@@ -85,6 +85,9 @@ class AppController extends Controller {
           $user = $ret[0];
           $retstatus = $ret[1];
           if ( !$user ) {
+            # zm_authenticate_request() does not see this name and password
+            # next to token= or auth=, in data[user], or in a PUT body.
+            logLoginFailure($username, $password, $retstatus);
             throw new UnauthorizedException(__($retstatus));
             return;
           } 

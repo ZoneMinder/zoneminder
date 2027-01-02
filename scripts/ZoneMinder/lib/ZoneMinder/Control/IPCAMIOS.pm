@@ -88,7 +88,10 @@ sub open
     use LWP::UserAgent;
     $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent" );
-
+    if ( !$self->guess_credentials() ) {
+        Error( 'Failed to parse credentials from ControlAddress or Path' );
+        return undef;
+    }
 
     $self->{state} = 'open';
 }
@@ -104,7 +107,7 @@ sub sendCmd
     my $self = shift;
     my $cmd = shift;
     my $result = undef;
-    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd" );
+    my $req = HTTP::Request->new( GET => $self->fullUrl($cmd) );
     my $res = $self->{ua}->request($req);
     if ( $res->is_success )
     {

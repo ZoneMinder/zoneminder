@@ -51,6 +51,7 @@ sub camera {
   %ZoneMinder::Control::DericamP2::CamParams = ();
   my $control = bless {
     ua => $ua,
+    BaseURL => 'http://192.0.2.1',
     Monitor => { ControlAddress => '192.0.2.1', ControlDevice => '' },
   }, 'ZoneMinder::Control::DericamP2';
   return ($control, $ua);

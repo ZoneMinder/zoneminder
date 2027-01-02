@@ -16,7 +16,16 @@ BEGIN {
   # The generated modules are not present in a source checkout.
   $INC{$_} = 1 for qw(ZoneMinder/Base.pm ZoneMinder/Config.pm ZoneMinder/Logger.pm ZoneMinder/Control.pm);
   package ZoneMinder::Base; our $VERSION = '0'; sub ZM_VERSION () { '0' }
-  package ZoneMinder::Control; sub new { return bless {}, shift; } sub printMsg { }
+  package ZoneMinder::Control;
+  sub new { return bless {}, shift; }
+  sub printMsg { }
+  sub fullUrl {
+    my ($self, $url) = @_;
+    return $url if !$self->{BaseURL};
+    (my $base = $self->{BaseURL}) =~ s{/+$}{};
+    $url =~ s{^/+}{};
+    return "$base/$url";
+  }
   package ZoneMinder::Config; sub import { }
   package ZoneMinder::Logger;
   sub import {
@@ -63,7 +72,7 @@ sub url_for {
   my ($class, $device, $cmd) = @_;
   my $ua = FakeUA->new;
   my $control = bless {
-    ua => $ua, state => 'open',
+    ua => $ua, state => 'open', BaseURL => 'http://192.0.2.1:80/',
     Monitor => { Id => 1, ControlAddress => '192.0.2.1:80', ControlDevice => $device, AutoStopTimeout => 0 },
   }, $class;
   open(my $null, '>', '/dev/null');

@@ -62,6 +62,10 @@ sub open
     use LWP::UserAgent;
     $self->{ua} = LWP::UserAgent->new(timeout => HTTP_TIMEOUT);
     $self->{ua}->agent( "ZoneMinder Control Agent/".ZoneMinder::Base::ZM_VERSION );
+    if ( !$self->guess_credentials() ) {
+        Error( 'Failed to parse credentials from ControlAddress or Path' );
+        return undef;
+    }
 
     $self->{state} = 'open';
 }
@@ -82,8 +86,9 @@ sub sendCmd
     my $result = undef;
     printMsg( $cmd, "Tx" );
 
-    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd" );
-    Info( urlForLog("http://".$self->{Monitor}->{ControlAddress}."/$cmd".$self->{Monitor}->{ControlDevice}) );
+    my $url = $self->fullUrl($cmd);
+    my $req = HTTP::Request->new( GET => $url );
+    Info( urlForLog($url.($self->{Monitor}->{ControlDevice} // '')) );
     my $res = $self->{ua}->request($req);
 
     if ( $res->is_success )
@@ -103,7 +108,7 @@ sub getCamParams
     my $self = shift;
     my $cmd = "cgi-bin/hi3510/param.cgi?cmd=getimageattr";
     
-    my $req = HTTP::Request->new( GET=>"http://".$self->{Monitor}->{ControlAddress}."/$cmd" );
+    my $req = HTTP::Request->new( GET => $self->fullUrl($cmd) );
     my $res = $self->{ua}->request($req);
 
     if ( $res->is_success )

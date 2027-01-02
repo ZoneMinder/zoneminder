@@ -70,7 +70,7 @@ function method($file, $name) {
 }
 
 eval('class App_ {
-  public $request, $response, $params;
+  public $request, $response, $params, $RequestHandler;
   private $ownCredentials = false;
   '.method('AppController.php', 'beforeFilter').method('AppController.php', 'requireOwnRequest').' }');
 
@@ -84,6 +84,7 @@ function filter($verb, $headers, $token=null) {
   $c = new App_();
   $c->request = new FakeRequest(array('controller' => 'configs', 'action' => 'edit'));
   $c->params = (object)$c->request->params;
+  $c->RequestHandler = new class { function requestedWith($t) { return false; } };
   if ($token) $c->request->data['token'] = $token;
   // Only sends the headers that let a listed server's page read the answer.
   $c->response = new class { function header($h) {} };

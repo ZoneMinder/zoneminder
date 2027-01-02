@@ -73,6 +73,13 @@ class AppController extends Controller {
       return; 
     } 
 
+    # RequestHandler only decodes a JSON body in its startup(), which runs after this
+    # filter, so the user=/pass= read below would find the data empty. Decode it now;
+    # startup() then sets the same data again.
+    if ( empty($this->request->data) and $this->RequestHandler->requestedWith('json') ) {
+      $this->request->data = (array)$this->request->input('json_decode', true);
+    }
+
     # For use throughout the app. If not logged in, this will be null.
     global $user;
     require_once __DIR__ .'/../../../includes/auth.php';

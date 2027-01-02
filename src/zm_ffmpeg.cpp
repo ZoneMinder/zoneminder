@@ -102,6 +102,21 @@ static CodecData enc_codecs[] = {
   { AV_CODEC_ID_AV1, "av1", "libaom-av1", AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P, AV_HWDEVICE_TYPE_NONE, nullptr, nullptr },
 };
 
+// libaom-av1 is not viable for live capture; it runs at <2 fps even at 640x480
+// and triggers internal asserts when the encoder backs up. Pass over it during
+// auto selection; an explicit Encoder choice still uses it.
+bool encoder_excluded_from_auto(const std::string &codec_name, const std::string &wanted_encoder) {
+  const bool automatic = wanted_encoder.empty() or wanted_encoder == "auto";
+  return automatic and codec_name == "libaom-av1";
+}
+
+AVRational svtav1_framerate(AVRational in_rate) {
+  constexpr double kSvtAv1MaxFps = 240.0;
+  if (in_rate.num <= 0 or in_rate.den <= 0 or av_q2d(in_rate) > kSvtAv1MaxFps)
+    return AVRational{25, 1};
+  return in_rate;
+}
+
 std::list<const CodecData*> get_encoder_data(const std::string &wanted_codec, const std::string &wanted_encoder) {
   std::list<const CodecData*> results;
 
@@ -132,6 +147,10 @@ std::list<const CodecData*> get_encoder_data(const std::string &wanted_codec, co
     const AVCodec *codec = avcodec_find_encoder_by_name(chosen_codec_data->codec_name);
     if (!codec) {
       Debug(1, "Didn't find codec for %s", chosen_codec_data->codec_name);
+      continue;
+    }
+    if (encoder_excluded_from_auto(chosen_codec_data->codec_name, wanted_encoder)) {
+      Debug(1, "Skipping %s in auto mode (not real-time viable)", chosen_codec_data->codec_name);
       continue;
     }
     results.push_back(chosen_codec_data);

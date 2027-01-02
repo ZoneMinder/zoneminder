@@ -33,6 +33,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cstring>
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
@@ -396,6 +397,11 @@ bool VideoStore::open() {
 
           // When encoding, we are going to use the timestamp values instead of packet pts/dts
           video_out_ctx->time_base = AV_TIME_BASE_Q;
+          // SVT-AV1 reads the time base as its frame rate when none is set and
+          // refuses rates over 240 fps, so the time base above would stop it
+          // opening. Give it an explicit rate from the source stream.
+          if (video_in_stream and !strcmp(video_out_codec->name, "libsvtav1"))
+            video_out_ctx->framerate = svtav1_framerate(video_in_stream->avg_frame_rate);
           video_out_ctx->codec_id = chosen_codec_data->codec_id;
           video_out_ctx->pix_fmt = chosen_codec_data->hw_pix_fmt;
           video_out_ctx->sw_pix_fmt = chosen_codec_data->sw_pix_fmt;
@@ -454,13 +460,15 @@ bool VideoStore::open() {
 
           zm_dump_codec(video_out_ctx);
           if ((ret = avcodec_open2(video_out_ctx, video_out_codec, &opts)) < 0) {
+            // An explicit encoder that won't open is a real problem; in auto mode
+            // it is just a fallback step, so keep that trail at Debug.
             if (wanted_encoder != "" and wanted_encoder != "auto") {
               Warning("Can't open video codec (%s) %s",
                       video_out_codec->name,
                       av_make_error_string(ret).c_str()
                      );
             } else {
-              Debug(1, "Can't open video codec (%s) %s",
+              Debug(1, "Can't open video codec (%s) %s, trying next",
                     video_out_codec->name,
                     av_make_error_string(ret).c_str()
                    );
@@ -475,6 +483,7 @@ bool VideoStore::open() {
           av_dict_free(&opts);
 
           if (video_out_codec) {
+            Debug(1, "Selected video encoder %s", video_out_codec->name);
             zm_dump_codec(video_out_ctx);
             break;
           }

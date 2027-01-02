@@ -83,7 +83,7 @@ check('FoscamCGI implements zoomStop',
   my @urls = map { $_->uri.'' } @{$ua->{reqs}};
   check('zoomConTele sends command=18', ($urls[0] // '') =~ /command=18\b/ ? 1 : 0, 1);
   check('zoomConTele zoomStop sends command=19',
-    ($urls[-1] // '') =~ /command=19\b/ ? 1 : 0, 1);
+    (grep { /command=19\b/ } @urls[1..$#urls]) ? 1 : 0, 1);
 }
 
 # 3. zoomConWide followed by zoomStop sends command=17

@@ -144,11 +144,18 @@ if (!empty($_REQUEST['proxy'])) {
   }
   $fetch_url .= (strpos($connect_ip, ':') !== false ? '['.$connect_ip.']' : $connect_ip);
   if (isset($url_parts['port'])) $fetch_url .= ':'.$url_parts['port'];
-  $fetch_url .= isset($url_parts['path']) ? $url_parts['path'] : '/';
-  if (isset($url_parts['query'])) $fetch_url .= '?'.$url_parts['query'];
+  // What the request line asks for, which is also what a Digest login signs
+  $request_uri = $url_parts['path'] ?? '/';
+  if (isset($url_parts['query'])) $request_uri .= '?'.$url_parts['query'];
+  $fetch_url .= $request_uri;
 
-  $username = isset($url_parts['user']) ? $url_parts['user'] : '';
-  $password = isset($url_parts['pass']) ? $url_parts['pass'] : '';
+  // Encoded in the URL, which the first request's Basic login decodes too
+  $username = rawurldecode($url_parts['user'] ?? '');
+  $password = rawurldecode($url_parts['pass'] ?? '');
+  if (preg_match('/[\x00-\x1f\x7f]/', $username)) {
+    ZM\Warning('Image proxy refusing control characters in the username');
+    return;
+  }
 
   $method = 'GET';
   // preparing http options:
@@ -181,7 +188,11 @@ if (!empty($_REQUEST['proxy'])) {
   if ($fp) {
     $meta_data = stream_get_meta_data($fp);
     ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
-    foreach ($meta_data['wrapper_data'] as $header) {
+    // Log in once, as another login would drop the first one's answer. Only MD5 is done here: of
+    // several Digest challenges take the MD5 one, or one that names no algorithm, else the first.
+    $challenges = preg_grep('/WWW-Authenticate: Digest /i', $meta_data['wrapper_data']);
+    $md5_challenges = preg_grep('/\balgorithm\s*=\s*+(?!"?MD5"?\s*(,|$))/i', $challenges, PREG_GREP_INVERT);
+    foreach (array_slice($md5_challenges ?: $challenges, 0, 1) as $header) {
       preg_match('/WWW-Authenticate: Digest (.*)/i', $header, $matches);
       $nc = 1;
       if (!empty($matches)) {
@@ -206,7 +217,7 @@ if (!empty($_REQUEST['proxy'])) {
         $response_opaque    = (isset($parsed['opaque'])) ? $parsed['opaque'] : '';
 
         $authenticate1 = md5($username.':'.$response_realm.':'.$password);
-        $authenticate2 = md5($method.':'.$url);
+        $authenticate2 = md5($method.':'.$request_uri);
 
         $digestData = $authenticate1.':'.$response_nonce;
         if (!empty($parsed['qop'])) {
@@ -215,26 +226,32 @@ if (!empty($_REQUEST['proxy'])) {
         $authenticate_response = md5($digestData.':'.$authenticate2);
 
         $request = sprintf('Authorization: Digest username="%s", realm="%s", nonce="%s", uri="%s", response="%s"',
-          $username, $response_realm, $response_nonce, $url, $authenticate_response);
+          addcslashes($username, '"\\'), $response_realm, $response_nonce, $request_uri, $authenticate_response);
         if (!empty($parsed['opaque'])) $request .= ', opaque="'.$parsed['opaque'].'"';
         if (!empty($parsed['qop'])) {
-          $request .= ', qop="'.$parsed['qop'].'"';
-          $request .= ', nc="'.sprintf('%08x', $nc).'"';
+          // RFC 7616 3.4: qop, nc and algorithm are not quoted
+          $request .= ', qop='.$parsed['qop'];
+          $request .= ', nc='.sprintf('%08x', $nc);
           $nc++;
           $request .= ', cnonce="'.$cnonce.'"';
         }
-        $request .= ', algorithm="MD5"';
+        $request .= ', algorithm=MD5';
         ZM\Debug("Retrying with digest authentication for user $username, realm $response_realm");
 
         $request_header = array($request);
         $opts['http']['header'] = array($host_header, $request);
         $context = stream_context_create($opts);
+        // Close the first connection: a camera can allow only one at a time
+        fclose($fp);
         $fp = @fopen($fetch_url, 'r', false, $context);
+        if (!$fp) break;
         $meta_data = stream_get_meta_data($fp);
         ZM\Debug(print_r(ZM\redactForLog($meta_data), true));
       } # end if have auth
     } # end foreach header
+  }
 
+  if ($fp) {
     # Read in until we either stop reading or have a second Content-Length
     $r = '';
     while (substr_count($r, 'Content-Length') != 2) {

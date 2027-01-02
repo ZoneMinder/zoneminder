@@ -746,6 +746,14 @@ function userFromSession() {
         $sql = 'SELECT * FROM Users WHERE Enabled=1 AND Username=?';
       }
       $user = new ZM\User(dbFetchOne($sql, NULL, array($_SESSION['username'])));
+      # A session whose user row is gone (deleted or disabled) is over: an empty
+      # User object is valid, but validateUser() refuses that same row.
+      if (!$user->Id()) $user = null;
+      # A password reset ends the sessions that logged in with the old password.
+      if ($user and isset($_SESSION['passwordHash']) and !hash_equals((string)$_SESSION['passwordHash'], (string)$user->Password())) {
+        ZM\Info('The password of '.$_SESSION['username'].' changed since this session logged in, ending it');
+        $user = null;
+      }
     }
   }
   return $user;
@@ -844,6 +852,9 @@ if (ZM_OPT_USE_AUTH) {
           zm_session_regenerate_id_login();
         }
         $_SESSION['username'] = $user->Username();
+        // Remember the password hash so a password change ends this session
+        // even after hash logins are turned off (userFromSession()).
+        if (ZM_AUTH_TYPE == 'builtin') $_SESSION['passwordHash'] = $user->Password();
       }
     } else if (!(empty($requestUser) or empty($requestPass))) {
       # The shortened versions are used in auth_relay = PLAIN
@@ -946,6 +957,9 @@ if (ZM_OPT_USE_AUTH) {
       }
       // local user, shouldn't affect the global user
       $user = new ZM\User(dbFetchOne($sql, NULL, array($_SERVER['REMOTE_USER'])));
+      # A REMOTE_USER that is not an enabled Users row is not a login, as
+      # validateUser() would refuse it.
+      if (!$user->Id()) $user = null;
     } else {
       $user = userFromSession();
     }

@@ -571,8 +571,8 @@ void Monitor::Load(MYSQL_ROW dbrow, bool load_zones=true, Purpose p = QUERY) {
   camera_height = atoi(dbrow[col]);
   col++;
   // Without a typed size it comes from the camera. Start from the last one seen, so that
-  // shared memory is there while the camera is away. Only FfmpegCamera reports its size.
-  auto_resolution = (type == FFMPEG) and (!camera_width or !camera_height);
+  // shared memory is there while the camera is away. FfmpegCamera and LocalCamera report theirs.
+  auto_resolution = (type == FFMPEG or type == LOCAL) and (!camera_width or !camera_height);
   if (auto_resolution) {
     camera_width = atoi(dbrow[col]);
     camera_height = atoi(dbrow[col + 1]);
@@ -1150,8 +1150,27 @@ void Monitor::CheckDecodedSize(const Vector2 &size) {
 void Monitor::RebuildResizedCamera() {
   pending_size = {};
   refused_size = {};
-  // V4L2 channels share static state between their camera objects
-  if (!camera or type == LOCAL) return;
+  if (!camera) return;
+  // V4L2 channels share static state between their camera objects, so a Local
+  // camera is never rebuilt here.
+  if (type == LOCAL) {
+#if ZM_HAS_V4L2
+    // Resize it in place instead, so the monitor follows its device while zmc
+    // runs. dynamic_cast guards the case where the monitor's Type was changed to
+    // Local and reloaded while the camera object is still from the old type; then
+    // it is left for the daemon restart a Type change triggers.
+    if (LocalCamera *local = dynamic_cast<LocalCamera *>(camera.get())) {
+      if (camera_width > 0 and camera_height > 0
+          and (local->Width() != static_cast<unsigned int>(camera_width)
+               or local->Height() != static_cast<unsigned int>(camera_height))) {
+        local->SetSize(camera_width, camera_height);
+        // Frames can't be compared with a reference image of another size
+        ref_image_reset_ = true;
+      }
+    }
+#endif
+    return;
+  }
   if (camera->Width() == static_cast<unsigned int>(camera_width)
       and camera->Height() == static_cast<unsigned int>(camera_height)) return;
 

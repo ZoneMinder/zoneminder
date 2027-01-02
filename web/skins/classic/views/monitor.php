@@ -1040,7 +1040,7 @@ echo htmlSelect('newMonitor[Decoder]', $decoders, $decoder);
 <?php 
         // Auto is not saved itself: it empties the size fields, and a monitor with no size
         // takes it from the camera. Only types whose camera reports its size offer it.
-        $autoResolution = $monitor->Type() == 'Ffmpeg';
+        $autoResolution = in_array($monitor->Type(), array('Ffmpeg', 'Local'));
         $resolutions = ($autoResolution ? array('auto'=>translate('AutoResolution')) : array()) +
           array(
             ''=>translate('Custom'),

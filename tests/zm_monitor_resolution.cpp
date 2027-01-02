@@ -190,6 +190,12 @@ TEST_CASE("A monitor without a size starts from the last one seen", "[MonitorRes
     CHECK(monitor.AutoResolution());
     CHECK(monitor.CameraSize() == Vector2(1920, 1080));
   }
+  SECTION("as does a Local one") {
+    row["Type"] = "Local";
+    LoadedMonitor monitor(row);
+    CHECK(monitor.AutoResolution());
+    CHECK(monitor.CameraSize() == Vector2(1920, 1080));
+  }
   SECTION("and other types don't report theirs") {
     row["Type"] = "Remote";
     LoadedMonitor monitor(row);

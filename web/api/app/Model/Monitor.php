@@ -177,13 +177,13 @@ class Monitor extends AppModel {
     return strpos($value, '://') !== false or substr($value, 0, 1) === '/' or stripos($value, 'v4l2:') === 0;
   }
 
-  // 0 means that zmc takes the size from the camera, which it does for Ffmpeg only.
+  // 0 means that zmc takes the size from the camera, which it does for Ffmpeg and Local.
   public function validSize($check) {
     $value = reset($check);
     if (!is_numeric($value)) return false;
     if ($value > 0) return true;
     $type = isset($this->data['Monitor']['Type']) ? $this->data['Monitor']['Type'] : ($this->id ? $this->field('Type') : null);
-    return ($value == 0 and $type === 'Ffmpeg');
+    return ($value == 0 and ($type === 'Ffmpeg' or $type === 'Local'));
   }
 
   public function beforeValidate($options = array()) {

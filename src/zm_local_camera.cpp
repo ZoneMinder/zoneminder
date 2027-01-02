@@ -526,24 +526,15 @@ LocalCamera::LocalCamera(
     if (!tmpPicture)
       Fatal("Could not allocate temporary picture");
 
-    unsigned int pSize = av_image_get_buffer_size(imagePixFormat, width, height, 1);
-
-    if (pSize != imagesize) {
-      Fatal("Image size mismatch. Required: %d Available: %llu", pSize, imagesize);
+    // A monitor with no size learns it in PrimeCapture(), so Capture() makes the scaling context.
+    if (width and height) {
+      unsigned int pSize = av_image_get_buffer_size(imagePixFormat, width, height, 1);
+      if (pSize != imagesize) {
+        Fatal("Image size mismatch. Required: %d Available: %llu", pSize, imagesize);
+      }
     }
-
-    imgConversionContext = sws_getContext(
-                             width, height, fix_deprecated_pix_fmt(capturePixFormat),
-                             width, height, fix_deprecated_pix_fmt(imagePixFormat), SWS_BICUBIC,
-                             nullptr, nullptr, nullptr);
-
-    if (!imgConversionContext) {
-      Fatal("Unable to initialise image scaling context");
-    }
-    zm_sws_set_ranges(imgConversionContext, capturePixFormat, imagePixFormat);
-  } else {
-    imgConversionContext = nullptr;
   } // end if capture and conversion_tye == swscale
+  imgConversionContext = nullptr;
 } // end LocalCamera::LocalCamera
 
 LocalCamera::~LocalCamera() {
@@ -690,18 +681,21 @@ int LocalCamera::Initialise() {
         , v4l2_data.fmt.fmt.pix.priv
        );
 
+  // Width/Height 0 in the Monitors row: keep the size the device is set to.
+  const unsigned int want_width = (width and height) ? width : v4l2_data.fmt.fmt.pix.width;
+  const unsigned int want_height = (width and height) ? height : v4l2_data.fmt.fmt.pix.height;
   if (
       (v4l2_data.fmt.type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
       or
-      (v4l2_data.fmt.fmt.pix.width != width)
+      (v4l2_data.fmt.fmt.pix.width != want_width)
       or
-      (v4l2_data.fmt.fmt.pix.height != height)
+      (v4l2_data.fmt.fmt.pix.height != want_height)
       or
       (v4l2_data.fmt.fmt.pix.pixelformat != palette)
      ) {
     v4l2_data.fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    v4l2_data.fmt.fmt.pix.width = width;
-    v4l2_data.fmt.fmt.pix.height = height;
+    v4l2_data.fmt.fmt.pix.width = want_width;
+    v4l2_data.fmt.fmt.pix.height = want_height;
     v4l2_data.fmt.fmt.pix.pixelformat = palette;
 
     usleep(100000); // 100ms delay - test if timing related
@@ -754,10 +748,10 @@ int LocalCamera::Initialise() {
         , v4l2_data.fmt.fmt.pix.priv
         );
 
-    if (v4l2_data.fmt.fmt.pix.width != width) {
+    if (v4l2_data.fmt.fmt.pix.width != want_width) {
       Warning("Failed to set requested width");
     }
-    if (v4l2_data.fmt.fmt.pix.height != height) {
+    if (v4l2_data.fmt.fmt.pix.height != want_height) {
       Warning("Failed to set requested height");
     }
   } // end if not already in the righ tformat.
@@ -1418,6 +1412,35 @@ int LocalCamera::Contrast(int p_contrast) {
   return Control(V4L2_CID_CONTRAST, p_contrast);
 }
 
+Vector2 LocalCamera::SourceSize() const {
+  // A monitor that detects its size starts from the last one seen, and asks the driver
+  // for it again. If the driver can't give it, report what it gave instead, so that the
+  // monitor follows the device rather than asking for the old size on every reconnect.
+  if (primed and v4l2_data.fmt.fmt.pix.width and v4l2_data.fmt.fmt.pix.height)
+    return {static_cast<int>(v4l2_data.fmt.fmt.pix.width), static_cast<int>(v4l2_data.fmt.fmt.pix.height)};
+  return {static_cast<int>(width), static_cast<int>(height)};
+}
+
+void LocalCamera::SetSize(int p_width, int p_height) {
+  const int new_linesize = av_image_get_linesize(pixelFormat, p_width, 0);
+  const int new_imagesize = av_image_get_buffer_size(pixelFormat, p_width, p_height, 1);
+  if (p_width <= 0 or p_height <= 0 or p_width > 65535 or p_height > 65535
+      or new_linesize <= 0 or new_imagesize <= 0) {
+    Error("LocalCamera::SetSize ignoring invalid size %dx%d", p_width, p_height);
+    return;
+  }
+  width = p_width;
+  height = p_height;
+  pixels = width * height;
+  linesize = new_linesize;
+  imagesize = new_imagesize;
+  // The stream is made before the size is known, and outlives a resize
+  if (mVideoStream) {
+    mVideoStream->codecpar->width = width;
+    mVideoStream->codecpar->height = height;
+  }
+}
+
 int LocalCamera::PrimeCapture() {
   getVideoStream();
 
@@ -1430,6 +1453,10 @@ int LocalCamera::PrimeCapture() {
       return -1;
     }
   }
+
+  // A monitor with no size takes the one the device was set up with, which SourceSize() reports
+  if ((!width or !height) and v4l2_data.fmt.fmt.pix.width and v4l2_data.fmt.fmt.pix.height)
+    SetSize(v4l2_data.fmt.fmt.pix.width, v4l2_data.fmt.fmt.pix.height);
 
   if (primed) {
     Debug(1, "Calling PrimeCapture while already primed...");
@@ -1610,6 +1637,17 @@ int LocalCamera::Capture(std::shared_ptr<ZMPacket> &zm_packet) {
     }
     if (conversion_type == 1) {
       Debug(4, "Calling sws_scale to perform the conversion");
+      SwsContext *ctx = sws_getCachedContext(imgConversionContext,
+          width, height, fix_deprecated_pix_fmt(capturePixFormat),
+          width, height, fix_deprecated_pix_fmt(imagePixFormat), SWS_BICUBIC, nullptr, nullptr, nullptr);
+      if (!ctx) {
+        Error("Unable to initialise image scaling context");
+        return -1;
+      }
+      if (ctx != imgConversionContext) {
+        imgConversionContext = ctx;
+        zm_sws_set_ranges(imgConversionContext, capturePixFormat, imagePixFormat);
+      }
       /* Use swscale to convert the image directly into the shared memory */
       av_image_fill_arrays(tmpPicture->data,
                            tmpPicture->linesize, directbuffer,

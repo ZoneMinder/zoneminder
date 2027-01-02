@@ -1703,7 +1703,7 @@ class Filter extends ZM_Object {
 
   public function hasAutoAction() {
     return ($this->AutoDelete() or $this->AutoUnarchive() or $this->AutoArchive() or
-      $this->AutoMove() or $this->AutoCopy() or $this->AutoVideo() or
+      $this->AutoMove() or $this->AutoCopy() or $this->AutoTag() or $this->AutoVideo() or
       $this->AutoUpload() or $this->AutoEmail() or $this->AutoMessage());
   }
 

@@ -407,6 +407,8 @@ sub Sql {
             } elsif ( $term->{attr} eq 'DateTime' or $term->{attr} eq 'StartDateTime' or $term->{attr} eq 'EndDateTime' or $term->{attr} eq 'CurrentDateTime') {
               if ( uc($temp_value) eq 'NULL' ) {
                 $value = $temp_value;
+              } elsif ( uc($temp_value) eq 'CURDATE()' or uc($temp_value) eq 'NOW()' ) {
+                $value = $temp_value;
               } else {
                 $value = DateTimeToSQL($temp_value);
                 if ( !$value ) {

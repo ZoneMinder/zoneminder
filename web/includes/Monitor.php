@@ -320,6 +320,7 @@ class Monitor extends ZM_Object {
     'EventCloseMode'    => 'system',
     'MotionFrameSkip'     =>  0,
     'MotionDetectionBackend' => 'CPU',
+    'MotionFrameWidth'    =>  0,
     'AnalysisFPSLimit'  =>  [ 'default'=>null, 'initial_default'=>2, 'type'=>'float' ],
     'AnalysisUpdateDelay'  =>  0,
     'MaxFPS' => null,

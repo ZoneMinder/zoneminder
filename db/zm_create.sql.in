@@ -756,6 +756,7 @@ CREATE TABLE `Monitors` (
   `MinSectionLength` int(10) unsigned NOT NULL default '10',
   `MotionFrameSkip` smallint(5) unsigned NOT NULL default '0',
   `MotionDetectionBackend` enum('CPU','Vulkan') NOT NULL default 'CPU',
+  `MotionFrameWidth` smallint(5) unsigned NOT NULL default '0',
   `AnalysisFPSLimit` decimal(5,2) default NULL,
   `AnalysisUpdateDelay` smallint(5) unsigned NOT NULL default '0',
   `MaxFPS` decimal(6,3) default NULL,

@@ -784,6 +784,8 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   bool       adaptive_skip;        // Whether to use the newer adaptive algorithm for this monitor
   int        motion_frame_skip;      // How many frames to skip in motion detection
   MotionBackendOption motion_backend;  // What motion detection runs on: CPU, Vulkan
+  unsigned int motion_frame_width;   // Width of the frame motion detection runs
+                                     // on, 0 for the capture's own size
   double     analysis_fps_limit;     // Target framerate for video analysis
   Microseconds analysis_update_delay;  //  How long we wait before updating analysis parameters
   Microseconds capture_delay;      // How long we wait between capture frames
@@ -1007,6 +1009,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
 #endif
   void ResetReference();
   void BlendReference(const Image &frame);
+  // Assign the reference from frame at the motion frame size. False when there
+  // is no motion image to assign.
+  bool SeedReference(const Image &frame);
   // ref_image is owned by the analysis thread (Analyse/DetectMotion). The
   // capture thread (CheckAction) must not touch its buffer directly; on
   // suspend-resume it sets this flag instead and the analysis thread drops the
@@ -1024,6 +1029,7 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   // pick up the newest via shared_data->last_analysis_index. Replaces the
   // former single alarm_image.
   std::vector<Image *> analysis_image_buffer;
+  Image        motion_image;   // The frame scaled to the motion size, reused
   Image        write_image;    // Used when creating snapshot images
   std::string diag_path_ref;
   std::string diag_path_delta;
@@ -1407,6 +1413,10 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
                             Event::StringSet &zoneSet,
                             std::vector<Zone> &zone_set,
                             const std::vector<MotionMask> *prepared = nullptr);
+  // The image motion detection reads: image itself when it is already the
+  // motion size, otherwise a scaled copy held in motion_image. Returns null
+  // only if the scale fails.
+  const Image *MotionImage(const Image &image);
 
   // Whether motion detection runs on the secondary stream: Analysis Source is
   // Secondary and there is a SecondPath the capture daemon relays.
@@ -1443,6 +1453,9 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   void UpdateFeedSettings();
   unsigned int AnalyseFrame( const Image &frame_image, Event::StringSet &zoneSet );
   unsigned int AnalyseFrame( const Image &frame_image, Event::StringSet &zoneSet, Image *analysis_image );
+  // Lay each alarmed zone's highlight over target, scaling the highlights up
+  // when motion ran on a smaller frame.
+  void OverlayZoneHighlights(Image &target) const;
   // DetectBlack seems to be unused. Check it on zm_monitor.cpp for more info.
   //unsigned int DetectBlack( const Image &comp_image, Event::StringSet &zoneSet );
   bool CheckSignal( const Image *image );
@@ -1529,6 +1542,12 @@ class Monitor : public std::enable_shared_from_this<Monitor> {
   static std::string RtspUrlFromRemote(const std::string &host, const std::string &port,
                                        const std::string &path, const std::string &user,
                                        const std::string &pass);
+  // The motion frame size for a MotionFrameWidth setting on a width x height
+  // capture: the setting's width, rounded down to even, with the height that
+  // keeps the capture's aspect ratio. 0, or a width not smaller than the
+  // capture, gives the capture size.
+  static std::pair<unsigned int, unsigned int> MotionFrameSize(
+      unsigned int motion_frame_width, unsigned int width, unsigned int height);
   static const char *ActionCommandName(const std::string &action_type);
   static std::string ActionMessage(const EventAction &action);
   static const char *ActionTriggerName(EventAction::TriggerOn trigger);

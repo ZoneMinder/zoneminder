@@ -66,6 +66,7 @@ set(TEST_SOURCES
   zm_packet_y_image.cpp
   zm_monitor_action.cpp
   zm_monitor_fps_clock.cpp
+  zm_monitor_motion_frame.cpp
   zm_monitor_type_label.cpp
   zm_monitor_nozones_warn.cpp
   zm_monitor_signal.cpp

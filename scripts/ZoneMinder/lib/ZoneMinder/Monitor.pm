@@ -134,6 +134,7 @@ $serial = $primary_key = 'Id';
   MinSectionLength
   MotionFrameSkip
   MotionDetectionBackend
+  MotionFrameWidth
   AnalysisFPSLimit
   AnalysisUpdateDelay
   MaxFPS
@@ -261,6 +262,7 @@ $fields{model} = undef;
     MinSectionLength    =>  10,
     MotionFrameSkip     =>  0,
     MotionDetectionBackend => q`'CPU'`,
+    MotionFrameWidth    =>  0,
     AnalysisFPSLimit  =>  undef,
     AnalysisUpdateDelay  =>  0,
     MaxFPS => undef,

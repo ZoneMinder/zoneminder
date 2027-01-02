@@ -1975,6 +1975,11 @@ echo htmlSelect('newMonitor[ReturnLocation]', $return_options, $monitor->ReturnL
             <?php echo translate('frames')?>
         </li>
         <li>
+          <label><?php echo translate('MotionFrameWidth') ?></label>
+            <input type="number" name="newMonitor[MotionFrameWidth]" max="65535" value="<?php echo validHtmlStr($monitor->MotionFrameWidth()) ?>" min="0" step="2"/>
+            <?php echo translate('Pixels') ?><?php echo makeHelpLink('MOTION_FRAME_WIDTH') ?>
+        </li>
+        <li>
           <label><?php echo translate('AnalysisUpdateDelay') ?></label>
             <input type="number" name="newMonitor[AnalysisUpdateDelay]" max="65535" value="<?php echo validHtmlStr($monitor->AnalysisUpdateDelay()) ?>" min="0"/>
             <?php echo translate('seconds')?>

@@ -143,6 +143,29 @@ TEST_CASE("Monitors stores what motion detection runs on") {
   }
 }
 
+TEST_CASE("Monitors stores the motion frame width") {
+  const auto repo_root = std::filesystem::path(ZM_SOURCE_DIR);
+  const std::string column = "`MotionFrameWidth` smallint(5) unsigned NOT NULL default '0'";
+
+  SECTION("fresh schema has the column, after MotionDetectionBackend") {
+    const auto schema = ReadFile(repo_root / "db" / "zm_create.sql.in");
+    REQUIRE(schema.find("  `MotionDetectionBackend` enum('CPU','Vulkan') NOT NULL default 'CPU',\n  " + column + ",\n")
+            != std::string::npos);
+  }
+
+  SECTION("upgrade migration adds the same column in the same place, and is re-runnable") {
+    const auto migration = ReadFile(repo_root / "db" / "zm_update-1.39.66.sql");
+    REQUIRE(migration.find("ALTER TABLE `Monitors` ADD COLUMN " + column + " AFTER `MotionDetectionBackend`")
+            != std::string::npos);
+    REQUIRE(migration.find("column_name = 'MotionFrameWidth'") != std::string::npos);
+  }
+
+  SECTION("the monitor query reads it after MotionDetectionBackend") {
+    const auto monitor_cpp = ReadFile(repo_root / "src" / "zm_monitor.cpp");
+    REQUIRE(monitor_cpp.find("`MotionDetectionBackend`+0, `MotionFrameWidth`, ") != std::string::npos);
+  }
+}
+
 TEST_CASE("Frames is keyed by (EventId, FrameId)") {
   const auto repo_root = std::filesystem::path(ZM_SOURCE_DIR);
   const auto schema = ReadFile(repo_root / "db" / "zm_create.sql.in");

@@ -47,7 +47,9 @@ define('ZM_COMMAND_CHAINING', array(';', '|', '&', '`', '$(', '<(', '>('));
 // has stored.
 function commandProgram($command) {
   if (!is_string($command)) return null;
-  $command = trim($command);
+  // Only what the shell treats as blank. A vertical tab or form feed stays
+  // part of the word.
+  $command = trim($command, " \t");
   if ($command === '') return null;
 
   // A quoted path may contain spaces, so the quoted run has to be taken
@@ -58,11 +60,13 @@ function commandProgram($command) {
     $end = strpos($command, $quote, 1);
     // An unterminated quote is not a program name we can read.
     if ($end === false) return null;
+    // The shell splits words only on spaces and tabs here.
+    if (($end + 1 < strlen($command)) and $command[$end + 1] !== ' ' and $command[$end + 1] !== "\t") return null;
     $program = substr($command, 1, $end - 1);
     return ($program === '') ? null : $program;
   }
 
-  $parts = preg_split('/\s+/', $command, 2);
+  $parts = preg_split('/[ \t]+/', $command, 2);
   $program = $parts[0];
   return ($program === '') ? null : $program;
 }

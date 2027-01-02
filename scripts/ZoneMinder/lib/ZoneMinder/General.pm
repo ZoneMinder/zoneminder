@@ -792,7 +792,9 @@ our @COMMAND_CHAINING = (';', '|', '&', '`', '$(', '<(', '>(');
 sub commandProgram {
   my $command = shift;
   return undef if !defined $command;
-  $command =~ s/^\s+|\s+$//g;
+  # Only what the shell treats as blank. \s would also take a vertical tab,
+  # form feed or non-breaking space, which stay part of the word.
+  $command =~ s/^[ \t]+|[ \t]+$//g;
   return undef if $command eq '';
 
   # A quoted path may contain spaces, so the quoted run has to be taken before
@@ -801,12 +803,12 @@ sub commandProgram {
   if ($command =~ /^(["'])/) {
     my $quote = $1;
     # An unterminated quote is not a program name we can read.
-    return undef if $command !~ /^\Q$quote\E([^\Q$quote\E]*)\Q$quote\E/;
+    return undef if $command !~ /^\Q$quote\E([^\Q$quote\E]*)\Q$quote\E(?:[ \t]|$)/;
     my $program = $1;
     return ($program eq '') ? undef : $program;
   }
 
-  my ($program) = split(/\s+/, $command, 2);
+  my ($program) = split(/[ \t]+/, $command, 2);
   return undef if !defined $program or $program eq '';
   return ($program eq '') ? undef : $program;
 }

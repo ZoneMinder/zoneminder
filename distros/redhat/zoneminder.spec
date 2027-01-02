@@ -9,7 +9,7 @@
 %global ceb_version 1.0-zm
 
 # RtspServer is configured as a git submodule
-%global rtspserver_commit     f0f4e97ca8822bcfb05bb56664b43e197c4fdfc1
+%global rtspserver_commit     7ad670b230725ecf74b16d9a043b3420d2c96af9
 
 %global sslcert %{_sysconfdir}/pki/tls/certs/localhost.crt
 %global sslkey %{_sysconfdir}/pki/tls/private/localhost.key

@@ -250,12 +250,14 @@ sub moveStop
 }
 
 #Zoom Stop
+#Stop both zoom directions instead of reading $self->{stop_command}, which
+#holds pan/tilt stop codes (or an arrayref after a diagonal move).
 sub zoomStop
 {
   my $self = shift;
   Debug( "Zoom Stop" );
-  my $cmd = "decoder_control.cgi?command=" . ($self->{stop_command} || 19);
-  $self->sendCmd( $cmd );
+  $self->sendCmd( "decoder_control.cgi?command=19" );
+  $self->sendCmd( "decoder_control.cgi?command=17" );
 }
 
 #Set Camera Preset

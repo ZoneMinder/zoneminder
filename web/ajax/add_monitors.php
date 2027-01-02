@@ -91,7 +91,7 @@ if ( 0 ) {
   foreach ( $available_streams as &$stream ) {
     # check for existence in db.
     $stream['url'] = unparse_url($stream, array('path'=>'/','query'=>'action=stream'));
-    $monitors = ZM\Monitor::find(array('Path'=>$stream['url']));
+    $monitors = ZM\Monitor::find(array('Path'=>$stream['url'], 'Deleted'=>0));
     if ( count($monitors) ) {
       ZM\Info('Found monitors matching ' . ZM\urlForLog($stream['url']));
       $stream['Monitor'] = $monitors[0];
@@ -99,7 +99,7 @@ if ( 0 ) {
         $stream['Warning'] .= 'Monitor width ('.$stream['Monitor']->Width().') and stream width ('.$stream['Width'].") do not match!\n";
       }
       if ( isset( $stream['Height'] ) and ( $stream['Monitor']->Height() != $stream['Height'] ) ) {
-        $stream['Warning'] .= 'Monitor height ('.$stream['Monitor']->Height().') and stream width ('.$stream['Height'].") do not match!\n";
+        $stream['Warning'] .= 'Monitor height ('.$stream['Monitor']->Height().') and stream height ('.$stream['Height'].") do not match!\n";
       }
     } else {
       $stream['Monitor'] = clone $defaultMonitor;

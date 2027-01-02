@@ -463,7 +463,7 @@ sub checkFilterEvent {
     }
   }
   # The summary sent before this loop left it out because it is still recording
-  $delete_ok = undef if $$Event{AwaitingSummary};
+  $delete_ok = undef if $$Event{AwaitingSummary} or $$Event{SummaryFailed};
   if ( $filter->{AutoDelete} ) {
     if ( $delete_ok ) {
       $Event->delete();
@@ -1129,23 +1129,27 @@ sub substituteTags {
 
 sub sendSummaryEmail {
   my $filter = shift;
+  my @rows = @_;
+  my $summary_failed = sub {
+    my ($message) = @_;
+    Error($message) if defined $message;
+    $$_{SummaryFailed} = 1 foreach grep { !$$_{Emailed} } @rows;
+    return 0;
+  };
   # An event can come back for another action (a failed video, say) after it was emailed
-  my @events = grep { !$$_{Emailed} } map { new ZoneMinder::Event($$_{Id}, $_) } @_;
+  my @events = grep { !$$_{Emailed} } map { new ZoneMinder::Event($$_{Id}, $_) } @rows;
   return 0 if !@events;
 
   if (!$Config{ZM_FROM_EMAIL}) {
-    Error('No from email address defined, not sending email');
-    return 0;
+    return $summary_failed->('No from email address defined, not sending email');
   }
   if (!$$filter{EmailTo}) {
-    Error('No email address defined, not sending email');
-    return 0;
+    return $summary_failed->('No email address defined, not sending email');
   }
   my $html = $$filter{EmailBody} =~ /<html/ ? !undef : undef;
   my ($body_head, $summary_part, $body_tail) = split(/%SUMMARY%/m, $$filter{EmailBody});
   if (!$summary_part) {
-    Error('Failed finding summary part of email body');
-    return 0;
+    return $summary_failed->('Failed finding summary part of email body');
   }
   # A summary that attaches %EV% or %EVM% waits for an event still recording its video, as
   # substituteTags does for an individual email, so it is emailed on a later run.
@@ -1153,7 +1157,7 @@ sub sendSummaryEmail {
     my %waiting = map { $$_{Id} => 1 }
       grep { !$$_{EndDateTime} and basename($$_{DefaultVideo}//'') =~ /^incomplete\./ } @events;
     # Marked on the caller's rows so AutoDelete keeps them for a later summary
-    $$_{AwaitingSummary} = 1 foreach grep { $waiting{$$_{Id}} } @_;
+    $$_{AwaitingSummary} = 1 foreach grep { $waiting{$$_{Id}} } @rows;
     @events = grep { !$waiting{$$_{Id}} } @events;
     return 0 if !@events;
   }
@@ -1161,7 +1165,7 @@ sub sendSummaryEmail {
   # that need one, as sendEmail does for the per-event subject, so no tag is left
   # in it. Taken after the wait above so it never names an event left out.
   my $subject = substituteTags($$filter{EmailSubject}, $filter, $events[0]);
-  return 0 if !$subject;
+  return $summary_failed->() if !$subject;
 
   my @attachments;
   my $body = substituteTags($body_head, $filter, undef, \@attachments, {html=>$html});
@@ -1171,10 +1175,10 @@ sub sendSummaryEmail {
   # With AutoDelete, checkFilter builds its event objects from these rows after
   # this, so carry over what making a video for %EV% or %EVM% changed.
   my %sending = map { $$_{Id} => $_ } @events;
-  foreach my $row (grep { $sending{$$_{Id}} } @_) {
+  foreach my $row (grep { $sending{$$_{Id}} } @rows) {
     @$row{qw(Videoed DiskSpace)} = @{$sending{$$row{Id}}}{qw(Videoed DiskSpace)};
   }
-  return 0 if !$body;
+  return $summary_failed->() if !$body;
   $body .= substituteTags($body_tail, $filter, undef, \@attachments, {html=>$html}) if defined $body_tail;
   Debug("Sending notification email '$subject'");
   if (sendTheEmail($filter, $subject, $body, @attachments)) {
@@ -1182,10 +1186,10 @@ sub sendSummaryEmail {
       # Not save(): these were loaded before the per-event actions changed them
       zmDbExecute('UPDATE `Events` SET `Emailed`=1 WHERE `Id`=?', $$event{Id});
     }
-    $$_{Emailed} = 1 foreach grep { $sending{$$_{Id}} } @_;
+    $$_{Emailed} = 1 foreach grep { $sending{$$_{Id}} } @rows;
     return 1;
   }
-  return 0;
+  return $summary_failed->();
 } # end sub sendSummaryEmail
 
 sub sendEmail {

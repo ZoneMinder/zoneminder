@@ -15,14 +15,24 @@ const file = process.argv[2] ||
 const src = fs.readFileSync(file, 'utf8');
 
 const stub = {
-  bootstrapTable() { return stub; },
-  on() { return stub; },
+  bootstrapTable() {
+    return stub;
+  },
+  on() {
+    return stub;
+  },
   ready() {},
   show() {},
   sortable() {},
-  find() { return {each() {}}; },
-  attr() { return stub; },
-  parent() { return stub; },
+  find() {
+    return {each() {}};
+  },
+  attr() {
+    return stub;
+  },
+  parent() {
+    return stub;
+  },
   length: 0,
 };
 
@@ -32,8 +42,12 @@ function makeElement(tag) {
   const attrs = {};
   let content = '';
   return {
-    addClass(className) { classes.push(className); return this; },
-    attr(key, value) { attrs[key] = value; return this; },
+    addClass(className) {
+      classes.push(className); return this;
+    },
+    attr(key, value) {
+      attrs[key] = value; return this;
+    },
     text(value) {
       if (value === undefined) return content;
       content = String(value);

@@ -233,3 +233,16 @@ TEST_CASE("checkPass accepts every password the web accepts") {
 
   REQUIRE_FALSE(checkPass(""));
 }
+
+TEST_CASE("dummyBcryptHash is a bcrypt hash at the stored hash's cost that no password matches") {
+  const std::string stored = "$2y$04$abcdefghijklmnopqrstuuJ4KrXlNIg0sTZTMgZx2BbFmT8ZzkQYe";
+  const std::string dummy = dummyBcryptHash(stored);
+
+  REQUIRE(dummy.size() == 60);
+  REQUIRE(dummy.substr(0, 7) == "$2y$04$");
+  REQUIRE(dummy != stored);
+  // The same text as dummyPasswordHash() in web/includes/auth.php.
+  REQUIRE(dummy.substr(7) == ".TdkDgbHzYUj8DnjPs.8n.WdtW/UYm0Mfdz3TQ8/21YEZjNolRmPG");
+  REQUIRE_FALSE(verifyPassword("user", "", dummy.c_str()));
+  REQUIRE_FALSE(verifyPassword("user", "admin", dummy.c_str()));
+}

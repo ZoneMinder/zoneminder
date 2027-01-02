@@ -27,6 +27,10 @@
 #include <string>
 
 bool verifyPassword(const char *username, const char *input_password, const char *db_password_hash);
+// A bcrypt hash no password matches, with the prefix and cost of stored_hash
+// ("$2y$10$"): checking a password against it takes as long as against
+// stored_hash.
+std::string dummyBcryptHash(const std::string &stored_hash);
 
 std::string generateKey(const int length);
 

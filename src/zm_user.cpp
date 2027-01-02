@@ -309,14 +309,40 @@ std::string User::getAuthHash() {
   return ByteArrayToHexString(md5_digest);
 }
 
+// A bcrypt hash no password matches, at the cost of the first enabled
+// account's bcrypt hash, as most installs hash every password at one cost;
+// empty when no account has one. dummyPasswordHash() in web/includes/auth.php
+// makes the same choice.
+static std::string DummyPasswordHash() {
+  std::string hash;
+  MYSQL_RES *result = zmDbFetch(
+      "SELECT `Password` FROM `Users` WHERE `Enabled`=1 AND `Password` LIKE '$2_$__$%' ORDER BY `Id` LIMIT 1");
+  if (!result) return hash;
+  MYSQL_ROW row = mysql_fetch_row(result);
+  if (row and row[0]) hash = dummyBcryptHash(row[0]);
+  mysql_free_result(result);
+  return hash;
+}
+
 // Function to load a user from username and password
 // Please note that in auth relay mode = none, password is NULL
 User *zmLoadUser(const std::string &username, const std::string &password) {
   User *user = User::find(username);
-  if (!user) return nullptr;
+  // relay type must be none
+  const bool no_password_needed = password.empty() and (!strcmp(config.auth_relay, "none"));
+  if (!user) {
+    // No such account, or a disabled one: the dummy hash costs what a wrong
+    // password for a real account does, so how long the answer takes does not
+    // tell which names exist.
+    if (!no_password_needed) {
+      const std::string dummy = DummyPasswordHash();
+      if (!dummy.empty()) verifyPassword(username.c_str(), password.c_str(), dummy.c_str());
+    }
+    return nullptr;
+  }
 
   if (
-      (password.empty() and (!strcmp(config.auth_relay, "none")))  // relay type must be none
+      no_password_needed
       ||
       verifyPassword(username.c_str(), password.c_str(), user->getPassword()) ) {
     if (isDefaultPassword(password)) {

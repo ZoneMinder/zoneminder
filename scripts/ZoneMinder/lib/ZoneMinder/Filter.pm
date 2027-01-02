@@ -251,7 +251,7 @@ sub Sql {
           $term->{op} = 'EXISTS';
         } elsif ( $term->{attr} eq 'Group' ) {
           # As in FilterTerm.php: a group stands for the monitors in it
-          $term->{op} = ($term->{op} =~ /^(?:!=|!\[\]|NOT IN)$/) ? 'NOT IN' : 'IN';
+          $term->{op} = (($term->{op}//'') =~ /^(?:!=|!\[\]|NOT IN|IS NOT|NOT LIKE|!~)$/) ? 'NOT IN' : 'IN';
           $self->{Sql} .= 'E.MonitorId';
         } elsif ( $term->{attr} eq 'Tags' ) {
           $fields .= ', (SELECT GROUP_CONCAT(Name) FROM Tags WHERE Id IN (SELECT TagId FROM Events_Tags WHERE Events_Tags.EventId=E.Id)) As Tags' if $fields !~ /As Tags/;

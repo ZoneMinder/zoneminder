@@ -270,7 +270,7 @@ class FilterTerm {
   public function sql_operator() {
     switch ($this->attr) {
     case 'Group':
-      return ($this->op == '!=' or $this->op == '![]' or $this->op == 'NOT IN') ? ' NOT IN ' : ' IN ';
+      return in_array($this->op, ['!=', '![]', 'NOT IN', 'IS NOT', 'NOT LIKE', '!~'], true) ? ' NOT IN ' : ' IN ';
     case 'AlarmedZoneId':
       return ' EXISTS ';
     case 'ExistsInFileSystem':

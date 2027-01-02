@@ -4,7 +4,7 @@ Camera Control
 ZoneMinder provides the facility to control cameras from the web interface and to some extent automatically. Pan/Tilt/Zoom (PTZ) cameras have a wide range of capabilities and use a large number of different protocols making any kind of generic control solution potentially very difficult. To address this ZoneMinder uses two key approaches to get around this problem.
 
 Definition of Capabilities
-  For each camera model you use, an entry in the camera capabilities table must be created. These indicate what functions the camera supports and ensure that the interface presents only those capabilities that the camera supports. There are a very large number of capabilities that may be supported and it is very important that the entries in this table reflect the actual abilities of the camera. A small number of example capabilities are included in ZoneMinder, these can be used ‘as is’ or modified.
+  For each camera model you use, an entry in the camera capabilities table must be created. These indicate what functions the camera supports and ensure that the interface presents only those capabilities that the camera supports. There are a very large number of capabilities that may be supported and it is very important that the entries in this table reflect the actual abilities of the camera. A number of capabilities are included in ZoneMinder, these can be used ‘as is’ or modified.
 
 Control Modules
   ZoneMinder itself does not generally provide the ability to send commands to cameras or receive responses. What it does is mediate motion requests from the web interface into a standard set of commands which are passed to the control protocol module named in the control capability. Example modules are provided in ZoneMinder which support a number of serial or network protocols but it is likely that for many cameras new modules will have to be created. These can be modelled on the example ones, or if control commands already exist from other applications, then the module can just act as a ‘glue’ layer between ZoneMinder and those commands.
@@ -14,11 +14,18 @@ It should be emphasised that the control and capability elements of ZoneMinder a
 Controlling Monitors
 ====================
 
-If you have defined your system as having controllable monitors and you are looking at a monitor that is configured for control, then clicking on the ‘Control’ link along the top of the window will change the short event listing area to a control area. The capabilities you have defined earlier determine exactly what is displayed in this window. Generally you will have a Pan/Tilt control area along with one or subsidiary areas such as zoom or focus control to the side. If you have preset support then these will be near the bottom of the window. The normal method of controlling the monitor is by clicking on the appropriate graphics which then send a command via the control module to the camera itself. This may sometimes take a noticeable delay before the camera responds.
+Camera control needs :guilabel:`OPT_CONTROL` (on by default) and a monitor with :guilabel:`Controllable` checked and a :guilabel:`Control Type` chosen on its Control tab (see :doc:`definemonitor/definemonitor_control`). On the watch page of such a monitor, the :guilabel:`Toggle PTZ Controls` button shows or hides the control panel at the side of the image. The capabilities you have defined determine exactly what is displayed in it. Generally you will have a Pan/Tilt control area along with one or subsidiary areas such as zoom or focus control. If you have preset support then these will be near the bottom of the panel. The normal method of controlling the monitor is by clicking on the appropriate graphics which then send a command via the control module to the camera itself. This may sometimes take a noticeable delay before the camera responds. In the montage view, the :guilabel:`Control` link opens a page where you can pick a monitor and control it.
 
-It is usually the case that the control arrows are sensitive to where you click on them. If you have a camera that allows different speeds to be used for panning or zooming etc then clicking near the point of the arrow will invoke the faster speed whilst clicking near the base of the arrow will be slower. If you have defined continuous motion then ongoing activities can be stopped by clicking on the area between the arrows, which will either be a graphic in the case of pan/tilt controls or a word in the case of zoom and focus controls etc.
+It is usually the case that the control arrows are sensitive to where you click on them. If you have a camera that allows different speeds to be used for panning or zooming etc then clicking near the point of the arrow will invoke the faster speed whilst clicking near the base of the arrow will be slower. If you have defined continuous motion, the arrows move the camera while you hold the mouse button and it stops when you release it.
 
-Certain control capabilities such as mapped motion allow direct control by clicking on the image itself when used in browsers which support streamed images directly. Used in this way you can just click on the area of the image that interests you and the camera will centre on that spot. You can also use direct image control for relative motion when the area of the image you click on defines the direction and the distance away from the centre of the image determines the speed. As it is not always very easy to estimate direction near the centre of the image, the active area does not start until a short distance away from the centre, resulting in a ‘dead’ zone in the middle of the image.
+Cameras with mapped, relative or continuous motion can also be steered by clicking on the image itself. This works on the watch page when :guilabel:`Use old ZoomPan` is checked and the image is an MJPEG (zms) stream; otherwise clicking zooms the picture. With mapped motion the camera centres on the spot you click. With relative or continuous motion the area you click defines the direction and the distance from the centre of the image determines the speed. As it is not always very easy to estimate direction near the centre of the image, the active area does not start until a short distance away from the centre, resulting in a ‘dead’ zone in the middle of the image.
+
+Lights and sounds
+^^^^^^^^^^^^^^^^^
+
+A control type can also offer lights and sounds. The control panel then has a :guilabel:`Light` or :guilabel:`Indicator` button, numbered buttons that play sounds stored on the device, :guilabel:`Stop Audio`, and volume buttons.
+
+The monitor's :guilabel:`Actions` tab can do the same things automatically: turn a light or indicator on or off, or play or stop a sound, when an event starts or ends, when an alarm begins or ends, or at a set time. An action can also be manually triggered, which adds a button to the control panel of the monitor. The device acted on can be another monitor, for example a camera that sounds a speaker. Only devices whose control capabilities support the action are offered.
 
 Control Flow
 ^^^^^^^^^^^^
@@ -47,6 +54,28 @@ Track Motion turns the camera towards one point per alarmed frame, which the zon
 * Draw the tracking zone round where subjects go and leave out things that move by themselves, such as trees, a road or the sky, or the camera follows them. A Preclusive zone over them stops them too, but while they move it stops every alarm, so the camera does not track then either.
 * The point is the middle of the blob, not of the subject's head, so a camera mounted high is drawn downwards. A low Max Tilt Step, a Min Tilt Range or a Tilt Step of 0 holds it.
 
+Choosing a protocol
+^^^^^^^^^^^^^^^^^^^
+
+For most cameras made in the last several years, try ``ONVIF`` first. It is one module for all ONVIF cameras and replaces the separate vendor copies that older versions shipped. The other modules cover things ONVIF does not reach on particular cameras, or cameras without ONVIF. Some of them:
+
+===========================  ======================================================
+Protocol                     For
+===========================  ======================================================
+``HikVision``                Hikvision and compatible cameras, including their white light
+``Dahua``, ``Amcrest_HTTP``  Dahua and Amcrest cameras with the HTTP API
+``Dahua_RPC``                Dahua and Amcrest cameras that only offer the RPC interface, including lights
+``Reolink_HTTP``             Reolink cameras through their HTTP API
+``Uniview``                  Uniview cameras
+``Herospeed``                Herospeed / LS Vision cameras, including the white light
+``AMLink``                   The white light of AMLINK cameras
+``HiSilicon_Hi3510_CGI``     Cameras with HiSilicon Hi3510 firmware
+``FoscamHD``                 Settings and reboot for fixed Foscam HD cameras
+``IPSpeaker``                ONVIF/SIP IP speakers (play sounds, set volume)
+===========================  ======================================================
+
+For the network modules, set the monitor's :guilabel:`Control Address` to the camera's address with the user name and password, usually ``user:password@host:port``. Several modules take these from the monitor's source path when the address is empty. What :guilabel:`Control Device` means depends on the module: for ONVIF it is the media profile token (``000`` if empty), for HikVision, Uniview and Reolink_HTTP a channel number.
+
 ONVIF cameras
 ^^^^^^^^^^^^^
 
@@ -61,7 +90,7 @@ The ``ONVIF`` control module (Control Types ``ONVIF Camera`` and ``ONVIF``) move
 Control Capabilities
 ^^^^^^^^^^^^^^^^^^^^
 
-If you have a camera that supports PTZ controls and wish to use it with ZoneMinder then the first thing you need to do is ensure that it has an accurate entry in the capabilities table. To do this you need to go to the Control tab of the Monitor configuration dialog and select ‘Edit’ where it is listed by the Control Type selection box. This will bring up a new window which lists, with a brief summary, the existing capabilities. To edit an existing capability to modify select the Id or Name of the capability in question, or click on the Add button to add a new control capability. Either of these approaches will create a new window, in familiar style, with tabs along the top and forms fields below. In the case of the capabilities table there are a large number of settings and tabs, the mean and use of these are briefly explained below.
+If you have a camera that supports PTZ controls and wish to use it with ZoneMinder then the first thing you need to do is ensure that it has an accurate entry in the capabilities table. The capabilities are listed, with a brief summary, under ``Options->Control``. There you can use :guilabel:`Add New Control` to add one, or select one and use :guilabel:`Edit Control`, :guilabel:`Clone` or delete. :guilabel:`Clone` opens a copy of the selected capability, which is saved as a new one; use it to change a shipped entry without altering the original. The :guilabel:`Edit` button next to :guilabel:`Control Type` on the monitor's Control tab opens the chosen capability directly. The editor has a number of tabs down the side, briefly explained below.
 
 
 
@@ -75,8 +104,20 @@ Can Wake
   This is the first of the actual capability definitions. Checking this box indicates that a protocol command exists to wake up the camera from a sleeping state.
 Can Sleep
   The camera can be put to sleep.
+Can Light
+  The camera has a light that can be switched on and off.
+Can Indicator Light
+  The camera has a status indicator light that can be switched on and off.
+Can Play Audio
+  The device can play sounds stored on it.
+Min/Max Audio File Id
+  The range of sound numbers on the device. A button is shown for each.
+Can Set Audio Volume
+  The playback volume can be raised and lowered.
 Can Reset 
  The camera can be reset to a previously defined state.
+Can Reboot
+ The camera can be rebooted.
 
 Move Tab
 --------
@@ -140,6 +181,10 @@ Definition of Focus capabilities, fields as for ‘Zoom’ tab, but with the fol
 Can Auto Focus
   The camera can focus automatically.
 
+Gain Tab
+--------
+Definition of Gain capabilities, fields as for ‘Focus’ tab.
+
 White Tab
 ---------
 Definition of White Balance capabilities, fields as for ‘Focus’ tab.
@@ -165,6 +210,10 @@ Control Modules
 The second key element to controlling cameras with ZoneMinder is ensuring that an appropriate control protocol module is present. A number of modules are included with ZoneMinder and can be used directly or as the basis for development. zmcontrol.pl runs as a server for each controllable monitor: it loads the module once and calls one of its methods for each requested action from the web interface, so a module can keep state such as an open serial port or a login session between commands. ZoneMinder itself has no concept of the state of the camera in control terms.
 
 If you are writing a new control module then you need to ensure that it supports the parameters that ZoneMinder will pass to it. If you already have scripts or applications that control your cameras, the control module will just act as glue to convert the parameters passed into a form that your existing application understands. If you are writing a module to support a new protocol then you will need to convert the parameters passed to the module to equivalent protocol commands. If you have carefully defined your control capabilities above then you should only expect commands that correspond to those capabilities.
+
+You can test a module against a camera without a monitor or a running ZoneMinder, for example::
+
+  zmcontrol.pl --protocol ONVIF --address admin:password@192.168.1.100 --command get_config
 
 The standard set of parameters is defined below. A module method receives them as keys of a hash reference, for example ``$params->{speed}``. The --device and --address options are only used by the zmcontrol.pl --protocol test mode; otherwise a module reads the monitor's control device and address from ``$self->{Monitor}{ControlDevice}`` and ``$self->{Monitor}{ControlAddress}``.
 

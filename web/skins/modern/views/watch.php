@@ -69,14 +69,12 @@ $makeBtn = static function (string $id, string $cls, string $icon, string $title
   );
 };
 
-$classicHref = validHtmlStr('?view=watch&mid=' . $mid . '&skin=classic');
-
 $headerBtns = [
   $makeBtn('editBtn', 'btn-outline-secondary', 'edit', translate('Edit')),
   $makeBtn('settingsBtn', 'btn-outline-secondary', 'tune', translate('Settings'), true),
   $makeBtn('enableAlmBtn', 'btn-outline-secondary', 'notifications', translate('DisableAlarms'), true),
   $makeBtn('forceAlmBtn', 'btn-outline-danger', 'warning', translate('ForceAlarm'), true),
-  '<a class="btn btn-outline-secondary btn-sm" href="' . $classicHref . '"><i class="material-icons">history</i><span>Classic</span></a>',
+  ModernLayout::classicButton('?view=watch&mid=' . $mid . '&skin=classic'),
   ModernLayout::filterToggleButton(),
 ];
 
@@ -433,7 +431,7 @@ if (canView('Events') && count($monitors) && ($monitor->Type() != 'WebSite')) {
 ModernLayout::start($monitor->Name() ? validHtmlStr($monitor->Name()) : translate('Watch'), $pageHeaderActions);
 echo '<div class="zm-toolbar"><div class="zm-token-strip mb-0" id="tokenStrip" data-empty-text="' . validHtmlStr(translate('NoActiveFilters')) . '"></div></div>' . PHP_EOL;
 echo $out;
-ModernLayout::end(ModernLayout::filterOffcanvas($resultMonitorFilters['filterBar'] ?? '', '', [
+ModernLayout::end(ModernLayout::monitorFilterOffcanvas([
   'resetId' => 'resetWatchFiltersBtn',
   'applyId' => 'applyWatchFiltersBtn',
 ]));

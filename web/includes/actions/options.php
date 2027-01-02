@@ -167,6 +167,13 @@ if ( $action == 'delete' ) {
           continue;
         }
       }
+      if ($config['Name'] == 'ZM_SKINS_ENABLED') {
+        $skinsError = skinsEnabledError($newValue, (string)$effective['ZM_SKIN_DEFAULT']);
+        if ($skinsError) {
+          $error_message .= 'Error setting ZM_SKINS_ENABLED. New value not saved because '.htmlspecialchars($skinsError).'.<br/>';
+          continue;
+        }
+      }
       if (($config['Name'] == 'ZM_AUTH_HASH_SECRET') and !authHashSecretValid($newValue)) {
         $error_message .= 'Error setting ZM_AUTH_HASH_SECRET. New value not saved because it must be at least '.ZM_AUTH_HASH_SECRET_MIN_LENGTH.' characters long and not the shipped default.<br/>';
         ZM\Error('Not saving ZM_AUTH_HASH_SECRET: shorter than '.ZM_AUTH_HASH_SECRET_MIN_LENGTH.' characters or the shipped default');

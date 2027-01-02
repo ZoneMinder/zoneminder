@@ -54,7 +54,7 @@ if (isset($_REQUEST['object']) and ($_REQUEST['object'] == 'filter')) {
       }
     } else if (( $action == 'Save' ) or ( $action == 'SaveAs' ) or ( $action == 'execute' )) {
       if (isset($_REQUEST['filter']['Name'])) {
-        $_REQUEST['filter']['Name'] = trim($_REQUEST['filter']['Name']);
+        $_REQUEST['filter']['Name'] = is_string($_REQUEST['filter']['Name']) ? trim($_REQUEST['filter']['Name']) : '';
         if ((($action == 'Save') or ($action == 'SaveAs')) and ($_REQUEST['filter']['Name'] === '')) {
           $error_message .= 'Filter name is required.<br/>';
           return;

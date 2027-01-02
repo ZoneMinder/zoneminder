@@ -553,10 +553,15 @@ function initGenericFilterCanvas() {
             Array.from(fieldEl.options).forEach((optEl) => {
               optEl.selected = false;
             });
+          } else if (fieldEl.type === 'checkbox' || fieldEl.type === 'radio') {
+            fieldEl.checked = false;
           } else {
             fieldEl.value = '';
           }
-          fieldEl.dispatchEvent(new Event('change', {bubbles: true}));
+          const savedOnChange = fieldEl.onchange;
+          fieldEl.onchange = null;
+          fieldEl.dispatchEvent(new Event('change'));
+          fieldEl.onchange = savedOnChange;
         });
         syncGenericUi();
         submitGenericForm();

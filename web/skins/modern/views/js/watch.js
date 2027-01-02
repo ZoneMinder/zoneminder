@@ -558,7 +558,12 @@ function controlCmd(event) {
   const button = event.target;
 
   console.log(event);
-  const control = (event.type != 'mouseup') ? button.getAttribute('value') : 'moveStop';
+  let control = button.getAttribute('value');
+  if (event.type == 'mouseup') {
+    // A released continuous zoom/focus/iris button stops its own axis.
+    const lens = /^(zoom|focus|iris)Con/.exec(control);
+    control = lens ? lens[1] + 'Stop' : 'moveStop';
+  }
   const xtell = button.getAttribute('data-xtell');
   const ytell = button.getAttribute('data-ytell');
 
@@ -1706,33 +1711,9 @@ function setButtonStateWatch(element_id, btnClass) {
   }
 }
 
-var allMonitorData = null;
-var filterDebounceTimer = null;
-
 function monitorFilterOnChange(el) {
   const form = el ? el.form : document.querySelector('#filterCanvas form');
   if (form) form.submit();
-}
-
-function applyWatchFiltersAjax() {
-  const form = document.querySelector('#filterCanvas form');
-  if (!form) return;
-  const params = new URLSearchParams(new FormData(form));
-  params.set('view', 'watch');
-  fetch(thisUrl + '?' + params.toString(), {credentials: 'same-origin'})
-      .then((r) => r.text())
-      .then((html) => {
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        ['noMonitorsAlert', 'watchStage', 'events'].forEach((id) => {
-          const cur = document.getElementById(id);
-          const nxt = doc.getElementById(id);
-          if (cur && nxt) cur.replaceWith(nxt);
-        });
-        const nextContent = doc.getElementById('content');
-        if (nextContent) {
-          document.getElementById('content').replaceWith(nextContent); history.replaceState(null, '', '?' + params.toString());
-        }
-      });
 }
 
 // Kick everything off

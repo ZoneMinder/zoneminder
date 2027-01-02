@@ -29,7 +29,9 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <ctime>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -71,6 +73,13 @@ class FakeCamera {
   int count(const std::string &kind) const {
     return kind == "create" ? creates_ : kind == "pull" ? pulls_ : kind == "renew" ? renews_ : unsubscribes_;
   }
+  // Unsubscribe requests that carried a WS-Security UsernameToken.
+  int authenticated_unsubscribes() const { return authenticated_unsubscribes_; }
+  // The body of the last Renew request.
+  std::string last_renew() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return last_renew_;
+  }
 
   static std::string envelope(const std::string &body) {
     return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -86,6 +95,16 @@ class FakeCamera {
     return {200, envelope("<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference>"
                           "<wsa5:Address>http://127.0.0.1:" + std::to_string(port_) + "/sub</wsa5:Address>"
                           "</tev:SubscriptionReference></tev:CreatePullPointSubscriptionResponse>")};
+  }
+  // A subscription response that gives the camera's clock and when the
+  // subscription ends on it, as ISO 8601 UTC times.
+  Reply create_ok_at(const std::string &current, const std::string &termination) const {
+    return {200, envelope("<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference>"
+                          "<wsa5:Address>http://127.0.0.1:" + std::to_string(port_) + "/sub</wsa5:Address>"
+                          "</tev:SubscriptionReference>"
+                          "<wsnt:CurrentTime>" + current + "</wsnt:CurrentTime>"
+                          "<wsnt:TerminationTime>" + termination + "</wsnt:TerminationTime>"
+                          "</tev:CreatePullPointSubscriptionResponse>")};
   }
   static Reply unsubscribe_ok() { return {200, envelope("<wsnt:UnsubscribeResponse/>")}; }
   static Reply renew_ok() { return {200, envelope("<wsnt:RenewResponse/>")}; }
@@ -149,6 +168,12 @@ class FakeCamera {
                        : req.find("Renew") != std::string::npos ? "renew" : "create";
       int n = kind == "create" ? ++creates_ : kind == "pull" ? ++pulls_
             : kind == "renew" ? ++renews_ : ++unsubscribes_;
+      if (kind == "unsubscribe" && req.find("UsernameToken") != std::string::npos)
+        ++authenticated_unsubscribes_;
+      if (kind == "renew") {
+        std::lock_guard<std::mutex> lock(mutex_);
+        last_renew_ = req;
+      }
       Reply r = handler_(kind, n);
       std::string out = "HTTP/1.1 " + std::to_string(r.status) + " X\r\n"
                         "Content-Type: application/soap+xml; charset=utf-8\r\n"
@@ -170,6 +195,9 @@ class FakeCamera {
   std::thread thread_;
   std::atomic<bool> stop_{false};
   std::atomic<int> creates_{0}, pulls_{0}, renews_{0}, unsubscribes_{0};
+  std::atomic<int> authenticated_unsubscribes_{0};
+  mutable std::mutex mutex_;
+  std::string last_renew_;
 };
 
 // Drives the poll thread's steps by hand, against a FakeCamera.
@@ -184,6 +212,17 @@ class TestONVIF : public ONVIF {
   int retries() const { return retry_count; }
   int retry_delay() { return get_retry_delay(); }
   void set_max_retries(int n) { max_retries = n; }
+  bool renew() { return Renew(); }
+  void set_absolute_renewal(bool on) { use_absolute_time_for_renewal = on; }
+};
+
+// A monitor with ONVIF credentials, so requests carry a UsernameToken.
+class CredentialsMonitor : public Monitor {
+ public:
+  CredentialsMonitor() {
+    onvif_username = "admin";
+    onvif_password = "secret";
+  }
 };
 
 }  // namespace
@@ -230,6 +269,73 @@ TEST_CASE("ONVIF does not keep an alarm across a lost subscription", "[onvif]") 
   REQUIRE(onvif.isHealthy());
   onvif.observeAlarm();
   REQUIRE_FALSE(onvif.isAlarmed());
+}
+
+TEST_CASE("ONVIF authenticates the Unsubscribe that drops a failed subscription", "[onvif]") {
+  // After a failed PullMessages the poll thread unsubscribes before it creates a
+  // new subscription. The WS-Security header is not re-added after a response is
+  // read, so that Unsubscribe went out without credentials and cameras refused
+  // it (401 or "Sender not Authorized"). The subscription then stayed on the
+  // camera until it expired, and a camera that allows a single pull point
+  // refused every new subscription until then.
+  FakeCamera *cp = nullptr;
+  FakeCamera cam(camera_script(&cp, [](int n) -> FakeCamera::Reply {
+    if (n == 2) return FakeCamera::fault();
+    return FakeCamera::pull_empty();
+  }));
+  cp = &cam;
+  CredentialsMonitor monitor;
+  TestONVIF onvif(&monitor, cam.port());
+
+  onvif.subscribe();
+  REQUIRE(onvif.isHealthy());
+  onvif.wait();  // the pull fails, so the subscription is dropped
+  REQUIRE_FALSE(onvif.isHealthy());
+  REQUIRE(cam.count("unsubscribe") == 1);
+  REQUIRE(cam.authenticated_unsubscribes() == 1);
+}
+
+static std::string iso8601_utc(time_t t) {
+  tm tm_utc{};
+  gmtime_r(&t, &tm_utc);
+  char buf[32];
+  strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm_utc);
+  return buf;
+}
+
+TEST_CASE("ONVIF asks for an absolute renewal time on the camera's clock", "[onvif]") {
+  // Uniview cameras run their ONVIF clock an hour ahead. Once zmc had switched
+  // to absolute renewal times it asked for "our time + 300s", which the camera
+  // read as already past, so every Renew was refused, the subscription was
+  // dropped and recreated each second until the camera ran out of pull points.
+  const time_t ahead = 3600;
+  const time_t camera_now = time(nullptr) + ahead;
+  FakeCamera *cp = nullptr;
+  FakeCamera cam([&cp, camera_now](const std::string &kind, int) -> FakeCamera::Reply {
+    if (kind == "create") return cp->create_ok_at(iso8601_utc(camera_now), iso8601_utc(camera_now + 60));
+    if (kind == "unsubscribe") return FakeCamera::unsubscribe_ok();
+    if (kind == "renew") return FakeCamera::renew_ok();
+    return FakeCamera::pull_empty();
+  });
+  cp = &cam;
+  Monitor monitor;
+  TestONVIF onvif(&monitor, cam.port());
+
+  onvif.subscribe();
+  REQUIRE(onvif.isHealthy());
+  onvif.set_absolute_renewal(true);
+  REQUIRE(onvif.renew());
+
+  std::string req = cam.last_renew();
+  size_t open = req.find("TerminationTime>");
+  REQUIRE(open != std::string::npos);
+  std::string requested = req.substr(open + 16, 19);  // YYYY-MM-DDTHH:MM:SS
+  tm tm_req{};
+  REQUIRE(strptime(requested.c_str(), "%Y-%m-%dT%H:%M:%S", &tm_req) != nullptr);
+  time_t requested_time = timegm(&tm_req);
+  // 300s (the default subscription timeout) after now on the camera's clock
+  REQUIRE(requested_time > camera_now);
+  REQUIRE(requested_time <= camera_now + 300 + 10);
 }
 
 TEST_CASE("ONVIF does not keep an alarm when the renewal fails", "[onvif]") {

@@ -9,6 +9,12 @@
 // The first connection was also still open during the second, so a camera that
 // still counts it can refuse the retry.
 //
+// The URL carries the username and password percent-encoded. The Digest login hashed
+// them that way, so a password such as p@ss! was refused. It also signed the whole
+// proxied URL, user:password@ included, instead of the path the request line has, and
+// was done again for each Digest challenge: a picture already received was dropped when
+// the camera offered SHA-256 after MD5.
+//
 // The proxy refuses loopback addresses, so a local stand-in camera can't be used:
 // the proxy block is run on its own in a namespace whose fopen() plays the camera.
 //
@@ -63,13 +69,13 @@ namespace ProxyTest {
   }
 
   // Runs the proxy block against a camera that gives these answers in turn.
-  function proxy($block, $answers) {
+  function proxy($block, $answers, $url = 'http://admin:secret@192.168.1.20/snap.jpg') {
     Camera::$answers = $answers;
     Camera::$requests = Camera::$warnings = array();
     Camera::$fp = null;
     Camera::$max_open = 0;
     Camera::$text = '';
-    $_REQUEST = array('proxy' => 'http://admin:secret@192.168.1.20/snap.jpg');
+    $_REQUEST = array('proxy' => $url);
     \ob_start();
     try {
       eval('namespace ProxyTest; '.$block);
@@ -132,6 +138,60 @@ namespace ProxyTest {
   check('accepted Digest retry: one connection at a time', $r['max_open'], 1);
   check('accepted Digest retry: no connection left open', $r['left_open'], false);
   check('no warnings', $r['warnings'], array());
+
+  // A field of the Authorization header sent with a connection, without its quotes
+  function sent($connection, $field) {
+    $re = '/^Authorization: Digest .*?\b'.$field.'=(?:"((?:[^"\\\\]|\\\\.)*)"|([^,\s]*))/m';
+    if (!\preg_match($re, Camera::$requests[$connection] ?? '', $m)) return null;
+    return isset($m[2]) ? $m[2] : \preg_replace('/\\\\(.)/', '$1', $m[1]);
+  }
+
+  // The response a camera computes from the login it got
+  function expected($user, $password) {
+    return \md5(\md5($user.':cam:'.$password).':abc:00000001:'.sent(1, 'cnonce').':auth:'.\md5('GET:'.sent(1, 'uri')));
+  }
+
+  foreach (array(array('admin', 'p@ss! w'), array('admin', "p\u{e4}ss"), array('admin', '50%25off'), array('admin', 'a+b'),
+      array('admin', '0'), array('admin', ''), array('a"b\\c', 'secret')) as list($user, $password)) {
+    proxy($block, array($challenge, $picture), 'http://'.\rawurlencode($user).':'.\rawurlencode($password).'@192.168.1.20/snap.jpg');
+    check("user $user, password $password: the username is sent decoded", sent(1, 'username'), $user);
+    check("user $user, password $password: the login is right", sent(1, 'response'), expected($user, $password));
+  }
+
+  foreach (array(
+    'http://admin:secret@192.168.1.20/snap.jpg' => '/snap.jpg',
+    'http://admin:secret@192.168.1.20:8080/cgi-bin/snapshot.cgi?channel=1&subtype=0' => '/cgi-bin/snapshot.cgi?channel=1&subtype=0',
+    'http://admin:secret@192.168.1.20' => '/',
+  ) as $url => $uri) {
+    proxy($block, array($challenge, $picture), $url);
+    check("$uri: the login names the path it requests", sent(1, 'uri'), $uri);
+    check("$uri: and signs it", sent(1, 'response'), expected('admin', 'secret'));
+  }
+  check('qop, nc and algorithm are not quoted',
+    \preg_match('/, qop=auth, nc=00000001, cnonce="\w+", algorithm=MD5$/m', Camera::$requests[1]), 1);
+
+  $digest = 'WWW-Authenticate: Digest realm="cam", qop="auth", ';
+  $refused = array(array('HTTP/1.1 401 Unauthorized'), '');
+  foreach (array(
+    'MD5 first' => array('nonce="yes", algorithm=MD5', 'nonce="no", algorithm=SHA-256'),
+    'SHA-256 first' => array('nonce="no", algorithm=SHA-256', 'nonce="yes", algorithm=MD5'),
+    'quoted, spaces' => array('algorithm = "SHA-256", nonce="no"', 'algorithm = "md5", nonce="yes"'),
+    'no algorithm named' => array('nonce="no", algorithm=SHA-256', 'nonce="yes"'),
+    'MD5-sess first' => array('nonce="no", algorithm=MD5-sess', 'nonce="yes", algorithm=MD5'),
+    'no MD5' => array('nonce="yes", algorithm=SHA-256', 'nonce="no", algorithm=MD5-sess'),
+    'only SHA-256' => array('nonce="yes", algorithm=SHA-256'),
+  ) as $name => $offers) {
+    $headers = array('HTTP/1.1 401 Unauthorized');
+    foreach ($offers as $offer) $headers[] = $digest.$offer;
+    $r = proxy($block, array(array($headers, ''), $picture, $refused));
+    check("$name: one login", $r['connections'], 2);
+    check("$name: for the right challenge", sent(1, 'nonce'), 'yes');
+    check("$name: the picture is passed on", $r['body'], $jpeg);
+  }
+
+  $r = proxy($block, array($challenge, $picture), 'http://admin%0D%0AX-Injected%3A%201:secret@192.168.1.20/snap.jpg');
+  check('a line break in the username: no connection', $r['connections'], 0);
+  check('a line break in the username: logged', \count($r['warnings']), 1);
 
   echo "\n$passes passed, $failures failed\n";
   exit($failures ? 1 : 0);

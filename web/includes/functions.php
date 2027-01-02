@@ -2662,15 +2662,13 @@ function homeViewDisabled($view) {
 
 function getHomeView() {
   global $user;
-  global $skin;
   if ($user and is_object($user) and $user->HomeView()) {
     $view = detaintPath($user->HomeView());
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
-      $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
-      if (file_exists($path)) {
+      if (getSkinFile('views/'.$matches[1].'.php')) { # the skin's own or one it inherits
         if (!homeViewDisabled($matches[1])) return $view;
       } else {
-        ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist at '.$path);
+        ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not exist');
       }
     } else {
       ZM\Warning('Invalid view '.$user->HomeView().' in HomeView for user '.$user->Username().' does not match regexp');
@@ -2679,11 +2677,10 @@ function getHomeView() {
   if (defined('ZM_WEB_HOMEVIEW') and ZM_WEB_HOMEVIEW) {
     $view = detaintPath(ZM_WEB_HOMEVIEW);
     if (preg_match('/^(\w+)([\w&=]*)$/', $view, $matches)) {
-      $path = dirname(__FILE__, 2).'/skins/'.$skin.'/views/'.$matches[1].'.php';
-      if (file_exists($path)) {
+      if (getSkinFile('views/'.$matches[1].'.php')) { # the skin's own or one it inherits
         if (!homeViewDisabled($matches[1])) return $view;
       } else {
-        ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist at '.$path);
+        ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not exist');
       }
     } else {
       ZM\Warning('Invalid view '.ZM_WEB_HOMEVIEW.' in ZM_WEB_HOMEVIEW does not match regexp');
@@ -2806,6 +2803,51 @@ function dnsmasqConfText($config) {
     }
   }
   return $conf;
+}
+
+function installedSkins(): array {
+  return array_map('basename', glob('skins/*', GLOB_ONLYDIR) ?: array());
+}
+
+// The names in a ZM_SKINS_ENABLED value, which are separated by commas.
+function skinNames(string $list): array {
+  return array_filter(array_map('trim', explode(',', $list)), 'strlen');
+}
+
+// Why $list can't be saved as ZM_SKINS_ENABLED next to the default skin $default, or ''.
+// A misspelt name would leave that skin off without a word.
+function skinsEnabledError(string $list, string $default): string {
+  $names = skinNames($list);
+  if (!$names) return '';
+  $unknown = array_diff($names, installedSkins());
+  if ($unknown) return 'these skins are not installed: '.implode(', ', $unknown);
+  if (!in_array($default, $names, true)) return 'it leaves out the default skin. Keep '.$default.' in the list until ZM_SKIN_DEFAULT is changed';
+  return '';
+}
+
+// The skins a visitor can use: the installed ones that ZM_SKINS_ENABLED names, or all of them
+// when it is empty. A list that names no installed skin gives classic, so a typing mistake
+// can't lock everyone out. ZM_FORCE_SKIN_DEFAULT is set by the system owner in a file and wins
+// over the list.
+function enabledSkins(): array {
+  $installed = installedSkins();
+  if (defined('ZM_FORCE_SKIN_DEFAULT') and in_array(ZM_FORCE_SKIN_DEFAULT, $installed, true)) {
+    return array(ZM_FORCE_SKIN_DEFAULT);
+  }
+  $names = skinNames(defined('ZM_SKINS_ENABLED') ? ZM_SKINS_ENABLED : '');
+  if (!$names) return $installed;
+  $enabled = array_values(array_intersect($installed, $names));
+  if ($enabled) return $enabled;
+  return in_array('classic', $installed, true) ? array('classic') : $installed;
+}
+
+// ZM_SKIN_DEFAULT, or another enabled skin when that one is not enabled: classic if it can be.
+function defaultSkin(): string {
+  $skins = enabledSkins();
+  foreach (array(defined('ZM_SKIN_DEFAULT') ? ZM_SKIN_DEFAULT : '', 'classic') as $name) {
+    if (in_array($name, $skins, true)) return $name;
+  }
+  return $skins[0];
 }
 
 function getSkinCssMap(?string $skinsPath = null, ?string $forcedCss = null): array {

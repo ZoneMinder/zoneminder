@@ -26,6 +26,11 @@ if (!canEdit('Monitors')) {
 
 if ($action == 'save') {
   global $error_message;
+  if (!isset($_REQUEST['newMonitor']) or !is_array($_REQUEST['newMonitor'])
+      or !isset($_REQUEST['mids']) or !is_array($_REQUEST['mids'])) {
+    ZM\Warning('Monitor save action requires newMonitor and mids arrays');
+    return;
+  }
   // Fields the form left as "Unchanged" because the monitors differ
   $newMonitor = array_filter($_REQUEST['newMonitor'], function($value): bool {
     return $value !== 'unchanged';
